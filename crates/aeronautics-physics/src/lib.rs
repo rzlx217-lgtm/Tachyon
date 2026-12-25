@@ -69,7 +69,7 @@ mod tests {
         blocks.push(burner);
         blocks.push(BlockCell::new(
             [0, 0, -2],
-            "aeronautics:propeller_bearing",
+            "aeronautics:wooden_propeller",
             Facing::North,
         ));
         blocks.push(BlockCell::new(
@@ -183,7 +183,7 @@ mod tests {
     fn propeller_accelerates_forward_and_reaches_terminal_speed() {
         let blocks = vec![
             BlockCell::new([0, 0, 0], "aeronautics:levitite", Facing::North),
-            BlockCell::new([0, 0, -1], "aeronautics:propeller_bearing", Facing::North),
+            BlockCell::new([0, 0, -1], "aeronautics:wooden_propeller", Facing::North),
             BlockCell::new([0, 0, 1], "simulated:white_portable_engine", Facing::North),
             BlockCell::new([-1, 0, 0], "simulated:white_symmetric_sail", Facing::North),
             BlockCell::new([1, 0, 0], "simulated:white_symmetric_sail", Facing::North),

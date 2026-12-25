@@ -8,7 +8,10 @@
 //! module writes clean `horizon-mod-package` block/item declarations and upgrades
 //! crafting recipes automatically after JAR import and during startup refresh.
 
-use horizon_client::tachyon_native_mods::attachment_boxes;
+#[path = "aeronautics_sounds.rs"]
+mod aeronautics_sounds;
+
+use horizon_client::tachyon_native_mods::{attachment_boxes, shapes};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 use std::fs;
@@ -16,7 +19,8 @@ use std::io::Read;
 use std::path::Path;
 use zip::ZipArchive;
 
-pub const VERSION: &str = "17";
+pub const VERSION: &str = "18";
+const RESOURCE_STAMP: &str = ".tachyon-aero-resources";
 const STAMP: &str = ".tachyon-aero-fix";
 
 const DYES: &[&str] = &[
@@ -95,7 +99,44 @@ fn write_json(path: &Path, value: &Value) -> Result<(), String> {
     fs::write(path, format!("{text}\n")).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-fn build_block_decl(spec: &BlockSpec<'_>) -> Value {
+// Enumerate only shape-relevant state, in the same order as the selector.
+// A missing state key is an importer bug, never a reason to emit a full cube.
+fn shape_table(id: &str, spec: &BlockSpec<'_>, keys: &[&str], collision: bool) -> Value {
+    let mut states = vec![(Vec::<&str>::new(), Vec::<String>::new())];
+    for key in keys {
+        let values = spec
+            .props
+            .iter()
+            .find_map(|prop| match prop {
+                PropDef::Enum(name, values, _) if name == key => Some(*values),
+                PropDef::Bool(name, _) if name == key => Some(&["false", "true"][..]),
+                _ => None,
+            })
+            .expect("shape selector must be declared");
+        let mut next = Vec::new();
+        for (selector, fields) in states {
+            for value in values {
+                let mut variant = (selector.clone(), fields.clone());
+                variant.0.push(value);
+                variant.1.push(format!("{key}={value}"));
+                next.push(variant);
+            }
+        }
+        states = next;
+    }
+    let mut variants = Map::new();
+    for (selector, fields) in states {
+        let bounds = shapes::block_boxes(id, &fields.join(","), collision)
+            .expect("shape selector must have bounds");
+        if keys.is_empty() {
+            return json!({"default":bounds});
+        }
+        variants.insert(selector.join(","), json!(bounds));
+    }
+    json!({"properties":keys, "values":variants})
+}
+
+fn build_block_decl(mod_id: &str, spec: &BlockSpec<'_>) -> Value {
     let mut state_properties = Map::new();
     let mut default_state = Map::new();
     for p in &spec.props {
@@ -128,6 +169,15 @@ fn build_block_decl(spec: &BlockSpec<'_>) -> Value {
             Value::Object(state_properties),
         );
         obj.insert("default_state".to_owned(), Value::Object(default_state));
+    }
+    if spec.name == "adjustable_burner" {
+        // As in HotAirBurnerBlock, a player can touch the hot upper surface.
+        obj.insert(
+            "collision_context_shapes".into(),
+            json!({"player":{"default":[
+                [0.,0.,0.,1.,0.5,1.],[0.1875,0.5,0.1875,0.8125,15.99/16.,0.8125]
+            ]}}),
+        );
     }
     if spec.name == "paired_docking_connector" {
         // Piston heads are created and removed by their base, never given to players.
@@ -174,6 +224,15 @@ fn build_block_decl(spec: &BlockSpec<'_>) -> Value {
                 "z": [[0,0,0.375,1,1,0.625]]
             }}),
         );
+    }
+    if let Some(keys) = shapes::shape_properties(spec.name) {
+        let id = format!("{mod_id}:{}", spec.name);
+        let outline = shape_table(&id, spec, keys, false);
+        let collision = shape_table(&id, spec, keys, true);
+        if collision != outline {
+            obj.insert("collision_shapes".into(), collision);
+        }
+        obj.insert("shapes".into(), outline);
     }
     Value::Object(obj)
 }
@@ -853,7 +912,7 @@ pub fn fix(mod_id: &str, dir: &Path) -> Result<(), String> {
             }
         }
         let block_file = block_dir.join(format!("{}.json", spec.name));
-        write_json(&block_file, &build_block_decl(spec))?;
+        write_json(&block_file, &build_block_decl(mod_id, spec))?;
         // Remove any stale item file whose block declaration now supplies `item: true`.
         let colliding_item = item_dir.join(format!("{}.json", spec.name));
         if colliding_item.is_file() {
@@ -2156,6 +2215,7 @@ fn restore_recipes_from_zip<R: Read + std::io::Seek>(
     dir: &Path,
     zip: &mut ZipArchive<R>,
 ) -> Result<(), String> {
+    aeronautics_sounds::restore(mod_id, dir, zip)?;
     let prefix = format!("data/{mod_id}/recipe/");
     let mut names = Vec::new();
     for res in zip.file_names() {
@@ -2212,6 +2272,7 @@ fn restore_recipes_from_zip<R: Read + std::io::Seek>(
             write_json(&file, &json!({"values": [item]}))?;
         }
     }
+    fs::write(dir.join(RESOURCE_STAMP), VERSION).map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -2262,12 +2323,19 @@ pub fn refresh_all(home: &Path, bundle_jar: Option<&Path>) {
         if !dir.join("horizon-mod.toml").is_file() {
             continue;
         }
-        if fs::read_to_string(dir.join(STAMP)).is_ok_and(|v| v.trim() == VERSION) {
-            continue;
+        if !fs::read_to_string(dir.join(STAMP)).is_ok_and(|v| v.trim() == VERSION) {
+            match fix(mod_id, &dir) {
+                Ok(()) => log::info!("Tachyon: refreshed {mod_id} block/item declarations"),
+                Err(e) => {
+                    log::warn!("Tachyon: {mod_id} fixup failed: {e}");
+                    continue;
+                }
+            }
         }
-        match fix(mod_id, &dir) {
-            Ok(()) => log::info!("Tachyon: refreshed {mod_id} block/item declarations"),
-            Err(e) => log::warn!("Tachyon: {mod_id} fixup failed: {e}"),
+        // An offline startup can refresh declarations without the user's bundle.
+        // Retry sound/recipe restoration once the bundle becomes available again.
+        if fs::read_to_string(dir.join(RESOURCE_STAMP)).is_ok_and(|v| v.trim() == VERSION) {
+            continue;
         }
         if let Some(outer) = bundle_zip.as_mut()
             && let Ok(mut entry) = outer.by_name(inner.jar)
@@ -2277,7 +2345,7 @@ pub fn refresh_all(home: &Path, bundle_jar: Option<&Path>) {
                 && let Ok(mut inner_zip) = ZipArchive::new(std::io::Cursor::new(inner_bytes))
                 && let Err(e) = restore_recipes_from_zip(mod_id, &dir, &mut inner_zip)
             {
-                log::warn!("Tachyon: {mod_id} recipe restore failed: {e}");
+                log::warn!("Tachyon: {mod_id} resource restore failed: {e}");
             }
         }
     }
@@ -2343,6 +2411,48 @@ mod tests {
             5
         );
         let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn imported_bounds_cover_every_declared_mount_and_keep_collision_independent() {
+        let mut count = 0;
+        for (ns, specs) in [
+            ("simulated", simulated_specs()),
+            ("aeronautics", aeronautics_specs()),
+        ] {
+            for spec in specs {
+                let Some(keys) = shapes::shape_properties(spec.name) else {
+                    continue;
+                };
+                let decl = build_block_decl(ns, &spec);
+                let shape = &decl["shapes"];
+                let mut variants = 1;
+                for key in keys {
+                    let property = &decl["state_properties"][key];
+                    variants *= property["values"].as_array().map_or(2, Vec::len);
+                }
+                if keys.is_empty() {
+                    assert!(shape["default"].is_array());
+                } else {
+                    assert_eq!(shape["values"].as_object().unwrap().len(), variants);
+                }
+                count += variants;
+                if matches!(
+                    spec.name,
+                    "physics_assembler" | "steering_wheel" | "swivel_bearing_link_block"
+                ) {
+                    assert_ne!(shape, &decl["collision_shapes"]);
+                    assert_eq!(
+                        decl["collision_shapes"]["values"]
+                            .as_object()
+                            .unwrap()
+                            .len(),
+                        variants
+                    );
+                }
+            }
+        }
+        assert!(count >= 400, "{count} mounting variants");
     }
 
     #[test]

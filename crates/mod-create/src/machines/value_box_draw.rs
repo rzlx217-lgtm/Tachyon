@@ -5,12 +5,9 @@
 //! `create_kinetics::rules::value_box*`; this only reads the client's world and draws.
 //!
 //! Known differences from Create, for the README:
-//! - The outline is four lines round the box and its text is name-tag text that turns to face the camera: Horizon
-//!   draws neither Create's outline textures nor text lying on the box. An option is shown by its name, not its icon
-//!   (those are in Create's own art sheet, which this port doesn't import).
+//! - Frames and filter checks are generated in the box pose. Options use their translated names.
 //! - The filter item is drawn with the box's own pose as Create's renderer does (`ValueBoxRenderer`); the glint of an
 //!   enchanted item is frozen and the hover fade of the hint is a plain on and off.
-//! - The checkered face highlight of Create's filter box (`AllSpecialTextures.THIN_CHECKERED`) isn't drawn.
 
 use crate::compat::{
     BlockEntitySubmitEvent, DisplayContext, Hooks, Host, HudEvent, ItemStack, NativeScreenKind,
@@ -81,41 +78,43 @@ pub struct Shown {
     pub counts: bool,
 }
 
-/// The boxes of the looked-at block that are there on the face looked at.
+/// All active panels of the looked-at block. Only the ray hit may own input.
 pub fn shown(host: &dyn Host, looked: &Looked) -> Vec<Shown> {
-    let side = looked.hit.side;
     vb::with_props(host, looked.pos, &looked.block, |p, nbt| {
         // A fresh chunk can arrive before its first entity update. Only kinetic and angle
         // slots have a known safe default. Filters need the actual inventory.
         let empty = crate::compat::Compound::new();
         let mut out = Vec::new();
         for def in table::boxes(&looked.block) {
-            if !(def.active)(p) || !def.slot.exists(p, side) {
+            if !(def.active)(p) {
                 continue;
             }
-            let Some(pose) = def.slot.pose(p, side) else {
-                continue;
-            };
-            let data = nbt.or_else(|| {
-                matches!(
-                    def.behaviour(),
-                    Some(Behaviour::Kinetic { .. } | Behaviour::Angle)
-                )
-                .then_some(&empty)
-            });
-            let Some(values) = vb::read_values(host, p, data, def, side) else {
-                continue;
-            };
-            out.push(Shown {
-                def,
-                pose,
-                hovered: def.slot.test_hit(p, side, looked.hit.local),
-                counts: vb::takes_board(def, p, &values),
-                filter: nbt
-                    .filter(|_| def.is_filter())
-                    .and_then(|tag| vb::filter_item(tag, def, side)),
-                values,
-            });
+            for side in def.slot.faces(p, looked.hit.side) {
+                let Some(pose) = def.slot.pose(p, side) else {
+                    continue;
+                };
+                let data = nbt.or_else(|| {
+                    matches!(
+                        def.behaviour(),
+                        Some(Behaviour::Kinetic { .. } | Behaviour::Angle)
+                    )
+                    .then_some(&empty)
+                });
+                let Some(values) = vb::read_values(host, p, data, def, side) else {
+                    continue;
+                };
+                out.push(Shown {
+                    def,
+                    pose,
+                    hovered: side == looked.hit.side
+                        && def.slot.test_hit(p, side, looked.hit.local),
+                    counts: vb::takes_board(def, p, &values),
+                    filter: nbt
+                        .filter(|_| def.is_filter())
+                        .and_then(|tag| vb::filter_item(tag, def, side)),
+                    values,
+                });
+            }
         }
         out
     })
@@ -131,12 +130,6 @@ pub(super) fn say(host: &dyn Host, key: &str) -> String {
 
 const WHITE: u32 = 0xFF_FFFFFF;
 const TEXT: u32 = 0xFF_EDEDED;
-/// How far in front of the box (in its own units) the outline and the text float.
-const LIFT: f64 = 0.06;
-
-/// The outline of a box the crosshair is not on (`ValueBox.passive`): Create draws every box of the block looked at,
-/// dimmer than the one under the crosshair.
-const PASSIVE: u32 = 0xB0_B8B8B8;
 
 /// The matrix applied by `ValueBox.render` before a `TextValueBox` draws its contents. This is
 /// Create's `getFontScale()` and the text box's centring/scaling, expressed as a few values so
@@ -299,17 +292,63 @@ fn filter_count_layout(
     }
 }
 
-fn corner_lines(
-    primitives: &mut crate::compat::WorldPrimitives,
-    origin: Vec3,
-    corners: [Vec3; 4],
-    width: f32,
-    argb: u32,
-) {
-    let at = |p: Vec3| [origin[0] + p[0], origin[1] + p[1], origin[2] + p[2]];
-    for i in 0..4 {
-        primitives.line(at(corners[i]), at(corners[(i + 1) % 4]), argb, width);
+/// The same bevel surrounds terrain slots and moving sublevel panels.
+/// Each ring shares its edge with the next one, so translucent faces never
+/// overlap. Depth testing hides the far side of the block.
+pub fn value_frame(
+    pose: &Pose,
+    slot: geo::Slot,
+    hovered: bool,
+    filter: bool,
+    world: impl Fn(Vec3) -> Vec3,
+) -> Vec<mod_api::WorldQuad> {
+    let mut quads = Vec::with_capacity(if hovered && filter { 48 } else { 16 });
+    let mut face = |points: [Vec3; 4], argb| {
+        quads.push(mod_api::WorldQuad::new(
+            points.map(&world),
+            argb,
+            mod_api::WorldDepth::Tested,
+        ));
+    };
+    let lift = slot.frame_lift();
+    let color = if hovered {
+        [0xFF5D361F, 0xFFFFEEAB, 0xFFB67632, 0xFFEDB858, 0xFF704324]
+    } else {
+        [0xAD412C1D, 0xD8D9BC79, 0xBF8E6337, 0xBEB38648, 0xBE503626]
+    };
+    let rings = [
+        pose.corners(0.5, lift),
+        pose.corners(0.5, lift + 0.032),
+        pose.corners(0.466, lift + 0.062),
+        pose.corners(0.432, lift + 0.062),
+        pose.corners(0.403, lift),
+    ];
+    for (band, pair) in rings.windows(2).enumerate() {
+        let [outer, inner] = pair else { unreachable!() };
+        for i in 0..4 {
+            let j = (i + 1) % 4;
+            let tint = match band {
+                0 => color[0],
+                1 if i == 1 || i == 2 => color[1],
+                1 => color[2],
+                2 => color[3],
+                _ => color[4],
+            };
+            face([outer[i], outer[j], inner[j], inner[i]], tint);
+        }
     }
+    if hovered && filter {
+        let at = |x: i32, y: i32| pose.apply([(x - 4) as f64 * 0.1, (y - 4) as f64 * 0.1, -lift]);
+        for y in 0..8 {
+            for x in (y % 2..8).step_by(2) {
+                face(
+                    [at(x, y), at(x + 1, y), at(x + 1, y + 1), at(x, y + 1)],
+                    0x70FFF4C1,
+                );
+            }
+        }
+    }
+    quads
 }
 
 impl Hooks for Draw {
@@ -329,31 +368,13 @@ impl Hooks for Draw {
         for item in shown(host, &looked) {
             // ValueBox and ItemValueBox contents are drawn in block_entity_submit below. Keeping
             // them out of this world-primitive pass avoids a second, camera-facing copy.
-            if item.hovered {
-                let wide = item.filter.is_some()
-                    || matches!(
-                        item.def.kind,
-                        Kind::Value {
-                            behaviour: Behaviour::Options { .. },
-                            ..
-                        }
-                    );
-                corner_lines(
-                    event.primitives,
-                    origin,
-                    item.pose.corners(0.5, LIFT),
-                    if wide { 3.0 } else { 2.0 },
-                    WHITE,
-                );
-            } else {
-                corner_lines(
-                    event.primitives,
-                    origin,
-                    item.pose.corners(0.5, LIFT),
-                    1.5,
-                    PASSIVE,
-                );
-            }
+            event.primitives.quads.extend(value_frame(
+                &item.pose,
+                item.def.slot,
+                item.hovered,
+                item.def.is_filter(),
+                |p| std::array::from_fn(|i| p[i] + origin[i]),
+            ));
         }
     }
 
@@ -565,6 +586,22 @@ fn nudged(item: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bevel_has_depth_and_the_checker_only_appears_on_the_targeted_filter() {
+        let pose = Pose {
+            offset: [0.; 3],
+            rotations: vec![],
+            scale: 0.5,
+        };
+        for (hovered, filter, count) in [(false, true, 16), (true, false, 16), (true, true, 48)] {
+            let faces = value_frame(&pose, geo::Slot::Motor, hovered, filter, |p| p);
+            assert_eq!(faces.len(), count);
+            assert_ne!(faces[0].corners[0][2], faces[0].corners[3][2]);
+            assert_eq!(faces[0].corners[3], faces[4].corners[0]);
+            assert!(faces.iter().all(|q| q.depth == mod_api::WorldDepth::Tested));
+        }
+    }
 
     #[test]
     fn text_value_layout_matches_create_number_scaling_and_single_digit_alignment() {

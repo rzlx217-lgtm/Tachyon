@@ -6,7 +6,7 @@ use mod_api::{self as api, Compound, ConfigFileError, ConfigFiles, ConfigPath, L
 use std::cell::RefCell;
 
 const DIM: &str = "minecraft:overworld";
-const STATES: [&str; 94] = [
+const STATES: [&str; 98] = [
     "minecraft:air",
     "minecraft:stone",
     "minecraft:oak_planks",
@@ -101,6 +101,10 @@ const STATES: [&str; 94] = [
     "simulated:redstone_inductor[facing=north,inverted=false,powered=true]",
     "simulated:redstone_inductor[facing=north,inverted=true,powered=false]",
     "simulated:redstone_inductor[facing=north,inverted=true,powered=true]",
+    "aeronautics:propeller_bearing[facing=up]",
+    "simulated:white_symmetric_sail[axis=x]",
+    "simulated:white_symmetric_sail[axis=y]",
+    "simulated:white_symmetric_sail[axis=z]",
 ];
 
 fn state(i: u32) -> BlockState {
@@ -186,6 +190,9 @@ api::impl_host_areas!(
 );
 impl KeysBackend for World {
     fn item_key_id(&self, key: api::ItemKey) -> String {
+        if key == api::__private::parts_installation::item_key(7) {
+            return "simulated:white_symmetric_sail".into();
+        }
         if key == api::__private::parts_installation::item_key(1) {
             return spring::BLOCK.into();
         }
@@ -207,6 +214,9 @@ impl ItemsHost for World {
     }
     fn item_key(&self, id: &api::Identifier) -> Option<api::ItemKey> {
         match id.to_string().as_str() {
+            "simulated:white_symmetric_sail" => {
+                Some(api::__private::parts_installation::item_key(7))
+            }
             spring::BLOCK => Some(api::__private::parts_installation::item_key(1)),
             crate::rope::COUPLING => Some(api::__private::parts_installation::item_key(2)),
             crate::plunger::ITEM => Some(api::__private::parts_installation::item_key(3)),
@@ -1212,6 +1222,158 @@ fn walking_into_a_hull_only_stops_the_player_and_explicit_drives_still_work() {
         assert_eq!(vessel.take_drive(None), VesselDrive::default());
         clear();
     }
+}
+
+#[test]
+fn joined_honey_survives_rollback_seams_landing_and_reload() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let [a, b, c, d] = [[3, 65, 3], [4, 65, 3], [4, 66, 3], [3, 66, 3]];
+    let mut w = World::default();
+    for p in [a, b, c, d] {
+        w.blocks.insert(p, state(1));
+    }
+    load(&w);
+    honey::edit(&w, &mut lock(), DIM, |parts| honey::add(parts, [a, b])).unwrap();
+    w.refuse_save = true;
+    assert!(honey::edit(&w, &mut lock(), DIM, |parts| honey::add(parts, [c, c])).is_err());
+    assert_eq!(lock().glued_boxes[DIM], vec![[a, b]]);
+    w.refuse_save = false;
+    honey::edit(&w, &mut lock(), DIM, |parts| honey::add(parts, [c, c])).unwrap();
+    load(&w);
+    let (id, n) = assemble_at(&mut w, DIM, a, None).unwrap();
+    assert_eq!(n, 3);
+    assert_eq!(w.blocks[&d], state(1));
+    assert_eq!(honey::count(&lock().vessels[&id].glue), 1);
+    disassemble_vessel(&mut w, id, None).unwrap();
+    load(&w);
+    honey::edit(&w, &mut lock(), DIM, |parts| honey::remove(parts, 1)).unwrap();
+    load(&w);
+    assert!(lock().glued_boxes[DIM].is_empty());
+    clear();
+}
+
+#[test]
+fn mounting_canvas_on_a_spinning_plate_is_atomic_and_restores_its_axis() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let p = api::__private::game::player_ref(api::EntityRef::new(api::WorldEpoch::new(1), 7), 7);
+    let root = [7, 65, 8];
+    let mut w = World {
+        held: ItemStack::new(api::__private::parts_installation::item_key(7), 1),
+        online: vec![p],
+        ..Default::default()
+    };
+    w.blocks.insert(root, state(94));
+    load(&w);
+    let (id, n) = assemble_at(&mut w, DIM, root, None).unwrap();
+    assert_eq!(n, 1);
+    let (hit, origin, look) = {
+        let mut s = lock();
+        let body = &mut s.vessels.get_mut(&id).unwrap().body;
+        body.orientation = aeronautics_physics::quat_from_euler(0.2, 0.4, -0.22);
+        body.rotor_angles.push(([0; 3], 1.2));
+        body.blade_rpms.push(([0; 3], 42.));
+        let eye = body.local_to_world([0.5, 3., 0.5]);
+        let look = aeronautics_physics::math::quat_rotate(body.orientation, [0., -1., 0.]);
+        (
+            crate::interact::raycast_vessel_blocks(&[(id, body)], eye, look, 4.).unwrap(),
+            body.local_to_world([0.; 3]),
+            look,
+        )
+    };
+    let place = |w: &mut World| {
+        sails::place(
+            w,
+            p,
+            DIM,
+            &hit,
+            "simulated:white_symmetric_sail",
+            look,
+            false,
+        )
+    };
+    w.deny_build = true;
+    assert!(place(&mut w).is_err());
+    w.deny_build = false;
+    w.refuse_save = true;
+    assert!(place(&mut w).is_err());
+    assert_eq!(w.held.as_ref().unwrap().count(), 1);
+    assert_eq!(lock().vessels[&id].body.blocks.len(), 1);
+    w.refuse_save = false;
+    place(&mut w).unwrap();
+    assert!(w.held.is_none());
+    assert!(place(&mut w).is_err());
+    {
+        let s = lock();
+        let v = &s.vessels[&id];
+        assert_eq!(v.cargo[1].state, STATES[96]);
+        assert_eq!(v.body.blocks[1].local, [0, 1, 0]);
+        assert_eq!(v.body.blade_rpm([0; 3]), Some(42.));
+        assert!(v_len(v_sub(origin, v.body.local_to_world([0.; 3]))) < 1e-8);
+    }
+    load(&w);
+    {
+        let mut s = lock();
+        let v = s.vessels.get_mut(&id).unwrap();
+        assert_eq!(crate::interact::body_rotors(&v.body).len(), 1);
+        v.body.orientation = aeronautics_physics::IDENTITY_QUAT;
+        v.body.position = root.map(f64::from);
+    }
+    disassemble_vessel(&mut w, id, None).unwrap();
+    assert_eq!(w.blocks[&[7, 66, 8]], state(96));
+    w.blocks.extend([
+        ([8, 66, 8], state(96)),
+        ([9, 66, 8], state(95)),
+        ([7, 67, 8], state(96)),
+    ]);
+    let (_, n) = assemble_at(&mut w, DIM, root, None).unwrap();
+    assert_eq!(n, 3);
+    assert_eq!(w.blocks[&[9, 66, 8]], state(95));
+    assert_eq!(w.blocks[&[7, 67, 8]], state(96));
+    clear();
+}
+
+#[test]
+fn passengers_cannot_drive_or_take_an_occupied_chair_and_survive_failed_landing() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut world = World::default();
+    let a = [0, 65, 0];
+    let b = [1, 65, 0];
+    world.blocks.extend([(a, state(14)), (b, state(14))]);
+    load(&world);
+    lock().glued_boxes.insert(DIM.into(), vec![[a, b]]);
+    let (id, _) = assemble_at(&mut world, DIM, a, Some(1)).unwrap();
+    {
+        let mut s = lock();
+        assert!(s.board(2, DIM, id, [0; 3]).is_err());
+        assert_eq!(
+            s.board(2, DIM, id, [1, 0, 0]).unwrap(),
+            vec![ServerMsg::Riders {
+                vessel_id: id,
+                passengers: vec![(2, [1, 0, 0])]
+            }]
+        );
+        assert!(s.board(3, DIM, id, [1, 0, 0]).is_err());
+        assert!(s.board(1, DIM, id, [1, 0, 0]).is_err());
+        s.controls(
+            2,
+            DIM,
+            id,
+            PilotInput {
+                throttle: 1.,
+                ..Default::default()
+            },
+        );
+        assert_eq!(s.vessels[&id].last_input, PilotInput::default());
+        assert!(s.expire_passengers(DIM, |_| true).is_empty());
+    }
+    world.refuse_save = true;
+    assert!(disassemble_vessel(&mut world, id, None).is_err());
+    assert!(lock().passengers.contains_key(&2));
+    world.refuse_save = false;
+    disassemble_vessel(&mut world, id, None).unwrap();
+    assert!(lock().passengers.is_empty());
+    assert!(lock().pilots.is_empty());
+    clear();
 }
 
 #[test]

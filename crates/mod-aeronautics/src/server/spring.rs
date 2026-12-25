@@ -352,7 +352,7 @@ impl Link {
 
 // Refresh only touched bodies. Changing the centre of mass must leave the grid
 // fixed in world space, including on a rotated vessel.
-fn refresh(v: &mut ActiveVessel) {
+pub(super) fn refresh(v: &mut ActiveVessel) {
     let origin = v.body.local_to_world([0.; 3]);
     let old_center = v.body.local_to_world(v.body.mass.center_of_mass);
     let angular_velocity = quat_rotate(v.body.orientation, v.body.angular_velocity);
@@ -768,6 +768,16 @@ pub(super) fn tick(
         let link = next.springs.remove(index);
         if commit(host, level, next, &link, Change::Remove { drop_at }).is_err() {
             log::warn!("Aeronautics: could not detach spring in {dimension}");
+        } else if let Some(pos) = drop_at {
+            // Only an overstretched, successfully detached spring recoils.
+            level.play_sound(
+                host,
+                "simulated:item.spring.boing",
+                pos.map(|n| f64::from(n) + 0.5),
+                SoundSource::Blocks,
+                0.6,
+                1.0,
+            );
         }
     }
     connections

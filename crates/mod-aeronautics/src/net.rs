@@ -481,6 +481,11 @@ pub enum ServerMsg {
     PoseUpdate(VesselPoseUpdate),
     Remove(u64),
     SetLocalPilot(u64),
+    /// Complete passenger list. Pilot authority stays in the vessel snapshot.
+    Riders {
+        vessel_id: u64,
+        passengers: Vec<(u128, Pos)>,
+    },
     SetLocalGrab(u64),
     OpenNameplate {
         vessel_id: u64,
@@ -1191,6 +1196,20 @@ impl ServerMsg {
                 push_slots(&mut out, player_slots);
                 out.extend_from_slice(&revision.to_le_bytes());
             }
+            ServerMsg::Riders {
+                vessel_id,
+                passengers,
+            } => {
+                out.push(21);
+                out.extend_from_slice(&vessel_id.to_le_bytes());
+                out.extend_from_slice(&(passengers.len() as u16).to_le_bytes());
+                for (uuid, seat) in passengers {
+                    out.extend_from_slice(&uuid.to_le_bytes());
+                    for coord in seat {
+                        out.extend_from_slice(&coord.to_le_bytes());
+                    }
+                }
+            }
             ServerMsg::SetLocalPilot(id) => {
                 out.push(2);
                 out.extend_from_slice(&id.to_le_bytes());
@@ -1315,6 +1334,28 @@ impl ServerMsg {
     pub fn decode(data: &[u8]) -> Option<Self> {
         let mut r = Reader(data);
         match r.u8()? {
+            21 => {
+                let vessel_id = r.u64()?;
+                let count = usize::from(u16::from_le_bytes(r.take(2)?.try_into().ok()?));
+                if vessel_id == 0 || count > 2048 || r.0.len() != count * 28 {
+                    return None;
+                }
+                let mut passengers = Vec::with_capacity(count);
+                let mut seen = std::collections::HashSet::new();
+                let mut seats = std::collections::HashSet::new();
+                for _ in 0..count {
+                    let uuid = r.u128()?;
+                    let seat = [r.i32()?, r.i32()?, r.i32()?];
+                    if !seen.insert(uuid) || !seats.insert(seat) {
+                        return None;
+                    }
+                    passengers.push((uuid, seat));
+                }
+                Some(Self::Riders {
+                    vessel_id,
+                    passengers,
+                })
+            }
             20 if r.0.len() <= 2048 => {
                 let update: crate::plunger::Update = serde_json::from_slice(r.0).ok()?;
                 update.valid().then_some(Self::Plunger(update))
@@ -1880,6 +1921,26 @@ mod tests {
     }
 
     #[test]
+    fn passenger_updates_reject_duplicate_seats_and_truncated_or_extra_data() {
+        let message = |passengers| ServerMsg::Riders {
+            vessel_id: 9,
+            passengers,
+        };
+        let packet = message(vec![(7, [-1, 1, 0]), (8, [0; 3])]);
+        let mut data = packet.encode();
+        assert_eq!(ServerMsg::decode(&data), Some(packet));
+        assert!(ServerMsg::decode(&data[..data.len() - 1]).is_none());
+        data.push(0);
+        assert!(ServerMsg::decode(&data).is_none());
+        for seats in [
+            vec![(7, [0; 3]), (8, [0; 3])],
+            vec![(7, [0; 3]), (7, [1; 3])],
+        ] {
+            assert!(ServerMsg::decode(&message(seats).encode()).is_none());
+        }
+    }
+
+    #[test]
     fn pilot_packet_roundtrip() {
         let pkt = PilotPacket {
             vessel_id: 42,
@@ -1944,33 +2005,35 @@ mod tests {
                 roll_deg: -1.0,
                 grounded: false,
             },
-            blocks: vec![RenderBlock {
-                local: [0, 0, 0],
-                block_id: "simulated:steering_wheel".into(),
-                state: Some("simulated:steering_wheel[facing=north]".into()),
-                inductor_interval: None,
-                inductor_signal: None,
-                role_code: encode_role(BlockRole::Helm),
-                facing: Facing::North,
-                rgb: 0xD8_A840,
-                tire: Some(TireKind::Standard),
-                shape: Some(vec![[0., 0., 0., 1., 0.5, 1.]]),
-            },
-            RenderBlock {
-                local: [1, 0, 0],
-                block_id: crate::server::inductor::BLOCK.into(),
-                state: Some(format!(
-                    "{}[facing=north,inverted=false]",
-                    crate::server::inductor::BLOCK
-                )),
-                inductor_interval: Some(20),
-                inductor_signal: Some(12),
-                role_code: encode_role(BlockRole::Hull),
-                facing: Facing::North,
-                rgb: 0x808080,
-                tire: None,
-                shape: None,
-            }],
+            blocks: vec![
+                RenderBlock {
+                    local: [0, 0, 0],
+                    block_id: "simulated:steering_wheel".into(),
+                    state: Some("simulated:steering_wheel[facing=north]".into()),
+                    inductor_interval: None,
+                    inductor_signal: None,
+                    role_code: encode_role(BlockRole::Helm),
+                    facing: Facing::North,
+                    rgb: 0xD8_A840,
+                    tire: Some(TireKind::Standard),
+                    shape: Some(vec![[0., 0., 0., 1., 0.5, 1.]]),
+                },
+                RenderBlock {
+                    local: [1, 0, 0],
+                    block_id: crate::server::inductor::BLOCK.into(),
+                    state: Some(format!(
+                        "{}[facing=north,inverted=false]",
+                        crate::server::inductor::BLOCK
+                    )),
+                    inductor_interval: Some(20),
+                    inductor_signal: Some(12),
+                    role_code: encode_role(BlockRole::Hull),
+                    facing: Facing::North,
+                    rgb: 0x808080,
+                    tire: None,
+                    shape: None,
+                },
+            ],
         };
         let decoded = ServerMsg::decode(&ServerMsg::Snapshot(snap.clone()).encode())
             .expect("decode ServerMsg");
@@ -1978,7 +2041,10 @@ mod tests {
 
         let mut invalid = ServerMsg::Snapshot(snap).encode();
         let marker = EXTRA_INDUCTOR_SIGNAL.to_le_bytes();
-        let at = invalid.windows(4).position(|bytes| bytes == marker).unwrap();
+        let at = invalid
+            .windows(4)
+            .position(|bytes| bytes == marker)
+            .unwrap();
         // Record layout is marker, block index, signal. Change the signal above its legal range.
         invalid[at + 8] = 16;
         assert!(ServerMsg::decode(&invalid).is_none());

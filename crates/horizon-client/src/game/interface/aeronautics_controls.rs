@@ -120,14 +120,22 @@ impl Game<'_> {
 
     #[cfg(target_os = "android")]
     pub(super) fn drag_touch_assembler(&mut self, dx: f32, dy: f32, dp: f32) {
-        self.drag_assembler(dx, dy, 56. * dp, Pointer::Touch);
+        self.drag_assembler(dx, dy, assembler::TOUCH_TRAVEL_DP * dp, Pointer::Touch);
     }
 
     fn drag_assembler(&mut self, dx: f32, dy: f32, travel: f32, owner: Pointer) -> bool {
         let Some(held) = self.assembler_pull.as_mut().filter(|p| p.owner == owner) else {
             return false;
         };
-        if let Some(msg) = held.pull.motion(dx, dy, travel) {
+        let previous = held.pull.fraction();
+        let message = held.pull.motion(dx, dy, travel);
+        if let Some((event, pitch)) = held.pull.detent(previous) {
+            let cue = mod_api::SoundPlay::ui(event)
+                .with_volume(0.5)
+                .with_pitch(pitch);
+            let _ = self.play_local_sound(&cue, 0);
+        }
+        if let Some(msg) = message {
             let _ = self.send_payload_to_server(
                 &mod_api::PayloadId(mod_aeronautics::net::PAYLOAD_ID.into()),
                 mod_api::PayloadBytes(msg.encode()),
@@ -136,25 +144,65 @@ impl Game<'_> {
         true
     }
 
-    /// Draw above the reticle, clear of the attack indicator below it. The
-    /// bar measures input travel only. The server still decides the transfer.
+    /// PhysicsAssemblerGUIHandler.renderOverlay: a vertical lever track next to the reticle.
+    /// Completing the stroke sends a request. Only the server announces success or failure.
     pub(super) fn draw_assembler_progress(&self, batch: &mut HudBatch, w: i32, h: i32) {
         let Some(held) = &self.assembler_pull else {
             return;
         };
         let atlas = &self.gui.atlas;
-        let (x, y) = ((w / 2 - 14) as f32, (h / 2 - 18) as f32);
-        let progress = held.pull.progress();
-        batch.fill(atlas, x - 1., y - 1., 30., 5., rgba(15, 19, 24, 225));
-        batch.fill(atlas, x, y, 28., 3., rgba(85, 90, 96, 255));
-        let width = (progress * 28.).floor();
-        if width > 0. {
-            let color = if progress == 1. {
-                rgba(112, 231, 196, 255)
-            } else {
-                rgba(255, 194, 89, 255)
-            };
-            batch.fill(atlas, x, y, width, 3., color);
+        let (x, y) = ((w / 2 + 10) as f32, (h / 2 - 36) as f32);
+        let value = held.pull.fraction();
+        if let Some(sheet) = atlas.sprites.get("simulated:gui/assembler").copied() {
+            let du = (sheet.u1 - sheet.u0) / 32.;
+            let dv = (sheet.v1 - sheet.v0) / 32.;
+            for ([u, v, width, height], [dx, dy]) in assembler::track_parts(value) {
+                let mut part = sheet;
+                part.u0 += du * u;
+                part.v0 += dv * v;
+                part.u1 = part.u0 + du * width;
+                part.v1 = part.v0 + dv * height;
+                batch.rect_uv(x + dx, y + dy, width, height, part, u32::MAX);
+            }
+        } else {
+            // Minimal content packs may lack the optional sheet.
+            batch.fill(atlas, x, y, 14., 72., rgba(48, 37, 31, 235));
+            batch.fill(atlas, x + 5., y + 4., 4., 64., rgba(10, 10, 10, 245));
+            for i in 0..=4 {
+                batch.fill(
+                    atlas,
+                    x + 1.,
+                    y + 9. + 13. * i as f32,
+                    3.,
+                    2.,
+                    rgba(235, 184, 88, 255),
+                );
+            }
+            let top = y + 54. - 51. * value;
+            batch.fill(atlas, x - 2., top, 18., 14., rgba(146, 83, 33, 255));
+            batch.fill(atlas, x - 1., top + 1., 16., 9., rgba(247, 200, 103, 255));
+        }
+        // The matching server feedback replaces this hint after the gesture ends.
+        let key = if held.pull.progress() >= 1. {
+            "tachyon_aeronautics.assembler.pending"
+        } else if held.pull.target.vessel_id == 0 {
+            "tachyon_aeronautics.assembler.assemble"
+        } else {
+            "tachyon_aeronautics.assembler.disassemble"
+        };
+        let text = horizon_client::lang::get(key);
+        let width = HudBatch::text_width(atlas, &text);
+        if width + 8. <= w as f32 && y >= 15. {
+            let left = ((w as f32 - width) * 0.5).floor();
+            batch.fill(
+                atlas,
+                left - 3.,
+                y - 14.,
+                width + 6.,
+                12.,
+                rgba(29, 23, 20, 186),
+            );
+            batch.text(atlas, &text, left, y - 12., rgba(255, 222, 142, 255), true);
         }
     }
 

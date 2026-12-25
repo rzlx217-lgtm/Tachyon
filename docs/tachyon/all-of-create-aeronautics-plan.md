@@ -2,7 +2,8 @@
 
 > **Untuk agen AI & pengembang berikutnya:** Dokumen ini adalah peta induk dan rencana eksekusi bertahap untuk mem-port **seluruh modpack `All of Create: Aeronautics`** (231 JAR, Minecraft 1.21.1 NeoForge) ke **Horizon / Tachyon** secara bersih tanpa menyalin kode Java, aset All Rights Reserved, atau kode berlisensi PolyForm Shield ke repositori.
 
-- **Tanggal pembuatan plan:** 12 Desember 2026
+- **Rencana dibuat** 12 Desember 2026 dan diperbarui 26 Desember 2026.
+- **W2 sedang berjalan** Lihat [inventaris Aeronautics 1.3.3](aeronautics-registry-1.3.3.md), [catatan implementasi](aeronautics-port.md) dan [uji lintas perangkat](aeronautics-playtest-followup.md#playtest-on-26-december-2026). Jumlah mod per gelombang tetap mengacu pada CSV.
 - **Sumber instance lokal:** `E:\.Sklauncher\instances\all-of-create-aeronautics` (**Minecraft 1.21.1 NeoForge**)
 - **Inventaris CSV lengkap (231 mod):** [all-of-create-aeronautics-mods.csv](all-of-create-aeronautics-mods.csv)
 - **Dokumen terkait:** [rencana-modpack.md](rencana-modpack.md) · [create-port.md](create-port.md) · [aeronautics-port.md](aeronautics-port.md) · [../modpacks.md](../modpacks.md)
@@ -57,7 +58,7 @@ Klasifikasi ini mengikuti konvensi [../modpacks.md](../modpacks.md) dengan rinci
 |---|---:|---:|---:|---:|---:|---:|---|
 | **W0** | 67 | 13.742 | 2 | 6 | 3 | 1 | Digantikan engine Rust / built-in / tooling JVM tidak relevan |
 | **W1** | 23 | 1.524 | 10 | 71 | 54 | 1.996 | Carry-over data/worldgen/resep/aset lokal, Paxi, reliable remover, + import **33 chapter FTB Quests** |
-| **W2** | 7 | 4.107 | 785 | 940 | 2.025 | 86 | Fondasi inti: `Create 6.0.10`, bump `Aeronautics 1.3.3` + Tahap 4, API sublevel 6-DOF clean-room, API `Curios` & `GeckoLib` |
+| **W2** | 7 | 4.107 | 785 | 940 | 2.025 | 86 | Fondasi inti: `Create 6.0.10`, Tahap 4 `Aeronautics 1.3.3`, API sublevel 6-DOF clean-room, API `Curios` & `GeckoLib` |
 | **W3** | 19 | 6.805 | 289 | 588 | 538 | 19 | Addon Create Aeronautics & sublevel 6-DOF (`Propulsion`, `Gadgets&Gizmos`, `Submarine`, `Loconautics`, `Drive-By-Sable`, `Toolgun`, `Springs`, dll.) |
 | **W4a** | 48 | 7.985 | 2.082 | 2.516 | 3.518 | 8 | Addon Create mekanik berat, listrik, minyak/kimia, logistik paket, kereta, & utilitas |
 | **W4b** | 17 | 1.202 | 3.947 | 5.166 | 10.928 | 30 | Addon Create tinggi-data (dekor, makanan, arsitektur, vault): carry-over cepat memberi >45% blok & >52% resep pack |
@@ -89,7 +90,7 @@ Klasifikasi ini mengikuti konvensi [../modpacks.md](../modpacks.md) dengan rinci
 |---|---|---|
 | Carry-over blok/item/resep/tags/datapack/resourcepack & worldgen (`YUNG`, `Lithostitched`, `TerraBlender`) | `crates/horizon-port-pack/` (`yung.rs`, `lithostitched.rs`, `worldgen.rs`, `datapacks.rs`, `resourcepacks.rs`) | Aktif untuk konversi format 1.21.1 → 26.3; perlu ekstensi untuk custom recipe Create/Aeronautics, `integrated_api` processors, & profil Paxi |
 | **Create 6.0.10** (`create-1.21.1-6.0.10.jar`) | `crates/mod-create/` + `crates/horizon-client/src/tachyon/create_port.rs` | Berjalan aktif (kinetik, mesin dasar, fluida, ValueBox Wave 1–2); lanjutkan fitur lanjutan (kereta penuh, schematicannon, dll.) |
-| **Create Aeronautics** (`1.3.2` → `1.3.3`) + **Sable API** | `crates/mod-aeronautics/` + `crates/aeronautics-physics/` + `crates/horizon-client/src/tachyon/aeronautics_port.rs` | **Tahap 1–3 selesai & terverifikasi** di `1.3.2`; siap upgrade ke `1.3.3` dan perluas API trait sublevel 6-DOF untuk addon W3 |
+| **Create Aeronautics 1.3.3** dan **Sable API** | `crates/mod-aeronautics/`, `crates/aeronautics-physics/` dan `crates/horizon-client/src/tachyon/aeronautics_port.rs` | Versi referensi sudah sesuai. Tahap 4 mencakup kontrol, mesin dan interaksi kapal. Uji perilaku per registrasi serta perluasan API sublevel 6-DOF untuk addon W3 masih berjalan |
 | **FTB Quests** (33 chapter SNBT + `ftb-teams` + reward tables) | `crates/horizon-quests/` (`hq_model`, `hq_book`, `hq_teams`, `hq_store`, `tachyon_bridge`) | Sudah punya sistem quest book + team; perlu parser importer SNBT FTB Quests + `ftb-filter-system` matcher + pembaca chapter JSON |
 | **Iris + EuphoriaPatches + Shaderpacks** | `crates/horizon-shaders/` | Jalur shader sudah ada; uji kompatibilitas `ComplementaryReimagined` & `ComplementaryUnbound` |
 | **Continuity / EMF / ETF** | `crates/horizon-optifine/` + `crates/horizon-client-render/` | Fondasi OptiFine/CTM ada; perluas untuk model/tekstur entity mod & CTM blok |
@@ -134,7 +135,7 @@ W1 (Carry-over data, worldgen, aset, & 33 chapter Quests)
 ### Wave W2 — Fondasi Inti & Shared Engine APIs (7 Mod)
 - **Target mod (7):**
   1. `create` (`6.0.10`) — **diperbarui penuh ke `Create-Horizon` `5dff5d42d7` (`0.1.6`, 243/243 = 100% deklarasi blok/item)**; selanjutnya tuntaskan uji main/integrasi lintas-addon (`fluid`, `trains`, `schematicannon`).
-  2. `create-aeronautics-bundled` (`1.3.3`) — `fetch.rs` memakai `1.3.3` dan `aeronautics_port.rs` memakai `VERSION = "9"`. Tahap 4 Slice 3 menambahkan `DiagramScreen` dan layar gabungan `AltitudeSensorScreen`. Slice 4 menambahkan `LinkedTypewriterScreen` dengan frekuensi Redstone Link per tombol. Slice 5 menambahkan `NameplateScreen` untuk 16 warna papan. Semua papan di kapal menampilkan satu nama yang tersimpan saat kapal dibongkar dan dirakit kembali. Tujuh kelompok perbaikan playtest dan mekanisme awal Swivel Bearing sudah masuk. Berikutnya uji langsung Swivel Bearing, `Spring`, `RopeWinch`, `DockingConnector`, `Plunger`, `Borehead`, `MountedPotatoCannon` dan uji perangkat sentuh. Lihat [aeronautics-port.md](aeronautics-port.md) untuk hasil uji dan batasan.
+  2. `create-aeronautics-bundled` (`1.3.3`) — `fetch.rs` mematok versi dan SHA-512 bundle. Importer `18` memulihkan efek suara serta tekstur HUD dari arsip lokal. Setelah diagram, sensor, Linked Typewriter dan papan nama, pengujian difokuskan pada tarikan Physics Assembler, ValueBox, kursi, rotor layar, bentuk tabrakan dan Honey Glue. Ikuti [daftar uji](aeronautics-playtest-followup.md) untuk mekanik lain, termasuk Spring, RopeWinch, Docking Connector, Plunger, Borehead dan Mounted Potato Cannon.
   3. `sable-neoforge` (`2.0.6`) — **bukan menyalin kode PolyForm Shield Sable**, melainkan mengekspor trait/API sublevel 6-DOF yang stabil dari `aeronautics-physics` + `mod-aeronautics` (transform koordinat lokal↔dunia, raycast sublevel, attachment blok/entity di atas sublevel, jaringan delta pose) untuk dipakai seluruh addon W3.
   4. Shared APIs: **Curios** (API slot aksesori `TCE`/player equipment), **GeckoLib 4** (loader model & animasi keyframe JSON), **`azimuth`**, dan **`struts`** (utilitas Create addons).
 - **Kriteria selesai:** Aeronautics 1.3.3 Tahap 4 aktif, API trait sublevel 6-DOF terdokumentasi dan terpakai unit test, slot Curios & loader model animasi tersedia untuk mod W3–W5.
@@ -196,7 +197,7 @@ Total **3.069 kelas, 1.564 blok, 1.872 item, 2.617 resep, 87 worldgen**:
 | **Beban memori & atlas GPU (8.679 blok, 11.168 item, 34 MB `snassets`, 32 resourcepack)** | Android RAM 4–8 GB berisiko OOM / freeze saat memuat semua tekstur & model sekaligus | Terapkan 2 profil build/muat: **`Full (PC)`** & **`Lite (Android)`** — nonaktifkan resourcepack kosmetik/translasi non-esensial secara default di Android, streaming atlas/LOD, dan batasi simulasi kapal aktif di dekat pemain |
 | **Ketergantungan silang addon Create↔Sable↔Farmer's Delight** | Banyak mod gagal port jika trait dasar belum stabil | Tuntaskan W2 (API Create + sublevel 6-DOF + Curios + GeckoLib) dan `FarmersDelight` lebih dulu sebelum membuka cabang paralel W3/W4a |
 | **Mod ARR & CC-BY-NC/ND** | Tidak boleh ada kebocoran aset/kode ke repo Git | Semua proses impor membaca instance lokal pemain di cache terpisah; jalankan `python tools/check_public_tree.py` sebelum setiap commit |
-| **Perbedaan versi Create Aeronautics `1.3.2` → `1.3.3`** | `fetch.rs` sebelumnya mem-pin `1.3.2`, sedangkan modpack memakai `1.3.3` | **Selesai pada W2:** `fetch.rs` & `aeronautics_port.rs` (`VERSION = "9"`) sudah di-update ke `1.3.3` (SHA-512 terverifikasi Modrinth) |
+| **Versi Create Aeronautics** | Modpack dan importer kini sama-sama mengacu pada `1.3.3` | Pertahankan pemeriksaan SHA-512 di `fetch.rs`. Ulangi audit tiga JAR dan uji migrasi cache jika bundle berubah |
 | **Integrasi shader Complementary** | Shader pack berat untuk GPU mobile & kompatibilitas blok sublevel | Jadikan shader **off by default** di Android; sediakan preset shader ringan di `horizon-shaders` |
 
 ---
@@ -208,7 +209,7 @@ Total **3.069 kelas, 1.564 blok, 1.872 item, 2.617 resep, 87 worldgen**:
 - [x] **Audit & Inventaris Modpack Lengkap:** 231 JAR + datapacks + resourcepacks + shaderpacks + 39 file FTB Quests terpetakan ([all-of-create-aeronautics-mods.csv](all-of-create-aeronautics-mods.csv)).
 - [x] **W0 — Engine Replacement (67/67):** Diambil alih engine Rust Horizon/Tachyon (performa, loader, `horizon-shaders`, `horizon-discord`, `horizon-friends`).
 - [ ] **W1 — Carry-Over Pack & 33 Chapter Quests (0/23 + 33 chapter):** Jalankan `horizon-port-pack` + importer SNBT ke `horizon-quests`.
-- [ ] **W2 — Fondasi Inti & Shared APIs (2/7 maju)**. `mod-create` memakai `Create-Horizon` `5dff5d42d7` (`0.1.6` — **243/243 = 100%** deklarasi Create 6.0.10). `mod-aeronautics` mencapai `1.3.3` dan Tahap 4 Slice 5 (diagram, sensor ketinggian, Linked Typewriter dan papan nama kapal). Blok mekanik lanjutan, API sublevel 6-DOF clean-room, `Curios` dan `GeckoLib` masih terbuka.
+- [ ] **W2 — Fondasi inti dan API bersama (2/7 maju)**. `mod-create` memakai `Create-Horizon` `5dff5d42d7` (`0.1.6`, 243 deklarasi Create 6.0.10). `mod-aeronautics` menjalankan Tahap 4 pada 1.3.3. Cakupan uji perilaku mesin, API sublevel 6-DOF clean-room, `Curios` dan `GeckoLib` masih terbuka.
 - [ ] **W3 — Ekosistem Aeronautics & Sublevel 6-DOF (0/19):** `createpropulsion`, `gadgets-and-gizmos`, `create_submarine`, `loconautics`, `simulatedcoasters`, `drivebysable`, `aeroworks`, `toolgun`, `createsprings`, dll.
 - [ ] **W4a — Addon Create Mekanik, Listrik, Minyak, Logistik & Kereta (0/48).**
 - [ ] **W4b — Addon Create Dekorasi, Makanan & Arsitektur Tinggi-Data (0/17).**

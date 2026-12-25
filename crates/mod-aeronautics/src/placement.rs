@@ -2,6 +2,8 @@
 //! by their actual property domains, so a missing pack registers no concrete keys.
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+use crate::{guide, interact, solid};
+use aeronautics_physics::math::{quat_rotate_inv, v_dot, v_len, v_sub};
 use create_kinetics::{
     Axis, Dir,
     rules::{cog_placement as ghost, deployer, funnel, windmill},
@@ -67,6 +69,7 @@ enum Mount {
 }
 
 pub fn register(r: &mut dyn Registrar) {
+    mod_create::register_sail_occlusion(|host, partial| vessel_aim(host, partial).is_some());
     for ns in ["aeronautics", "simulated", "offroad"] {
         for (name, kind) in [
             ("facing", Mount::Facing),
@@ -123,6 +126,191 @@ fn sail_row_target(
         hit[2] - f64::from(pos[2]) - 0.5,
     ];
     windmill::row_offset(axis_normal(axis), pos, from_centre, replaceable).map(|(target, _)| target)
+}
+
+/// On a propeller bearing's front the canvas must span the rotation plane.
+/// Side placements and deliberate sneak-placement retain the player's view.
+fn bearing_axis(clicked: &str, facing: Dir, face: Dir, sneak: bool) -> Option<Axis> {
+    (!sneak && aeronautics_physics::aero::propeller_bearing(clicked) && face == facing)
+        .then_some(facing.axis())
+}
+
+fn directional_sail(item: &str) -> bool {
+    item == windmill::FRAME
+        || item
+            .strip_prefix("create:")
+            .and_then(|s| s.strip_suffix("_sail"))
+            .is_some_and(|dye| SAIL_COLORS.contains(&dye))
+}
+
+/// Shared with the server. Directions, surface hit and view are in the
+/// vessel's coordinate frame. Extending a row inherits its orientation.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn vessel_sail_target(
+    item: &str,
+    clicked: &str,
+    facing: Dir,
+    pos: [i32; 3],
+    face: Dir,
+    hit: [f64; 3],
+    local_look: [f64; 3],
+    sneak: bool,
+    free: &dyn Fn([i32; 3]) -> bool,
+) -> Option<([i32; 3], Dir)> {
+    let symmetric = sail_color(item).is_some();
+    if !symmetric && !directional_sail(item) {
+        return None;
+    }
+    let extend = if symmetric {
+        sail_color(clicked).is_some()
+    } else {
+        directional_sail(clicked)
+    };
+    if !sneak && extend {
+        let normal = if symmetric {
+            axis_normal(facing.axis())
+        } else {
+            facing
+        };
+        let rel = v_sub(hit, pos.map(|v| f64::from(v) + 0.5));
+        return windmill::row_offset(normal, pos, rel, free);
+    }
+    let dest = destination(pos, face, false)?;
+    if !free(dest) || !local_look.iter().all(|v| v.is_finite()) || v_len(local_look) < 1e-6 {
+        return None;
+    }
+    let dot = |d: &Dir| v_dot(local_look, d.normal().map(f64::from));
+    let nearest = Dir::ALL
+        .into_iter()
+        .min_by(|a, b| dot(b).total_cmp(&dot(a)))?;
+    let normal = if symmetric {
+        axis_normal(bearing_axis(clicked, facing, face, sneak).unwrap_or(nearest.axis()))
+    } else {
+        windmill::placement_facing(nearest)
+    };
+    // The moving grid permits only attachments to the rotating front.
+    // A rear or misaligned preview would be refused by the placement action.
+    if aeronautics_physics::aero::propeller_bearing(clicked)
+        && (face != facing || normal.axis() != facing.axis())
+    {
+        return None;
+    }
+    Some((dest, normal))
+}
+
+struct VesselAim {
+    vessel: solid::RenderVessel,
+    hit: interact::VesselHit,
+    look: [f64; 3],
+    sneaking: bool,
+    item: String,
+}
+
+fn vessel_aim(host: &dyn ClientHost, partial: f64) -> Option<VesselAim> {
+    if !host.playing() || !solid::has_vessels_in(host.dimension()) {
+        return None;
+    }
+    let player = host.local_player()?;
+    let entity = player.entity();
+    let item = host
+        .living(entity)?
+        .equipment(host, EquipmentSlot::MainHand)?
+        .item()
+        .id(host);
+    if !directional_sail(&item) && sail_color(&item).is_none() {
+        return None;
+    }
+    let (eye, look) = interact::player_eye_and_look(host, player)?;
+    let reach: f64 = if player.is_creative(host) == Some(true) {
+        5.
+    } else {
+        4.5
+    };
+    let reach = match host.crosshair_target() {
+        Some(CrosshairTarget::Block { hit, .. }) => reach.min(v_len(v_sub(hit.point, eye))),
+        Some(CrosshairTarget::Entity { point, .. }) => reach.min(v_len(v_sub(point, eye))),
+        _ => reach,
+    };
+    let vessels = solid::render_vessels(host.dimension(), partial);
+    let hit = guide::aboard(&vessels, eye, look, reach)?;
+    let vessel = vessels.into_iter().find(|v| v.id == hit.vessel_id)?;
+    let look = quat_rotate_inv(vessel.orientation, look);
+    Some(VesselAim {
+        vessel,
+        hit,
+        look,
+        sneaking: entity.is_shift_key_down(host).unwrap_or(false),
+        item,
+    })
+}
+
+fn moving_sail_preview(aim: VesselAim, event: &mut SubmitCustomGeometryEvent<'_>) {
+    let VesselAim {
+        vessel,
+        hit,
+        look,
+        sneaking,
+        item,
+    } = aim;
+    let Some(block) = vessel.blocks.get(hit.block_index) else {
+        return;
+    };
+    let Some(facing) = Dir::from_name(block.facing.as_str()) else {
+        return;
+    };
+    let rotor = solid::rotor_transforms(&vessel, 0.)
+        .get(&hit.block_index)
+        .copied();
+    let Some((pos, normal)) = vessel_sail_target(
+        &item,
+        &hit.block_id,
+        facing,
+        hit.local,
+        hit.face(facing),
+        hit.local_point,
+        solid::rotor_look(rotor, look),
+        sneaking,
+        &|pos| !vessel.blocks.iter().any(|b| b.local == pos),
+    ) else {
+        return;
+    };
+    let world = |p| {
+        solid::to_world(
+            vessel.position,
+            vessel.orientation,
+            vessel.center_of_mass,
+            solid::rotor_point(rotor, p),
+        )
+    };
+    let symmetric = sail_color(&item).is_some();
+    let _ = event
+        .draw
+        .lines(&mod_create::sail_arrows(pos, normal, symmetric, world));
+    let axis = normal.axis().index();
+    let corner = |i: usize| {
+        let mut p = pos.map(|v| f64::from(v) + 0.5);
+        p[(axis + 1) % 3] += if i == 0 || i == 1 { -0.45 } else { 0.45 };
+        p[(axis + 2) % 3] += if i == 0 || i == 3 { -0.45 } else { 0.45 };
+        world(p)
+    };
+    let corners: [[f64; 3]; 4] = std::array::from_fn(corner);
+    let rim: [_; 4] = std::array::from_fn(|i| {
+        mod_api::WorldLine::new(
+            corners[i],
+            corners[(i + 1) % 4],
+            0xDDEEFFEE,
+            1.5,
+            WorldDepth::Tested,
+        )
+    });
+    let _ = event.draw.lines(&rim);
+    if item != windmill::FRAME {
+        let _ = event.draw.quads(&[mod_api::WorldQuad::new(
+            corners,
+            0x5879EAE9,
+            WorldDepth::Tested,
+        )]);
+    }
 }
 
 fn side_pipeline_id(color: &str) -> String {
@@ -219,9 +407,9 @@ fn find_sail_target(host: &dyn ClientHost) -> Option<SailTarget> {
         return None;
     };
     let clicked = [pos.x, pos.y, pos.z];
-    let helper_axis = if !entity.is_shift_key_down(host).unwrap_or(false)
-        && sail_color(&state.block().id(host)).is_some()
-    {
+    let sneak = entity.is_shift_key_down(host).unwrap_or(false);
+    let clicked_id = state.block().id(host);
+    let helper_axis = if !sneak && sail_color(&clicked_id).is_some() {
         let metadata = host.block_states();
         Some(
             state
@@ -264,7 +452,17 @@ fn find_sail_target(host: &dyn ClientHost) -> Option<SailTarget> {
         if let Some(pos) = target {
             return Some(SailTarget {
                 pos,
-                axis: helper_axis.unwrap_or_else(|| sail_normal(yaw, pitch).axis()),
+                axis: helper_axis
+                    .or_else(|| {
+                        let metadata = host.block_states();
+                        let facing = state
+                            .property(&metadata, "facing")
+                            .ok()
+                            .flatten()
+                            .and_then(Dir::from_name)?;
+                        bearing_axis(&clicked_id, facing, Dir::from_normal(hit.face)?, sneak)
+                    })
+                    .unwrap_or_else(|| sail_normal(yaw, pitch).axis()),
                 color,
             });
         }
@@ -418,6 +616,12 @@ pub(crate) fn client_tick(host: &dyn ClientHost) {
 }
 
 pub(crate) fn draw(host: &dyn ClientHost, event: &mut SubmitCustomGeometryEvent<'_>) {
+    if !host.playing() {
+        return;
+    }
+    if let Some(aim) = vessel_aim(host, f64::from(event.view.partial_tick)) {
+        return moving_sail_preview(aim, event);
+    }
     let (target, animation_tick) = {
         let shown = shown_sail();
         let Some(target) = shown.target else {
@@ -432,6 +636,12 @@ pub(crate) fn draw(host: &dyn ClientHost, event: &mut SubmitCustomGeometryEvent<
     let alpha =
         ghost::breathing_alpha(millis) * ghost::GHOST_ALPHA * ghost::current_alpha(animation_tick);
     let argb = ((alpha.clamp(0.0, 1.0) * 255.0) as u32) << 24 | 0x00FF_FFFF;
+    let _ = event.draw.lines(&mod_create::sail_arrows(
+        target.pos,
+        axis_normal(target.axis),
+        true,
+        |p| p,
+    ));
     let (side_quads, canvas_quads) = sail_preview_quads(target.pos, target.axis, argb);
     if let Ok(pipeline) = host.render_assets().render_pipeline(&side_id) {
         let _ = event.draw.pipeline_quads(pipeline, &side_quads);
@@ -543,6 +753,18 @@ impl BlockPart for Mount {
         let face = Dir::from_normal(ctx.face.normal())?;
         let id = level.state_block(event.state)?;
         let mut state = event.state;
+        if matches!(self, Self::Sail)
+            && let Some(clicked) = level.block_state([ctx.hit_pos.x, ctx.hit_pos.y, ctx.hit_pos.z])
+            && let Some(clicked_id) = level.state_block(clicked)
+            && aeronautics_physics::aero::propeller_bearing(clicked_id)
+            && let Some(text) = level.state_string(clicked)
+            && let Some(facing) = create_kinetics::rules::contraption::State::parse(&text)
+                .get("facing")
+                .and_then(Dir::from_name)
+            && let Some(axis) = bearing_axis(clicked_id, facing, face, ctx.sneaking)
+        {
+            return Some(level.state_with_property(state, "axis", axis.name()));
+        }
         self.properties(
             id,
             face,
@@ -605,6 +827,81 @@ mod tests {
             state.insert(k.to_owned(), v.to_owned());
         });
         state
+    }
+
+    #[test]
+    fn onboard_sail_uses_local_view_or_inherits_the_row_and_checks_clearance() {
+        let symmetric = "simulated:white_symmetric_sail";
+        for item in [windmill::WHITE_SAIL, windmill::FRAME, symmetric] {
+            for d in Dir::ALL {
+                let target = |clicked: &str, sneak, avail| {
+                    vessel_sail_target(
+                        item,
+                        clicked,
+                        Dir::North,
+                        [0; 3],
+                        Dir::Up,
+                        [0.95, 0.5, 0.5],
+                        d.normal().map(f64::from),
+                        sneak,
+                        &|_| avail,
+                    )
+                };
+                let n = if item == symmetric {
+                    axis_normal(d.axis())
+                } else {
+                    d.opposite()
+                };
+                assert_eq!(target("minecraft:stone", false, true), Some(([0, 1, 0], n)));
+                assert_eq!(target(item, true, true), Some(([0, 1, 0], n)));
+                let row = if item == symmetric {
+                    Dir::South
+                } else {
+                    Dir::North
+                };
+                assert_eq!(target(item, false, true), Some(([1, 0, 0], row)));
+                assert_eq!(target(item, false, false), None);
+                assert_eq!(target("minecraft:stone", false, false), None);
+            }
+        }
+    }
+
+    #[test]
+    fn first_symmetric_sail_tracks_the_bearing_axis_even_on_a_glancing_hit() {
+        for bearing in [
+            "aeronautics:propeller_bearing",
+            "aeronautics:gyroscopic_propeller_bearing",
+        ] {
+            for facing in Dir::ALL {
+                let look = if facing.axis() == Axis::Y {
+                    Dir::East
+                } else {
+                    Dir::Up
+                };
+                let target = |sneak| {
+                    vessel_sail_target(
+                        "simulated:white_symmetric_sail",
+                        bearing,
+                        facing,
+                        [0; 3],
+                        facing,
+                        [0.5; 3],
+                        look.normal().map(f64::from),
+                        sneak,
+                        &|_| true,
+                    )
+                };
+                assert_eq!(
+                    target(false),
+                    Some((facing.normal(), axis_normal(facing.axis())))
+                );
+                assert_eq!(target(true), None);
+                assert_eq!(
+                    bearing_axis(bearing, facing, facing.opposite(), false),
+                    None
+                );
+            }
+        }
     }
 
     #[test]

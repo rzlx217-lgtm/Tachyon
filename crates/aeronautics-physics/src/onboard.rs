@@ -41,6 +41,9 @@ const DIRS: [Pos; 6] = [
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct OnboardNetworkState {
     pub solution: create_kinetics::Solution,
+    /// Rotor membership shared between the shaft stress and aerodynamic passes.
+    pub rotor_sails: std::collections::BTreeMap<Pos, usize>,
+    pub rotating_canvas: std::collections::HashSet<Pos>,
     /// Absence means a legacy craft. A zero entry means an undriven actuator.
     pub drives: std::collections::BTreeMap<Pos, f32>,
     pub signals: std::collections::BTreeMap<Pos, u8>,
@@ -123,6 +126,7 @@ fn is_potential_redstone_source(id: &str) -> bool {
 
 fn mechanical(id: &str) -> bool {
     id.starts_with("create:")
+        || crate::aero::propeller_bearing(id)
         || catalog::is_engine(id)
         || id.ends_with("_encased_shaft")
         || matches!(
@@ -302,6 +306,18 @@ pub(crate) fn evaluate_with_bearing(
         analog_throttle_trim,
         ..Default::default()
     };
+    let grid = blocks
+        .iter()
+        .enumerate()
+        .map(|(i, b)| (i, b.local, b.id.as_str(), b.facing));
+    for (index, members) in crate::aero::sail_rotors(grid) {
+        result
+            .rotor_sails
+            .insert(blocks[index].local, members.len());
+        result
+            .rotating_canvas
+            .extend(members.into_iter().map(|i| blocks[i].local));
+    }
     transmission::solve(&mut result, blocks, &active_indices, &signal, swivel);
     result
 }

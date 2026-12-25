@@ -99,7 +99,6 @@ impl Game<'_> {
             megamap_glue::hud(self, batch, corners);
         }
         self.tachyon_engine_hud(batch, corners);
-        self.tachyon_assist_hud(batch);
     }
     pub(super) fn tachyon_key(&mut self, key: &str, pressed: bool) {
         if self.on(megamap_glue::ID) {

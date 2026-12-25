@@ -1,4 +1,4 @@
-//! Simulated's inductor uses one unsided Create panel on either grid.
+//! Simulated's unsided inductor and the moving hull's sided Create panels.
 use crate::{
     guide, interact,
     net::{self, ClientMsg},
@@ -17,7 +17,7 @@ use create_kinetics::rules::{
 };
 use mod_api::{
     ClientHost, CrosshairTarget, EquipmentSlot, PayloadBytes, PayloadId, SubmitCustomGeometryEvent,
-    WorldDepth, WorldLine,
+    WorldQuad,
 };
 use std::sync::{
     Mutex, PoisonError,
@@ -79,7 +79,11 @@ fn vessel_panel(
 
 // Input uses the latest tick pose. The outline uses the same interpolated
 // vessels as the renderer, including any nearer hull that hides the panel.
-fn aim(host: &dyn ClientHost, frame: Option<&[solid::RenderVessel]>) -> Option<Panel> {
+fn aim(
+    host: &dyn ClientHost,
+    frame: Option<&[solid::RenderVessel]>,
+    draw_moving: impl FnOnce(&[solid::RenderVessel], &interact::VesselHit),
+) -> Option<Panel> {
     if !host.playing() || !host.window_focused() || solid::local_pilot_vessel_id().is_some() {
         return None;
     }
@@ -98,7 +102,10 @@ fn aim(host: &dyn ClientHost, frame: Option<&[solid::RenderVessel]>) -> Option<P
         }
         _ => None,
     };
-    if terrain.is_none() && !solid::has_inductors_in(dimension) {
+    if terrain.is_none()
+        && frame.is_none_or(|v| v.is_empty())
+        && !solid::has_inductors_in(dimension)
+    {
         return None;
     }
     let player = host.local_player()?;
@@ -133,6 +140,7 @@ fn aim(host: &dyn ClientHost, frame: Option<&[solid::RenderVessel]>) -> Option<P
         }
     };
     if let Some(hit) = guide::aboard(vessels, eye, look, reach.min(distance)) {
+        draw_moving(vessels, &hit);
         return vessel_panel(dimension, vessels, &hit);
     }
     let (pos, text) = terrain?;
@@ -156,7 +164,7 @@ fn aim(host: &dyn ClientHost, frame: Option<&[solid::RenderVessel]>) -> Option<P
 
 static HOVER: Mutex<Option<Panel>> = Mutex::new(None);
 
-fn outline(target: Target, vessels: &[solid::RenderVessel]) -> Option<[WorldLine; 4]> {
+fn outline(target: Target, vessels: &[solid::RenderVessel]) -> Option<Vec<WorldQuad>> {
     let support = if target.vessel_id == 0 {
         None
     } else {
@@ -168,23 +176,114 @@ fn outline(target: Target, vessels: &[solid::RenderVessel]) -> Option<[WorldLine
         &Props::new(inductor::BLOCK, &|_| None),
         create_kinetics::Dir::Up,
     )?;
-    let corners = pose
-        .corners(0.5, (0.375 + 1. / 512. - pose.offset[1]) / pose.scale)
-        .map(|corner| {
-            let local = v_add(target.pos.map(f64::from), corner);
+    Some(mod_create::value_frame(
+        &pose,
+        Slot::Inductor,
+        true,
+        false,
+        |p| {
+            let local = v_add(target.pos.map(f64::from), p);
             support.map_or(local, |v| {
                 solid::to_world(v.position, v.orientation, v.center_of_mass, local)
             })
-        });
-    Some(std::array::from_fn(|i| {
-        WorldLine::new(
-            corners[i],
-            corners[(i + 1) % 4],
-            0xFFFFFFFF,
-            2.,
-            WorldDepth::Tested,
-        )
-    }))
+        },
+    ))
+}
+
+fn default_prop(facing: aeronautics_physics::Facing, key: &str) -> Option<String> {
+    match key {
+        "facing" => Some(facing.as_str().to_owned()),
+        "axis" => Some(
+            create_kinetics::Dir::from_name(facing.as_str())?
+                .axis()
+                .name()
+                .to_owned(),
+        ),
+        _ => None,
+    }
+}
+
+/// Validate a server hit on the casing, including inset faces, against the
+/// same slot and local coordinates as the highlighted panel on the client.
+pub(crate) fn rpm_panel_hit(
+    hit: &interact::VesselHit,
+    cell: &aeronautics_physics::BlockCell,
+) -> bool {
+    let Some(side) = hit.hit_face.or_else(|| hit.cube_face()) else {
+        return false;
+    };
+    let get = |key: &str| {
+        cell.machine
+            .as_ref()
+            .and_then(|m| m.get(key))
+            .map(str::to_owned)
+            .or_else(|| default_prop(cell.facing, key))
+    };
+    let props = Props::new(&cell.id, &get);
+    create_kinetics::rules::value_box_blocks::hit_box(
+        &cell.id,
+        &props,
+        side,
+        v_sub(hit.local_point, cell.local.map(f64::from)),
+    )
+    .is_some_and(|d| matches!(d.slot, Slot::Motor | Slot::SpeedController))
+}
+
+/// The same slot predicates as the ground renderer, applied before the
+/// hull transform. Only devices with an onboard settings action are shown.
+fn moving_frames(vessels: &[solid::RenderVessel], hit: &interact::VesselHit) -> Vec<WorldQuad> {
+    let mut faces = Vec::new();
+    let Some(v) = vessels.iter().find(|v| v.id == hit.vessel_id) else {
+        return faces;
+    };
+    let Some(block) = v.blocks.get(hit.block_index) else {
+        return faces;
+    };
+    let defs = create_kinetics::rules::value_box_blocks::boxes(&hit.block_id);
+    if defs.is_empty() {
+        return faces;
+    }
+    let state = State::parse(block.state.as_deref().unwrap_or(&hit.block_id));
+    let get = |key: &str| {
+        state
+            .get(key)
+            .map(str::to_owned)
+            .or_else(|| default_prop(block.facing, key))
+    };
+    let props = Props::new(&hit.block_id, &get);
+    let origin = hit.local.map(f64::from);
+    let side_hit = hit.hit_face.or_else(|| hit.cube_face());
+    let face = side_hit.unwrap_or(create_kinetics::Dir::Up);
+    for d in defs {
+        if !matches!(d.slot, Slot::Motor | Slot::SpeedController | Slot::Torsion)
+            || !(d.active)(&props)
+        {
+            continue;
+        }
+        for side in d.slot.faces(&props, face) {
+            let Some(pose) = d.slot.pose(&props, side) else {
+                continue;
+            };
+            let hovered = Some(side) == side_hit
+                && d.slot
+                    .test_hit(&props, side, v_sub(hit.local_point, origin));
+            faces.extend(mod_create::value_frame(
+                &pose,
+                d.slot,
+                hovered,
+                false,
+                |p| {
+                    solid::to_world(
+                        v.position,
+                        v.orientation,
+                        v.center_of_mass,
+                        v_add(origin, p),
+                    )
+                },
+            ));
+        }
+    }
+    faces
 }
 
 pub(crate) fn draw(
@@ -192,10 +291,15 @@ pub(crate) fn draw(
     event: &mut SubmitCustomGeometryEvent<'_>,
     vessels: &[solid::RenderVessel],
 ) {
-    let panel = aim(host, Some(vessels));
+    let panel = aim(host, Some(vessels), |vessels, hit| {
+        let quads = moving_frames(vessels, hit);
+        if !quads.is_empty() {
+            let _ = event.draw.quads(&quads);
+        }
+    });
     *HOVER.lock().unwrap_or_else(PoisonError::into_inner) = panel;
-    if let Some(lines) = panel.and_then(|p| outline(p.target, vessels)) {
-        let _ = event.draw.lines(&lines);
+    if let Some(quads) = panel.and_then(|p| outline(p.target, vessels)) {
+        let _ = event.draw.quads(&quads);
     }
 }
 
@@ -234,7 +338,7 @@ pub(crate) fn use_key(host: &dyn ClientHost, press: bool) -> bool {
     if active().is_some() {
         return true;
     }
-    if press && let Some(panel) = aim(host, None) {
+    if press && let Some(panel) = aim(host, None, |_, _| {}) {
         *active() = Some(Interaction::Holding(panel.target, Hold::start()));
         return true;
     }
@@ -285,7 +389,7 @@ pub(crate) fn tick(host: &mut dyn ClientHost) {
     }
     let down = matches!(host.mapping("key.use"), Ok(Some(m)) if m.down);
     let panel = if matches!(action, Interaction::Holding(..)) {
-        aim(host, None)
+        aim(host, None, |_, _| {})
     } else {
         None
     };
@@ -369,14 +473,91 @@ mod tests {
         assert_eq!(panel.ticks, 1200);
         assert!(panel.inverted);
         assert!(outline(panel.target, &[]).is_none());
-        let lines = outline(panel.target, &vessels).unwrap();
-        for (i, line) in lines.iter().enumerate() {
-            let [x, y, z] = line.from;
+        let quads = outline(panel.target, &vessels).unwrap();
+        assert_eq!(quads.len(), 16);
+        for (i, face) in quads[..4].iter().enumerate() {
+            let [from, to, _, raised] = face.corners;
+            let [x, y, z] = from;
+            assert!(raised[0] < x);
             assert!((4.12..4.125).contains(&x));
             assert!(((y - 6.).abs() - 0.25).abs() < 1e-9 && ((z - 7.).abs() - 0.25).abs() < 1e-9);
-            assert_eq!(line.to, lines[(i + 1) % 4].from);
-            assert!((v_len(v_sub(line.to, line.from)) - 0.5).abs() < 1e-9);
-            assert_eq!(line.depth, WorldDepth::Tested);
+            assert_eq!(to, quads[(i + 1) % 4].corners[0]);
+            assert!((v_len(v_sub(to, from)) - 0.5).abs() < 1e-9);
+            assert_eq!(face.depth, mod_api::WorldDepth::Tested);
+        }
+    }
+
+    #[test]
+    fn rolled_hull_highlights_only_the_rpm_panels_the_server_accepts() {
+        use aeronautics_physics::{BlockCell, Facing};
+        use create_kinetics::{Axis, Dir};
+        use std::sync::Arc;
+        for id in ["create:creative_motor", "create:rotation_speed_controller"] {
+            let motor = id == "create:creative_motor";
+            for facing in Dir::ALL {
+                if !motor && facing.axis() == Axis::Y {
+                    continue;
+                }
+                let cell =
+                    BlockCell::new(TARGET.pos, id, Facing::from_name(facing.name()).unwrap());
+                let mut blocks = net::render_blocks_from(std::slice::from_ref(&cell));
+                blocks[0].state = Some(if motor {
+                    format!("{id}[facing={}]", facing.name())
+                } else {
+                    format!("{id}[axis={}]", facing.axis().name())
+                });
+                let h = std::f64::consts::FRAC_1_SQRT_2;
+                let v = solid::RenderVessel {
+                    id: TARGET.vessel_id,
+                    position: [3.5, 5.5, 6.5],
+                    orientation: [h, 0., 0., h],
+                    center_of_mass: [0.5; 3],
+                    drives: Arc::default(),
+                    name: Arc::from(""),
+                    engine_rpm: 0.,
+                    burner_heat: 0,
+                    propeller_angle: 0.,
+                    wheel_visuals: vec![],
+                    cannons: Default::default(),
+                    blocks: Arc::new(blocks),
+                };
+                let vessels = std::slice::from_ref(&v);
+                let valid = |side: Dir| {
+                    side.axis() != facing.axis()
+                        && if motor {
+                            side != Dir::Down
+                        } else {
+                            side.axis() != Axis::Y
+                        }
+                };
+                for side in Dir::ALL {
+                    let centre = cell.local.map(|c| f64::from(c) + 0.5);
+                    let origin = v_add(centre, side.normal().map(|n| 2. * f64::from(n)));
+                    let world = |p| solid::to_world(v.position, v.orientation, v.center_of_mass, p);
+                    let eye = world(origin);
+                    let look = v_sub(world(centre), eye).map(|n| n * 0.5);
+                    let hit = guide::aboard(vessels, eye, look, 3.).unwrap();
+                    assert_eq!(hit.hit_face, Some(side));
+                    assert_eq!(
+                        rpm_panel_hit(&hit, &cell),
+                        valid(side),
+                        "{id} {facing:?} {side:?}"
+                    );
+                    let frames = moving_frames(vessels, &hit);
+                    assert_eq!(
+                        frames.len(),
+                        16 * Dir::ALL.into_iter().filter(|&d| valid(d)).count()
+                    );
+                    assert_eq!(
+                        frames.iter().filter(|q| q.color >> 24 == 255).count(),
+                        if valid(side) { 16 } else { 0 }
+                    );
+                    let mut miss = hit;
+                    let i = (side.axis().index() + 1) % 3;
+                    miss.local_point[i] = f64::from(cell.local[i]);
+                    assert!(!rpm_panel_hit(&miss, &cell));
+                }
+            }
         }
     }
 

@@ -244,9 +244,12 @@ pub fn brass_frame(x: i32, y: i32, w: i32, h: i32) -> Vec<Blit> {
         out.push(BRASS_FRAME_LEFT.stretched(x, y + 4, 3, h - 8));
         out.push(BRASS_FRAME_RIGHT.stretched(x + w - 3, y + 4, 3, h - 8));
     }
-    if w > 8 {
-        out.push(BRASS_FRAME_TOP.cropped(x + 4, y, w - 8, 3));
-        out.push(BRASS_FRAME_BOTTOM.cropped(x + 4, y + h - 3, w - 8, 3));
+    // Kinetic and angle boards can exceed the 256px sheet even though
+    // the centre bar is already tiled. Never sample into an atlas neighbour.
+    for at in (0..w - 8).step_by(BRASS_FRAME_TOP.w as usize) {
+        let width = BRASS_FRAME_TOP.w.min(w - 8 - at);
+        out.push(BRASS_FRAME_TOP.cropped(x + 4 + at, y, width, 3));
+        out.push(BRASS_FRAME_BOTTOM.cropped(x + 4 + at, y + h - 3, width, 3));
     }
     out
 }
@@ -485,6 +488,22 @@ mod tests {
         assert_eq!(frame[6].src, [0.0, 24.0, 92.0, 3.0]);
         // Too small for sides or edges: only the corners.
         assert_eq!(brass_frame(0, 0, 8, 8).len(), 4);
+    }
+
+    #[test]
+    fn long_brass_frames_tile_inside_the_sheet_without_gaps() {
+        for width in [264, 265, 302, 406, 608] {
+            let frame = brass_frame(3, 5, width, 16);
+            for side in [6, 7] {
+                let mut x = 7.;
+                for tile in frame.iter().skip(side).step_by(2) {
+                    assert_eq!(tile.dst[0], x);
+                    assert!(tile.src[0] + tile.src[2] <= 256.);
+                    x += tile.dst[2];
+                }
+                assert_eq!(x, (width - 1) as f32);
+            }
+        }
     }
 
     #[test]

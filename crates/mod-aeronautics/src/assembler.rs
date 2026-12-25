@@ -7,6 +7,39 @@ pub const ID: &str = "simulated:physics_assembler";
 pub const LEVER: &str = "simulated:block/physics_assembler/lever";
 pub const BASE: &str = "simulated:block/physics_assembler/tachyon_base";
 
+/// A deliberate hold can start before the ordinary mining timer. Reserve the first
+/// 18 dp for finger drift. Fast swipes outside this radius still turn the camera.
+pub const TOUCH_HOLD: std::time::Duration = std::time::Duration::from_millis(140);
+pub const TOUCH_TRAVEL_DP: f32 = 36.;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TouchIntent {
+    Wait,
+    Pull,
+    Look,
+}
+
+pub fn touch_intent(age: std::time::Duration, distance_dp: f32) -> TouchIntent {
+    if age >= TOUCH_HOLD || (age.as_millis() >= 80 && distance_dp >= 12.) {
+        TouchIntent::Pull
+    } else if distance_dp > 18. {
+        TouchIntent::Look
+    } else {
+        TouchIntent::Wait
+    }
+}
+
+/// Top, six repeats, bottom and handle on Simulated's 32 x 32 assembler sheet.
+/// Each tuple is (UV, destination), relative to the upper-left of the track.
+pub fn track_parts(value: f32) -> [([f32; 4], [f32; 2]); 9] {
+    std::array::from_fn(|i| match i {
+        0 => ([0., 0., 14., 6.], [0., 0.]),
+        7 => ([0., 18., 14., 6.], [0., 66.]),
+        8 => ([14., 0., 18., 14.], [-2., 54. - 51. * value.clamp(0., 1.)]),
+        _ => ([0., 7., 14., 10.], [0., 6. + (i - 1) as f32 * 10.]),
+    })
+}
+
 /// Preserve the tools that handle Use before the lever on the server.
 pub fn can_pull(held: &str, sneaking: bool) -> bool {
     held.is_empty()
@@ -25,6 +58,12 @@ pub fn can_pull(held: &str, sneaking: bool) -> bool {
 pub struct Target {
     pub vessel_id: u64,
     pub pos: Pos,
+}
+
+pub(crate) fn mount_anchor(pos: Pos, state: &str) -> Option<Vec3> {
+    let bounds = crate::shapes::block_boxes(ID, state, false)?;
+    let pad = bounds.first()?;
+    Some([0, 1, 2].map(|i| f64::from(pos[i]) + f64::from(pad[i] + pad[i + 3]) * 0.5))
 }
 
 pub fn target(
@@ -100,6 +139,31 @@ impl Pull {
     pub fn progress(&self) -> f32 {
         self.progress as f32
     }
+    /// The handle moves up on assembly, down on disassembly.
+    pub fn fraction(&self) -> f32 {
+        if self.target.vessel_id == 0 {
+            self.progress()
+        } else {
+            1. - self.progress()
+        }
+    }
+
+    /// PhysicsAssemblerGUIHandler quantizes the stroke into four detents. Coalesced
+    /// touch events play a single tick or shift at the new position.
+    pub fn detent(&self, previous: f32) -> Option<(&'static str, f32)> {
+        let value = self.fraction();
+        let step = (value * 4.).round() as u8;
+        if (previous * 4.).round() as u8 == step {
+            return None;
+        }
+        let event = if step == 0 || step == 4 {
+            "simulated:block.physics_assembler.shift"
+        } else {
+            "simulated:block.physics_assembler.tick"
+        };
+        Some((event, 0.8 + value * 0.3))
+    }
+
     /// Signed fraction of one stroke. Backtracking undoes a partial stroke.
     pub fn drag(&mut self, delta: f32) -> Option<ClientMsg> {
         self.advance(f64::from(delta))
@@ -135,6 +199,82 @@ pub fn angle(pull: Option<&Pull>, target: Target) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn pull_anchor_lies_inside_the_visible_mount_and_collision_on_all_twelve_poses() {
+        for face in ["floor", "wall", "ceiling"] {
+            for facing in ["north", "south", "east", "west"] {
+                let state = format!("{ID}[face={face},facing={facing}]");
+                let pos = [3, -2, 10];
+                let point = mount_anchor(pos, &state).unwrap();
+                for collision in [true, false] {
+                    assert!(
+                        crate::shapes::block_boxes(ID, &state, collision)
+                            .unwrap()
+                            .iter()
+                            .any(|b| {
+                                (0..3).all(|i| {
+                                    let v = (point[i] - f64::from(pos[i])) as f32;
+                                    b[i] < v && v < b[i + 3]
+                                })
+                            })
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn touch_reserves_drift_and_distinguishes_fast_swipes_from_pulls() {
+        use std::time::Duration;
+        let at = |ms, dp| touch_intent(Duration::from_millis(ms), dp);
+        assert_eq!(at(50, 16.), TouchIntent::Wait);
+        assert_eq!(at(50, 19.), TouchIntent::Look);
+        assert_eq!(at(80, 12.), TouchIntent::Pull);
+        assert_eq!(at(139, 1.), TouchIntent::Wait);
+        assert_eq!(at(140, 0.), TouchIntent::Pull);
+        for density in [1., 1.5, 2., 3., 4.] {
+            let mut p = Pull::new(Target {
+                vessel_id: 0,
+                pos: [0; 3],
+            });
+            let travel = TOUCH_TRAVEL_DP * density;
+            assert_eq!(p.motion(0., travel * 0.5, travel), None);
+            assert!(p.motion(0., travel * 0.5, travel).is_some());
+        }
+    }
+
+    #[test]
+    fn assembler_sheet_and_detents_reverse_without_replaying_a_stationary_step() {
+        for vessel_id in [0, 7] {
+            let mut p = Pull::new(Target {
+                vessel_id,
+                pos: [0; 3],
+            });
+            let start = p.fraction();
+            assert_eq!(start, if vessel_id == 0 { 0. } else { 1. });
+            assert_eq!(p.detent(start), None);
+            assert!(p.drag(0.5).is_none());
+            assert_eq!(
+                p.detent(start).unwrap().0,
+                "simulated:block.physics_assembler.tick"
+            );
+            assert!(p.drag(0.5).is_some());
+            assert_eq!(
+                p.detent(0.5).unwrap().0,
+                "simulated:block.physics_assembler.shift"
+            );
+            assert_eq!(p.fraction(), 1. - start);
+            let parts = track_parts(p.fraction());
+            assert_eq!(parts[8].1, [-2., if vessel_id == 0 { 3. } else { 54. }]);
+            for ([u, v, w, h], [_, y]) in parts {
+                assert!(u + w <= 32. && v + h <= 32. && y >= 0. && y + h <= 72.);
+            }
+            for pair in parts[..8].windows(2) {
+                assert_eq!(pair[0].1[1] + pair[0].0[3], pair[1].1[1]);
+            }
+        }
+    }
+
     #[test]
     fn tools_and_sneak_placement_keep_their_use_action() {
         for tool in [

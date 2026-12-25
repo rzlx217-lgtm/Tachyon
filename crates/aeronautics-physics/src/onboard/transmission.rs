@@ -160,10 +160,18 @@ pub(super) fn solve(
             }
             continue;
         }
-        let Some(part) = node(cell, power, m) else {
+        let Some(mut part) = node(cell, power, m) else {
             continue;
         };
         let pos = cell.local;
+        if crate::aero::propeller_bearing(&cell.id) {
+            // PropellerBearingBlockEntity.calculateStressApplied applies a
+            // minimum two-sail load only to an assembled rotor.
+            part.impact = net
+                .rotor_sails
+                .get(&pos)
+                .map_or(0., |&n| PROPELLER_LOAD * n.max(2) as f32);
+        }
         if cell.id == "simulated:torsion_spring" && m.generated != 0.0 {
             sources.insert(
                 pos,

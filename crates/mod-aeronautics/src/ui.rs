@@ -12,6 +12,7 @@ use typewriter::LinkedTypewriter;
 
 use std::sync::{LazyLock, Mutex, PoisonError};
 
+use create_kinetics::rules::gui_textures as tex;
 use mod_api::{
     ClientHost, DrawContext, Flow, Identifier, PayloadBytes, PayloadId, ScreenClosingEvent,
     ScreenKeyPressedPreEvent, ScreenMouseButtonPressedPreEvent, ScreenMouseButtonReleasedPreEvent,
@@ -51,6 +52,37 @@ struct ValueBoxUi {
     max: i32,
     step: i32,
     dragging: bool,
+    last_shown: i32,
+}
+
+impl ValueBoxUi {
+    fn set_pointer(&mut self, bar: [f32; 4], mouse_x: f32) {
+        if !self.dragging || !mouse_x.is_finite() {
+            return;
+        }
+        let fraction = ((mouse_x - bar[0] - 4.) / (bar[2] - 8.).max(1.)).clamp(0., 1.);
+        self.value = snap_value(
+            self.min + ((self.max - self.min) as f32 * fraction).round() as i32,
+            self.min,
+            self.max,
+            self.step,
+        );
+    }
+
+    fn release(&mut self, bar: [f32; 4], mouse_x: f32) {
+        self.set_pointer(bar, mouse_x);
+        self.dragging = false;
+    }
+
+    fn step_by(&mut self, direction: i32) {
+        self.dragging = false;
+        self.value = snap_value(
+            self.value + direction * self.step,
+            self.min,
+            self.max,
+            self.step,
+        );
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -107,6 +139,11 @@ pub(crate) fn queue_diagram(vessel_id: u64, block_index: u32, mass_kg: f64, glue
     s.want_close = false;
 }
 
+/// Android sends the primary press immediately on a slider screen.
+pub fn value_box_open() -> bool {
+    matches!(&lock().active, Some(ActiveUi::ValueBox(_)))
+}
+
 pub(crate) fn queue_value_box(
     vessel_id: u64,
     block_index: u32,
@@ -126,6 +163,7 @@ pub(crate) fn queue_value_box(
         max,
         step: step.max(1),
         dragging: false,
+        last_shown: snap_value(current, min, max, step),
     }));
     s.want_open = true;
     s.want_close = false;
@@ -315,17 +353,74 @@ fn format_value(kind: u8, value: i32) -> (&'static str, String) {
 fn value_box_rects(
     screen: [f32; 2],
 ) -> ([f32; 4], [f32; 4], [f32; 4], [f32; 4], [f32; 4], [f32; 4]) {
-    let pw = 256.0_f32.min((screen[0] - 24.0).max(196.0));
-    let ph = 98.0_f32;
+    let pw = (screen[0] - 8.).clamp(96., 256.).floor();
+    let ph = (screen[1] - 6.).clamp(74., 98.).floor();
     let x = ((screen[0] - pw) * 0.5).floor();
     let y = ((screen[1] - ph) * 0.5).floor();
     let panel = [x, y, pw, ph];
-    let bar = [x + 16.0, y + 40.0, pw - 32.0, 14.0];
-    let minus_btn = [x + 16.0, y + 64.0, 34.0, 22.0];
-    let plus_btn = [x + 56.0, y + 64.0, 34.0, 22.0];
-    let ok_btn = [x + pw - 92.0, y + 64.0, 44.0, 22.0];
-    let cancel_btn = [x + pw - 42.0, y + 64.0, 26.0, 22.0];
-    (panel, bar, minus_btn, plus_btn, ok_btn, cancel_btn)
+    let bar = [x + 10., y + (ph * 0.39).floor(), pw - 20., 16.];
+    let button_w = ((pw - 32.) / 4.).floor();
+    let button = |i: f32| [x + 10. + i * (button_w + 4.), y + ph - 26., button_w, 20.];
+    (panel, bar, button(0.), button(1.), button(2.), button(3.))
+}
+
+/// Render the same complete brass frame and centre tiles as the Create
+/// board. A cropped 16x16 corner of this sheet spans unrelated sprites.
+fn draw_slider(draw: &mut dyn DrawContext, bar: [f32; 4], vb: &ValueBoxUi) {
+    let [x, y, w, h] = bar.map(|v| v as i32);
+    let width = w - 8;
+    let blit =
+        |draw: &mut dyn DrawContext, b: tex::Blit| draw.sprite(&b.sprite, b.src, b.dst, b.tint());
+    let textured = blit(
+        draw,
+        tex::VALUE_SETTINGS_BAR_BG.stretched(x + 3, y + 3, w - 6, h - 6),
+    );
+    let fraction =
+        |value| ((value - vb.min) as f32 / (vb.max - vb.min).max(1) as f32).clamp(0., 1.);
+    let at = |value| bar[0] + 4. + width as f32 * fraction(value);
+    if textured {
+        for b in tex::brass_frame(x, y, w, h)
+            .into_iter()
+            .chain(tex::bar_tiles(x + 4, y + 4, width))
+        {
+            blit(draw, b);
+        }
+    } else {
+        draw_box(draw, bar, BAR_BG, BRASS);
+        draw.fill(
+            [
+                bar[0] + 4.,
+                bar[1] + 4.,
+                width as f32 * fraction(vb.value),
+                8.,
+            ],
+            BAR_FILL,
+        );
+    }
+    let interval = match vb.kind {
+        crate::interact::VALUE_TORSION => 45,
+        crate::interact::VALUE_RPM => 32,
+        crate::interact::VALUE_SIGNAL => 5,
+        _ => ((vb.max - vb.min) / 8).max(vb.step),
+    };
+    let first = vb.min + (-vb.min).rem_euclid(interval);
+    for value in (first..=vb.max).step_by(interval as usize) {
+        let mark = (at(value).round() as i32 - 3).clamp(x + 4, x + w - 11);
+        if textured {
+            blit(draw, tex::VALUE_SETTINGS_MILESTONE.render(mark, y + 4));
+        } else {
+            draw.fill([mark as f32 + 3., bar[1] + 9., 1., 3.], BRASS);
+        }
+    }
+    let cx = at(vb.value);
+    if textured {
+        let (cursor, _) = tex::cursor(0., cx, bar[1] + 8.);
+        for b in cursor {
+            blit(draw, b);
+        }
+    } else {
+        draw.fill([cx - 2., bar[1] + 1., 4., 14.], TEXT_LIGHT);
+    }
 }
 
 fn cargo_panel_rect(screen: [f32; 2]) -> ([f32; 4], [f32; 4]) {
@@ -476,12 +571,11 @@ pub(crate) fn screen_render_post(host: &dyn ClientHost, event: &mut ScreenRender
         ActiveUi::ValueBox(vb) => {
             let (panel, bar, minus_btn, plus_btn, ok_btn, cancel_btn) = value_box_rects(screen);
             draw_box(event.draw, panel, PANEL_BG, BRASS);
-            let _ = event.draw.sprite(
-                "create:gui/value_settings",
-                [0.0, 0.0, 16.0, 16.0],
-                [panel[0] + 4.0, panel[1] + 4.0, 12.0, 12.0],
-                None,
-            );
+            vb.set_pointer(bar, mouse[0]);
+            if vb.last_shown != vb.value {
+                crate::fx::slider_step(host, vb.value, vb.min, vb.max);
+                vb.last_shown = vb.value;
+            }
             let translated;
             let (title, val_label) = match vb.kind {
                 crate::interact::VALUE_TORSION => {
@@ -503,43 +597,24 @@ pub(crate) fn screen_render_post(host: &dyn ClientHost, event: &mut ScreenRender
                 }
                 _ => format_value(vb.kind, vb.value),
             };
-            event
-                .draw
-                .text(title, [panel[0] + 20.0, panel[1] + 8.0], TEXT_LIGHT, true);
-            let vw = event.draw.text_width(&val_label);
-            event.draw.text(
-                &val_label,
-                [panel[0] + panel[2] - vw - 14.0, panel[1] + 8.0],
-                BAR_FILL,
-                true,
-            );
-
-            let frac = if vb.max > vb.min {
-                (vb.value - vb.min) as f32 / (vb.max - vb.min) as f32
-            } else {
-                0.0
-            }
-            .clamp(0.0, 1.0);
-            draw_box(event.draw, bar, BAR_BG, 0xFF_6E5333);
-            event.draw.fill(
-                [
-                    bar[0] + 2.0,
-                    bar[1] + 2.0,
-                    (bar[2] - 4.0) * frac,
-                    bar[3] - 4.0,
-                ],
-                BAR_FILL,
-            );
-            if vb.kind == crate::interact::VALUE_TORSION {
-                for mark in 1..8 {
-                    let x = bar[0] + 2.0 + (bar[2] - 4.0) * (mark * 45 - 1) as f32 / 359.;
-                    event.draw.fill([x, bar[1] + bar[3] - 4., 1., 3.], BRASS);
+            let mut label = title.to_owned();
+            if event.draw.text_width(&label) > panel[2] - 14. {
+                let max = panel[2] - 14. - event.draw.text_width("\u{2026}");
+                while !label.is_empty() && event.draw.text_width(&label) > max {
+                    label.pop();
                 }
+                label.push('\u{2026}');
             }
-            let knob_x = bar[0] + 2.0 + (bar[2] - 8.0) * frac;
+            let middle = panel[0] + panel[2] * 0.5;
+            let title_x = middle - event.draw.text_width(&label) * 0.5;
             event
                 .draw
-                .fill([knob_x, bar[1] - 2.0, 4.0, bar[3] + 4.0], TEXT_LIGHT);
+                .text(&label, [title_x, panel[1] + 6.], TEXT_LIGHT, true);
+            let value_x = middle - event.draw.text_width(&val_label) * 0.5;
+            event
+                .draw
+                .text(&val_label, [value_x, panel[1] + 17.], BAR_FILL, true);
+            draw_slider(event.draw, bar, vb);
 
             draw_button(
                 event.draw,
@@ -563,17 +638,6 @@ pub(crate) fn screen_render_post(host: &dyn ClientHost, event: &mut ScreenRender
                 BTN_CLOSE,
                 in_rect(mouse, cancel_btn),
             );
-
-            if vb.dragging && in_rect(mouse, [bar[0], bar[1] - 8.0, bar[2], bar[3] + 16.0]) {
-                let f = ((mouse[0] - bar[0]) / bar[2]).clamp(0.0, 1.0);
-                let next = snap_value(
-                    vb.min + ((vb.max - vb.min) as f32 * f).round() as i32,
-                    vb.min,
-                    vb.max,
-                    vb.step,
-                );
-                vb.value = next;
-            }
         }
         ActiveUi::Cargo(cargo) => {
             let (panel, close_btn) = cargo_panel_rect(screen);
@@ -754,14 +818,22 @@ pub(crate) fn screen_mouse_dragged_pre(
     host: &dyn ClientHost,
     event: &mut mod_api::ScreenMouseDraggedPreEvent<'_>,
 ) -> Flow {
-    if event.screen.id == "mod"
-        && host.mod_screen() == Some(crate::ID)
-        && let Some(ActiveUi::Nameplate(plate)) = lock().active.as_mut()
-    {
-        plate
-            .widgets
-            .mouse_dragged(host, event.screen.mouse, event.button);
-        return Flow::Cancel;
+    if event.screen.id == "mod" && host.mod_screen() == Some(crate::ID) {
+        let mut state = lock();
+        let size = state.last_screen;
+        match state.active.as_mut() {
+            Some(ActiveUi::Nameplate(plate)) => {
+                plate
+                    .widgets
+                    .mouse_dragged(host, event.screen.mouse, event.button);
+                return Flow::Cancel;
+            }
+            Some(ActiveUi::ValueBox(vb)) if event.button == LEFT_MOUSE => {
+                vb.set_pointer(value_box_rects(size).1, event.screen.mouse[0]);
+                return Flow::Cancel;
+            }
+            _ => {}
+        }
     }
     Flow::Continue
 }
@@ -845,23 +917,17 @@ pub(crate) fn screen_mouse_button_pressed_pre(
         Some(ActiveUi::ValueBox(vb)) => {
             let (panel, bar, minus_btn, plus_btn, ok_btn, cancel_btn) = value_box_rects(view);
             if event.button == LEFT_MOUSE {
-                if in_rect(mouse, bar) {
-                    let f = ((mouse[0] - bar[0]) / bar[2]).clamp(0.0, 1.0);
-                    vb.value = snap_value(
-                        vb.min + ((vb.max - vb.min) as f32 * f).round() as i32,
-                        vb.min,
-                        vb.max,
-                        vb.step,
-                    );
+                if in_rect(mouse, [bar[0] - 2., bar[1] - 3., bar[2] + 4., bar[3] + 6.]) {
                     vb.dragging = true;
+                    vb.set_pointer(bar, mouse[0]);
                     return Flow::Cancel;
                 }
                 if in_rect(mouse, minus_btn) {
-                    vb.value = snap_value(vb.value - vb.step, vb.min, vb.max, vb.step);
+                    vb.step_by(-1);
                     return Flow::Cancel;
                 }
                 if in_rect(mouse, plus_btn) {
-                    vb.value = snap_value(vb.value + vb.step, vb.min, vb.max, vb.step);
+                    vb.step_by(1);
                     return Flow::Cancel;
                 }
                 if in_rect(mouse, ok_btn) {
@@ -925,8 +991,11 @@ pub(crate) fn screen_mouse_button_released_pre(
         plate.widgets.mouse_released(event.button);
         return Flow::Cancel;
     }
+    let size = s.last_screen;
     if let Some(ActiveUi::ValueBox(vb)) = s.active.as_mut() {
-        vb.dragging = false;
+        if event.button == LEFT_MOUSE {
+            vb.release(value_box_rects(size).1, event.screen.mouse[0]);
+        }
         return Flow::Cancel;
     }
     if let Some(ActiveUi::LinkedTypewriter(typewriter)) = s.active.as_mut() {
@@ -941,7 +1010,11 @@ pub(crate) fn screen_mouse_scrolled_pre(
     host: &dyn ClientHost,
     event: &mut ScreenMouseScrolledPreEvent<'_>,
 ) -> Flow {
-    if event.screen.id != "mod" || host.mod_screen() != Some(crate::ID) || event.scroll[1] == 0.0 {
+    if event.screen.id != "mod"
+        || host.mod_screen() != Some(crate::ID)
+        || !event.scroll[1].is_finite()
+        || event.scroll[1] == 0.0
+    {
         return Flow::Continue;
     }
     let mut s = lock();
@@ -950,12 +1023,7 @@ pub(crate) fn screen_mouse_scrolled_pre(
         return Flow::Cancel;
     }
     if let Some(ActiveUi::ValueBox(vb)) = s.active.as_mut() {
-        let delta = if event.scroll[1] > 0.0 {
-            vb.step
-        } else {
-            -vb.step
-        };
-        vb.value = snap_value(vb.value + delta, vb.min, vb.max, vb.step);
+        vb.step_by(if event.scroll[1] > 0. { 1 } else { -1 });
         return Flow::Cancel;
     }
     let screen = s.last_screen;
@@ -971,6 +1039,39 @@ pub(crate) fn screen_mouse_scrolled_pre(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn vessel_slider_handles_release_only_travel_and_limits_on_compact_screens() {
+        let mut vb = ValueBoxUi {
+            vessel_id: 1,
+            block_index: 0,
+            kind: crate::interact::VALUE_RPM,
+            value: 0,
+            min: -256,
+            max: 256,
+            step: 4,
+            dragging: false,
+            last_shown: 0,
+        };
+        for screen in [[160., 84.], [210., 122.], [640., 360.]] {
+            let (panel, bar, minus, plus, ok, cancel) = value_box_rects(screen);
+            assert!(panel[0] >= 0. && panel[1] >= 0.);
+            for [x, y, w, h] in [bar, minus, plus, ok, cancel] {
+                assert!(in_rect([x, y], panel) && in_rect([x + w, y + h], panel));
+            }
+            assert!(minus[0] + minus[2] < plus[0] && plus[0] + plus[2] < ok[0]);
+            vb.dragging = true;
+            vb.set_pointer(bar, bar[0] - 32.);
+            assert_eq!(vb.value, -256);
+            vb.set_pointer(bar, bar[0] + bar[2] / 2.);
+            assert_eq!(vb.value, 0);
+            vb.release(bar, bar[0] + bar[2] + 30.);
+            vb.set_pointer(bar, 0.);
+            assert_eq!(vb.value, 256);
+            vb.step_by(-1);
+            assert_eq!(vb.value, 252);
+        }
+    }
 
     #[test]
     fn value_box_snaps_and_cargo_slot_grid_hits_accurately() {

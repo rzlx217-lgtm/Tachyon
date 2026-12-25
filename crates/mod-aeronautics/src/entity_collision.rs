@@ -1,8 +1,13 @@
 //! Create's continuous OBB collider, with the vessel's full rotation about its centre of mass.
-use crate::net::VesselSnapshot;
+use crate::net::{RenderBlock, VesselSnapshot};
 use crate::solid::{to_local, to_world};
 use aeronautics_physics::math::{
     Quat, Vec3, quat_rotate, quat_rotate_inv, v_add, v_dot, v_len, v_scale, v_sub,
+};
+use aeronautics_physics::{
+    Pos,
+    aero::{rotor_rotation, sail_rotors, swept_rotor_bounds},
+    math::quat_mul,
 };
 use create_kinetics::rules::collider::{
     EntityBody, StructurePose, can_collide_with, save_client_player_from_clipping,
@@ -42,13 +47,76 @@ pub(crate) struct Hull {
     list: CollisionList,
     bounds: Aabb,
     knots: OnceLock<KnotGrid>,
+    rotors: Vec<BladeHull>,
+}
+
+#[derive(Debug)]
+struct BladeHull {
+    socket: Pos,
+    index: usize,
+    axis: Vec3,
+    hull: Hull,
 }
 
 impl Hull {
     pub fn new(snap: &VesselSnapshot) -> Self {
+        let grid = snap
+            .blocks
+            .iter()
+            .enumerate()
+            .map(|(i, b)| (i, b.local, b.block_id.as_str(), b.facing));
+        let groups = sail_rotors(grid);
+        if groups.is_empty() {
+            return Self::boxes(snap.blocks.iter());
+        }
+        let mut rotating = vec![false; snap.blocks.len()];
+        let mut rotors = Vec::with_capacity(groups.len());
+        for (index, members) in groups {
+            let bearing = &snap.blocks[index];
+            let hull = Self::boxes(members.into_iter().map(|i| {
+                rotating[i] = true;
+                &snap.blocks[i]
+            }));
+            if !hull.list.is_empty() {
+                rotors.push(BladeHull {
+                    socket: bearing.local,
+                    index,
+                    axis: bearing.facing.unit(),
+                    hull,
+                });
+            }
+        }
+        let mut result = Self::boxes(
+            snap.blocks
+                .iter()
+                .zip(rotating)
+                .filter_map(|(b, moving)| (!moving).then_some(b)),
+        );
+        for rotor in &rotors {
+            let pivot = rotor.socket.map(|n| f64::from(n) + 0.5);
+            let (lo, hi) = swept_rotor_bounds(
+                pivot,
+                rotor.axis,
+                rotor.hull.bounds.min,
+                rotor.hull.bounds.max,
+            );
+            for i in 0..3 {
+                result.bounds.min[i] = result.bounds.min[i].min(lo[i]);
+                result.bounds.max[i] = result.bounds.max[i].max(hi[i]);
+            }
+        }
+        result.rotors = rotors;
+        result
+    }
+
+    pub(crate) fn has_rotors(&self) -> bool {
+        !self.rotors.is_empty()
+    }
+
+    fn boxes<'a>(blocks: impl Iterator<Item = &'a RenderBlock>) -> Self {
         let mut list = CollisionList::new();
         let mut bounds = Aabb::new([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
-        for block in &snap.blocks {
+        for block in blocks {
             for b in block
                 .shape
                 .as_deref()
@@ -67,6 +135,7 @@ impl Hull {
             list,
             bounds,
             knots: OnceLock::new(),
+            rotors: Vec::new(),
         }
     }
 
@@ -212,15 +281,53 @@ pub(crate) fn collide(
     actor: &mut EntityBody,
     allowed: &mut dyn FnMut(Vec3, &Aabb) -> Vec3,
 ) -> Option<Contact> {
+    collide_at(
+        hull,
+        (snap.position, snap.orientation),
+        snap.center_of_mass,
+        previous,
+        actor,
+        allowed,
+    )
+}
+
+/// The canvas has its own oriented collision list. Keep a single copy in
+/// its rest frame, then compose the shaft rotation with the vessel pose.
+/// It is a moving obstacle, not a deck that can carry a player around a shaft.
+pub(crate) fn collide_rotors(
+    hull: &Hull,
+    snap: &VesselSnapshot,
+    angle: impl Fn(usize, Pos) -> f32,
+    actor: &mut EntityBody,
+    allowed: &mut dyn FnMut(Vec3, &Aabb) -> Vec3,
+) -> bool {
+    let mut contacted = false;
+    for rotor in &hull.rotors {
+        let pivot = rotor.socket.map(|n| f64::from(n) + 0.5);
+        let center = to_world(snap.position, snap.orientation, snap.center_of_mass, pivot);
+        let q = rotor_rotation(rotor.axis, angle(rotor.index, rotor.socket));
+        let pose = (v_sub(center, pivot), quat_mul(snap.orientation, q));
+        contacted |= collide_at(&rotor.hull, pose, pivot, pose, actor, allowed).is_some();
+    }
+    contacted
+}
+
+fn collide_at(
+    hull: &Hull,
+    current: (Vec3, Quat),
+    com: Vec3,
+    previous: (Vec3, Quat),
+    actor: &mut EntityBody,
+    allowed: &mut dyn FnMut(Vec3, &Aabb) -> Vec3,
+) -> Option<Contact> {
     if hull.list.is_empty() {
         return None;
     }
-    let current = (snap.position, snap.orientation);
-    let com = snap.center_of_mass;
-    let rotation = inverse_rotation(snap.orientation);
+    let (position, orientation) = current;
+    let rotation = inverse_rotation(orientation);
     let old_local = to_local(previous.0, previous.1, com, actor.position);
     let mut carry = v_sub(
-        to_world(snap.position, snap.orientation, com, old_local),
+        to_world(position, orientation, com, old_local),
         actor.position,
     );
     // Sample the old deck before testing the new pose. At 40 blocks/s a rider
@@ -256,7 +363,7 @@ pub(crate) fn collide(
         return carried;
     }
     let mut obb = OrientedBB::from_aabb(&actor.bounding_box.inflate(1e-7));
-    obb.center = to_local(snap.position, snap.orientation, com, obb.center);
+    obb.center = to_local(position, orientation, com, obb.center);
     obb.rotation = rotation;
     let relative = v_sub(actor.motion, carry);
     let hit = collide_many(
@@ -319,7 +426,7 @@ pub(crate) fn server_pass(
     previous: (Vec3, Quat),
 ) {
     let hull = Hull::new(snap);
-    server_pass_with_hull(host, level, &hull, snap, previous);
+    server_pass_with_hull(host, level, &hull, snap, previous, &[]);
 }
 
 pub(crate) fn server_pass_with_hull(
@@ -328,8 +435,9 @@ pub(crate) fn server_pass_with_hull(
     hull: &Hull,
     snap: &VesselSnapshot,
     previous: (Vec3, Quat),
+    rotor_angles: &[(Pos, f32)],
 ) {
-    if hull.list.is_empty() {
+    if hull.list.is_empty() && !hull.has_rotors() {
         return;
     }
     let current = hull.world_bounds((snap.position, snap.orientation), snap.center_of_mass);
@@ -368,7 +476,7 @@ pub(crate) fn server_pass_with_hull(
         } else {
             0.
         };
-        if collide(&hull, snap, previous, &mut actor, &mut |motion, bb| {
+        let mut clip = |motion: Vec3, bb: &Aabb| {
             let area = bb.expand_towards(motion).inflate(0.001);
             let [x, y, z] = area.min;
             let [u, v, w] = area.max;
@@ -380,9 +488,20 @@ pub(crate) fn server_pass_with_hull(
                 .map(|b| Aabb::new([b[0], b[1], b[2]], [b[3], b[4], b[5]]))
                 .collect();
             collide_bounding_box(motion, bb, &boxes)
-        })
-        .is_some()
-        {
+        };
+        let contact = collide(hull, snap, previous, &mut actor, &mut clip);
+        let rotor = collide_rotors(
+            hull,
+            snap,
+            |_, pos| {
+                rotor_angles
+                    .binary_search_by_key(&pos, |(p, _)| *p)
+                    .map_or(snap.propeller_angle, |i| rotor_angles[i].1)
+            },
+            &mut actor,
+            &mut clip,
+        );
+        if contact.is_some() || rotor {
             if v_len(v_sub(actor.position, position)) > 1e-6 {
                 entity.teleport_to(host, actor.position, None);
             }
@@ -427,6 +546,36 @@ mod tests {
             assert_eq!(at[1], 0.125);
             assert_eq!(scratch.len(), 2);
         }
+    }
+
+    #[test]
+    fn rotating_tip_contacts_entities_only_at_the_current_angle() {
+        let mut blocks = vec![BlockCell::new(
+            [0; 3],
+            "aeronautics:propeller_bearing",
+            Facing::Up,
+        )];
+        for x in 0..3 {
+            let mut b = BlockCell::new([x, 1, 0], "simulated:white_symmetric_sail", Facing::Up);
+            b.shape = Some(vec![[0., 0.375, 0., 1., 0.625, 1.]]);
+            blocks.push(b);
+        }
+        let body = RigidContraption::from_blocks(1, [0., 40., 0.], blocks);
+        let snap = snapshot_from(&body, "minecraft:overworld", None, StepTelemetry::default());
+        let hull = Hull::new(&snap);
+        assert!(hull.has_rotors());
+        assert_eq!(hull.list.len(), 1);
+        let test = |point, angle| {
+            let mut actor = EntityBody::new(point, 0.25, 0.25);
+            actor.motion = [0., -0.2, 0.];
+            collide_rotors(&hull, &snap, |_, _| angle, &mut actor, &mut |m, _| m)
+        };
+        let tip = [2.5, 41.58, 0.5];
+        let quarter = std::f32::consts::FRAC_PI_2;
+        assert!(test(tip, 0.));
+        assert!(!test(tip, quarter));
+        assert!(test([0.5, 41.58, -1.5], quarter));
+        assert!(!test([0.5, 42.1, -1.5], quarter));
     }
 
     #[test]

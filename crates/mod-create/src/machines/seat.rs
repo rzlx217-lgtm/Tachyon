@@ -2,7 +2,7 @@
 //! The rules are `create_kinetics::rules::seat`; this reads the world and applies what they say.
 //!
 //! How a player sits: Create makes a `SeatEntity` and `startRiding`s it. Horizon has no entity for
-//! a mod, but `/ride` seats a player on a `minecraft:marker` (an entity it keeps as data, with no
+//! a mod, but `/ride` seats a player on an invisible marker armor stand (with no
 //! size and no model), so a click queues a request, and the level's tick summons the marker where
 //! `SeatEntity.setPos` stands and runs `ride <player> mount <marker>` (a command can't run inside
 //! a player's hook). The marker goes when the rider gets off, as `SeatEntity.tick` discards the
@@ -116,6 +116,64 @@ static BOOK: Mutex<Book> = Mutex::new(Book {
     made: 0,
 });
 
+impl Book {
+    fn queue_ground(&mut self, dimension: &str, pos: Pos, player: u128, mob: Option<u32>) -> bool {
+        // Reserve both the rider and the cushion until the level tick executes /ride.
+        if self.pending.iter().any(|r| {
+            r.player == player || (r.moving.is_none() && r.dimension == dimension && r.pos == pos)
+        }) {
+            return false;
+        }
+        self.pending.push(Request {
+            dimension: dimension.to_owned(),
+            pos,
+            player,
+            mob,
+            moving: None,
+        });
+        true
+    }
+}
+
+pub(crate) fn clear_seats() {
+    if let Ok(mut book) = BOOK.lock() {
+        book.pending.clear();
+        book.seats.clear();
+        // Keep the UUID counter monotonic across integrated server restarts.
+    }
+}
+
+/// Called only after a successful vessel lift. Never take the marker of a
+/// passing train or another moving structure at the same world coordinates.
+pub fn take_ground_seat(
+    server: &mut dyn mod_api::ServerHost,
+    dimension: &str,
+    pos: Pos,
+) -> Option<u128> {
+    let mut host = crate::compat::Adapter::Server(server);
+    BOOK.lock()
+        .ok()?
+        .pending
+        .retain(|r| r.moving.is_some() || r.dimension != dimension || r.pos != pos);
+    let seat = seats_at(dimension, pos)
+        .into_iter()
+        .find(|s| s.carry == Carry::No && s.mob.is_none() && rider(&host, s) == Rider::Riding)?;
+    let entity = rider_entity(&host, &seat)?;
+    if !host.dismount(entity) {
+        return None;
+    }
+    host.remove_entity(dimension, seat.id);
+    BOOK.lock().ok()?.seats.retain(|s| s.id != seat.id);
+    Some(seat.player)
+}
+
+/// Landing places the block first. The normal level tick rechecks that the
+/// player is still present and the chair is still free before summoning a marker.
+pub fn queue_ground_seat(dimension: &str, pos: Pos, player: u128) -> bool {
+    BOOK.lock()
+        .is_ok_and(|mut book| book.queue_ground(dimension, pos, player, None))
+}
+
 /// Whether the player of `seat` still rides its marker.
 fn rider(host: &dyn Host, seat: &Seat) -> Rider {
     if let Some(mob) = seat.mob {
@@ -126,7 +184,10 @@ fn rider(host: &dyn Host, seat: &Seat) -> Rider {
         };
     }
     let players = host.server_players();
-    let Some(player) = players.iter().find(|p| p.uuid == seat.player) else {
+    let Some(player) = players
+        .iter()
+        .find(|p| p.uuid == seat.player && p.dimension == seat.dimension)
+    else {
         return Rider::Unknown;
     };
     match u32::try_from(player.entity_id)
@@ -256,19 +317,8 @@ impl Hooks for Seats {
                 // `sitDown(level, pos, getLeashed(level, player).or(player))`: a mob on the player's lead sits instead.
                 let who = leashed_by(host, player.uuid, player.entity_id)
                     .map_or((player.uuid, None), |(id, uuid)| (uuid, Some(id)));
-                if let Ok(mut book) = BOOK.lock()
-                    && !book
-                        .pending
-                        .iter()
-                        .any(|r| r.player == who.0 && r.pos == pos)
-                {
-                    book.pending.push(Request {
-                        dimension: dimension.to_owned(),
-                        pos,
-                        player: who.0,
-                        mob: who.1,
-                        moving: None,
-                    });
+                if let Ok(mut book) = BOOK.lock() {
+                    book.queue_ground(dimension, pos, who.0, who.1);
                 }
                 Flow::Cancel
             }
@@ -364,10 +414,34 @@ fn sit(host: &mut dyn Host, dimension: &str, request: &Request, now: i64) {
                     .collect()
             })
             .unwrap_or_default(),
-        None => seats_at(dimension, request.pos)
-            .iter()
-            .map(|s| s.id)
-            .collect(),
+        None => {
+            if request.mob.is_none()
+                && !host.server_players().iter().any(|p| {
+                    p.uuid == request.player
+                        && p.dimension == dimension
+                        && p.game_mode != util::SPECTATOR
+                        && p.health > 0.0
+                        && !p.sneaking
+                        && p.position
+                            .into_iter()
+                            .zip(rules::marker_position(request.pos))
+                            .map(|(a, b)| (a - b).powi(2))
+                            .sum::<f64>()
+                            <= 36.0
+                        && u32::try_from(p.entity_id).is_ok_and(|id| host.vehicle_of(id).is_none())
+                })
+            {
+                return;
+            }
+            let old: Vec<_> = seats_at(dimension, request.pos)
+                .into_iter()
+                .filter(|s| s.carry == Carry::No)
+                .collect();
+            if old.iter().any(|s| rider(host, s) == Rider::Riding) {
+                return;
+            }
+            old.into_iter().map(|s| s.id).collect()
+        }
     };
     for id in old {
         host.remove_entity(dimension, id);
@@ -784,4 +858,19 @@ fn sit_mob_inner(
         });
     }
     true
+}
+
+#[cfg(test)]
+mod ground_tests {
+    use super::*;
+
+    #[test]
+    fn first_request_reserves_only_its_rider_and_dimension_specific_seat() {
+        let mut book = Book::default();
+        assert!(book.queue_ground("world", [0; 3], 10, None));
+        assert!(!book.queue_ground("world", [0; 3], 11, Some(2)));
+        assert!(!book.queue_ground("world", [1; 3], 10, None));
+        assert!(book.queue_ground("other", [0; 3], 11, None));
+        assert_eq!(book.pending.len(), 2);
+    }
 }

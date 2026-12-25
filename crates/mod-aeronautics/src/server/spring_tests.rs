@@ -293,6 +293,7 @@ fn snap_after_sixteen_ticks_removes_the_world_and_moving_blocks_even_after_reloa
     assert_eq!(w.blocks[&RIGHT], state(44));
     assert_eq!(lock().vessels[&a].body.blocks.len(), 2);
     assert!(w.drops.is_empty());
+    assert!(!w.sounds.iter().any(|s| s == "simulated:item.spring.boing"));
     w.refuse_save = false;
     let level = w.level(DIM).unwrap();
     level_tick(&mut w, level);
@@ -304,6 +305,13 @@ fn snap_after_sixteen_ticks_removes_the_world_and_moving_blocks_even_after_reloa
     assert_eq!(lock().vessels[&a].cargo.len(), 1);
     tick(&mut w);
     assert_eq!(w.drops.len(), 1);
+    assert_eq!(
+        w.sounds
+            .iter()
+            .filter(|s| s.as_str() == "simulated:item.spring.boing")
+            .count(),
+        1
+    );
     assert_eq!(w.drops[0].0, [-19, 65, 10]);
     assert_eq!(
         w.drops[0].1.item(),

@@ -3,11 +3,13 @@
 mod borehead;
 pub(crate) mod cannon;
 pub(crate) mod dock;
+mod honey;
 pub(crate) mod inductor;
 pub(crate) mod nameplate;
 mod pilot;
 mod plunger;
 mod rope;
+mod sails;
 mod smart;
 mod spring;
 mod sublevel;
@@ -227,6 +229,8 @@ struct State {
     vessels: HashMap<u64, ActiveVessel>,
     #[serde(skip)]
     pilots: HashMap<u128, u64>,
+    #[serde(skip)]
+    passengers: HashMap<u128, (u64, Pos)>,
     #[serde(skip)]
     viewers: HashMap<u128, (u64, usize)>,
     #[serde(skip)]
@@ -473,14 +477,16 @@ pub(crate) fn player_logged_in(host: &mut dyn ServerHost, player_uuid: u128) {
                     v.snapshot(grabber_of(&s.grabs, v.body.id)),
                     v.name.clone(),
                     sublevel::instruments(&v.body),
+                    s.riders(v.body.id),
                 )
             })
             .collect()
     };
-    for (snap, name, drives) in snaps {
+    for (snap, name, drives, riders) in snaps {
         let vessel_id = snap.id;
         send_to_player(host, player_uuid, &ServerMsg::Snapshot(snap));
         send_to_player(host, player_uuid, &drives);
+        send_to_player(host, player_uuid, &riders);
         if !name.is_empty() {
             send_to_player(
                 host,
@@ -495,6 +501,7 @@ pub(crate) fn player_logged_in(host: &mut dyn ServerHost, player_uuid: u128) {
 }
 
 pub(crate) fn player_logged_out(host: &mut dyn ServerHost, player_uuid: u128) {
+    pilot::dismount_passenger(host, player_uuid, None);
     plunger::release(host, player_uuid);
     let mut stale_typewriter: Vec<(u8, [String; 2], [i32; 3])> = Vec::new();
     let updated = {
@@ -681,14 +688,10 @@ fn assemble(
         return Err(error("save"));
     }
     let id = next.next_id.checked_add(1).ok_or_else(|| error("save"))?;
-    let glue = GlueSet::new(
-        next.glued_boxes
-            .get(dimension)
-            .into_iter()
-            .flatten()
-            .map(|[a, b]| GlueBox::span(*a, *b))
-            .collect(),
-    );
+    let glue = next
+        .glued_boxes
+        .get(dimension)
+        .map_or(&[][..], Vec::as_slice);
     let missing = std::cell::Cell::new(false);
     let create_glue = mod_create::read_super_glue(host).map_err(|_| error("save"))?;
 
@@ -754,10 +757,11 @@ fn assemble(
         }
         let dir =
             Dir::from_normal([0, 1, 2].map(|i| b[i] - a[i])).expect("six-neighbour traversal");
-        glue.glued(a, dir)
+        honey::connected(glue, a, b)
             || create_glue.glued(a, dir)
             || attached(a, dir)
             || attached(b, dir.opposite())
+            || sails::connected(host, level, a, b, dir)
     };
     let assembled = assemble_connected(id, origin, MAX_BLOCKS, read_block, connected);
     if missing.get() {
@@ -768,6 +772,9 @@ fn assemble(
         aeronautics_physics::AssemblyError::TooLarge { .. } => error("limit"),
         aeronautics_physics::AssemblyError::BlockedByUnmovable { .. } => error("anchor"),
     })?;
+    if pilot_uuid.is_some_and(|uuid| next.passengers.contains_key(&uuid)) {
+        return Err(error("occupied"));
+    }
     if pilot_uuid.is_some()
         && !contraption
             .blocks
@@ -865,7 +872,6 @@ fn assemble(
         ..Default::default()
     };
 
-    let mut carried = Vec::new();
     let mut remaining = create_glue.clone();
     let mut super_glue = Vec::new();
     remaining.boxes.retain(|zone| {
@@ -877,22 +883,22 @@ fn assemble(
             true
         }
     });
-    if let Some(boxes) = next.glued_boxes.get_mut(dimension) {
-        boxes.retain(|[a, b]| {
-            if let Some(zone) = minimised(&GlueBox::span(*a, *b), &positions) {
-                let local = zone.relative_to(origin);
-                carried.push([local.min, local.max]);
-                false
-            } else {
-                true
-            }
-        });
-    }
+    let carried = next
+        .glued_boxes
+        .get_mut(dimension)
+        .map(|parts| honey::lift(parts, &positions, origin))
+        .unwrap_or_default();
     let previous = pilot_uuid.and_then(|uuid| next.leave(uuid));
     if let Some(uuid) = pilot_uuid {
         next.pilots.insert(uuid, id);
     }
     next.next_id = id;
+    let seats: Vec<_> = positions
+        .iter()
+        .zip(&contraption.blocks)
+        .filter(|(_, c)| create_kinetics::rules::seat::colour_of_block(&c.id).is_some())
+        .map(|(&world, c)| (world, c.local))
+        .collect();
     let init_pos = contraption.position;
     let init_ori = contraption.orientation;
     let mut vessel = ActiveVessel {
@@ -947,6 +953,15 @@ fn assemble(
         broadcast_msg(host, &ServerMsg::Snapshot(old));
     }
     broadcast_msg(host, &ServerMsg::Snapshot(snap));
+    // Changing a marker before the transfer commits would eject a rider on rollback.
+    for (world, local) in seats {
+        if let Some(uuid) = mod_create::take_ground_seat(host, dimension, world)
+            && pilot_uuid != Some(uuid)
+            && let Err(reason) = pilot::board_passenger(host, uuid, id, local)
+        {
+            tell_error(host, uuid, reason);
+        }
+    }
     springs.send(host);
     ropes.send(host);
     plungers.send(host);
@@ -976,6 +991,15 @@ pub(crate) fn disassemble_vessel(
         .remove(&vessel_id)
         .ok_or_else(|| error("missing"))?;
     next.viewers.retain(|_, (id, _)| *id != vessel_id);
+    let mut riders: HashMap<Pos, u128> = next
+        .passengers
+        .iter()
+        .filter_map(|(&uuid, &(id, seat))| (id == vessel_id).then_some((seat, uuid)))
+        .collect();
+    if let Some((uuid, seat)) = vessel.pilot.zip(vessel.pilot_seat) {
+        riders.insert(seat, uuid);
+    }
+    next.passengers.retain(|_, (id, _)| *id != vessel_id);
     if let Some(uuid) = vessel.pilot {
         next.pilots.remove(&uuid);
     }
@@ -1013,8 +1037,14 @@ pub(crate) fn disassemble_vessel(
             quarters: -steps,
         }
     };
+    let mut landed_seats = Vec::new();
     for (cell, cargo) in vessel.body.blocks.iter().zip(&vessel.cargo) {
         let pos = transform.apply(cell.local);
+        if let Some(&uuid) = riders.get(&cell.local)
+            && create_kinetics::rules::seat::colour_of_block(&cell.id).is_some()
+        {
+            landed_seats.push((pos, uuid));
+        }
         let before = Cell::capture(host, level, pos)?;
         if !host.block_state_string(before.state).is_some_and(|s| {
             matches!(
@@ -1074,6 +1104,14 @@ pub(crate) fn disassemble_vessel(
     *lock() = next;
     inductor::transferred(host, level, &inductors);
 
+    for (pos, uuid) in landed_seats {
+        if host
+            .player(uuid)
+            .is_some_and(|p| player_dim(host, p) == vessel.dimension)
+        {
+            mod_create::queue_ground_seat(&vessel.dimension, pos, uuid);
+        }
+    }
     if let Some(pilot) = vessel.pilot {
         send_to_player(host, pilot, &ServerMsg::SetLocalPilot(0));
     }
@@ -1968,6 +2006,7 @@ pub(crate) fn left_click_block_staff(host: &mut dyn ServerHost) -> Flow {
 fn board_station(block: &str, held: &str, sneaking: bool, simulated: bool) -> bool {
     !sneaking
         && simulated
+        && !block.starts_with("create:")
         && crate::pilot_station(block)
         && !held.ends_with("_dye")
         && !matches!(
@@ -1999,22 +2038,7 @@ fn activate_assembler(
                 f64::from(pos[1]) + 0.5,
                 f64::from(pos[2]) + 0.5,
             ];
-            let _ = level.play_sound(
-                host,
-                "minecraft:block.piston.extend",
-                pt,
-                SoundSource::Blocks,
-                0.75,
-                1.1,
-            );
-            let _ = level.play_sound(
-                host,
-                "minecraft:block.lever.click",
-                pt,
-                SoundSource::Blocks,
-                0.65,
-                1.2,
-            );
+            crate::fx::assembler_result(host, level, pt, true, true);
             if staff {
                 tell(
                     host,
@@ -2027,7 +2051,10 @@ fn activate_assembler(
                 let _ = player.tell(host, assembled(id, count));
             }
         }
-        Err(err) => tell_error(host, player_uuid, err),
+        Err(err) => {
+            crate::fx::assembler_result(host, level, pos.map(|n| f64::from(n) + 0.5), true, false);
+            tell_error(host, player_uuid, err);
+        }
     }
 }
 fn land_with_sound(host: &mut dyn ServerHost, player_uuid: u128, dim: &str, vessel_id: u64) {
@@ -2037,28 +2064,12 @@ fn land_with_sound(host: &mut dyn ServerHost, player_uuid: u128, dim: &str, vess
             .get(&vessel_id)
             .map(|v| v.body.local_to_world(v.body.mass.center_of_mass))
     };
-    match disassemble_vessel(host, vessel_id, Some(player_uuid)) {
-        Ok(_) => {
-            if let (Some(level), Some(pt)) = (host.level(dim), sound_pos) {
-                let _ = level.play_sound(
-                    host,
-                    "minecraft:block.piston.contract",
-                    pt,
-                    SoundSource::Blocks,
-                    0.75,
-                    0.95,
-                );
-                let _ = level.play_sound(
-                    host,
-                    "minecraft:block.lever.click",
-                    pt,
-                    SoundSource::Blocks,
-                    0.65,
-                    0.85,
-                );
-            }
-        }
-        Err(err) => tell_error(host, player_uuid, err),
+    let result = disassemble_vessel(host, vessel_id, Some(player_uuid));
+    if let (Some(level), Some(pt)) = (host.level(dim), sound_pos) {
+        crate::fx::assembler_result(host, level, pt, false, result.is_ok());
+    }
+    if let Err(err) = result {
+        tell_error(host, player_uuid, err);
     }
 }
 
@@ -2097,7 +2108,23 @@ fn pull_assembler(host: &mut dyn ServerHost, uuid: u128, vessel_id: u64, pos: Po
             let Some(v) = state.vessels.get(&vessel_id).filter(|v| v.dimension == dim) else {
                 return;
             };
-            v.body.local_to_world(center)
+            // The centre of the cell sits in the gap between the two lever rails.
+            // Revalidate against the solid foot of this mount, in vessel space.
+            let Some(index) = v
+                .body
+                .blocks
+                .iter()
+                .position(|c| c.local == pos && c.id == crate::assembler::ID)
+            else {
+                return;
+            };
+            let Some(cargo) = v.cargo.get(index) else {
+                return;
+            };
+            let Some(anchor) = crate::assembler::mount_anchor(pos, &cargo.state) else {
+                return;
+            };
+            v.body.local_to_world(anchor)
         };
         let delta = v_sub(target, eye);
         let distance = v_len(delta);
@@ -2174,7 +2201,7 @@ pub(crate) fn right_click_block(
     event: &mut RightClickBlockEvent<'_>,
 ) -> Flow {
     if event.click.hand != Hand::Main {
-        return Flow::Continue;
+        return crate::placement::right_click_sail_server(host, event);
     }
     let pos = event.click.pos;
     let player_uuid = event.click.player;
@@ -2244,6 +2271,10 @@ pub(crate) fn right_click_block(
         }
     }
 
+    // A sail behind the vessel must not steal the nearer placement.
+    if let Flow::Cancel = crate::placement::right_click_sail_server(host, event) {
+        return Flow::Cancel;
+    }
     if rope::handles(&held_id, &block_id, sneaking) {
         rope::click(host, player, &dimension, None, pos, &held_id, sneaking);
         *event.cancellation_result = InteractionResult::Consume;
@@ -2319,16 +2350,20 @@ pub(crate) fn right_click_block(
             let dy = hi[1] - lo[1] + 1;
             let dz = hi[2] - lo[2] + 1;
             if dx <= 32 && dy <= 32 && dz <= 32 {
-                let zones = s.glued_boxes.entry(dimension.clone()).or_default();
-                if !zones.contains(&[lo, hi]) {
-                    zones.push([lo, hi]);
-                }
-                let count = zones.len();
+                let Ok(count) = honey::edit(host, &mut s, &dimension, |parts| {
+                    honey::add(parts, [lo, hi]);
+                    honey::count(parts)
+                }) else {
+                    drop(s);
+                    tell_error(host, player_uuid, error("save"));
+                    *event.cancellation_result = InteractionResult::Consume;
+                    return Flow::Cancel;
+                };
                 drop(s);
                 crate::glue::effect(host, level, pos);
                 let _ = level.play_sound(
                     host,
-                    "minecraft:block.honey_block.place",
+                    "simulated:item.honey_glue.use",
                     [
                         f64::from(pos[0]) + 0.5,
                         f64::from(pos[1]) + 0.5,
@@ -2377,8 +2412,7 @@ pub(crate) fn right_click_block(
             .get(&dimension)
             .into_iter()
             .flatten()
-            .filter(|[a, b]| GlueBox::span(*a, *b).contains(pos))
-            .count();
+            .any(|[a, b]| GlueBox::span(*a, *b).contains(pos)) as usize;
         let _ = player.tell(
             host,
             Text::translate(
@@ -2562,12 +2596,16 @@ pub(crate) fn remove_glue(host: &mut dyn ServerHost, pos: Pos) -> Flow {
         send_glue_view(host, player.uuid());
         return Flow::Cancel;
     }
-    if let Some(zones) = s.glued_boxes.get_mut(&dimension)
+    if let Some(zones) = s.glued_boxes.get(&dimension)
         && let Some(i) = zones
             .iter()
             .rposition(|[a, b]| GlueBox::span(*a, *b).contains(pos))
     {
-        zones.remove(i);
+        if let Err(err) = honey::edit(host, &mut s, &dimension, |parts| honey::remove(parts, i)) {
+            drop(s);
+            tell_error(host, player.uuid(), err);
+            return Flow::Cancel;
+        }
         drop(s);
         if let Some(level) = host.level(&dimension) {
             crate::glue::effect(host, level, pos);
@@ -2624,6 +2662,12 @@ fn try_interact_vessel(
         crate::interact::raycast_vessel_blocks(&candidates, eye, look, reach)
     };
     let Some(hit) = hit else { return false };
+    if aeronautics_physics::is_sail(held_id) {
+        if let Err(message) = sails::place(host, player, &dim, &hit, held_id, look, sneaking) {
+            tell_error(host, player_uuid, message);
+        }
+        return true;
+    }
     if cannon::interact_vessel(host, player_uuid, &hit) {
         return true;
     }
@@ -2694,7 +2738,7 @@ fn try_interact_vessel(
                     vessel_id,
                     block_index: block_index as u32,
                     mass_kg: vessel.body.mass.total_mass,
-                    glue_zones: (vessel.glue.len() + vessel.super_glue.len()) as u32,
+                    glue_zones: (honey::count(&vessel.glue) + vessel.super_glue.len()) as u32,
                 }
             };
             send_to_player(host, player_uuid, &msg);
@@ -2780,6 +2824,9 @@ fn try_interact_vessel(
             let mut now_grabbed = false;
             {
                 let mut s = lock();
+                if s.pilots.contains_key(&player_uuid) || s.passengers.contains_key(&player_uuid) {
+                    return true;
+                }
                 let same = s
                     .grabs
                     .get(&player_uuid)
@@ -3101,6 +3148,11 @@ fn try_interact_vessel(
                 if kind == crate::interact::VALUE_TORSION && !torsion::panel_hit(&hit, cell) {
                     return false;
                 }
+                if kind == crate::interact::VALUE_RPM
+                    && !crate::inductor_panel::rpm_panel_hit(&hit, cell)
+                {
+                    return false;
+                }
                 let Some(b) = value_box_bounds(kind, cell) else {
                     return false;
                 };
@@ -3286,6 +3338,13 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
         .filter_map(|id| host.block_state_id(id))
         .collect();
 
+    let riders = lock().expire_passengers(&dimension, |uuid| {
+        host.player(uuid)
+            .is_some_and(|p| player_dim(host, p) == dimension)
+    });
+    for update in riders {
+        broadcast_msg(host, &update);
+    }
     let departures = lock().expire_controls(&dimension, |uuid| {
         host.player(uuid)
             .is_some_and(|p| player_dim(host, p) == dimension)
@@ -3315,6 +3374,7 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
             };
             if player_dim(host, player) != dimension
                 || s.pilots.contains_key(&player_uuid)
+                || s.passengers.contains_key(&player_uuid)
                 || held_item_id(&*host, player) != "simulated:creative_physics_staff"
             {
                 to_remove.push(player_uuid);
@@ -3466,7 +3526,7 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
         let mut geometry = None;
         let mut instruments = None;
         let mut cargo_updates = Vec::new();
-        let (hull, pose_snap) = {
+        let (hull, pose_snap, rotor_angles) = {
             let mut s = lock();
             let watching: Vec<_> = s
                 .viewers
@@ -3563,12 +3623,24 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
             }
             let hull = active.ensure_hull(v.grabbed_by);
             let snap = active.pose_only_snapshot(v.grabbed_by);
-            (hull, snap)
+            let angles = if hull.has_rotors() {
+                active.body.rotor_angles.clone()
+            } else {
+                Vec::new()
+            };
+            (hull, snap, angles)
         };
         if mining {
             borehead::tick(host, level, id, &build_height, &air_states);
         }
-        crate::entity_collision::server_pass_with_hull(host, level, &hull, &pose_snap, v.previous);
+        crate::entity_collision::server_pass_with_hull(
+            host,
+            level,
+            &hull,
+            &pose_snap,
+            v.previous,
+            &rotor_angles,
+        );
         if let Some(snap) = geometry {
             broadcast_msg(host, &ServerMsg::Snapshot(snap));
         }
@@ -3663,7 +3735,14 @@ pub(crate) fn run_mod_command(
             }
         }
         "pilot" => {
-            let current = lock().pilots.get(&uuid).copied().unwrap_or(0);
+            let current = {
+                let s = lock();
+                s.pilots
+                    .get(&uuid)
+                    .copied()
+                    .or_else(|| s.passengers.get(&uuid).map(|r| r.0))
+                    .unwrap_or(0)
+            };
             pilot::request(host, uuid, current);
             String::new()
         }
@@ -3873,7 +3952,14 @@ fn on_glue_resize(host: &mut dyn ServerHost, player_uuid: u128, scroll_dir: f32)
             if let Some(idx) = target_idx
                 && let Some(resized) = resize_glue_zone(zones[idx], axis, positive, delta)
             {
-                zones[idx] = resized;
+                if honey::edit(host, &mut s, &dim, |parts| {
+                    parts.remove(idx);
+                    honey::add(parts, resized);
+                })
+                .is_err()
+                {
+                    blocked_save = true;
+                }
                 let dims = [0, 1, 2].map(|k| resized[1][k] - resized[0][k] + 1);
                 updated_info = Some((resized, dims));
             }
@@ -4102,7 +4188,7 @@ mod tests {
 
         assert!(!board_station("simulated:steering_wheel", "", false, true));
         for station in ["create:white_seat", "create:red_seat"] {
-            assert!(board_station(station, "", false, true));
+            assert!(!board_station(station, "", false, true));
             assert!(!board_station(station, "", true, true));
             for tool in [
                 "minecraft:red_dye",

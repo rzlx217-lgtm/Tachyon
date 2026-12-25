@@ -518,6 +518,29 @@ impl Slot {
         distance(local_hit, offset) < self.scale() / self.hit_divisor()
     }
 
+    /// Return the hit side first so interaction retains Create's priority,
+    /// then the other active faces. A fixed transform is emitted only once.
+    pub fn faces<'a>(self, p: &'a Props<'_>, hit: Dir) -> impl Iterator<Item = Dir> + 'a {
+        std::iter::once(hit)
+            .chain(
+                Dir::ALL
+                    .into_iter()
+                    .filter(move |&side| self.sided() && side != hit),
+            )
+            .filter(move |&side| self.exists(p, side))
+    }
+
+    /// Offset in units of the local box. The motor's 14/16 rails rise above
+    /// the 12.5/16 hit centre. Other inset panels start 0.5 voxels below the face.
+    pub fn frame_lift(self) -> f64 {
+        let depth = match self {
+            Slot::Motor => 1.5,
+            Slot::Swivel => 0.25,
+            _ => 0.5,
+        };
+        (depth / 16. + 1. / 512.) / self.scale()
+    }
+
     /// `ValueBoxTransform.shouldRender`: the box is there for this face.
     pub fn exists(self, p: &Props, side: Dir) -> bool {
         (!self.sided() || self.side_active(p, side)) && self.offset(p, side).is_some()
@@ -871,6 +894,38 @@ mod tests {
         let p = props("create:creative_motor", &up);
         assert!(Slot::Motor.side_active(&p, Dir::Down) == false);
         assert!(Slot::Motor.side_active(&p, Dir::East));
+    }
+
+    #[test]
+    fn panels_emit_all_and_only_valid_faces_including_when_a_shaft_end_is_aimed_at() {
+        for facing in Dir::ALL {
+            let get = |k: &str| match k {
+                "facing" => Some(facing.name().to_owned()),
+                "axis" => Some(facing.axis().name().to_owned()),
+                _ => None,
+            };
+            let p = props("simulated:swivel_bearing", &get);
+            for hit in Dir::ALL {
+                assert_eq!(Slot::Inductor.faces(&p, hit).collect::<Vec<_>>(), vec![hit]);
+                for slot in [
+                    Slot::Motor,
+                    Slot::SpeedController,
+                    Slot::Torsion,
+                    Slot::Swivel,
+                ] {
+                    let faces: Vec<_> = slot.faces(&p, hit).collect();
+                    if slot.exists(&p, hit) {
+                        assert_eq!(faces.first(), Some(&hit));
+                    }
+                    for d in Dir::ALL {
+                        assert_eq!(
+                            faces.iter().filter(|&&side| side == d).count(),
+                            usize::from(slot.exists(&p, d))
+                        );
+                    }
+                }
+            }
+        }
     }
 
     #[test]

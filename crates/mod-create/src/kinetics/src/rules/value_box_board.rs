@@ -293,6 +293,8 @@ pub fn box_text(behaviour: Behaviour, v: &Values) -> String {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Layout {
     pub board: Board,
+    pub screen: [i32; 2],
+    natural_bar_width: i32,
     pub gui_left: i32,
     pub gui_top: i32,
     pub window_width: i32,
@@ -312,11 +314,20 @@ impl Layout {
         let milestone_size = if board.icon_mode { 8 } else { 4 };
         let milestone_count = max_value / board.milestone_interval + 1;
         let scale = if max_value > 128 { 1 } else { 2 };
-        let max_label_width = if board.icon_mode { -18 } else { label_width };
-        let value_bar_width = (max_value + 1) * scale + 1 + milestone_count * milestone_size;
+        // Keep the native pitch on large screens. Only the track shrinks on
+        // a phone, while the font, labels, borders and buttons keep their size.
+        let max_label_width = if board.icon_mode {
+            -18
+        } else {
+            label_width.min(153).min(screen[0] / 3).max(0)
+        };
+        let natural_bar_width = (max_value + 1) * scale + 1 + milestone_count * milestone_size;
+        let value_bar_width = natural_bar_width.min((screen[0] - max_label_width - 54).max(16));
         let window_width = (max_label_width + 14) + (value_bar_width + 10);
         let window_height = board.rows.len() as i32 * 11;
         Self {
+            screen,
+            natural_bar_width,
             gui_left: (screen[0] - window_width) / 2,
             gui_top: (screen[1] - window_height) / 2,
             window_width,
@@ -342,6 +353,10 @@ impl Layout {
         }
         if column > 0 {
             x += self.milestone_size as f32;
+        }
+        let first = (self.gui_left + self.max_label_width + 18) as f32;
+        if self.value_bar_width != self.natural_bar_width {
+            x = first + (x - first) * self.value_bar_width as f32 / self.natural_bar_width as f32;
         }
         let y = self.gui_top as f32 + (row as f32 + 0.5) * 11.0 - 0.5;
         [x, y]
@@ -394,6 +409,9 @@ impl Layout {
 
     /// `ValueSettingsScreen.mouseScrolled`: the value one wheel step (or one milestone with Shift) from `from`.
     pub fn scrolled(&self, from: Settings, steps: f64, milestones: bool) -> Settings {
+        if !steps.is_finite() || steps == 0.0 {
+            return from;
+        }
         let step = if milestones {
             self.board.milestone_interval
         } else {
@@ -711,6 +729,34 @@ mod tests {
         // Value 1 sits past that milestone: + 4 (milestone size), 2 per value.
         let [x1, _] = l.coordinate_of(0, 1);
         assert_eq!(x1, l.gui_left as f32 + 0.0 + 2.0 + 1.5 + 44.0 + 4.0);
+    }
+
+    #[test]
+    fn compact_and_full_boards_hit_every_rendered_step_and_ignore_horizontal_wheels() {
+        for behaviour in [
+            Behaviour::Angle,
+            Behaviour::Kinetic {
+                min: -256,
+                max: 256,
+                default: 16,
+            },
+        ] {
+            for width in [160, 240, 320, 480, 720] {
+                let layout = Layout::new(board(behaviour, 64, &words), 12, [width, 120]);
+                assert!(
+                    layout.gui_left >= 15 && layout.gui_left + layout.window_width <= width - 15
+                );
+                for row in 0..layout.board.rows.len() as i32 {
+                    for value in 0..=layout.board.max_value {
+                        let point = layout.coordinate_of(row, value);
+                        let expected = Settings { row, value };
+                        assert_eq!(layout.closest(point, false), expected);
+                        assert_eq!(layout.scrolled(expected, 0., false), expected);
+                        assert!((0.0..width as f32).contains(&point[0]));
+                    }
+                }
+            }
+        }
     }
 
     #[test]

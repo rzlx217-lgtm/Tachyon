@@ -1,4 +1,7 @@
 {
+  "tachyon_aeronautics.assembler.assemble": "Hold and drag to assemble",
+  "tachyon_aeronautics.assembler.disassemble": "Hold and drag to disassemble",
+  "tachyon_aeronautics.assembler.pending": "Waiting for server",
   "tachyon_aeronautics.diagram.stress": "Load (SU)",
   "tachyon_aeronautics.diagram.capacity": "Max (SU)",
   "tachyon_aeronautics.diagram.stalled": "Stalled",

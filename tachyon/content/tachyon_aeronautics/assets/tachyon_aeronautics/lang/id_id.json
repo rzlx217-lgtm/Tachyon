@@ -1,4 +1,7 @@
 {
+  "tachyon_aeronautics.assembler.assemble": "Tahan dan tarik untuk merakit",
+  "tachyon_aeronautics.assembler.disassemble": "Tahan dan tarik untuk membongkar",
+  "tachyon_aeronautics.assembler.pending": "Menunggu server",
   "tachyon_aeronautics.diagram.stress": "Beban (SU)",
   "tachyon_aeronautics.diagram.capacity": "Maks (SU)",
   "tachyon_aeronautics.diagram.stalled": "Macet",

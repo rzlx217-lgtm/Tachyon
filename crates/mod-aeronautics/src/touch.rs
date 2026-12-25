@@ -51,6 +51,7 @@ const fn button(key: Key, label: &'static str, col: u8, row: u8) -> Button {
     }
 }
 
+const PASSENGER: [Button; 1] = [button(Key::Exit, "exit", 3, 0)];
 const ENTER: [Button; 1] = [Button {
     key: Key::Pilot,
     label: "enter",
@@ -92,6 +93,7 @@ const CONTROLS: [Button; 17] = [
 struct Pad {
     visible: bool,
     nearby: bool,
+    passenger: Option<u64>,
     pilot: Option<u64>,
     fingers: BTreeMap<u64, (Button, bool)>,
     action: Option<u8>,
@@ -104,6 +106,8 @@ impl Pad {
     fn layout(&self) -> &'static [Button] {
         if !self.visible {
             &[]
+        } else if self.passenger.is_some() {
+            &PASSENGER
         } else if self.pilot.is_some() {
             &CONTROLS
         } else if self.nearby {
@@ -213,6 +217,7 @@ pub fn cancel() {
     *crate::throttle_hold() = Default::default();
     let mut p = pad();
     p.clear();
+    p.passenger = None;
     p.sync(None, false);
 }
 pub fn piloting() -> bool {
@@ -262,7 +267,9 @@ pub(crate) fn poll(host: &dyn mod_api::ClientHost, pilot: Option<u64>) -> (Pilot
     if !visible() {
         return Default::default();
     }
-    let nearby = pilot.is_none()
+    let passenger = solid::local_passenger_vessel_id();
+    let nearby = passenger.is_none()
+        && pilot.is_none()
         && host.local_player().is_some_and(|player| {
             let entity = player.entity();
             let Some(mut pos) = entity.position(host) else {
@@ -277,6 +284,10 @@ pub(crate) fn poll(host: &dyn mod_api::ClientHost, pilot: Option<u64>) -> (Pilot
             solid::near_station(host.dimension(), pos, reach)
         });
     let mut p = pad();
+    if p.passenger != passenger {
+        p.clear();
+        p.passenger = passenger;
+    }
     p.sync(pilot, nearby);
     if pilot.is_some() && (p.manual_tap || p.steps != 0) {
         p.adjust(&mut crate::throttle_hold());
@@ -287,6 +298,21 @@ pub(crate) fn poll(host: &dyn mod_api::ClientHost, pilot: Option<u64>) -> (Pilot
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn passenger_touch_only_exposes_exit() {
+        let mut pad = Pad {
+            visible: true,
+            passenger: Some(7),
+            ..Pad::default()
+        };
+        assert_eq!(pad.layout().len(), 1);
+        assert_eq!(pad.layout()[0].key, Key::Exit);
+        assert!(pad.start(2, at(Key::Exit)));
+        pad.update(2, at(Key::Exit), true);
+        assert_eq!(pad.read(None).1, Some(net::ACTION_TOGGLE_PILOT));
+        assert_eq!(pad.read(None).1, None);
+    }
+
     fn at(key: Key) -> [f32; 2] {
         let [x, y, w, h] = ENTER
             .iter()

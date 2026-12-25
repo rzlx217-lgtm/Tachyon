@@ -18,6 +18,7 @@ use horizon_client::gamepad::{Button as PadButton, PadState};
 use horizon_client::osk;
 use horizon_client::tachyon_touch::{TouchContext, TouchControls, TouchFeedback, TouchScreen};
 use horizon_client::ui_theme::{preference, set_preference};
+use mod_aeronautics::assembler::{self, TouchIntent};
 use mod_aeronautics::touch as flight_pad;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -247,7 +248,7 @@ enum Role {
         held: Option<MouseButton>,
         bedrock: Option<bool>,
     },
-    /// This finger can become a camera swipe before LONG_PRESS, never a mine.
+    /// This finger can become a fast camera swipe before capture, never a mine.
     Assembler {
         target: mod_aeronautics::assembler::Target,
         held: bool,
@@ -1510,6 +1511,23 @@ impl AndroidGame {
         // a shield); otherwise it mines, as Zalith's hold attacks.
         let hold_uses = matches!(&self.app, App::Ready(game) if game.touch_hold_uses());
         for (&owner, contact) in &mut self.contacts {
+            if let Role::Assembler { target, held } = &mut contact.role {
+                // A timer may win the race with the next motion event. Count the
+                // displacement already recorded by Moved exactly once in either path.
+                let dx = contact.at.0 - contact.start.0;
+                let dy = contact.at.1 - contact.start.1;
+                if !*held
+                    && assembler::touch_intent(now - contact.since, dx.hypot(dy) / self.dp)
+                        == TouchIntent::Pull
+                    && let App::Ready(game) = &mut self.app
+                    && game.begin_touch_assembler(*target)
+                {
+                    *held = true;
+                    jni::vibrate(12);
+                    game.drag_touch_assembler(dx, dy, self.dp);
+                }
+                continue;
+            }
             if contact.moved || now - contact.since < LONG_PRESS {
                 continue;
             }
@@ -1520,14 +1538,6 @@ impl AndroidGame {
                 } if !*held => {
                     *held = true;
                     hold = true;
-                }
-                Role::Assembler { target, held } if !*held => {
-                    if let App::Ready(game) = &mut self.app
-                        && game.begin_touch_assembler(*target)
-                    {
-                        *held = true;
-                        jni::vibrate(12);
-                    }
                 }
                 Role::Hotbar { dropped, .. } if !*dropped => {
                     *dropped = true;
@@ -2107,7 +2117,7 @@ impl AndroidGame {
                         },
                     },
                 };
-                let role = if matches!(role, Role::Look { .. }) && !self.on_minimap(at) {
+                let mut role = if matches!(role, Role::Look { .. }) && !self.on_minimap(at) {
                     self.assembler_contact((bedrock == Some(true)).then_some(point))
                         .unwrap_or(role)
                 } else {
@@ -2138,6 +2148,17 @@ impl AndroidGame {
                         return;
                     }
                     self.move_pointer(event_loop, id, (0.0, 0.0), Some(at));
+                    // A slider needs button-down at the first finger coordinate. Ordinary
+                    // menus retain tap-on-release and virtual pointer behaviour.
+                    if matches!(&self.app, App::Ready(game) if game.mod_screen().is_some())
+                        && (mod_create::value_board_open() || mod_aeronautics::value_box_open())
+                    {
+                        self.menu_mouse(event_loop, id, MouseButton::Left, true);
+                        role = Role::Pointer {
+                            move_only: false,
+                            held: true,
+                        };
+                    }
                 }
                 if matches!(
                     role,
@@ -2185,22 +2206,30 @@ impl AndroidGame {
                 let delta = (at.0 - last.0, at.1 - last.1);
                 let moved = contact.moved;
                 if let Role::Assembler { target, held } = &mut contact.role {
-                    // The first motion may arrive before the next timer tick.
-                    if *held || now - contact.since >= LONG_PRESS {
+                    let stroke = (at.0 - contact.start.0, at.1 - contact.start.1);
+                    let intent = assembler::touch_intent(
+                        now - contact.since,
+                        stroke.0.hypot(stroke.1) / self.dp,
+                    );
+                    if *held || intent == TouchIntent::Pull {
                         if let App::Ready(game) = &mut self.app {
-                            if !*held {
+                            // A coalesced drag can cross the entire track before a timer tick.
+                            let motion = if *held {
+                                delta
+                            } else {
                                 if !game.begin_touch_assembler(*target) {
                                     return;
                                 }
                                 *held = true;
                                 jni::vibrate(12);
-                            }
-                            game.drag_touch_assembler(delta.0, delta.1, self.dp);
+                                stroke
+                            };
+                            game.drag_touch_assembler(motion.0, motion.1, self.dp);
                             game.last_input = now;
                         }
                         return;
                     }
-                    if !moved {
+                    if intent == TouchIntent::Wait {
                         return;
                     }
                     contact.role = Role::Look {
@@ -2277,18 +2306,24 @@ impl AndroidGame {
                 let quick = !contact.moved && !cancelled && now - contact.since <= LONG_PRESS;
                 match contact.role {
                     Role::Assembler { held, target } => {
-                        // A busy frame can delay the timer until after finger-up.
-                        // Android can deliver the entire stroke in that last event.
+                        // Even an entire stroke delivered at finger-up must obey the
+                        // same camera/lever decision as a stream of motion samples.
+                        let stroke = (at.0 - contact.start.0, at.1 - contact.start.1);
+                        let intent = assembler::touch_intent(
+                            now - contact.since,
+                            stroke.0.hypot(stroke.1) / self.dp,
+                        );
                         if let App::Ready(game) = &mut self.app
                             && (held
-                                || (now - contact.since >= LONG_PRESS
+                                || (intent == TouchIntent::Pull
                                     && game.begin_touch_assembler(target)))
                         {
-                            game.drag_touch_assembler(
-                                at.0 - contact.at.0,
-                                at.1 - contact.at.1,
-                                self.dp,
-                            );
+                            let delta = if held {
+                                (at.0 - contact.at.0, at.1 - contact.at.1)
+                            } else {
+                                stroke
+                            };
+                            game.drag_touch_assembler(delta.0, delta.1, self.dp);
                             game.end_touch_assembler();
                         }
                     }
@@ -2297,6 +2332,17 @@ impl AndroidGame {
                         held,
                     } => {
                         if held {
+                            if at != contact.at
+                                && (mod_create::value_board_open()
+                                    || mod_aeronautics::value_box_open())
+                            {
+                                self.move_pointer(
+                                    event_loop,
+                                    id,
+                                    (at.0 - contact.at.0, at.1 - contact.at.1),
+                                    None,
+                                );
+                            }
                             self.menu_mouse(event_loop, id, MouseButton::Left, false);
                         } else if quick {
                             self.menu_mouse(event_loop, id, MouseButton::Left, true);

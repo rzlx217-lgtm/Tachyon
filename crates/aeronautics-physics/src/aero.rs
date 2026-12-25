@@ -112,6 +112,108 @@ pub fn propeller_axis(cell: &BlockCell, up_local: Vec3) -> Vec3 {
     quat_rotate(smart_mount_tilt(up_local, cell.facing, axis_x), axis)
 }
 
+/// Local rotation of a secondary shaft, shared by selection and both collision paths.
+pub fn rotor_rotation(axis: Vec3, angle: f32) -> Quat {
+    let (s, c) = (f64::from(angle) * 0.5).sin_cos();
+    let [x, y, z] = axis.map(|n| n * s);
+    [c, x, y, z]
+}
+
+/// A conservative broad phase around the complete swept disc. Narrow phase
+/// colliders retain their real canvas thickness and instantaneous orientation.
+pub fn swept_rotor_bounds(pivot: Vec3, axis: Vec3, lo: Vec3, hi: Vec3) -> (Vec3, Vec3) {
+    let radial = [0, 1, 2].map(|k| {
+        if axis[k] == 0. {
+            (lo[k] - pivot[k]).abs().max((hi[k] - pivot[k]).abs())
+        } else {
+            0.
+        }
+    });
+    let radius = v_len(radial);
+    (
+        [0, 1, 2].map(|k| {
+            if axis[k] == 0. {
+                pivot[k] - radius
+            } else {
+                lo[k]
+            }
+        }),
+        [0, 1, 2].map(|k| {
+            if axis[k] == 0. {
+                pivot[k] + radius
+            } else {
+                hi[k]
+            }
+        }),
+    )
+}
+
+pub fn propeller_bearing(id: &str) -> bool {
+    matches!(
+        id,
+        "aeronautics:propeller_bearing" | "aeronautics:gyroscopic_propeller_bearing"
+    )
+}
+
+/// Discover only the front rotor plane. The shaft's rear, parallel wings,
+/// diagonal contact and a second bearing never double-count a blade.
+/// Indices refer to the original block array, shared by rendering and simulation.
+pub fn sail_rotors<'a>(
+    blocks: impl Iterator<Item = (usize, Pos, &'a str, crate::Facing)> + Clone,
+) -> Vec<(usize, Vec<usize>)> {
+    use std::collections::{HashMap, HashSet};
+    let mut bearings = blocks
+        .clone()
+        .filter(|(_, _, id, _)| propeller_bearing(id))
+        .peekable();
+    if bearings.peek().is_none() {
+        return Vec::new();
+    }
+    let mut canvas = HashMap::new();
+    let mut hubs = HashSet::new();
+    for (i, pos, id, facing) in blocks {
+        if catalog::is_sail(id) || (id.starts_with("minecraft:") && id.ends_with("_wool")) {
+            canvas.insert(pos, (i, facing, id.ends_with("_wool")));
+        } else if create_kinetics::rules::chassis::is_chassis(id) {
+            hubs.insert(pos);
+        }
+    }
+    let mut rotors = Vec::new();
+    for (i, origin, _, facing) in bearings {
+        let axis = facing.unit().map(|n| n as i32);
+        let root = [0, 1, 2].map(|k| origin[k].saturating_add(axis[k]));
+        let mut members = Vec::new();
+        let mut pending = vec![root];
+        while let Some(p) = pending.pop() {
+            if let Some(&(index, normal, wool)) = canvas.get(&p) {
+                if !wool && v_dot(normal.unit(), facing.unit()) == 0. {
+                    continue;
+                }
+                canvas.remove(&p);
+                members.push(index);
+            } else if p != root || !hubs.contains(&p) {
+                continue;
+            }
+            for k in 0..3 {
+                if axis[k] != 0 {
+                    continue;
+                }
+                for sign in [-1, 1] {
+                    let mut q = p;
+                    q[k] = q[k].saturating_add(sign);
+                    if canvas.contains_key(&q) {
+                        pending.push(q);
+                    }
+                }
+            }
+        }
+        if !members.is_empty() {
+            rotors.push((i, members));
+        }
+    }
+    rotors
+}
+
 const PRESSURE_SCALE: f64 = 55.;
 const MAX_PRESSURE_SPEED: f64 = 18.;
 const SYMMETRIC_DRAG: f64 = 1.75;
@@ -264,7 +366,12 @@ pub(crate) fn step_driven(
         drag_area_total += info.drag_area;
         match info.role {
             BlockRole::Engine => engines += 1,
-            BlockRole::GyroPropeller if net.drives.get(&cell.local) != Some(&0.0) => gyros += 1,
+            BlockRole::GyroPropeller
+                if net.drives.get(&cell.local) != Some(&0.0)
+                    && net.rotor_sails.contains_key(&cell.local) =>
+            {
+                gyros += 1
+            }
             BlockRole::Helm => helms += 1,
             _ => {}
         }
@@ -303,15 +410,26 @@ pub(crate) fn step_driven(
                     },
                     |rpm| f64::from(*rpm) / 64.0,
                 );
+                let count = net.rotor_sails.get(&cell.local).copied().unwrap_or(0);
+                let bearing = propeller_bearing(&cell.id);
+                let response = if bearing && count > 0 {
+                    // Match a 0.4 / sqrt(totalSailPower) blend at 20 TPS.
+                    (1. - (1. - 0.4 / (count as f64).sqrt()).powf(dt * 20.)) as f32
+                } else if bearing {
+                    1.
+                } else {
+                    response
+                };
                 // BasePropellerBlockEntity approaches shaft speed by 15% per
                 // tick. Large bearings have a different, sail-dependent law.
                 if let Some((old, _)) = &blades
-                    && matches!(
-                        cell.id.as_str(),
-                        "aeronautics:wooden_propeller"
-                            | "aeronautics:andesite_propeller"
-                            | "aeronautics:smart_propeller"
-                    )
+                    && (bearing
+                        || matches!(
+                            cell.id.as_str(),
+                            "aeronautics:wooden_propeller"
+                                | "aeronautics:andesite_propeller"
+                                | "aeronautics:smart_propeller"
+                        ))
                 {
                     let last = old
                         .binary_search_by_key(&cell.local, |(p, _)| *p)
@@ -323,6 +441,11 @@ pub(crate) fn step_driven(
                     }
                     next_blades.push((cell.local, rpm));
                     drive = f64::from(rpm) / 64.;
+                }
+                if bearing {
+                    // Preserve the port's 5.2 kN reference at four sails while
+                    // using getThrust's N^1.5 scaling. A bare shaft still spins.
+                    drive *= (count as f64 / 4.).powf(1.5);
                 }
                 if drive == 0.0 {
                     continue;
@@ -351,7 +474,9 @@ pub(crate) fn step_driven(
                 force_local = v_add(force_local, f);
                 torque_local = v_add(torque_local, v_scale(v_cross(r, f), 0.2));
             }
-            BlockRole::Sail if cell.id != "create:sail_frame" => {
+            BlockRole::Sail
+                if cell.id != "create:sail_frame" && !net.rotating_canvas.contains(&cell.local) =>
+            {
                 // In a turn the outside wing moves faster than the hull centre.
                 // Measure airflow at this surface before limiting its authority.
                 let local_flow = v_add(vel_local, v_cross(omega_local, r));
@@ -453,6 +578,87 @@ pub(crate) fn step_driven(
 mod tests {
     use super::*;
     use crate::math::Facing;
+
+    #[test]
+    fn a_bearing_counts_only_front_connected_canvas_in_its_plane() {
+        for facing in [
+            Facing::East,
+            Facing::West,
+            Facing::Up,
+            Facing::Down,
+            Facing::North,
+            Facing::South,
+        ] {
+            let axis = facing.unit().map(|v| v as i32);
+            let k = axis.iter().position(|&v| v == 0).unwrap();
+            let mut tip = axis;
+            tip[k] += 1;
+            let mut unrelated = tip;
+            unrelated[k] += 2;
+            let blocks = [
+                (
+                    0,
+                    [0; 3],
+                    "aeronautics:gyroscopic_propeller_bearing",
+                    facing,
+                ),
+                (1, axis, "simulated:white_symmetric_sail", facing),
+                (2, tip, "create:red_sail", facing),
+                (3, axis.map(|v| v * 2), "create:sail_frame", facing),
+                (
+                    4,
+                    axis.map(|v| -v),
+                    "simulated:white_symmetric_sail",
+                    facing,
+                ),
+                (5, unrelated, "minecraft:red_wool", facing),
+            ];
+            assert_eq!(sail_rotors(blocks.into_iter()), vec![(0, vec![1, 2])]);
+        }
+    }
+
+    #[test]
+    fn rotor_push_and_spin_up_depend_on_canvas_but_an_empty_plate_only_spins() {
+        for n in [0, 1, 4] {
+            let mut blocks = vec![BlockCell::new(
+                [0; 3],
+                "aeronautics:propeller_bearing",
+                Facing::Up,
+            )];
+            for x in 0..n {
+                blocks.push(BlockCell::new(
+                    [x, 1, 0],
+                    "simulated:blue_symmetric_sail",
+                    Facing::Up,
+                ));
+            }
+            let mass = crate::mass::compute_mass_properties(&blocks);
+            let mut net = crate::onboard::evaluate_onboard(&blocks, 64., 0.);
+            assert_eq!(net.rotating_canvas.len(), n as usize);
+            net.drives.insert([0; 3], 64.);
+            let mut speeds = Vec::new();
+            let result = step_driven(
+                64. + mass.center_of_mass[1] - 0.5,
+                [0.; 3],
+                crate::IDENTITY_QUAT,
+                [0.; 3],
+                &mass,
+                &blocks,
+                PilotInput::default(),
+                &net,
+                Some((&mut speeds, 0.05)),
+            );
+            let blend = if n == 0 {
+                1.
+            } else {
+                0.4 / f64::from(n).sqrt()
+            };
+            assert!((f64::from(speeds[0].1) - 64. * blend).abs() < 1e-5);
+            assert_eq!(result.active_propellers, usize::from(n > 0));
+            let expected = 5200. * blend * (f64::from(n) / 4.).powf(1.5);
+            assert!((result.vertical_thrust_n - expected).abs() < 1e-3);
+        }
+    }
 
     #[test]
     fn redstone_brake_cuts_auxiliary_thrust_but_leaves_a_powered_shaft_running() {

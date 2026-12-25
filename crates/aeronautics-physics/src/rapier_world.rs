@@ -147,8 +147,14 @@ fn clamp_vec(v: Vec3, max_len: f64) -> Vec3 {
 }
 
 fn body_world_bounds(body: &RigidContraption) -> (Vec3, Vec3) {
-    let lo = body.mass.bounds_min;
-    let hi = body.mass.bounds_max;
+    let mut lo = body.mass.bounds_min;
+    let mut hi = body.mass.bounds_max;
+    for rotor in &body.rotor_colliders {
+        for i in 0..3 {
+            lo[i] = lo[i].min(rotor.bounds.0[i]);
+            hi[i] = hi[i].max(rotor.bounds.1[i]);
+        }
+    }
     let center = body.local_to_world(v_scale(v_add(lo, hi), 0.5));
     let half = v_scale(v_sub(hi, lo), 0.5);
     let axes = [
@@ -1021,15 +1027,21 @@ pub fn step_prepared<S: AsRef<[[f64; 6]]>>(
         } else {
             0.5
         };
-        for &(offset, half) in &body.cached_colliders {
+        let mut insert_box = |offset: Vec3, half: Vec3, rotation| {
             let col = ColliderBuilder::new(SharedShape::cuboid(half[0], half[1], half[2]))
-                .translation(to_dvec(offset))
+                .position(DPose3::from_parts(to_dvec(offset), to_drot(rotation)))
                 .density(0.0)
                 .friction(friction)
                 .restitution(0.0)
                 .contact_skin(0.0)
                 .build();
             colliders.push(col_set.insert_with_parent(col, rb_handle, &mut rb_set));
+        };
+        for &(offset, half) in &body.cached_colliders {
+            insert_box(offset, half, IDENTITY_QUAT);
+        }
+        for rotor in &body.rotor_colliders {
+            rotor.transformed(body, &mut insert_box);
         }
 
         let engine_count = body
@@ -2266,6 +2278,40 @@ mod tests {
             "grabbed block must not tunnel past wall at x=5: x={}",
             hull.position[0]
         );
+    }
+
+    #[test]
+    fn blade_colliders_follow_the_shaft_without_leaving_a_static_copy() {
+        let mut blocks = vec![BlockCell::new(
+            [0; 3],
+            "aeronautics:propeller_bearing",
+            Facing::Up,
+        )];
+        for x in 0..3 {
+            let mut b = BlockCell::new([x, 1, 0], "simulated:white_symmetric_sail", Facing::Up);
+            b.shape = Some(vec![[0., 0.375, 0., 1., 0.625, 1.]]);
+            blocks.push(b);
+        }
+        let mut hull = RigidContraption::from_blocks(7, [0.; 3], blocks);
+        hull.rotor_angles
+            .push(([0; 3], std::f32::consts::FRAC_PI_2));
+        assert_eq!(hull.cached_colliders.len(), 1);
+        let mut tips = Vec::new();
+        hull.rotor_colliders[0].transformed(&hull, |offset, half, q| {
+            tips.push(v_add(offset, hull.mass.center_of_mass));
+            assert_eq!(half, [0.5, 0.125, 0.5]);
+            assert!(v_len(v_sub(quat_rotate(q, [1., 0., 0.]), [0., 0., -1.])) < 1e-6);
+        });
+        assert_eq!(tips.len(), 3);
+        assert!(
+            tips.iter()
+                .any(|p| v_len(v_sub(*p, [0.5, 1.5, -1.5])) < 1e-6)
+        );
+        let (center, extent) = body_world_bounds(&hull);
+        assert!(center[2] - extent[2] <= -2.);
+        hull.blocks.truncate(1);
+        hull.refresh_structure();
+        assert!(hull.rotor_colliders.is_empty());
     }
 
     #[test]

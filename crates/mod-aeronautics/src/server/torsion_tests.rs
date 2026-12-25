@@ -370,6 +370,7 @@ fn lateral_angle_setting_survives_landing_and_rejects_wrong_targets_and_values()
         block_index: i,
         local: cell.local,
         local_point: [0.1875, 0.5, 0.],
+        hit_face: None,
         block_id: cell.id.clone(),
         distance: 2.,
     };
@@ -565,6 +566,7 @@ fn using_a_carried_comparator_switches_mode_without_rotating_it_or_losing_power(
         block_index: 2,
         local: [0, 0, 1],
         local_point: [0.5, 0.125, 1.5],
+        hit_face: None,
         block_id: "minecraft:comparator".into(),
         distance: 2.,
     };

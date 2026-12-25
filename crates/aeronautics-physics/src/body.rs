@@ -47,6 +47,9 @@ pub struct RigidContraption {
     /// Merged convex box colliders `(offset_from_com, half_extents)` cached across ticks.
     #[serde(skip)]
     pub cached_colliders: Vec<(Vec3, Vec3)>,
+    /// Blade boxes pivot independently from the rest of the hull.
+    #[serde(skip)]
+    pub(crate) rotor_colliders: Vec<RotorColliders>,
     /// Fingerprint of `(local, shape)` used to detect caller shape mutations without rebuilding colliders.
     #[serde(skip)]
     pub(crate) cached_collider_hash: u64,
@@ -147,11 +150,85 @@ pub(crate) fn greedy_merge_full_blocks(coords: &[Pos]) -> Vec<[i32; 6]> {
     boxes
 }
 
-pub(crate) fn compute_cached_colliders(blocks: &[BlockCell], com: Vec3) -> Vec<(Vec3, Vec3)> {
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct RotorColliders {
+    pub socket: Pos,
+    pub pivot: Vec3,
+    pub axis: Vec3,
+    pub bounds: (Vec3, Vec3),
+    /// Rest-frame box centres relative to the socket, with half extents.
+    pub boxes: Vec<(Vec3, Vec3)>,
+}
+
+impl RotorColliders {
+    pub fn transformed(&self, body: &RigidContraption, mut visit: impl FnMut(Vec3, Vec3, Quat)) {
+        let angle = body
+            .rotor_angles
+            .binary_search_by_key(&self.socket, |(p, _)| *p)
+            .map_or(body.propeller_angle, |i| body.rotor_angles[i].1);
+        let orientation = crate::aero::rotor_rotation(self.axis, angle);
+        let pivot = v_sub(self.pivot, body.mass.center_of_mass);
+        for &(relative, half) in &self.boxes {
+            visit(
+                v_add(pivot, quat_rotate(orientation, relative)),
+                half,
+                orientation,
+            );
+        }
+    }
+}
+
+fn compute_cached_colliders(
+    blocks: &[BlockCell],
+    com: Vec3,
+) -> (Vec<(Vec3, Vec3)>, Vec<RotorColliders>) {
     let mut full_coords = Vec::new();
     let mut out = Vec::new();
-
-    for cell in blocks {
+    let mut rotors = Vec::new();
+    let mut rotating = HashSet::new();
+    let grid = blocks
+        .iter()
+        .enumerate()
+        .map(|(i, b)| (i, b.local, b.id.as_str(), b.facing));
+    for (index, members) in crate::aero::sail_rotors(grid) {
+        let socket = blocks[index].local;
+        let pivot = socket.map(|n| f64::from(n) + 0.5);
+        let axis = blocks[index].facing.unit();
+        let mut boxes = Vec::new();
+        let mut lo = [f64::INFINITY; 3];
+        let mut hi = [f64::NEG_INFINITY; 3];
+        for i in members {
+            rotating.insert(i);
+            let cell = &blocks[i];
+            for b in cell.shape.as_deref().unwrap_or(&[[0., 0., 0., 1., 1., 1.]]) {
+                let half = [0, 1, 2].map(|k| f64::from(b[k + 3] - b[k]) * 0.5);
+                if !half.iter().all(|x| x.is_finite() && *x > 1e-6) {
+                    continue;
+                }
+                let center =
+                    [0, 1, 2].map(|k| f64::from(cell.local[k]) + f64::from(b[k] + b[k + 3]) * 0.5);
+                for k in 0..3 {
+                    lo[k] = lo[k].min(center[k] - half[k]);
+                    hi[k] = hi[k].max(center[k] + half[k]);
+                }
+                boxes.push((v_sub(center, pivot), half));
+            }
+        }
+        if !boxes.is_empty() {
+            let bounds = crate::aero::swept_rotor_bounds(pivot, axis, lo, hi);
+            rotors.push(RotorColliders {
+                socket,
+                pivot,
+                axis,
+                bounds,
+                boxes,
+            });
+        }
+    }
+    for (index, cell) in blocks.iter().enumerate() {
+        if !rotating.is_empty() && rotating.contains(&index) {
+            continue;
+        }
         match &cell.shape {
             None => full_coords.push(cell.local),
             Some(boxes) => {
@@ -203,7 +280,7 @@ pub(crate) fn compute_cached_colliders(blocks: &[BlockCell], com: Vec3) -> Vec<(
         ));
     }
 
-    out
+    (out, rotors)
 }
 
 pub(crate) fn compute_collider_hash(blocks: &[BlockCell]) -> u64 {
@@ -239,7 +316,8 @@ impl RigidContraption {
         let balloons = buoyancy::detect_balloons(&blocks);
         let max_heat = blocks.iter().map(|b| b.heat).max().unwrap_or(0);
         let surface_indices = compute_surface_indices(&blocks);
-        let cached_colliders = compute_cached_colliders(&blocks, mass.center_of_mass);
+        let (cached_colliders, rotor_colliders) =
+            compute_cached_colliders(&blocks, mass.center_of_mass);
         let cached_collider_hash = compute_collider_hash(&blocks);
         let has_onboard_sources = Some(crate::onboard::has_onboard_sources(&blocks));
         Self {
@@ -257,6 +335,7 @@ impl RigidContraption {
             grounded: false,
             surface_indices,
             cached_colliders,
+            rotor_colliders,
             cached_collider_hash,
             propeller_angle: 0.0,
             onboard: Default::default(),
@@ -287,7 +366,7 @@ impl RigidContraption {
         }
         let hash = compute_collider_hash(&self.blocks);
         if self.cached_colliders.is_empty() || self.cached_collider_hash != hash {
-            self.cached_colliders =
+            (self.cached_colliders, self.rotor_colliders) =
                 compute_cached_colliders(&self.blocks, self.mass.center_of_mass);
             self.cached_collider_hash = hash;
             self.has_onboard_sources = Some(crate::onboard::has_onboard_sources(&self.blocks));
@@ -314,7 +393,8 @@ impl RigidContraption {
         }
         self.balloons = pockets;
         self.surface_indices = compute_surface_indices(&self.blocks);
-        self.cached_colliders = compute_cached_colliders(&self.blocks, self.mass.center_of_mass);
+        (self.cached_colliders, self.rotor_colliders) =
+            compute_cached_colliders(&self.blocks, self.mass.center_of_mass);
         self.cached_collider_hash = compute_collider_hash(&self.blocks);
         self.has_onboard_sources = Some(crate::onboard::has_onboard_sources(&self.blocks));
     }

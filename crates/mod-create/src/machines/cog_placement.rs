@@ -342,24 +342,16 @@ static SHOWN: Mutex<Shown> = Mutex::new(Shown {
     angle: 0.0,
 });
 
-/// `PlacementHelpers.tick`: once a client tick, combine the Cog and Sail targets with the shared counter.
-pub(crate) fn client_tick(host: &dyn mod_api::ClientHost, sail_target: Option<Pos>) {
-    let target = find_target(host);
-    let helper_target = target
-        .as_ref()
-        .map(|(_, offset)| offset.pos)
-        .or(sail_target);
+/// Only cog and shaft helpers drive the crosshair indicator. Sail previews
+/// draw their normal in the world, independently of this animation.
+pub(crate) fn client_tick(host: &dyn mod_api::ClientHost) {
+    let target = host.playing().then(|| find_target(host)).flatten();
     let mut shown = lock(&SHOWN);
-    shown.animation_tick = rules::animation_step(shown.animation_tick, helper_target.is_some());
-    if let Some(pos) = helper_target {
-        shown.last_target = Some(pos);
+    shown.animation_tick = rules::animation_step(shown.animation_tick, target.is_some());
+    if let Some((_, offset)) = &target {
+        shown.last_target = Some(offset.pos);
     }
     shown.target = target;
-}
-
-/// The one `PlacementHelpers` animation counter used by the Cog and Sail previews.
-pub(crate) fn animation_tick() -> i32 {
-    lock(&SHOWN).animation_tick
 }
 
 /// `PlacementHelpers.checkHelpers`: nothing while sneaking; for the main hand, then the off hand, the first helper

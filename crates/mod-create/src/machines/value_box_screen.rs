@@ -81,6 +81,7 @@ struct Open {
     selected: Settings,
     /// Whether the pointer chooses (it moved since the board opened or the wheel last turned).
     pointer_drives: bool,
+    dragging: bool,
     last_mouse: Option<[f32; 2]>,
     /// Opened by touch / sticky mode: lifting the button keeps the board open until `OK` or `X`.
     sticky: bool,
@@ -108,11 +109,83 @@ impl Open {
             current,
             selected: current,
             pointer_drives: false,
+            dragging: false,
             last_mouse: None,
             sticky,
             closing: false,
             hover: HoverSound::default(),
         }
+    }
+
+    fn begin_drag(&mut self, mouse: [f32; 2], shift: bool) {
+        let Some(layout) = self.layout.as_ref() else {
+            return;
+        };
+        let x = (layout.gui_left + layout.max_label_width + 10) as f32;
+        let bar = [
+            x,
+            layout.gui_top as f32 - 4.,
+            layout.value_bar_width as f32 + 16.,
+            layout.window_height as f32 + 8.,
+        ];
+        self.dragging = !self.closing && in_rect(mouse, bar);
+        self.drag(mouse, shift, false);
+    }
+
+    /// Pointer capture continues outside the track. The release can carry
+    /// the final sample even when no render ran between press and release.
+    fn drag(&mut self, mouse: [f32; 2], shift: bool, release: bool) {
+        if !self.dragging || self.closing {
+            return;
+        }
+        if let Some(layout) = &self.layout
+            && mouse.iter().all(|v| v.is_finite())
+        {
+            self.selected = layout.closest(mouse, shift);
+            self.last_mouse = Some(mouse);
+            self.pointer_drives = false;
+        }
+        self.dragging = !release;
+    }
+
+    /// Desktop right-button holds can end between frames. Use the position
+    /// on release too, keeping wheel adjustments until the pointer moves.
+    fn held_pointer(&mut self, mouse: [f32; 2], shift: bool) {
+        if self.sticky || self.closing || !mouse.iter().all(|v| v.is_finite()) {
+            return;
+        }
+        match self.last_mouse {
+            None => self.last_mouse = Some(mouse),
+            Some(last) if (mouse[0] - last[0]).abs() + (mouse[1] - last[1]).abs() > 1.0 => {
+                self.pointer_drives = true;
+                self.last_mouse = Some(mouse);
+            }
+            Some(_) => {}
+        }
+        if let Some(layout) = &self.layout
+            && self.pointer_drives
+        {
+            self.selected = layout.closest(mouse, shift);
+        }
+    }
+
+    fn layout_for(&self, host: &dyn Host, size: [i32; 2]) -> Layout {
+        let words = |key: &str| say(host, key);
+        let spec = board::board(self.behaviour, self.max_stack, &words);
+        let label_width = spec
+            .rows
+            .iter()
+            .map(|row| host.text_width(row) as i32)
+            .max()
+            .unwrap_or(0);
+        let mut layout = Layout::new(spec, label_width, size);
+        // Centre the entire panel, including the extra row for touch buttons.
+        layout.gui_top -= (if self.sticky {
+            TOUCH_BAR_H as i32 / 2
+        } else {
+            0
+        }) + if layout.board.icon_mode { 6 } else { 0 };
+        layout
     }
 
     fn confirm(&mut self) -> Option<Message> {
@@ -185,6 +258,11 @@ fn client() -> std::sync::MutexGuard<'static, Client> {
     CLIENT.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// Distinguish the board from Create's other mod screens for direct touch.
+pub fn value_board_open() -> bool {
+    client().open.is_some()
+}
+
 fn uses_mapped_input(def: &BoxDef) -> bool {
     matches!(def.slot, Slot::Swivel | Slot::Torsion)
         || matches!(def.behaviour(), Some(Behaviour::Kinetic { .. }))
@@ -240,6 +318,25 @@ fn board_action(outcome: Held, def: &BoxDef, touch: bool) -> (Held, bool) {
     } else {
         (outcome, touch)
     }
+}
+
+pub(crate) fn dragged(
+    host: &dyn mod_api::ClientHost,
+    event: &mut mod_api::ScreenMouseDraggedPreEvent<'_>,
+) -> Flow {
+    if event.screen.id != "mod" || host.mod_screen() != Some(MOD) || event.button != LEFT {
+        return Flow::Continue;
+    }
+    let mut c = client();
+    let Some(open) = c.open.as_mut() else {
+        return Flow::Continue;
+    };
+    open.drag(
+        event.screen.mouse,
+        crate::compat::Adapter::Client(host).has_shift_down(),
+        false,
+    );
+    Flow::Cancel
 }
 
 impl Hooks for Screen {
@@ -342,32 +439,13 @@ impl Hooks for Screen {
             return;
         };
         let (w, h) = (event.batch.width, event.batch.height);
-        let words = |key: &str| say(host, key);
-        let board_spec = board::board(open.behaviour, open.max_stack, &words);
-        let label_width = board_spec
-            .rows
-            .iter()
-            .map(|row| host.text_width(row) as i32)
-            .max()
-            .unwrap_or(0);
-        if open.layout.as_ref().is_none_or(|l| l.board != board_spec) {
-            open.layout = Some(Layout::new(board_spec, label_width, [w as i32, h as i32]));
-        }
-        let layout = open.layout.clone().expect("just set");
+        let layout = open.layout_for(host, [w as i32, h as i32]);
+        open.layout = Some(layout.clone());
         let mouse = event.screen.mouse;
-        // On desktop hold-to-open, the pointer picks the value once it moves; in touch sticky mode, taps drive instead.
-        if !open.sticky {
-            match open.last_mouse {
-                None => open.last_mouse = Some(mouse),
-                Some(last) if (mouse[0] - last[0]).abs() + (mouse[1] - last[1]).abs() > 1.0 => {
-                    open.pointer_drives = true;
-                    open.last_mouse = Some(mouse);
-                }
-                Some(_) => {}
-            }
-        }
-        if open.pointer_drives {
-            open.selected = layout.closest(mouse, host.has_shift_down());
+        if open.dragging {
+            open.drag(mouse, host.has_shift_down(), false);
+        } else {
+            open.held_pointer(mouse, host.has_shift_down());
         }
         // The tick of a new value under the pointer (`AllSoundEvents.SCROLL_VALUE`, played at the next client tick).
         if let Some(sound) = open.hover.hovered(open.selected, layout.board.max_value) {
@@ -389,9 +467,6 @@ impl Hooks for Screen {
         let Some(open) = c.open.as_mut() else {
             return Flow::Continue;
         };
-        if !open.sticky {
-            return Flow::Continue;
-        }
         // Closing is deferred to the next client tick. A second tap must not
         // submit the selection twice or turn a cancellation into a confirmation.
         if open.closing {
@@ -403,10 +478,12 @@ impl Hooks for Screen {
         let words = |key: &str| say(host, key);
         let geom = panel_geometry(host, open, &layout, &words);
         let mouse = event.screen.mouse;
-        for (btn, rect_box) in touch_buttons(&geom) {
+        let sticky = open.sticky;
+        for (btn, rect_box) in touch_buttons(&geom).into_iter().filter(|_| sticky) {
             if in_rect(mouse, rect_box) {
                 match btn {
                     TouchButton::Step(delta, milestone) => {
+                        open.dragging = false;
                         open.selected = layout.scrolled(open.selected, delta, milestone);
                         open.pointer_drives = false;
                         open.last_mouse = Some(mouse);
@@ -423,19 +500,7 @@ impl Hooks for Screen {
                 return Flow::Cancel;
             }
         }
-        let bar_top = layout.gui_top as f32;
-        let bar_bottom = bar_top + (layout.board.rows.len() as f32) * 11.0;
-        let bar_left = layout.gui_left as f32 + layout.max_label_width as f32 + 10.0;
-        let bar_right = bar_left + layout.value_bar_width as f32 + 12.0;
-        if mouse[0] >= bar_left
-            && mouse[0] <= bar_right
-            && mouse[1] >= bar_top
-            && mouse[1] <= bar_bottom
-        {
-            open.selected = layout.closest(mouse, host.has_shift_down());
-            open.pointer_drives = false;
-            open.last_mouse = Some(mouse);
-        }
+        open.begin_drag(mouse, host.has_shift_down());
         Flow::Cancel
     }
 
@@ -445,24 +510,24 @@ impl Hooks for Screen {
         host: &dyn Host,
         event: &mut ScreenMouseButtonReleasedPreEvent<'_>,
     ) -> Flow {
-        if event.screen.id != "mod" || host.mod_screen() != Some(MOD) || event.button != RIGHT {
+        if event.screen.id != "mod"
+            || host.mod_screen() != Some(MOD)
+            || !matches!(event.button, LEFT | RIGHT)
+        {
             return Flow::Continue;
         }
         let mut c = client();
         let Some(open) = c.open.as_mut() else {
             return Flow::Continue;
         };
-        if open.sticky {
+        if event.button == LEFT {
+            open.drag(event.screen.mouse, host.has_shift_down(), true);
             return Flow::Cancel;
         }
-        if open.closing {
+        if open.sticky || open.closing {
             return Flow::Cancel;
         }
-        if let Some(layout) = &open.layout
-            && open.pointer_drives
-        {
-            open.selected = layout.closest(event.screen.mouse, host.has_shift_down());
-        }
+        open.held_pointer(event.screen.mouse, host.has_shift_down());
         if let Some(message) = open.confirm() {
             c.outbox.push(message);
         }
@@ -482,7 +547,12 @@ impl Hooks for Screen {
         let Some(open) = c.open.as_mut() else {
             return Flow::Continue;
         };
-        if let Some(layout) = &open.layout {
+        if let Some(layout) = &open.layout
+            && !open.closing
+            && event.scroll[1].is_finite()
+            && event.scroll[1] != 0.
+        {
+            open.dragging = false;
             open.selected = layout.scrolled(open.selected, event.scroll[1], host.has_shift_down());
             open.pointer_drives = false;
             open.last_mouse = Some(event.screen.mouse);
@@ -553,6 +623,19 @@ struct PanelGeometry {
     buttons_y: f32,
 }
 
+fn fit(host: &dyn Host, label: &str, limit: f32) -> String {
+    let mut text = label.to_owned();
+    if host.text_width(&text) <= limit {
+        return text;
+    }
+    let remaining = limit - host.text_width("\u{2026}");
+    while !text.is_empty() && host.text_width(&text) > remaining {
+        text.pop();
+    }
+    text.push('\u{2026}');
+    text
+}
+
 fn panel_geometry<F: Fn(&str) -> String>(
     host: &dyn Host,
     open: &Open,
@@ -560,7 +643,7 @@ fn panel_geometry<F: Fn(&str) -> String>(
     words: &F,
 ) -> PanelGeometry {
     let b = &layout.board;
-    let (x, y) = (layout.gui_left as f32, layout.gui_top as f32);
+    let y = layout.gui_top as f32;
     let icon = b.icon_mode;
     let tip = if open.sticky
         && matches!(&open.destination, Destination::Create(t) if t.def.slot == Slot::Swivel)
@@ -589,9 +672,12 @@ fn panel_geometry<F: Fn(&str) -> String>(
             fattest = fattest.max(host.text_width(&text));
         }
     }
-    let bg_width = (layout.window_width as f32 + 13.0).max(fattest + 10.0);
-    let fat_offset = ((fattest + 10.0 - (layout.window_width as f32 + 13.0)).max(0.0)) / 2.0;
-    let left = x - 11.0 - fat_offset;
+    let width = layout.screen[0] as f32;
+    let bg_width = (layout.window_width as f32 + 24.0)
+        .max(fattest + 10.0)
+        .min(width - 4.);
+    let left = ((width - bg_width) / 2.).floor();
+    let tip = fit(host, &tip, bg_width - 8.);
     let top = y - 17.0;
     let bg_height = layout.window_height as f32 + additional;
     let tip_y = y + layout.window_height as f32 + additional - 27.0 - touch_extra;
@@ -678,10 +764,11 @@ fn draw(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>, open: &Open, lay
         rect(host, event, panel[0], panel[1], panel[2], panel[3], PANEL);
     }
     let centre = left + bg_width / 2.0;
+    let title = fit(host, &open.title, bg_width - 8.);
     host.text(
         event.batch,
-        &open.title,
-        [centre - host.text_width(&open.title) / 2.0, y - 14.0],
+        &title,
+        [centre - host.text_width(&title) / 2.0, y - 14.0],
         0xDD_DDDD,
         false,
     );
@@ -800,10 +887,16 @@ fn draw(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>, open: &Open, lay
                     BAR,
                 );
             }
-            host.text(event.batch, label, [x, row_y + 1.0], INK, false);
+            let label = fit(host, label, layout.max_label_width as f32);
+            host.text(event.batch, &label, [x, row_y + 1.0], INK, false);
         }
-        let mut at = first;
-        for _ in 0..milestones {
+        for milestone in 0..milestones {
+            let [centre, _] = layout.coordinate_of(i as i32, milestone * b.milestone_interval);
+            let mark_width = if icon { 13. } else { 7. };
+            let at = (centre - mark_width * 0.5).round().clamp(
+                first,
+                first + (layout.value_bar_width as f32 - mark_width).max(0.),
+            );
             if textured {
                 let mark = if icon {
                     tex::VALUE_SETTINGS_WIDE_MILESTONE
@@ -822,7 +915,6 @@ fn draw(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>, open: &Open, lay
                     MILESTONE,
                 );
             }
-            at += (layout.milestone_size + b.milestone_interval * layout.scale) as f32;
         }
         // The value the box holds now.
         if i as i32 == open.current.row {
@@ -847,6 +939,13 @@ fn draw(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>, open: &Open, lay
 
     let [cx, cy] = layout.coordinate_of(open.selected.row, open.selected.value);
     let text = board::format(open.behaviour, open.max_stack, open.selected, &words);
+    let text = fit(host, &text, bg_width - 18.);
+    let margin = if icon {
+        11.
+    } else {
+        host.text_width(&text) / 2. + 6.
+    };
+    let cx = cx.max(left + margin).min(left + bg_width - margin);
     if icon {
         if textured {
             blit(host, event.batch, &tex::icon_cursor(cx, cy));
@@ -895,6 +994,132 @@ fn draw(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>, open: &Open, lay
 mod tests {
     use super::*;
     use create_kinetics::rules::value_box_blocks::boxes;
+
+    #[test]
+    fn sticky_slider_captures_drag_samples_outside_the_bar_until_release() {
+        let behaviour = Behaviour::Kinetic {
+            min: -256,
+            max: 256,
+            default: 16,
+        };
+        for sticky in [false, true] {
+            let (tx, _rx) = mpsc::channel();
+            let mut open = Open::new(
+                Destination::External(tx),
+                behaviour,
+                64,
+                String::new(),
+                Settings::default(),
+                sticky,
+            );
+            let layout = Layout::new(board::board(behaviour, 64, &str::to_string), 8, [240, 120]);
+            open.layout = Some(layout.clone());
+            open.begin_drag([1., 1.], false);
+            assert!(!open.dragging);
+            open.begin_drag(layout.coordinate_of(0, 48), false);
+            assert_eq!(open.selected, Settings { row: 0, value: 48 });
+            open.drag(layout.coordinate_of(1, 90), true, false);
+            assert_eq!(open.selected, Settings { row: 1, value: 96 });
+            open.drag([350., 200.], false, true);
+            open.drag([0., 0.], false, false);
+            assert_eq!(open.selected, Settings { row: 1, value: 256 });
+            assert!(!open.dragging && !open.closing);
+            open.held_pointer(layout.coordinate_of(0, 16), false);
+            assert_eq!(open.selected.value, if sticky { 256 } else { 16 });
+        }
+    }
+
+    #[test]
+    fn board_draws_complete_sprites_and_text_inside_compact_and_wide_viewports() {
+        use crate::compat::{HudBatch, NativeScreenView};
+        struct Canvas;
+        impl Canvas {
+            fn contains([x, y, w, h]: [f32; 4], width: f32, height: f32) {
+                assert!(
+                    x >= 0. && y >= 0. && w >= 0. && h >= 0. && x + w <= width && y + h <= height,
+                    "({x},{y}) {w}x{h} exceeds {width}x{height}"
+                );
+            }
+        }
+        impl Host for Canvas {
+            fn translate(&self, key: &str) -> Option<String> {
+                Some(key.to_owned())
+            }
+            fn text_width(&self, label: &str) -> f32 {
+                label.chars().count() as f32 * 6.
+            }
+            fn text(&self, batch: &mut HudBatch, label: &str, [x, y]: [f32; 2], _: u32, _: bool) {
+                Self::contains(
+                    [x, y, self.text_width(label), 8.],
+                    batch.width,
+                    batch.height,
+                );
+            }
+            fn fill(&self, batch: &mut HudBatch, r: [f32; 4], _: u32) {
+                Self::contains(r, batch.width, batch.height);
+            }
+            fn sprite(
+                &self,
+                batch: &mut HudBatch,
+                name: &str,
+                src: [f32; 4],
+                dst: [f32; 4],
+            ) -> bool {
+                assert_eq!(name, "create:gui/value_settings");
+                Self::contains(src, tex::SHEET as f32, tex::SHEET as f32);
+                Self::contains(dst, batch.width, batch.height);
+                true
+            }
+        }
+        for behaviour in [
+            Behaviour::Kinetic {
+                min: -256,
+                max: 256,
+                default: 16,
+            },
+            Behaviour::Angle,
+            Behaviour::Inductor { inverted: false },
+            Behaviour::Amount,
+            Behaviour::Options {
+                options: &["first_option", "second_option"],
+            },
+        ] {
+            for sticky in [true, false] {
+                let (sender, _) = mpsc::channel();
+                let mut open = Open::new(
+                    Destination::External(sender),
+                    behaviour,
+                    64,
+                    "Long title ".repeat(8),
+                    Settings::default(),
+                    sticky,
+                );
+                for width in [160, 240, 320, 640] {
+                    let layout = open.layout_for(&Canvas, [width, 96]);
+                    let mut batch = HudBatch::default();
+                    batch.width = width as f32;
+                    batch.height = 96.;
+                    let screen = NativeScreenView {
+                        id: "mod",
+                        menu: None,
+                        title: None,
+                        rect: [0., 0., batch.width, batch.height],
+                        slots: 0,
+                        mouse: [0.; 2],
+                        partial_tick: 0.,
+                    };
+                    let mut event = ScreenRenderPostEvent {
+                        batch: &mut batch,
+                        screen: &screen,
+                    };
+                    for value in [0, layout.board.max_value] {
+                        open.selected.value = value;
+                        draw(&Canvas, &mut event, &open, &layout);
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn external_board_returns_only_the_first_confirmed_value_and_discards_cancelled_edits() {

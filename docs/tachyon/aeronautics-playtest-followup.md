@@ -1,5 +1,32 @@
 # Aeronautics Playtest Follow-up Plan
 
+## Playtest on 26 December 2026
+
+### Automated checks on 26 December 2026
+
+The first playtest patch passed 3,230 library tests across four crates (135 physics, 2,641 kinetics, 256 Aeronautics and 198 Create). The benchmark and block entity dump stayed ignored. The `swivel_world` integration test and 19 importer and shape tests passed, including geometry, the assembler sheet and all effects from the local 1.3.3 bundle with vanilla 26.3 resources. The desktop and ARM64 Android checks passed with warnings. The registry audit matched 328 entries. The public tree check passed. The assembler regression now checks reach and obstructions against a point inside the visible mount on all twelve orientations.
+
+The local bundle test imports 141 block declarations. Of those, 96 declare explicit shape tables with 618 selectors. Aeronautics accounts for 8 blocks and 40 selectors, Simulated for 88 and 578. These counts include repeated colours and existing shape tables. A block can legitimately use the default cube, as Wheel Mount does. The counts measure importer coverage only.
+
+### Manual checks
+
+Run these checks on a clean world and a copy of an existing save. Use matching builds on the host and a second client. Record platform, input mode, GUI scale, language, pack version and whether a second player joined late. Capture the screen and sound for each failure. These are manual checks. Passing a Rust test does not confirm a phone gesture, an audible effect or a live LAN session.
+
+| Area | Steps | What to check |
+| --- | --- | --- |
+| ValueBox | Aim at every face of a Swivel Bearing and a Torsion Spring, then rotate the block. Inspect an occupied filter slot at a grazing angle. | The four sides around the shaft expose the control. Axial faces remain clear. The raised frame and slot highlight follow the face you can click. |
+| Sliders | Open Create Value Settings and a vessel setting. At minimum and maximum GUI scale, drag from both ends, leave the track, reverse, release, then scroll one step. Repeat by touch. | End caps, ticks, value and cursor remain visible. A press starts at the contact point. The release position counts, the cursor stops on release and the value snaps to valid steps. Reopen after confirming, then try cancelling. |
+| Seat transfer | Seat a player on land. Lift the build with another player. Tilt it, board another free seat, and attempt to use the occupied seat. Block the landing site and retry after clearing it. | The original rider remains a passenger through lift and failed landing. Check the local camera and remote model on roll and pitch. After landing check the ground mount and sneak to dismount. Verify two simultaneous clicks do not evict the first player. |
+| Assembler input | Aim with an empty hand. Hold right click on Windows or hold for 140 ms on Android. Try an early drag of at least 12 dp after 80 ms. Drag half a stroke, reverse and release. Try a fast swipe beyond 18 dp before 80 ms. | Pulling locks the view. A partial pull cancels. The early fast swipe turns the camera. Repeat with the final motion delivered on finger lift and with a system touch cancellation. |
+| Assembler display and audio | With the local bundle imported, drag 84 mouse counts or 36 dp. Keep holding, release, then repeat aboard. Block the landing space and retry. Test a minimal pack without the sheet separately. | The track sits to the right of the reticle. Its handle rises for assembly and falls for landing. Listen for intermediate ticks, an end shift and one server result. A blocked landing must never sound successful. The fallback still shows a moving handle. |
+| Machinery and sound | Spin up wooden, andesite and smart propellers on a vessel. Reverse, coast to rest, move out of range, return and disconnect. Try a bearing with a small and a large sail radius. Stretch a rope, snap a spring and fire a loaded cannon. | Loops vary with speed and blade radius, then stop. No accumulating chorus after reconnect. Listen for the rope, snap and shot at their world positions. Dragging a slider at a fixed value stays quiet. |
+| Seats | Sit and dismount on the ground, then board as a passenger while another player pilots. Roll, pitch, yaw, land and reassemble. Try an occupied seat and reconnect. | Only one occupant per seat. Check the seated pose and camera from both clients, including during transfers. Check for a stale passenger or pilot after dismount or disconnect. |
+| Collision and aiming | Rotate a bearing, assembler, steering wheel and cannon. Probe a corner, the rim and the central opening where applicable, on land and aboard a tilted vessel. | Compare outline, ray target and movement against the model. Test the adjacent cell for overhanging parts. Record the exact state string for any mismatch. |
+| Placement and rotor | Preview a Cogwheel, Sail and Symmetric Sail. Rotate the target, then attach and extend a sail on the front of a spinning bearing. Try the back and an occupied cell. Save, land and reassemble. | Only one cogwheel helper appears. The sail preview predicts the installed plane. A valid blade follows the rotor. Invalid attempts leave the inventory and vessel unchanged. Compare thrust before and after adding sails. |
+| Honey Glue | Join two boxes with a third, overlap one and form an L. Leave a fourth touching only at a corner. Resize, reload, assemble, land, then remove one arm. | Check for one group joined through faces, an empty inner corner, no flicker on shared faces and a separate corner-only group. Removing one arm removes the connected group. Confirm the same view on a late joiner. |
+
+See the [1.3.3 sound inventory](aeronautics-registry-1.3.3.md#audit-efek-suara) for local import checks. The next section records the previous input thresholds and horizontal bar for historical comparisons.
+
 ## Physics Assembler stroke on 23 December 2026
 
 Use an empty hand in a fresh creative world with Create and Aeronautics imported. Put a Physics Assembler on a flat stone pad. Aim at the block from three blocks away.

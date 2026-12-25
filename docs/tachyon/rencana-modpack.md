@@ -1,6 +1,6 @@
 # Rencana modpack Tachyon: fantasi + era mesin
 
-Status: **Tahap 0–2 selesai; port Create (`mod-create`) aktif; port Create Aeronautics (`mod-aeronautics`) menyelesaikan Tahap 1–3; rencana port modpack penuh `All of Create: Aeronautics` (231 mod) ditambahkan di [all-of-create-aeronautics-plan.md](all-of-create-aeronautics-plan.md) ([CSV](all-of-create-aeronautics-mods.csv))** — lihat detail teknis di [create-port.md](create-port.md) dan [aeronautics-port.md](aeronautics-port.md). Diperbarui 12 Desember 2026.
+**Diperbarui 26 Desember 2026.** Tahap 0–2 selesai. [Create 6.0.10](create-port.md) dan [Aeronautics 1.3.3](aeronautics-port.md) sedang dikerjakan dalam gelombang W2. Lihat [rencana All of Create: Aeronautics](all-of-create-aeronautics-plan.md) dan [inventaris 231 mod](all-of-create-aeronautics-mods.csv).
 
 Nama modpack: **Tachyon: Aether & Gears**.
 
@@ -303,7 +303,7 @@ berisiko, jadi dikerjakan setelah contraption terbukti jalan.
 2. **Pembagian 7 gelombang (W0–W6):**
    - **W0 (67 mod):** performa/JVM/library/menu/shader loader digantikan langsung oleh engine Rust Horizon/Tachyon (termasuk built-in `horizon-discord` & `horizon-friends`).
    - **W1 (23 mod + 6 datapack + 11 Paxi global datapack + 32 resourcepack + 39 file FTB Quests):** carry-over otomatis data/worldgen/resep lewat `horizon-port-pack` + import **33 chapter quest & 3 reward tables** ke `horizon-quests`.
-   - **W2 (7 mod):** selesaikan sisa `Create 6.0.10`, bump `Create Aeronautics` `1.3.2` → `1.3.3` + **Tahap 4**, stabilkan trait API sublevel 6-DOF clean-room di `aeronautics-physics` (pengganti `Sable 2.0.6`), serta tambah shared API `Curios` & `GeckoLib 4`.
+   - **W2 (7 mod)** mencakup penyelesaian `Create 6.0.10`, Tahap 4 `Create Aeronautics 1.3.3`, stabilisasi API sublevel 6-DOF clean-room di `aeronautics-physics` sebagai pengganti `Sable 2.0.6`, serta API bersama `Curios` dan `GeckoLib 4`.
    - **W3–W6 (134 mod):** port bertahap ekosistem Aeronautics/sublevel (`W3`, 19 mod), addon Create dekor/makanan tinggi-data (`W4b`, 17 mod), addon Create mekanik/listrik/minyak/logistik/kereta (`W4a`, 48 mod), konten non-Create (`W5`, 13 mod: `Quark`, `Supplementaries`, `Farmer's Delight`, `Backpacked`, `Immersive Aircraft`, dll.), serta UI/HUD/Map/Claims/QoL (`W6`, 37 mod).
 3. **Kepatuhan lisensi (local-by-default & clean-room):** semua JAR, aset ARR (`52` mod + `34 MB` `snassets` + `Aoc_Core`), dan mod non-commercial hanya diproses lokal di perangkat pemain; kode PolyForm Shield (`sable-neoforge-1.21.1-2.0.6.jar` & `sodium-neoforge-0.8.13+mc1.21.1.jar`) tidak disalin ke repositori.
 
@@ -344,6 +344,14 @@ berisiko, jadi dikerjakan setelah contraption terbukti jalan.
    blok, dan tahan menghancurkan blok. Setelah itu dicoba di HP.
 
 ## 10. Kemajuan
+
+### Aeronautics pada 26 Desember 2026
+
+- **Cakupan** [Inventaris 1.3.3](aeronautics-registry-1.3.3.md) mencatat 141 blok, 139 item, 42 tipe entitas blok dan 6 tipe entitas. Audit efek suara mencatat 102 sampel di arsip lokal. Jumlah tersebut mengukur isi referensi. Setiap perilaku masih memerlukan bukti tersendiri.
+- **Fokus playtest** Periksa bingkai dan slider Create, panduan pemasangan, kursi di darat dan di kapal, bentuk tabrakan, layar pada rotor, penyatuan Honey Glue, efek suara dan tuas perakitan Android. [Daftar uji](aeronautics-playtest-followup.md#playtest-on-26-december-2026) memisahkan observasi perangkat serta LAN dari hasil uji kode.
+- **Kelanjutan W2** Cocokkan hasil dengan [catatan port](aeronautics-port.md) dan kerjakan celah per registrasi. Tetap uji simpanan lama, siklus perakitan dan klien yang baru bergabung sebelum menutup pekerjaan masing-masing mesin.
+
+### Riwayat tahap sebelumnya
 
 - **29 Oktober 2026, Tahap 0 selesai.**
   - Mod resmi Horizon sudah tertanam di Tachyon: Minimap, Recipes, Zoom, Coordinates HUD,

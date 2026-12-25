@@ -20,6 +20,8 @@ pub use mod_create::solid::client::LocalPlayer;
 
 #[derive(Clone, Debug)]
 pub(crate) struct ClientVessel {
+    passengers: Vec<(u128, [i32; 3])>,
+    local_passenger: Option<[i32; 3]>,
     has_inductor: bool,
     drive_sequence: u64,
     drives: Arc<Vec<crate::net::DriveReading>>,
@@ -63,6 +65,57 @@ pub struct RenderVessel {
     pub wheel_visuals: Vec<WheelVisualState>,
     pub(crate) cannons: crate::render::CannonFrame,
     pub blocks: Arc<Vec<RenderBlock>>,
+}
+
+/// Each sail keeps its grid position in the save. The renderer and ray tests
+/// apply this secondary rotation before transforming the complete vessel.
+pub type RotorTransform = ([f32; 3], [f32; 3], f32);
+
+pub fn rotor_transforms(vessel: &RenderVessel, partial: f32) -> HashMap<usize, RotorTransform> {
+    let mut result = HashMap::new();
+    let blocks = vessel
+        .blocks
+        .iter()
+        .enumerate()
+        .map(|(i, b)| (i, b.local, b.block_id.as_str(), b.facing));
+    for (i, members) in aeronautics_physics::aero::sail_rotors(blocks) {
+        let bearing = &vessel.blocks[i];
+        let angle = vessel
+            .drives
+            .binary_search_by_key(&(i as u16), |r| r.index)
+            .map_or(vessel.propeller_angle, |j| {
+                vessel.drives[j].rotation(partial)
+            });
+        let transform = (
+            bearing.local.map(|x| x as f32 + 0.5),
+            bearing.facing.unit().map(|x| x as f32),
+            angle,
+        );
+        result.extend(members.into_iter().map(|m| (m, transform)));
+    }
+    result
+}
+
+fn rotor_orientation(axis: [f32; 3], angle: f32) -> Quat {
+    aeronautics_physics::aero::rotor_rotation(axis.map(f64::from), angle)
+}
+
+pub(crate) fn rotor_point(rotor: Option<RotorTransform>, p: Vec3) -> Vec3 {
+    let Some((pivot, axis, angle)) = rotor else {
+        return p;
+    };
+    let center = pivot.map(f64::from);
+    v_add(
+        center,
+        quat_rotate(rotor_orientation(axis, angle), v_sub(p, center)),
+    )
+}
+
+pub(crate) fn rotor_look(rotor: Option<RotorTransform>, look: Vec3) -> Vec3 {
+    let Some((_, axis, angle)) = rotor else {
+        return look;
+    };
+    quat_rotate_inv(rotor_orientation(axis, angle), look)
 }
 
 fn lerp_angle(prev: f32, next: f32, t: f32) -> f32 {
@@ -129,6 +182,7 @@ pub fn render_vessels(dimension: &str, partial: f64) -> Vec<RenderVessel> {
 }
 
 static VESSELS: LazyLock<Mutex<HashMap<u64, ClientVessel>>> = LazyLock::new(Mutex::default);
+static LOCAL_PASSENGER_VESSEL: AtomicU64 = AtomicU64::new(0);
 static LOCAL_PILOT_VESSEL: AtomicU64 = AtomicU64::new(0);
 static LOCAL_GRAB_VESSEL: AtomicU64 = AtomicU64::new(0);
 
@@ -159,6 +213,32 @@ pub(crate) fn set_local_pilot_vessel(id: u64, player: Option<u128>) {
 pub(crate) fn local_pilot_vessel_id() -> Option<u64> {
     let id = LOCAL_PILOT_VESSEL.load(Ordering::Relaxed);
     (id != 0).then_some(id)
+}
+
+pub fn local_passenger_vessel_id() -> Option<u64> {
+    let id = LOCAL_PASSENGER_VESSEL.load(Ordering::Relaxed);
+    (id != 0).then_some(id)
+}
+
+pub(crate) fn update_riders(id: u64, passengers: Vec<(u128, [i32; 3])>, player: Option<u128>) {
+    let mut map = vessels();
+    let Some(v) = map.get_mut(&id) else { return };
+    if passengers.iter().any(|&(uuid, seat)| {
+        Some(uuid) == v.snapshot.pilot_uuid
+            || Some(seat) == v.snapshot.pilot_seat
+            || seat_point(&v.snapshot, seat).is_none()
+    }) {
+        return;
+    }
+    v.local_passenger = passengers
+        .iter()
+        .find_map(|&(uuid, seat)| (Some(uuid) == player).then_some(seat));
+    v.passengers = passengers;
+    if v.local_passenger.is_some() {
+        LOCAL_PASSENGER_VESSEL.store(id, Ordering::Relaxed);
+    } else if local_passenger_vessel_id() == Some(id) {
+        LOCAL_PASSENGER_VESSEL.store(0, Ordering::Relaxed);
+    }
 }
 
 pub(crate) fn set_local_grab_vessel(id: u64) {
@@ -337,9 +417,27 @@ pub(crate) fn apply_snapshot(mut snap: VesselSnapshot) {
     let drives = unchanged_blocks
         .map(|v| Arc::clone(&v.drives))
         .unwrap_or_default();
+    let mut passengers = map
+        .get(&snap.id)
+        .map(|v| v.passengers.clone())
+        .unwrap_or_default();
+    passengers.retain(|&(uuid, seat)| {
+        Some(uuid) != snap.pilot_uuid
+            && Some(seat) != snap.pilot_seat
+            && seat_point(&snap, seat).is_some()
+    });
+    let local_passenger = map
+        .get(&snap.id)
+        .and_then(|v| v.local_passenger)
+        .filter(|seat| passengers.iter().any(|(_, p)| p == seat));
+    if local_passenger.is_none() && local_passenger_vessel_id() == Some(snap.id) {
+        LOCAL_PASSENGER_VESSEL.store(0, Ordering::Relaxed);
+    }
     map.insert(
         snap.id,
         ClientVessel {
+            passengers,
+            local_passenger,
             has_inductor,
             drive_sequence,
             drives,
@@ -483,6 +581,9 @@ pub fn client_tick() {
 }
 
 pub(crate) fn remove_vessel(id: u64) {
+    if local_passenger_vessel_id() == Some(id) {
+        LOCAL_PASSENGER_VESSEL.store(0, Ordering::Relaxed);
+    }
     if LOCAL_PILOT_VESSEL.load(Ordering::Relaxed) == id {
         switch_pilot(0);
     }
@@ -493,6 +594,7 @@ pub(crate) fn remove_vessel(id: u64) {
 }
 
 pub fn clear() {
+    LOCAL_PASSENGER_VESSEL.store(0, Ordering::Relaxed);
     switch_pilot(0);
     LOCAL_GRAB_VESSEL.store(0, Ordering::Relaxed);
     vessels().clear();
@@ -599,7 +701,10 @@ pub(crate) fn to_local(pos: Vec3, ori: Quat, com: Vec3, world: Vec3) -> Vec3 {
 
 fn helm_local_pos(snap: &VesselSnapshot) -> Option<Vec3> {
     snap.pilot_uuid?;
-    let pos = snap.pilot_seat?;
+    seat_point(snap, snap.pilot_seat?)
+}
+
+fn seat_point(snap: &VesselSnapshot, pos: [i32; 3]) -> Option<Vec3> {
     snap.blocks
         .iter()
         .find(|b| b.local == pos && crate::pilot_station(&b.block_id))?;
@@ -622,13 +727,68 @@ pub fn render_origin(id: u64, position: Vec3) -> Vec3 {
     )
 }
 
+/// Create seats have a lower sitting pose than a standing helm station.
+pub fn rider_on_create_seat(dimension: &str, player: u128) -> bool {
+    vessels()
+        .values()
+        .filter(|v| v.snapshot.dimension == dimension)
+        .any(|v| {
+            let seat = if v.snapshot.pilot_uuid == Some(player) {
+                v.snapshot.pilot_seat
+            } else {
+                v.passengers
+                    .iter()
+                    .find_map(|&(id, p)| (id == player).then_some(p))
+            };
+            seat.is_some_and(|p| {
+                v.snapshot.blocks.iter().any(|b| {
+                    b.local == p
+                        && b.block_id.starts_with("create:")
+                        && aeronautics_physics::is_seat(&b.block_id)
+                })
+            })
+        })
+}
+
+/// Both pilot and passengers use the same interpolated rigid transform as
+/// the rendered hull. The quaternion includes pitch and roll, in wxyz order.
+pub fn rider_render_pose(dimension: &str, partial: f64, player: u128) -> Option<(Vec3, Quat)> {
+    let map = vessels();
+    map.values()
+        .filter(|v| v.snapshot.dimension == dimension)
+        .find_map(|v| {
+            let point = if v.snapshot.pilot_uuid == Some(player) {
+                helm_local_pos(&v.snapshot)?
+            } else {
+                let seat = v.passengers.iter().find(|(uuid, _)| *uuid == player)?.1;
+                seat_point(&v.snapshot, seat)?
+            };
+            let (position, orientation) = interpolated_pose(v, partial);
+            let feet = to_world(
+                render_origin(v.snapshot.id, position),
+                orientation,
+                v.snapshot.center_of_mass,
+                point,
+            );
+            vec_finite_safe(&feet).then_some((feet, orientation))
+        })
+}
+
+fn local_rider(v: &ClientVessel) -> Option<Vec3> {
+    if local_pilot_vessel_id() == Some(v.snapshot.id) {
+        helm_local_pos(&v.snapshot)
+    } else {
+        seat_point(&v.snapshot, v.local_passenger?)
+    }
+}
+
 /// Use the same frame and rotation about the centre of mass as the hull. The
 /// collision pass intentionally keeps using the authoritative tick position.
 pub fn pilot_render_position(dimension: &str, partial: f64) -> Option<Vec3> {
-    let id = local_pilot_vessel_id()?;
+    let id = local_pilot_vessel_id().or_else(local_passenger_vessel_id)?;
     let map = vessels();
     let v = map.get(&id).filter(|v| v.snapshot.dimension == dimension)?;
-    let local = helm_local_pos(&v.snapshot)?;
+    let local = local_rider(v)?;
     let (position, orientation) = interpolated_pose(v, partial);
     let seat = to_world(
         render_origin(id, position),
@@ -643,9 +803,10 @@ pub(crate) fn near_station(dimension: &str, eye: Vec3, reach: f64) -> bool {
     vessels().values().any(|v| {
         let s = &v.snapshot;
         s.dimension == dimension
-            && s.pilot_uuid.is_none()
             && s.blocks.iter().any(|b| {
                 crate::pilot_station(&b.block_id)
+                    && s.pilot_seat != Some(b.local)
+                    && !v.passengers.iter().any(|(_, seat)| *seat == b.local)
                     && v_len(v_sub(
                         to_world(
                             s.position,
@@ -720,10 +881,10 @@ fn player_pass(
         return false;
     }
 
-    if let Some(pilot_id) = local_pilot_vessel_id()
+    if let Some(pilot_id) = local_pilot_vessel_id().or_else(local_passenger_vessel_id)
         && let Some(v) = map.get(&pilot_id)
         && dimension.is_none_or(|dim| dim == v.snapshot.dimension)
-        && let Some(local) = helm_local_pos(&v.snapshot)
+        && let Some(local) = local_rider(v)
     {
         let seat = to_world(
             v.snapshot.position,
@@ -772,6 +933,18 @@ fn player_pass(
                 body.position,
             ));
         }
+        changed |= entity_collision::collide_rotors(
+            &vessel.hull,
+            snap,
+            |index, _| {
+                vessel
+                    .drives
+                    .binary_search_by_key(&(index as u16), |r| r.index)
+                    .map_or(snap.propeller_angle, |i| vessel.drives[i].angle)
+            },
+            &mut body,
+            &mut clip,
+        );
         changed |= contact.is_some();
     }
     if vec_finite_safe(&body.position) && body.motion.iter().all(|v| v.is_finite()) {
@@ -793,6 +966,46 @@ mod tests {
     use super::*;
     use crate::net::{RenderBlock, encode_role};
     use aeronautics_physics::{BlockRole, Facing, IDENTITY_QUAT, StepTelemetry};
+
+    #[test]
+    fn a_passenger_tracks_their_own_tilted_seat_and_detaches_on_landing() {
+        use aeronautics_physics::{BlockCell, RigidContraption, quat_from_euler};
+        let _guard = SOLID_TEST_LOCK
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        clear();
+        let dim = "minecraft:overworld";
+        let mut body = RigidContraption::from_blocks(
+            11,
+            [10., 60., 1.],
+            vec![
+                BlockCell::new([0; 3], "create:red_seat", Facing::North),
+                BlockCell::new([2, 0, 0], "create:blue_seat", Facing::North),
+            ],
+        );
+        body.orientation = quat_from_euler(0.3, 0.6, -0.4);
+        let mut s = crate::net::snapshot_from(&body, dim, Some(5), StepTelemetry::default());
+        s.pilot_seat = Some([0; 3]);
+        apply_snapshot(s.clone());
+        update_riders(11, vec![(6, [0; 3])], Some(6));
+        assert_eq!(local_passenger_vessel_id(), None);
+        update_riders(11, vec![(6, [2, 0, 0])], Some(6));
+        apply_snapshot(s);
+        assert_eq!(local_pilot_vessel_id(), None);
+        assert_eq!(local_passenger_vessel_id(), Some(11));
+        let (feet, q) = rider_render_pose(dim, 0.5, 6).unwrap();
+        assert_eq!(pilot_render_position(dim, 0.5), Some(feet));
+        let (pilot, orientation) = rider_render_pose(dim, 0.5, 5).unwrap();
+        assert_eq!(orientation, q);
+        assert!(v_len(v_sub(v_sub(feet, pilot), quat_rotate(q, [2., 0., 0.]))) < 1e-8);
+        assert!(rider_render_pose(dim, 0.5, 7).is_none());
+        assert!(rider_on_create_seat(dim, 5));
+        assert!(rider_on_create_seat(dim, 6));
+        assert!(!rider_on_create_seat(dim, 7));
+        remove_vessel(11);
+        assert_eq!(local_passenger_vessel_id(), None);
+        clear();
+    }
 
     #[test]
     fn only_the_assigned_pilot_attaches_to_a_real_station() {

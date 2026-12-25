@@ -14,6 +14,7 @@ mod plunger;
 mod render;
 mod rope;
 mod server;
+pub mod shapes;
 pub mod solid;
 mod spring;
 pub mod touch;
@@ -50,7 +51,7 @@ pub fn is_nameplate(id: &str) -> bool {
         .is_some_and(|dye| create_kinetics::belt::DYE_COLORS.contains(&dye))
 }
 
-pub use ui::{nameplate_pad_click, nameplate_typing};
+pub use ui::{nameplate_pad_click, nameplate_typing, value_box_open};
 
 fn pilot_station(id: &str) -> bool {
     aeronautics_physics::is_seat(id)
@@ -183,6 +184,41 @@ fn merge_controls(keys: PilotInput, pad: PilotInput) -> PilotInput {
         brake,
     }
     .clamped()
+}
+
+// A passenger may leave their own seat but cannot send helm controls.
+fn passenger_packets(id: u64, tap: Option<u8>, dismount: bool) -> [Option<net::PilotPacket>; 2] {
+    let exit = dismount || tap == Some(net::ACTION_TOGGLE_PILOT);
+    [
+        exit.then(|| net::PilotPacket {
+            vessel_id: id,
+            action: net::ACTION_TOGGLE_PILOT,
+            input: PilotInput::default(),
+        }),
+        None,
+    ]
+}
+
+#[test]
+fn passengers_can_only_request_dismount() {
+    for tap in [
+        None,
+        Some(net::ACTION_CONTROL),
+        Some(net::ACTION_DISASSEMBLE),
+    ] {
+        assert!(
+            passenger_packets(42, tap, false)
+                .iter()
+                .all(Option::is_none)
+        );
+    }
+    for (tap, sneak) in [(Some(net::ACTION_TOGGLE_PILOT), false), (None, true)] {
+        let [Some(packet), None] = passenger_packets(42, tap, sneak) else {
+            panic!()
+        };
+        assert_eq!(packet.vessel_id, 42);
+        assert_eq!(packet.action, net::ACTION_TOGGLE_PILOT);
+    }
 }
 
 // A burner tap is independent of the held axes, just like a bracket key.
@@ -366,6 +402,17 @@ impl IPayloadHandler for NetHandler {
                         net::ServerMsg::Rope(update) => rope::apply(update),
                         net::ServerMsg::Glue(view) => glue::update(Some(view)),
                         net::ServerMsg::Remove(id) => solid::remove_vessel(id),
+                        net::ServerMsg::Riders {
+                            vessel_id,
+                            passengers,
+                        } => {
+                            let player = context
+                                .client_host()
+                                .map_err(failed)?
+                                .local_player()
+                                .map(|p| p.uuid());
+                            solid::update_riders(vessel_id, passengers, player);
+                        }
                         net::ServerMsg::SetLocalPilot(id) => {
                             let uuid = context
                                 .client_host()
@@ -507,9 +554,10 @@ impl Hooks for Mod {
 
     fn client_disconnecting(
         &self,
-        _host: &dyn ClientHost,
+        host: &dyn ClientHost,
         _: &mut mod_api::ClientDisconnectingEvent,
     ) {
+        fx::disconnect(host);
         solid::clear();
         glue::update(None);
         guide::publish(None);
@@ -543,13 +591,7 @@ impl Hooks for Mod {
 
     fn right_click_block(&self, host: HostSide<'_>, event: &mut RightClickBlockEvent<'_>) -> Flow {
         match host {
-            HostSide::Server(server_host) => {
-                if let Flow::Cancel = placement::right_click_sail_server(server_host, event) {
-                    Flow::Cancel
-                } else {
-                    server::right_click_block(server_host, event)
-                }
-            }
+            HostSide::Server(server_host) => server::right_click_block(server_host, event),
             HostSide::Client(client_host) => {
                 placement::right_click_sail_client(&*client_host, event)
             }
@@ -649,7 +691,8 @@ impl Hooks for Mod {
     }
 
     fn movement_input(&self, host: &dyn ClientHost, event: &mut MovementInputEvent) {
-        if solid::local_pilot_vessel_id().is_none() {
+        let passenger = solid::local_passenger_vessel_id().is_some();
+        if !passenger && solid::local_pilot_vessel_id().is_none() {
             return;
         }
         if !host.playing() || !host.window_focused() {
@@ -660,6 +703,12 @@ impl Hooks for Mod {
             }
         } else {
             SNEAK_DISMOUNT_SENT.store(false, Ordering::Relaxed);
+            if passenger {
+                event.forward = 0.;
+                event.strafe = 0.;
+                event.jump = false;
+                return;
+            }
             let mut input = keyboard_controls(event.forward, event.strafe, event.jump, |key| {
                 host.is_key_down(key)
             });
@@ -785,6 +834,7 @@ impl Hooks for Mod {
         inductor_panel::tick(host);
         placement::client_tick(host);
         solid::client_tick();
+        fx::client_tick(host);
         rope::client_tick(host);
         spring::client_tick();
         glue::tick(host);
@@ -802,7 +852,11 @@ impl Hooks for Mod {
                 .unwrap_or_else(std::sync::PoisonError::into_inner),
         );
         let dismount = PENDING_DISMOUNT.swap(false, Ordering::Relaxed);
-        let mut packets = pilot_packets(pilot, keys, pad, tap, dismount);
+        let mut packets = if let Some(id) = solid::local_passenger_vessel_id() {
+            passenger_packets(id, tap, dismount)
+        } else {
+            pilot_packets(pilot, keys, pad, tap, dismount)
+        };
         if pilot.is_some() {
             let manual = keys.throttle != 0.
                 || pad.throttle != 0.

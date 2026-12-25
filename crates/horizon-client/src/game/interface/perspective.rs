@@ -305,6 +305,50 @@ impl Game<'_> {
         self.apply_camera_type(camera_type);
         changed
     }
+    /// Use the hull's interpolation clock for both local and remote riders.
+    pub(in crate::game) fn vessel_rider(&self, uuid: u128) -> Option<(glam::DVec3, glam::DQuat)> {
+        let dim = self
+            .remote
+            .as_ref()
+            .map(|r| r.level.as_str())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| self.dim.id());
+        let (feet, [w, x, y, z]) =
+            mod_aeronautics::solid::rider_render_pose(dim, self.frame_world_partial_tick(), uuid)?;
+        let rotation = glam::DQuat::from_xyzw(x, y, z, w).normalize();
+        let mut feet = glam::DVec3::from_array(feet);
+        if mod_aeronautics::solid::rider_on_create_seat(dim, uuid) {
+            // The collision anchor stays above the seat. Match Create's SeatEntity
+            // passenger attachment beneath the cushion, along the tilted local Y.
+            feet += rotation * glam::DVec3::Y * (0.35 + 1. / 16. - 0.6 - 0.56);
+        }
+        Some((feet, rotation))
+    }
+
+    /// Vertices already contain skin, armour and held item poses, relative to the camera.
+    /// Apply one rigid transform to the complete rider and rotate the packed normals too.
+    pub(in crate::game) fn turn_rider(
+        vertices: &mut [horizon_client_render::render_geometry::Vertex],
+        mob: &Mob,
+        alpha: f64,
+        camera: glam::DVec3,
+        (seat, rotation): (glam::DVec3, glam::DQuat),
+    ) {
+        let p = mob.previous.lerp(mob.position, alpha);
+        let from = (glam::DVec3::new(p.x, p.y, p.z) - camera).as_vec3();
+        let to = (seat - camera).as_vec3();
+        let q = rotation.as_quat();
+        for vertex in vertices {
+            vertex.pos = (to + q * (glam::Vec3::from_array(vertex.pos) - from)).to_array();
+            let [x, y, z, flags] = vertex.normal;
+            let normal = q * glam::Vec3::new(f32::from(x), f32::from(y), f32::from(z));
+            let [x, y, z] = normal
+                .to_array()
+                .map(|n| n.round().clamp(-127., 127.) as i8);
+            vertex.normal = [x, y, z, flags];
+        }
+    }
+
     /// `Camera.update` (`alignWithEntity` and `getMaxZoom`): the
     /// interpolated eye, or a point up to the camera distance behind (or in
     /// front of) it, pulled in where visual shapes are in the way. Returns the
@@ -328,16 +372,13 @@ impl Game<'_> {
             None => {
                 let mut entity = self.player_camera_entity()?;
                 if let Some(position) = self.remote_minecart_rider_position(partial).or_else(|| {
-                    let dim = self
-                        .remote
-                        .as_ref()
-                        .map(|r| r.level.as_str())
-                        .filter(|d| !d.is_empty())
-                        .unwrap_or_else(|| self.dim.id());
-                    mod_aeronautics::solid::pilot_render_position(
-                        dim,
-                        self.frame_world_partial_tick(),
-                    )
+                    let (seat, rotation) = self.vessel_rider(self.own_uuid())?;
+                    // The camera adds the smoothed eye height along world Y. Replace
+                    // that displacement with the seat's up vector, preserving free look.
+                    let height = self.view.eye_height_old
+                        + partial * (self.view.eye_height - self.view.eye_height_old);
+                    let eye = glam::DVec3::Y * f64::from(height);
+                    Some((seat + rotation * eye - eye).to_array())
                 }) {
                     // Already evaluated at partial: do not linearly interpolate
                     // between tick endpoints across a corner a second time.
@@ -559,7 +600,7 @@ impl Game<'_> {
         let main = self.inventory[self.selected].clone();
         let off = self.offhand.as_ref().map(|s| s.item.clone());
         let armor = self.armor.clone();
-        let riding = self.riding.is_some();
+        let riding = self.riding.is_some() || self.vessel_rider(self.own_uuid()).is_some();
         let hurt = p.health.hurt_animation_time;
         let avatar = self.avatar;
         let previous_position = self.previous_position;
@@ -902,6 +943,10 @@ impl Game<'_> {
         }
         // The post hooks, whether or not the layers drew (a spectator draws none).
         self.mod_render_post(m, Some(who), parts, alpha as f32, camera, packed, out);
+        let rider = self.vessel_rider(self.own_uuid());
+        if let Some(pose) = rider {
+            Self::turn_rider(&mut out[start..], m, alpha, camera, pose);
+        }
         // LivingEntity.isCurrentlyGlowing: the Glowing effect.
         let vanilla = self
             .potions
@@ -923,6 +968,9 @@ impl Game<'_> {
                     self.res.mob_data(),
                     &mut silhouette,
                 );
+                if let Some(pose) = rider {
+                    Self::turn_rider(&mut silhouette, m, alpha, camera, pose);
+                }
                 self.mark_outline(&silhouette, color);
             }
             self.mark_outline(&out[start..], color);

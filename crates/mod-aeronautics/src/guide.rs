@@ -39,11 +39,23 @@ pub(crate) fn aboard(
     let mut best = None;
     for v in vessels {
         let local = |p| solid::to_local(v.position, v.orientation, v.center_of_mass, p);
-        let blocks = v
-            .blocks
-            .iter()
-            .map(|b| (b.local, b.block_id.as_str(), b.shape.as_deref()));
-        interact::raycast_grid(&mut best, v.id, local(eye), local(far), reach, blocks);
+        let blocks = v.blocks.iter().map(|b| {
+            (
+                b.local,
+                b.block_id.as_str(),
+                b.shape.as_deref(),
+                b.state.as_deref(),
+            )
+        });
+        interact::raycast_rotors(
+            &mut best,
+            v.id,
+            local(eye),
+            local(far),
+            reach,
+            &solid::rotor_transforms(v, 0.),
+            blocks,
+        );
     }
     best
 }

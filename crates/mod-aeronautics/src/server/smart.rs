@@ -152,15 +152,8 @@ fn scan(host: &mut dyn ServerHost, state: &State, dim: &str, seed: Pos) -> Resul
         .filter(|l| l.in_place(&*host))
         .ok_or_else(|| error("unloaded"))?;
     let (bottom, height) = level.height(&*host).ok_or_else(|| error("unloaded"))?;
-    let mut glue = mod_create::read_super_glue(host).map_err(|_| error("save"))?;
-    glue.boxes.extend(
-        state
-            .glued_boxes
-            .get(dim)
-            .into_iter()
-            .flatten()
-            .map(|[a, b]| GlueBox::span(*a, *b)),
-    );
+    let glue = mod_create::read_super_glue(host).map_err(|_| error("save"))?;
+    let honey = state.glued_boxes.get(dim).map_or(&[][..], Vec::as_slice);
     let occupied = state
         .vessels
         .values()
@@ -218,7 +211,7 @@ fn scan(host: &mut dyn ServerHost, state: &State, dim: &str, seed: Pos) -> Resul
                     continue;
                 }
             };
-            let glued = glue.glued(pos, dir);
+            let glued = glue.glued(pos, dir) || honey::connected(honey, pos, neighbor);
             if !glued && !block.connects(next, dir) {
                 reject();
                 continue;

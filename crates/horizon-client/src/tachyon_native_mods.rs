@@ -11,7 +11,7 @@ use std::sync::{
 
 // Both launchers reach the native mods through horizon-client. Keep the
 // importers on the same shape lookup and structure parser as the game.
-pub use mod_aeronautics::attachment_boxes;
+pub use mod_aeronautics::{attachment_boxes, shapes};
 pub use mod_create::import_schematic;
 
 /// Base statically linked `horizon-mod-api` mods bundled into Tachyon.

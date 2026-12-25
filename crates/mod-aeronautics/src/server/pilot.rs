@@ -32,12 +32,16 @@ impl State {
     ) -> Option<(u64, Pos)> {
         self.vessels
             .values()
-            .filter(|v| v.dimension == dimension && v.pilot.is_none())
+            .filter(|v| v.dimension == dimension)
             .flat_map(|v| {
                 v.body
                     .blocks
                     .iter()
-                    .filter(|b| crate::pilot_station(&b.id))
+                    .filter(move |b| {
+                        crate::pilot_station(&b.id)
+                            && v.pilot_seat != Some(b.local)
+                            && !self.passengers.values().any(|&r| r == (v.body.id, b.local))
+                    })
                     .map(move |b| {
                         let point = v.body.local_to_world(b.local.map(|c| f64::from(c) + 0.5));
                         (v_len(v_sub(point, eye)), v.body.id, b.local)
@@ -69,7 +73,10 @@ impl State {
         if v.dimension != dim || !v.seat_at(seat) {
             return Err(error("seat"));
         }
-        if v.pilot.is_some_and(|p| p != uuid) {
+        if self.passengers.contains_key(&uuid)
+            || self.passengers.values().any(|&r| r == (id, seat))
+            || v.pilot.is_some_and(|p| p != uuid)
+        {
             return Err(error("occupied"));
         }
         if self.pilots.get(&uuid) == Some(&id)
@@ -89,6 +96,78 @@ impl State {
         self.pilots.insert(uuid, id);
         updates.push(v.snapshot(grabber_of(&self.grabs, id)));
         Ok(updates)
+    }
+
+    pub(super) fn riders(&self, id: u64) -> ServerMsg {
+        let mut passengers: Vec<_> = self
+            .passengers
+            .iter()
+            .filter_map(|(&uuid, &(vessel, pos))| (id == vessel).then_some((uuid, pos)))
+            .collect();
+        passengers.sort_unstable();
+        ServerMsg::Riders {
+            vessel_id: id,
+            passengers,
+        }
+    }
+
+    // A second chair may be occupied without acquiring any pilot authority.
+    // A rider stays a passenger if the pilot leaves. Dismount before changing roles.
+    pub(super) fn board(
+        &mut self,
+        uuid: u128,
+        dim: &str,
+        id: u64,
+        seat: Pos,
+    ) -> Result<Vec<ServerMsg>, Text> {
+        let v = self.vessels.get(&id).ok_or_else(|| error("missing"))?;
+        if v.dimension != dim || !v.seat_at(seat) {
+            return Err(error("seat"));
+        }
+        if self.passengers.get(&uuid) == Some(&(id, seat)) {
+            return Ok(vec![self.riders(id)]);
+        }
+        if v.pilot.is_none_or(|p| p == uuid) {
+            let mut updates: Vec<_> = self
+                .sit(uuid, dim, id, seat)?
+                .into_iter()
+                .map(ServerMsg::Snapshot)
+                .collect();
+            if updates.is_empty() {
+                updates.push(ServerMsg::Snapshot(
+                    self.vessels[&id].snapshot(grabber_of(&self.grabs, id)),
+                ));
+            }
+            return Ok(updates);
+        }
+        if self.pilots.contains_key(&uuid)
+            || self.passengers.contains_key(&uuid)
+            || v.pilot_seat == Some(seat)
+            || self.passengers.values().any(|&r| r == (id, seat))
+        {
+            return Err(error("occupied"));
+        }
+        self.passengers.insert(uuid, (id, seat));
+        Ok(vec![self.riders(id)])
+    }
+
+    pub(super) fn expire_passengers(
+        &mut self,
+        dim: &str,
+        present: impl Fn(u128) -> bool,
+    ) -> Vec<ServerMsg> {
+        let mut changed = HashSet::new();
+        self.passengers.retain(|&uuid, &mut (id, seat)| {
+            let Some(v) = self.vessels.get(&id) else {
+                return false;
+            };
+            if v.dimension != dim || (present(uuid) && v.seat_at(seat)) {
+                return true;
+            }
+            changed.insert(id);
+            false
+        });
+        changed.into_iter().map(|id| self.riders(id)).collect()
     }
 
     pub(super) fn controls(&mut self, uuid: u128, dim: &str, id: u64, input: PilotInput) {
@@ -126,23 +205,79 @@ impl State {
     }
 }
 
+/// A seated player who was carried through a successful assembly stays a
+/// passenger, even when the vessel currently has no pilot.
+pub(super) fn board_passenger(
+    host: &mut dyn ServerHost,
+    uuid: u128,
+    id: u64,
+    seat: Pos,
+) -> Result<(), Text> {
+    let player = host.player(uuid).ok_or_else(|| error("missing"))?;
+    let dim = player_dim(host, player);
+    let update = {
+        let mut s = lock();
+        let v = s.vessels.get(&id).ok_or_else(|| error("missing"))?;
+        if v.dimension != dim || !v.seat_at(seat) {
+            return Err(error("seat"));
+        }
+        if s.pilots.contains_key(&uuid)
+            || s.passengers.contains_key(&uuid)
+            || v.pilot_seat == Some(seat)
+            || s.passengers.values().any(|&r| r == (id, seat))
+        {
+            return Err(error("occupied"));
+        }
+        s.passengers.insert(uuid, (id, seat));
+        s.riders(id)
+    };
+    release_grab(host, uuid);
+    broadcast_msg(host, &update);
+    Ok(())
+}
+
 pub(super) fn mount(host: &mut dyn ServerHost, uuid: u128, dim: &str, id: u64, seat: Pos) {
-    let result = lock().sit(uuid, dim, id, seat);
+    let result = lock().board(uuid, dim, id, seat);
     match result {
         Err(message) => tell_error(host, uuid, message),
         Ok(updates) => {
             release_grab(host, uuid);
-            for snap in updates {
-                broadcast_msg(host, &ServerMsg::Snapshot(snap));
+            for update in updates {
+                broadcast_msg(host, &update);
             }
-            send_to_player(host, uuid, &ServerMsg::SetLocalPilot(id));
+            if lock().pilots.get(&uuid) == Some(&id) {
+                send_to_player(host, uuid, &ServerMsg::SetLocalPilot(id));
+            }
         }
     }
+}
+
+pub(super) fn dismount_passenger(
+    host: &mut dyn ServerHost,
+    uuid: u128,
+    requested: Option<u64>,
+) -> bool {
+    let update = {
+        let mut s = lock();
+        let Some(&(id, _)) = s.passengers.get(&uuid) else {
+            return false;
+        };
+        if requested.is_some_and(|v| v != id) {
+            return true;
+        }
+        s.passengers.remove(&uuid);
+        s.riders(id)
+    };
+    broadcast_msg(host, &update);
+    true
 }
 
 /// Zero requests entry, a nonzero id exits that vessel only. Delayed packets must
 /// not switch the player back into a seat or eject them from a new vehicle.
 pub(super) fn request(host: &mut dyn ServerHost, uuid: u128, requested: u64) {
+    if dismount_passenger(host, uuid, Some(requested)) {
+        return;
+    }
     let current = lock().pilots.get(&uuid).copied();
     if requested != 0 {
         if current == Some(requested) {

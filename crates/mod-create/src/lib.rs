@@ -29,8 +29,11 @@ pub mod solid;
 pub mod sublevel;
 pub use machines::potato_cannon::fire_mounted_potato;
 pub use machines::redstone_link::{manual_entry_add, manual_entry_remove, manual_entry_touch};
+pub use machines::sail_placement::{register_sail_occlusion, sail_arrows};
+pub use machines::seat::{queue_ground_seat, take_ground_seat};
 pub use machines::super_glue::{read_super_glue, write_super_glue};
-pub use machines::value_box_screen::open_value_board;
+pub use machines::value_box_draw::value_frame;
+pub use machines::value_box_screen::{open_value_board, value_board_open};
 pub(crate) mod util;
 
 use std::collections::BTreeMap;
@@ -1030,6 +1033,7 @@ impl mod_api::Hooks for Mod {
         // The global table is keyed by dimension and position, which repeat across saves.
         *networks() = Networks::default();
         machines::potato_cannon::clear_shots();
+        machines::seat::clear_seats();
     }
 
     fn server_tick(
@@ -1058,8 +1062,8 @@ impl mod_api::Hooks for Mod {
         host: &mut dyn mod_api::ClientHost,
         _: &mut mod_api::ClientTickPostEvent,
     ) {
-        let sail_target = machines::sail_placement::client_tick(&*host);
-        machines::cog_placement::client_tick(&*host, sail_target);
+        machines::sail_placement::client_tick(&*host);
+        machines::cog_placement::client_tick(&*host);
         machines::train_overlay::client_tick(&mut *host);
         machines::soundscape::client_tick(&*host);
         machines::train_sounds::client_tick(&*host);
@@ -1267,6 +1271,14 @@ impl mod_api::Hooks for Mod {
         event: &mut mod_api::ScreenMouseButtonPressedPreEvent<'_>,
     ) -> mod_api::Flow {
         compat::client::screen_mouse_button_pressed_pre(host, event)
+    }
+
+    fn screen_mouse_dragged_pre(
+        &self,
+        host: &dyn mod_api::ClientHost,
+        event: &mut mod_api::ScreenMouseDraggedPreEvent<'_>,
+    ) -> mod_api::Flow {
+        machines::value_box_screen::dragged(host, event)
     }
 
     fn screen_mouse_button_released_pre(

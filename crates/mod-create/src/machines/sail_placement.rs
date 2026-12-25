@@ -4,10 +4,9 @@
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use create_kinetics::rules::{cog_placement as ghost, windmill};
+use create_kinetics::rules::{cog_placement as ghost, funnel, windmill};
 use create_kinetics::{Dir, Pos};
 
-use super::cog_placement;
 use mod_api::HostBlockStates;
 
 const FRAME: &str = "create:sail_frame";
@@ -42,9 +41,13 @@ struct Target {
 #[derive(Default)]
 struct Shown {
     target: Option<Target>,
+    animation: i32,
 }
 
-static SHOWN: Mutex<Shown> = Mutex::new(Shown { target: None });
+static SHOWN: Mutex<Shown> = Mutex::new(Shown {
+    target: None,
+    animation: 0,
+});
 
 fn lock() -> MutexGuard<'static, Shown> {
     SHOWN.lock().unwrap_or_else(PoisonError::into_inner)
@@ -113,21 +116,12 @@ fn find_target(host: &dyn mod_api::ClientHost) -> Option<Target> {
         return None;
     };
     let block = state.block().id(host);
-    if block != FRAME && canvas_color(&block).is_none() {
-        return None;
-    }
 
     let entity = host.camera_entity()?;
-    if entity.is_shift_key_down(host).unwrap_or(false) {
-        return None;
-    }
+    let extend = !entity.is_shift_key_down(host).unwrap_or(false)
+        && (block == FRAME || canvas_color(&block).is_some());
     let living = host.living(entity)?;
     let metadata = host.block_states();
-    let facing = state
-        .property(&metadata, "facing")
-        .ok()
-        .flatten()
-        .and_then(Dir::from_name)?;
     let level = host.level(host.dimension())?;
     let reader = Reader { host, level };
     let clicked = [pos.x, pos.y, pos.z];
@@ -150,25 +144,94 @@ fn find_target(host: &dyn mod_api::ClientHost) -> Option<Target> {
             _ if canvas_color(&item).is_some() => canvas_color(&item),
             _ => continue,
         };
-        if let Some((pos, _)) =
-            windmill::row_offset(facing, clicked, from_centre, &|pos| reader.replaceable(pos))
-        {
-            return Some(Target {
+        let (pos, facing) = if extend {
+            let facing = state
+                .property(&metadata, "facing")
+                .ok()
+                .flatten()
+                .and_then(Dir::from_name)?;
+            windmill::row_offset(facing, clicked, from_centre, &|pos| reader.replaceable(pos))?
+        } else {
+            let mut pos = clicked;
+            if !reader.replaceable(pos) {
+                let face = Dir::from_normal(hit.face)?;
+                let index = face.axis().index();
+                pos[index] = pos[index].checked_add(face.sign())?;
+                if !reader.replaceable(pos) {
+                    return None;
+                }
+            }
+            let [yaw, pitch] = entity.rotation(host)?;
+            (
                 pos,
-                facing,
-                canvas_color,
-            });
-        }
+                windmill::placement_facing(funnel::nearest_looking(yaw, pitch)[0]),
+            )
+        };
+        return Some(Target {
+            pos,
+            facing,
+            canvas_color,
+        });
     }
     None
 }
 
-/// `PlacementHelpers.tick`: retain the target between frames and return it to the shared HUD indicator.
-pub(crate) fn client_tick(host: &dyn mod_api::ClientHost) -> Option<Pos> {
-    let target = find_target(host);
+/// A sublevel can hide the terrain under the reticle. The optional provider
+/// tests the interpolated hull on the frame being rendered.
+static OBSCURED: std::sync::OnceLock<fn(&dyn mod_api::ClientHost, f64) -> bool> =
+    std::sync::OnceLock::new();
+
+pub fn register_sail_occlusion(test: fn(&dyn mod_api::ClientHost, f64) -> bool) {
+    let _ = OBSCURED.set(test);
+}
+
+pub(crate) fn client_tick(host: &dyn mod_api::ClientHost) {
+    let target = host.playing().then(|| find_target(host)).flatten();
     let mut shown = lock();
+    shown.animation = ghost::animation_step(shown.animation, target.is_some());
     shown.target = target;
-    target.map(|target| target.pos)
+}
+
+/// A single normal for directional canvas. Symmetric fabric has no front,
+/// so both ends of its axis carry an arrow. All points stay in the block's
+/// frame until the last transform, including the four fins on each tip.
+pub fn sail_arrows(
+    pos: Pos,
+    facing: Dir,
+    symmetric: bool,
+    world: impl Fn([f64; 3]) -> [f64; 3],
+) -> Vec<mod_api::WorldLine> {
+    let mut lines = Vec::with_capacity(if symmetric { 10 } else { 5 });
+    for dir in [facing, facing.opposite()]
+        .into_iter()
+        .take(if symmetric { 2 } else { 1 })
+    {
+        let axis = dir.axis().index();
+        let point = |distance: f64, offset: usize, radius: f64| {
+            let mut p = pos.map(|v| f64::from(v) + 0.5);
+            p[axis] += distance * f64::from(dir.sign());
+            p[offset] += radius;
+            world(p)
+        };
+        let tip = point(0.49, axis, 0.);
+        let color = if symmetric { 0xFF79EAE9 } else { 0xFFFFDD7D };
+        let mut edge = |from| {
+            lines.push(mod_api::WorldLine::new(
+                from,
+                tip,
+                color,
+                2.5,
+                mod_api::WorldDepth::Tested,
+            ))
+        };
+        edge(point(0.125, axis, 0.));
+        for other in [(axis + 1) % 3, (axis + 2) % 3] {
+            for radius in [-0.085, 0.085] {
+                edge(point(0.37, other, radius));
+            }
+        }
+    }
+    lines
 }
 
 #[derive(Clone, Copy)]
@@ -378,14 +441,22 @@ pub(crate) fn submit_custom_geometry(
     host: &dyn mod_api::ClientHost,
     event: &mut mod_api::SubmitCustomGeometryEvent<'_>,
 ) {
-    let target = {
+    let (target, animation_tick) = {
         let shown = lock();
         let Some(target) = shown.target else {
             return;
         };
-        target
+        (target, shown.animation)
     };
-    let animation_tick = cog_placement::animation_tick();
+    if OBSCURED
+        .get()
+        .is_some_and(|test| test(host, f64::from(event.view.partial_tick)))
+    {
+        return;
+    }
+    let _ = event
+        .draw
+        .lines(&sail_arrows(target.pos, target.facing, false, |p| p));
     let millis = (event.view.game_time as f64 + f64::from(event.view.partial_tick)) * 50.0;
     let alpha =
         ghost::breathing_alpha(millis) * ghost::GHOST_ALPHA * ghost::current_alpha(animation_tick);
@@ -432,6 +503,30 @@ pub(crate) fn submit_custom_geometry(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn normals_survive_rigid_rotation_and_only_symmetric_canvas_has_two_tips() {
+        let world = |[x, y, z]: [f64; 3]| [5. - z, y - 3., x + 10.];
+        for direction in Dir::ALL {
+            for symmetric in [true, false] {
+                let arrows = sail_arrows([0; 3], direction, symmetric, world);
+                assert_eq!(arrows.len(), if symmetric { 10 } else { 5 });
+                for (i, group) in arrows.chunks_exact(5).enumerate() {
+                    let n = if i == 0 {
+                        direction
+                    } else {
+                        direction.opposite()
+                    };
+                    let tip = world(n.normal().map(|v| 0.5 + f64::from(v) * 0.49));
+                    assert!(group.iter().all(|line| line.to == tip && line.depth == mod_api::WorldDepth::Tested));
+                    assert_eq!(
+                        group[0].from,
+                        world(n.normal().map(|v| 0.5 + f64::from(v) * 0.125))
+                    );
+                }
+            }
+        }
+    }
 
     #[test]
     fn every_create_sail_color_selects_its_canvas_sprite() {

@@ -132,20 +132,17 @@ pub(super) fn project(cell: &mut BlockCell, cargo: &CargoBlock) -> Result<(), Te
         }));
         return Ok(());
     }
-    // Rebuild old full-cube saves before the collider cache or snapshot is built.
-    if let Some(name) = cell.id.strip_prefix("simulated:")
-        && let Some(boxes) = crate::attachment_boxes(
-            name,
-            cell.facing.as_str(),
-            state.get("size").unwrap_or("medium"),
-            state.flag("axis_along_first"),
-        )
-    {
+    // Older saves captured full cubes. Use the same oriented shape table as
+    // the ground importer, keeping outline-only pieces out of Rapier.
+    if let Some(boxes) = crate::shapes::block_boxes(&cell.id, &cargo.state, true) {
         cell.shape = Some(boxes);
     }
+    let outline = crate::shapes::block_boxes(&cell.id, &cargo.state, false)
+        .filter(|boxes| Some(boxes) != cell.shape.as_ref());
     let data = cargo.data()?.unwrap_or_default();
     let powered = state.flag("powered");
     let mut m = Machine {
+        outline,
         properties: state.props,
         target: number(&data, "ScrollValue").or_else(|| number(&data, "GeneratedSpeed")),
         ..Default::default()

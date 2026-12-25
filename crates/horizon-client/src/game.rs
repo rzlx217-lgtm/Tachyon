@@ -2306,13 +2306,22 @@ impl Game<'_> {
                 .default_state("minecraft:oak_planks");
             let mut states = std::collections::HashMap::new();
             let mut block_lights = std::collections::HashMap::new();
+            let rotors = mod_aeronautics::solid::rotor_transforms(&vessel, partial as f32);
             for (index, b) in vessel.blocks.iter().enumerate() {
                 let rel = glam::DVec3::new(
                     b.local[0] as f64 + 0.5 - com[0],
                     b.local[1] as f64 + 0.5 - com[1],
                     b.local[2] as f64 + 0.5 - com[2],
                 );
-                let block_world = cm_world + q_d * rel;
+                // Pivot in the vessel grid first, then apply the interpolated hull pose.
+                // Lighting must follow the rotating sail, including the far tip of a row.
+                let rotor = rotors.get(&index).map(|&(pivot, axis, angle)| {
+                    let pivot = glam::DVec3::from_array(pivot.map(f64::from)) - glam::DVec3::from_array(com);
+                    let turn = glam::DQuat::from_axis_angle(glam::DVec3::from_array(axis.map(f64::from)), f64::from(angle));
+                    (pivot, turn)
+                });
+                let centre = rotor.map_or(rel, |(pivot, turn)| pivot + turn * (rel - pivot));
+                let block_world = cm_world + q_d * centre;
                 let lkey = (
                     block_world.x.floor() as i32,
                     block_world.y.floor() as i32,
@@ -2356,7 +2365,13 @@ impl Game<'_> {
                     b.local[1] as f32 - com[1] as f32,
                     b.local[2] as f32 - com[2] as f32,
                 );
-                let block_mat = vessel_mat * glam::Mat4::from_translation(offset);
+                let block_mat = if let Some((_, turn)) = rotor {
+                    vessel_mat * glam::Mat4::from_translation(centre.as_vec3())
+                        * glam::Mat4::from_quat(turn.as_quat())
+                        * glam::Mat4::from_translation(glam::Vec3::splat(-0.5))
+                } else {
+                    vessel_mat * glam::Mat4::from_translation(offset)
+                };
                 if let Some(sid) = state_id {
                     let start = out.len();
                     if b.block_id == mod_aeronautics::assembler::ID

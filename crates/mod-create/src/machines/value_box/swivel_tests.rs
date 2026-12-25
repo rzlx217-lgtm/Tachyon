@@ -116,6 +116,8 @@ fn swivel_panel_reads_the_base_and_accepts_only_valid_lateral_edits() {
     let mut base = Base::default();
     let looked = looked_at(&base).unwrap();
     let initial = shown(&base, &looked);
+    assert_eq!(initial.len(), 4);
+    assert_eq!(initial.iter().filter(|item| item.hovered).count(), 1);
     assert!(initial[0].hovered);
     assert_eq!(initial[0].values.scroll, 1);
     let id = initial[0].def.net_id;

@@ -12,6 +12,8 @@ pub struct Machine {
     /// Contact normal and strength available to a comparator, never a direct power source.
     pub torsion_reading: Option<([i32; 3], u8)>,
     pub properties: Vec<(String, String)>,
+    /// Cached local selection bounds when they differ from physical collision.
+    pub outline: Option<Vec<[f32; 6]>>,
     pub target: Option<i32>,
     pub signal: u8,
     pub crank_ticks: i32,

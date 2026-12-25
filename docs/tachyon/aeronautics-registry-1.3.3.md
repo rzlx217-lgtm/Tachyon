@@ -1,6 +1,6 @@
 # Inventaris registrasi Create Aeronautics 1.3.3
 
-Audit awal pada `f5e49decf9`, diperbarui 25 Desember 2026. Inventaris ini memecah [issue #10](https://github.com/rzlx217-lgtm/Tachyon/issues/10) per registrasi Java. Setiap tabel memisahkan konten yang dibentuk importer, perilaku Rust yang ditemukan, bukti yang tersedia, dan pekerjaan yang belum selesai. Entri dengan status parsial masih memerlukan perbandingan perilaku dengan referensi. Uji yang dirujuk adalah bukti dari baseline, dengan cakupan sebatas yang tertulis pada barisnya.
+Audit awal pada `f5e49decf9`, diperbarui 26 Desember 2026. Inventaris ini memecah [issue #10](https://github.com/rzlx217-lgtm/Tachyon/issues/10) per registrasi Java. Setiap tabel memisahkan konten yang dibentuk importer, perilaku Rust yang ditemukan, bukti yang tersedia, dan pekerjaan yang belum selesai. Entri dengan status parsial masih memerlukan perbandingan perilaku dengan referensi. Kolom bukti menunjukkan cakupan kode uji. Lihat [catatan validasi](aeronautics-port.md) untuk hasil eksekusi.
 
 ## Cara mengulang audit
 
@@ -19,7 +19,7 @@ Pemeriksa mencocokkan SHA-512 dengan pin di `fetch.rs`, membaca inisialisasi `*B
 | `offroad` | 3 | 7 | 3 | 1 | 12 |
 | Total | 141 | 139 | 42 | 6 | 25 |
 
-Item mencakup block item dan item mandiri. Model di subfolder staff, launcher dan ban hanya komponen render. `minecraft:slime_ball` ditambahkan ke tab kreatif oleh `SimItems` tanpa registrasi `simulated:slime_ball`. `anchor` dan `void_anchor` tidak muncul pada keempat registri. Levitite Blend dicatat sebagai keluarga cairan dengan blok dan ember. Daftar ini belum mengaudit registri lain seperti resep, attachment data, suara, atau komponen item.
+Item mencakup block item dan item mandiri. Model di subfolder staff, launcher dan ban hanya komponen render. `minecraft:slime_ball` ditambahkan ke tab kreatif oleh `SimItems` tanpa registrasi `simulated:slime_ball`. `anchor` dan `void_anchor` tidak muncul pada keempat registri. Levitite Blend dicatat sebagai keluarga cairan dengan blok dan ember. Daftar ini belum mengaudit registri lain seperti resep, attachment data atau komponen item.
 
 `<color>` mencakup `white`, `orange`, `magenta`, `light_blue`, `yellow`, `lime`, `pink`, `gray`, `light_gray`, `cyan`, `purple`, `blue`, `brown`, `green`, `red`, dan `black`. `<dyed>` mencakup 15 warna yang sama tanpa putih. Awalan namespace mengikuti judul tabel.
 
@@ -31,6 +31,21 @@ Item mencakup block item dan item mandiri. Model di subfolder staff, launcher da
 - **Fisika** merujuk ke suite [`aeronautics-physics`](../../crates/aeronautics-physics/src/). **Server** dan **Klien** merujuk ke suite [`mod-aeronautics`](../../crates/mod-aeronautics/src/). [Ledger](aeronautics-port.md) dan [skenario playtest](aeronautics-playtest-followup.md) mencatat hasil historis serta batas pengujiannya.
 - **Belum ada** pada kolom uji berarti audit ini tidak menemukan uji perilaku yang membuktikan fitur tersebut. Nama file tanpa awalan mengacu pada crate yang disebut di kolom yang sama.
 
+## Audit efek suara
+
+Hitung `sounds.json` di setiap namespace JAR dalam bundle 1.3.3 dan berkas di `sounds/` di luar direktori musik. Angka ini terpisah dari 328 registrasi pada tabel blok, item dan entitas. Satu event dapat memilih beberapa sampel atau merujuk event milik namespace lain.
+
+| Namespace | Event efek dari JAR | Sampel Ogg yang dirujuk | Sampel Ogg tanpa event sendiri | Event tambahan Tachyon |
+|---|---:|---:|---:|---:|
+| `aeronautics` | 18 | 34 | 0 | 0 |
+| `simulated` | 29 | 63 | 5 | 5 |
+| `offroad` | 0 | 0 | 0 | 0 |
+| Total | 47 | 97 | 5 | 5 |
+
+[`aeronautics_sounds.rs`](../../crates/horizon-client/src/tachyon/aeronautics_sounds.rs) mempertahankan alias ke Create dan Minecraft. Importer memberi nama lokal untuk bunyi pegas, Plunger Launcher, mesin ketik, motor Docking Connector dan diagram. Tujuh entri musik `aeronautics` dikecualikan dari hitungan. Aset tetap di instalasi lokal. Untuk memeriksa 52 event, 102 sampel serta ukuran lembar HUD 32 × 32, arahkan `TACHYON_AERO_BUNDLE` ke JAR **bundle** dan jalankan tes importer `local_bundle_effects_and_assembler_sheet_are_complete` dengan `--ignored`.
+
+Pendaftaran sebuah event belum menjamin permainan memicunya. [Skenario uji suara](aeronautics-playtest-followup.md#playtest-on-26-december-2026) mencakup tarikan dan hasil perakitan, putaran propeler dan bearing di kapal, winch, pegas, meriam, slider dan Honey Glue. Meriam memakai `create:fwoomp` dan slider memakai `create:scroll_value`. Rotor di darat serta mesin lain tetap perlu dibandingkan dengan referensi.
+
 ## aeronautics
 
 | Jenis | ID | Konten Tachyon | Perilaku Rust | Bukti yang tersedia | Celah terbuka |
@@ -39,7 +54,7 @@ Item mencakup block item dan item mandiri. Model di subfolder staff, launcher da
 | Block | `<color>_envelope_encased_shaft` | Deklarasi dan model | Role envelope pada `catalog.rs`, transmisi pada `onboard/transmission.rs` | Fisika menguji kantong dan jaringan poros secara terpisah | Uji poros berkelongsong dalam satu kantong saat bergerak dan di darat |
 | Block | `adjustable_burner` | Deklarasi dan model | `interact.rs`, `fx.rs`, `onboard.rs` mengatur panas, api dan sinyal | Fisika menguji burner melalui kabel dan pendinginan saat mati | Bandingkan mode panas, interaksi darat dan visual |
 | Block | `steam_vent` | Deklarasi dan model | `onboard.rs` dan `rapier_world.rs` memasok uap per ventilasi | Fisika menguji sinyal analog independen setelah perakitan | Periksa sumber fluida, varian dan operasi di darat |
-| Block | `propeller_bearing` | Deklarasi dan model | `render.rs` memutar pelat dan `aero.rs` menghitung dorongan | Fisika menguji percepatan propeler | Uji perakitan rotor Create, penghalang, pemulihan dan bentuk bilah |
+| Block | `propeller_bearing` | Deklarasi dan model | `server/sails.rs` mengikat layar ke rotor. `aero.rs` menghitung gaya dan `fx.rs` memilih suara sesuai radius | Fisika menguji putaran. Klien menguji campuran suara | Uji pemasangan saat berputar, penghalang dan pemulihan rotor di LAN |
 | Block | `gyroscopic_propeller_bearing` | Deklarasi dan model | `catalog.rs`, `aero.rs` dan `render.rs` memberi role, dorongan dan pelat | Belum ada uji mode giroskop bearing | Konfirmasi stabilisasi dan lifecycle rotor terhadap referensi |
 | Block | `wooden_propeller`, `andesite_propeller` | Deklarasi dan model | `aero.rs`, `interact.rs`, `render.rs`, `fx.rs` menangani gaya, pembalikan, animasi dan efek | Fisika menguji tanda RPM. Klien menguji pembalikan dengan kunci pas | Kalibrasi gaya dan cocokkan efek, perilaku darat dan hambatan |
 | Block | `smart_propeller` | Deklarasi dan model terpisah | `aero.rs`, `server/smart.rs`, `render.rs` menangani arah, engsel dan bilah | Fisika menguji batas 45 derajat. Bundle menguji model dan orientasi | Cocokkan koefisien dan uji desktop, LAN dan sentuh fisik |
@@ -67,11 +82,11 @@ Item mencakup block item dan item mandiri. Model di subfolder staff, launcher da
 
 | Jenis | ID | Konten Tachyon | Perilaku Rust | Bukti yang tersedia | Celah terbuka |
 |---|---|---|---|---|---|
-| Block | `physics_assembler` | Deklarasi, dudukan dan tuas terpisah | `assembler.rs` dan `server.rs` menangani tarikan, rakit dan turun | Klien menguji gerak pointer. Server menguji jangkauan dan rollback | Uji tarikan fisik Windows, Android dan LAN pada build terkini |
+| Block | `physics_assembler` | Deklarasi, dudukan, tuas dan rel HUD | `assembler.rs` dan `aeronautics_controls.rs` mengatur tarikan dan bunyi lokal. Server memutuskan hasil | Klien menguji ambang sentuh, arah, posisi rel dan bunyi. Server menguji jangkauan dan rollback | Uji input fisik, audio, HUD Windows, Android dan LAN |
 | Block | `swivel_bearing`, `swivel_bearing_link_block` | Deklarasi dan model. Tachyon juga membentuk item untuk blok link | `server/swivel.rs` dan Rapier mengatur pelat, rotor dan empat mode | Server menguji ubah mode, penguncian redstone dan siklus pendaratan | Hapus item link setelah memastikan migrasi. Uji model, redstone dan LAN |
 | Block | `merging_glue` | Deklarasi dan model. Tachyon juga membentuk block item | Tidak ditemukan adaptor khusus. Zona Honey Glue terpisah | Bundle memeriksa geometri | Perilaku merging glue dan lifecycle blok internal |
 | Block | `rope_winch`, `rope_connector` | Deklarasi, bentuk dan model | `server/rope.rs`, `rope.rs` dan Rapier mengatur panjang, tegangan dan sinkronisasi | Server menguji potong, muat ulang dan late join simulasi. Fisika menguji katrol | Drum, zipline, Threshold Switch, tabrakan segmen dan lilitan pada kapal |
-| Block | `spring` | Deklarasi blok dan model dengan satu ID item gabungan | `server/spring.rs` dan `spring.rs` menangani sambungan, ukuran dan solver | Server menguji pemindahan dan putus. Fisika menguji redaman. Bundle memeriksa bentuk | Cocokkan gaya, alat, item mandiri, bentuk dan sinkronisasi nyata |
+| Block | `spring` | Deklarasi blok dan model dengan satu ID item gabungan | `server/spring.rs` dan `spring.rs` menangani sambungan, ukuran dan solver | Server menguji pemindahan dan bunyi putus setelah penyimpanan berhasil. Fisika menguji redaman. Bundle memeriksa bentuk | Cocokkan gaya, alat, item mandiri, bentuk dan sinkronisasi nyata |
 | Block | `torsion_spring` | Deklarasi, bentuk dan model | Poros belakang menyerap 16 SU/RPM. Poros depan memasok 8 SU/RPM secara terpisah di kapal dan darat | Fisika menguji enam arah, kopling, beban dan motor berlawanan. Create menguji rotasi dan empat sisi ValueBox. Server menguji penyimpanan sudut saat mendarat. `onboard/diodes.rs` menguji rantai komparator, repeater belakang, perubahan sinyal dan daya dioda melalui batu | Umpan balik, kabel antardioda, penguncian repeater, jeda redstone, sumber daya kuat lain pada penghantar, efek dan uji UI langsung |
 | Block | `docking_connector`, `paired_docking_connector` | Deklarasi, model kepala terpisah. Head tidak memiliki item | `server/dock.rs` dan `docking.rs` mengunci dengan redstone | Fisika menguji persaingan pasangan. Server menguji rollback dan late join simulasi | Transfer item, fluida, energi, animasi, suara dan tumbukan kepala |
 | Block | `altitude_sensor`, `velocity_sensor` | Deklarasi, model dan ValueBox | `onboard.rs` menghitung sinyal. `server/sublevel.rs` menyimpan pengaturan | Fisika menguji skala daya. Server dan codec menguji batas konfigurasi | Uji darat, gerak miring, visual dan UI lintas perangkat |
@@ -98,7 +113,7 @@ Item mencakup block item dan item mandiri. Model di subfolder staff, launcher da
 | Item | `contraption_diagram` | Deklarasi dan model | Alat inspeksi dan layar tiga proyeksi | Klien menguji bidikan. Codec menguji payload | Entitas diagram yang ditempatkan, perilaku darat dan LAN |
 | Item | `creative_physics_staff` | Deklarasi dan model dengan komponen render | `server.rs` mengangkat, melempar dan melepas kapal | Fisika menguji hover dan jatuh. Server menguji buka ulang | Bandingkan mode, hak akses dan kontrol referensi |
 | Item | `engine_assembly`, `gyroscopic_mechanism`, `incomplete_engine_assembly`, `incomplete_gyroscopic_mechanism` | Deklarasi dan model | Bahan dan perantara recipe yang dibawa importer | Belum ada uji urutan khusus | Uji siklus sequenced assembly, komponen dan visibilitas tab |
-| Item | `honey_glue` | Deklarasi dan model | `glue.rs` dan `server.rs` menangani seleksi, resize, penghapusan dan simpan | Server menguji resize dan rollback. Ledger mencatat `smoke.py` | Bandingkan perilaku alat dan render referensi. Uji LAN terkini |
+| Item | `honey_glue` | Deklarasi dan model | `glue.rs` menggambar permukaan luar. `server/honey.rs` menyatukan seleksi yang beririsan atau berbagi muka | Server menguji jembatan, sudut kosong, resize dan rollback | Uji sambungan miring, tampilan setelah muat ulang dan LAN |
 | Item | `rope_coupling` | Deklarasi dan model | Memilih ujung dan memasang tali dalam `server/rope.rs` | Server menguji pasangan, batas jarak dan transfer | Bandingkan umpan balik, mode dan sentuhan fisik |
 | Item | `plunger_launcher` | Deklarasi item tahan 100 penggunaan dan model | `server/plunger.rs` menangani dua tembakan dan lepas kait | Server menguji jarak, pemuatan, pemindahan dan paket | Suplai udara Backtank, gerak, model dan efek referensi |
 | Block entity | `physics_assembler`, `swivel_bearing`, `swivel_bearing_link_block` | Adaptor state dan rotor kapal | Transaksi perakitan dan model sendi | Server menguji rollback, orientasi dan ubah mode | Data BE darat, siklus rotor referensi dan LAN |
@@ -112,7 +127,7 @@ Item mencakup block item dan item mandiri. Model di subfolder staff, launcher da
 | Block entity | `redstone_inductor` | Entitas blok Rust dan kargo | `OutputSignal`, `DelayTicks`, `ScrollValue`, tick di kapal dan di darat, papan Create, sinkronisasi interval dan validasi paket | Uji muat ulang, pendaratan, kegagalan simpan, penghalang, klik singkat, tahan enam tick, konfirmasi, pembatalan dan konversi tiga satuan | Animasi dan uji langsung di Android dan LAN |
 | Block entity | `directional_linked_receiver`, `modulating_linked_receiver`, `redstone_accumulator`, `redstone_magnet` | Aset blok tersedia | Accumulator meneruskan sinyal sebagai penghantar sederhana. Belum ditemukan pemrosesan lain | Belum ada uji fungsi | Logika sinyal, jadwal, sinkronisasi dan efek fisika |
 | Block entity | `auger_shaft`, `merging_glue` | Aset blok tersedia. `auger_shaft` juga terkait `auger_cog` | Belum ditemukan adaptor BE khusus | Importer menguji keberadaan auger | Kinetik, lifecycle merging glue, data dan render |
-| Entity | `honey_glue` | Adaptor zona dan paket, tanpa entitas Java | Pilihan, tampilan, penopang dan penyimpanan zona | Server menguji resize dan rollback. `smoke.py` historis | Bandingkan bentuk seleksi dan lifecycle entitas referensi |
+| Entity | `honey_glue` | Adaptor zona dan paket, tanpa entitas Java | Penyimpanan per kotak, operasi per grup terhubung | Server menguji pengangkatan grup dan retensi zona lain | Bandingkan siklus hidup dengan entitas referensi setelah pendaratan |
 | Entity | `launched_plunger` | Adaptor proyektil dan tali | `server/plunger.rs` dan `plunger.rs` menangani lintasan, pengait dan gambar | Server menguji kait dan late join simulasi. Klien menguji bentuk | Gerak dan redaman referensi, model dan LAN nyata |
 | Entity | `contraption_diagram` | UI inspeksi pada item | `ui/diagram.rs` menggambar proyeksi kapal | Klien menguji bidikan dan codec | Entitas diagram yang ditempatkan, persistensi dan render |
 

@@ -173,55 +173,159 @@ pub fn tick(host: &mut dyn ClientHost) {
     }
 }
 
-fn draw_zone(
-    zone: GlueBox,
-    preview: bool,
-    lines: &mut Vec<WorldLine>,
-    faces: &mut Vec<PipelineQuad>,
-) {
-    let (color, tint) = if preview {
-        (0xE8FFD257, 0xADFFE287)
-    } else {
-        (0xD9FFAA24, 0xFFFFAC25)
-    };
-    // Keep the outline just outside the textured skin. Each face repeats the
-    // imported alpha mask once per block, even for a 32 x 32 x 32 selection.
-    let lo = zone.min.map(|n| f64::from(n) - 0.006);
-    let hi = zone.max.map(|n| f64::from(n) + 1.006);
-    for axis in 0..3 {
-        let (a, b) = ((axis + 1) % 3, (axis + 2) % 3);
-        let width = (f64::from(zone.max[a]) - f64::from(zone.min[a]) + 1.) as f32;
-        let height = (f64::from(zone.max[b]) - f64::from(zone.min[b]) + 1.) as f32;
-        for side in [lo[axis] + 0.003, hi[axis] - 0.003] {
-            let corner = |u, v| {
-                let mut p = [0.; 3];
-                p[axis] = side;
-                p[a] = u;
-                p[b] = v;
-                p
-            };
-            faces.push(PipelineQuad::new(
-                [
-                    corner(lo[a], hi[b]),
-                    corner(lo[a], lo[b]),
-                    corner(hi[a], lo[b]),
-                    corner(hi[a], hi[b]),
-                ],
-                [[0., 0.], [0., height], [width, height], [width, 0.]],
-                tint,
-            ));
+// Half-open grid rectangles. Clip only where another part reaches the
+// plane, so the cost depends on the number of parts, not their volume.
+#[derive(Clone, Copy)]
+struct Rect {
+    u: i64,
+    v: i64,
+    x: i64,
+    y: i64,
+}
+
+impl Rect {
+    fn on(zone: GlueBox, a: usize, b: usize) -> Self {
+        Self {
+            u: i64::from(zone.min[a]),
+            v: i64::from(zone.min[b]),
+            x: i64::from(zone.max[a]) + 1,
+            y: i64::from(zone.max[b]) + 1,
         }
-        for x in [lo[a], hi[a]] {
-            for y in [lo[b], hi[b]] {
-                let mut start = lo;
-                start[a] = x;
-                start[b] = y;
-                let mut end = start;
-                end[axis] = hi[axis];
-                lines.push(WorldLine::new(start, end, color, 2., WorldDepth::Tested));
+    }
+    fn subtract(self, other: Self, out: &mut Vec<Self>) {
+        let (u, v, x, y) = (
+            self.u.max(other.u),
+            self.v.max(other.v),
+            self.x.min(other.x),
+            self.y.min(other.y),
+        );
+        if u >= x || v >= y {
+            out.push(self);
+            return;
+        }
+        if self.u < u {
+            out.push(Self { x: u, ..self });
+        }
+        if x < self.x {
+            out.push(Self { u: x, ..self });
+        }
+        if self.v < v {
+            out.push(Self { u, x, y: v, ..self });
+        }
+        if y < self.y {
+            out.push(Self { u, x, v: y, ..self });
+        }
+    }
+}
+
+/// First surface wins coplanar ties (the live preview is first). Eliminate
+/// internal faces even when a neighbouring patch covers only part of a face.
+fn skin(parts: &[(GlueBox, bool)]) -> (Vec<WorldLine>, Vec<PipelineQuad>) {
+    use std::collections::BTreeMap;
+    let mut faces = Vec::new();
+    let mut lines = Vec::new();
+    // For each grid line sweep edge endpoints. Two coplanar patches cancel
+    // on the shared interval, while a fold retains one outline, not two.
+    let mut edges = BTreeMap::<(usize, [i64; 3]), Vec<(i64, u8, i32)>>::new();
+    let mut patches = Vec::new();
+    let mut next = Vec::new();
+    for (index, &(zone, preview)) in parts.iter().enumerate() {
+        for axis in 0..3 {
+            let (a, b) = ((axis + 1) % 3, (axis + 2) % 3);
+            for upper in [false, true] {
+                let plane = if upper {
+                    i64::from(zone.max[axis]) + 1
+                } else {
+                    i64::from(zone.min[axis])
+                };
+                let outside = if upper { plane } else { plane - 1 };
+                patches.clear();
+                patches.push(Rect::on(zone, a, b));
+                for (j, &(other, _)) in parts.iter().enumerate() {
+                    let low = i64::from(other.min[axis]);
+                    let high = i64::from(other.max[axis]) + 1;
+                    let same = if upper { high == plane } else { low == plane };
+                    if !(low <= outside && outside < high || j < index && same) {
+                        continue;
+                    }
+                    let cut = Rect::on(other, a, b);
+                    next.clear();
+                    for p in patches.drain(..) {
+                        p.subtract(cut, &mut next);
+                    }
+                    std::mem::swap(&mut patches, &mut next);
+                    if patches.is_empty() {
+                        break;
+                    }
+                }
+                for &Rect { u, v, x, y } in &patches {
+                    let point = |i, j| {
+                        let mut p = [0_i64; 3];
+                        p[axis] = plane;
+                        p[a] = i;
+                        p[b] = j;
+                        p
+                    };
+                    let corners = [point(u, y), point(u, v), point(x, v), point(x, y)];
+                    let width = (x - u) as f32;
+                    let height = (y - v) as f32;
+                    faces.push(PipelineQuad::new(
+                        corners.map(|p| {
+                            let mut p = p.map(|n| n as f64);
+                            p[axis] += if upper { 0.003 } else { -0.003 };
+                            p
+                        }),
+                        [[0., 0.], [0., height], [width, height], [width, 0.]],
+                        if preview { 0xADFFE287 } else { 0xFFFFAC25 },
+                    ));
+                    for i in 0..4 {
+                        let along = if i % 2 == 0 { b } else { a };
+                        let mut base = corners[i];
+                        let start = base[along];
+                        let end = corners[(i + 1) % 4][along];
+                        base[along] = 0;
+                        let list = edges.entry((along, base)).or_default();
+                        let bit = 1u8 << (2 * axis + usize::from(upper));
+                        list.push((start.min(end), bit, i32::from(preview)));
+                        list.push((start.max(end), bit, -i32::from(preview)));
+                    }
+                }
             }
         }
     }
+    for ((axis, base), mut events) in edges {
+        events.sort_unstable();
+        let mut mask = 0u8;
+        let mut live = 0;
+        let mut last = events[0].0;
+        for (at, bit, d) in events {
+            if at > last && mask != 0 {
+                let mut p = base.map(|v| v as f64);
+                for k in 0..3 {
+                    if (mask >> (2 * k)) & 3 == 1 {
+                        p[k] -= 0.006;
+                    }
+                    if (mask >> (2 * k)) & 3 == 2 {
+                        p[k] += 0.006;
+                    }
+                }
+                p[axis] = last as f64;
+                let mut q = p;
+                q[axis] = at as f64;
+                lines.push(WorldLine::new(
+                    p,
+                    q,
+                    if live > 0 { 0xE8FFD257 } else { 0xD9FFAA24 },
+                    2.,
+                    WorldDepth::Tested,
+                ));
+            }
+            mask ^= bit;
+            live += d;
+            last = at;
+        }
+    }
+    (lines, faces)
 }
 
 pub(crate) fn status(dim: &str) -> Option<(usize, u32, bool)> {
@@ -310,19 +414,22 @@ pub fn draw(host: &dyn ClientHost, event: &mut SubmitCustomGeometryEvent<'_>) {
     if view.zones.is_empty() && view.first.is_none() {
         return;
     }
-    let mut lines = Vec::with_capacity(12 * (1 + view.zones.len()));
-    let mut faces = Vec::with_capacity(6 * (1 + view.zones.len()));
+    let mut parts = Vec::with_capacity(1 + view.zones.len());
     if let Some(first) = view.first {
         let end = match host.crosshair_target() {
             Some(mod_api::CrosshairTarget::Block { pos, .. }) => [pos.x, pos.y, pos.z],
             _ => first,
         };
-        draw_zone(GlueBox::span(first, end), true, &mut lines, &mut faces);
+        parts.push((GlueBox::span(first, end), true));
     }
     for [a, b] in &view.zones {
-        draw_zone(GlueBox::span(*a, *b), false, &mut lines, &mut faces);
+        parts.push((GlueBox::span(*a, *b), false));
     }
     drop(guard);
+    let (mut lines, mut faces) = skin(&parts);
+    let usage = event.draw.usage();
+    lines.truncate(usage.line_capacity.saturating_sub(usage.lines) as usize);
+    faces.truncate(usage.quad_capacity.saturating_sub(usage.quads) as usize);
     if let Ok(texture) = host.render_assets().render_pipeline(pipeline_id()) {
         let _ = event.draw.pipeline_quads(texture, &faces);
     }
@@ -440,15 +547,35 @@ mod tests {
     }
 
     #[test]
-    fn glue_mask_tiles_by_block_on_each_face_of_a_reversed_selection() {
-        let mut faces = Vec::new();
-        let mut lines = Vec::new();
-        draw_zone(
-            GlueBox::span([4, 7, 8], [2, 6, 5]),
-            true,
-            &mut lines,
-            &mut faces,
+    fn honey_surface_culls_partial_seams_and_overlapping_preview_without_filling_gaps() {
+        let base = GlueBox::span([0; 3], [2, 0, 0]);
+        let side = GlueBox::span([1, 0, 0], [1, 1, 0]);
+        let duplicate = skin(&[(base, true), (base, false)]);
+        assert_eq!(duplicate.0.len(), 12);
+        assert_eq!(duplicate.1.len(), 6);
+        assert!(duplicate.1.iter().all(|q| q.color == 0xADFFE287));
+        for parts in [[(side, true), (base, false)], [(base, false), (side, true)]] {
+            let (_, faces) = skin(&parts);
+            assert_eq!(
+                faces.iter().map(|q| q.uv[2][0] * q.uv[2][1]).sum::<f32>(),
+                18.
+            );
+        }
+        let (lines, faces) = skin(&[(base, false), (GlueBox::span([3, 0, 0], [3, 0, 0]), false)]);
+        assert_eq!(
+            faces.iter().map(|q| q.uv[2][0] * q.uv[2][1]).sum::<f32>(),
+            18.
         );
+        assert!(
+            !lines
+                .iter()
+                .any(|l| l.from[0] == l.to[0] && (l.from[0] - 3.).abs() < 0.01)
+        );
+    }
+
+    #[test]
+    fn glue_mask_tiles_by_block_on_each_face_of_a_reversed_selection() {
+        let (lines, faces) = skin(&[(GlueBox::span([4, 7, 8], [2, 6, 5]), true)]);
         assert_eq!(faces.len(), 6);
         assert_eq!(lines.len(), 12);
         let mut spans: Vec<_> = faces

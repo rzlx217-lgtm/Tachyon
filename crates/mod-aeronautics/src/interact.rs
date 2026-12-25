@@ -11,6 +11,7 @@ pub(crate) struct VesselHit {
     pub block_index: usize,
     pub local: Pos,
     pub local_point: Vec3,
+    pub hit_face: Option<create_kinetics::Dir>,
     pub block_id: String,
     pub distance: f64,
 }
@@ -166,37 +167,89 @@ pub(crate) fn raycast_vessel_blocks(
     for &(vessel_id, body) in vessels {
         let local_eye = body.world_to_local(eye);
         let local_far = body.world_to_local(far);
-        let blocks = body
-            .blocks
-            .iter()
-            .map(|b| (b.local, b.id.as_str(), b.shape.as_deref()));
-        raycast_grid(&mut best, vessel_id, local_eye, local_far, max_dist, blocks);
+        let blocks = body.blocks.iter().map(|b| {
+            let outline = b.machine.as_ref().and_then(|m| m.outline.as_deref());
+            (b.local, b.id.as_str(), outline.or(b.shape.as_deref()), None)
+        });
+        raycast_rotors(
+            &mut best,
+            vessel_id,
+            local_eye,
+            local_far,
+            max_dist,
+            &body_rotors(body),
+            blocks,
+        );
     }
     best
 }
 
+pub(crate) fn body_rotors(
+    body: &RigidContraption,
+) -> std::collections::HashMap<usize, crate::solid::RotorTransform> {
+    let blocks = body
+        .blocks
+        .iter()
+        .enumerate()
+        .map(|(i, b)| (i, b.local, b.id.as_str(), b.facing));
+    let mut result = std::collections::HashMap::new();
+    for (i, members) in aeronautics_physics::aero::sail_rotors(blocks) {
+        let bearing = &body.blocks[i];
+        let angle = body
+            .rotor_angles
+            .binary_search_by_key(&bearing.local, |(p, _)| *p)
+            .map_or(body.propeller_angle, |j| body.rotor_angles[j].1);
+        let transform = (
+            bearing.local.map(|x| x as f32 + 0.5),
+            bearing.facing.unit().map(|x| x as f32),
+            angle,
+        );
+        result.extend(members.into_iter().map(|m| (m, transform)));
+    }
+    result
+}
+
 /// Same local-space hit test for current server bodies and interpolated client meshes.
-pub(crate) fn raycast_grid<'a>(
+pub(crate) fn raycast_rotors<'a>(
     best: &mut Option<VesselHit>,
     vessel_id: u64,
     eye: Vec3,
     far: Vec3,
     reach: f64,
-    blocks: impl Iterator<Item = (Pos, &'a str, Option<&'a [[f32; 6]]>)>,
+    rotors: &std::collections::HashMap<usize, crate::solid::RotorTransform>,
+    blocks: impl Iterator<Item = (Pos, &'a str, Option<&'a [[f32; 6]]>, Option<&'a str>)>,
 ) {
     let dir = v_sub(far, eye);
-    for (block_index, (local, id, shape)) in blocks.enumerate() {
-        for b in shape.unwrap_or(&[[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]]) {
+    for (block_index, (local, id, shape, state)) in blocks.enumerate() {
+        let inverse = rotors.get(&block_index).map(|&(p, n, a)| (p, n, -a));
+        let eye = crate::solid::rotor_point(inverse, eye);
+        let dir = crate::solid::rotor_look(rotors.get(&block_index).copied(), dir);
+        let outline = state
+            .or_else(|| is_seat(id).then_some(""))
+            .and_then(|text| crate::shapes::block_boxes(id, text, false));
+        for b in outline
+            .as_deref()
+            .or(shape)
+            .unwrap_or(&[[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]])
+        {
             let min = [0, 1, 2].map(|i| f64::from(local[i]) + f64::from(b[i]));
             let max = [0, 1, 2].map(|i| f64::from(local[i]) + f64::from(b[i + 3]));
             if let Some(frac) = ray_aabb(eye, dir, 1.0, min, max) {
                 let distance = frac * reach;
                 if best.as_ref().is_none_or(|b| distance < b.distance) {
+                    let local_point = v_add(eye, v_scale(dir, frac));
+                    let hit_face = create_kinetics::Dir::ALL.into_iter().find(|side| {
+                        let k = side.axis().index();
+                        let n = f64::from(side.normal()[k]);
+                        let wall = if n > 0. { max[k] } else { min[k] };
+                        n * dir[k] < 0. && (local_point[k] - wall).abs() < 1e-6
+                    });
                     *best = Some(VesselHit {
                         vessel_id,
                         block_index,
                         local,
-                        local_point: v_add(eye, v_scale(dir, frac)),
+                        local_point,
+                        hit_face,
                         block_id: id.to_owned(),
                         distance,
                     });
@@ -207,6 +260,13 @@ pub(crate) fn raycast_grid<'a>(
 }
 
 impl VesselHit {
+    /// Surface of the actual intersected box, including inset sail canvas.
+    pub(crate) fn face(&self, fallback: create_kinetics::Dir) -> create_kinetics::Dir {
+        self.hit_face
+            .or_else(|| self.cube_face())
+            .unwrap_or(fallback)
+    }
+
     pub(crate) fn cube_face(&self) -> Option<create_kinetics::Dir> {
         let rel = v_sub(self.local_point, self.local.map(|v| f64::from(v) + 0.5));
         create_kinetics::Dir::ALL.into_iter().find(|dir| {
@@ -410,6 +470,62 @@ mod tests {
     }
 
     #[test]
+    fn spinning_sail_is_picked_at_the_rotated_tip_on_a_banked_ship() {
+        let mut body = RigidContraption::from_blocks(
+            8,
+            [4., 65., 15.],
+            vec![
+                BlockCell::new([0; 3], "aeronautics:propeller_bearing", Facing::Up),
+                BlockCell::new([0, 1, 0], "simulated:white_symmetric_sail", Facing::Up),
+                BlockCell::new([1, 1, 0], "simulated:white_symmetric_sail", Facing::Up),
+            ],
+        );
+        body.orientation = quat_from_euler(0.22, 0.14, -0.5);
+        body.rotor_angles
+            .push(([0; 3], std::f32::consts::FRAC_PI_2));
+        let aim = |p| {
+            raycast_vessel_blocks(
+                &[(8, &body)],
+                body.local_to_world(p),
+                aeronautics_physics::math::quat_rotate(body.orientation, [0., -1., 0.]),
+                4.,
+            )
+        };
+        assert!(aim([1.5, 3., 0.5]).is_none());
+        let hit = aim([0.5, 3., -0.5]).unwrap();
+        assert_eq!(hit.local, [1, 1, 0]);
+        assert!((hit.local_point[0] - 1.5).abs() < 1e-6);
+        assert_eq!(hit.hit_face, Some(create_kinetics::Dir::Up));
+    }
+
+    #[test]
+    fn sail_outline_misses_open_space_and_reports_the_inset_face() {
+        use create_kinetics::Dir;
+        let aim = |eye, far| {
+            let mut best = None;
+            raycast_rotors(
+                &mut best,
+                2,
+                eye,
+                far,
+                3.,
+                &Default::default(),
+                std::iter::once((
+                    [0; 3],
+                    "simulated:white_symmetric_sail",
+                    None,
+                    Some("axis=y"),
+                )),
+            );
+            best
+        };
+        assert!(aim([0.5, 0.9, -1.], [0.5, 0.9, 2.]).is_none());
+        let hit = aim([0.5, 2., 0.5], [0.5, -1., 0.5]).unwrap();
+        assert_eq!(hit.face(Dir::North), Dir::Up);
+        assert!((hit.local_point[1] - 10. / 16.).abs() < 1e-6);
+    }
+
+    #[test]
     fn raycast_hits_rotated_vessel_seat_and_respects_max_distance() {
         let blocks = vec![
             BlockCell::new([0, 0, 0], "minecraft:oak_planks", Facing::North),
@@ -476,6 +592,7 @@ mod tests {
                 block_index: 2,
                 local: [0, 0, 0],
                 local_point: [0.5; 3],
+                hit_face: None,
                 block_id: id.into(),
                 distance: 2.,
             };
@@ -518,6 +635,7 @@ mod tests {
                 block_index: 2,
                 local: [0, 1, 0],
                 local_point: [0.5, 1.5, 0.5],
+                hit_face: None,
                 block_id: id.into(),
                 distance: 2.0,
             };
@@ -538,6 +656,7 @@ mod tests {
             block_index: 1,
             local: [0, 1, 0],
             local_point: [0.5, 1.5, 0.5],
+            hit_face: None,
             block_id: "offroad:wheel_mount".into(),
             distance: 2.0,
         };

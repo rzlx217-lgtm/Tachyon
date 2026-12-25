@@ -7923,6 +7923,19 @@ impl Game<'_> {
                 continue;
             }
             let is_player = &*mob.kind.id == "minecraft:player";
+            let rider = is_player.then(|| self.remote_player_uuid(mob.id))
+                .flatten().and_then(|uuid| self.vessel_rider(uuid));
+            // A vessel has no vanilla mount entity. Pose a render-only copy and
+            // keep its layers in the same CPU batch so they rotate together.
+            let seated = rider.map(|(feet, _)| {
+                let mut copy = mob.clone();
+                copy.extra.passenger = true;
+                copy.position = Vec3::new(feet.x, feet.y, feet.z);
+                copy.previous = copy.position;
+                copy
+            });
+            let mob = seated.as_ref().unwrap_or(mob);
+            let skinning = skinning && rider.is_none();
             let d = glam::DVec3::new(mob.position.x, mob.position.y, mob.position.z) - camera;
             // Entity.shouldRenderAtSqrDistance: 64 times the bounding box's
             // mean edge, scaled by the view scale. RemotePlayer's box counts
@@ -8172,6 +8185,9 @@ impl Game<'_> {
                 self.mod_layer_geometry(mob, who, parts, added, alpha as f32, camera, packed, out);
             }
             self.mod_render_post(mob, who, parts, alpha as f32, camera, packed, out);
+            if let Some(pose) = rider {
+                Self::turn_rider(&mut out[entity_start..], mob, alpha, camera, pose);
+            }
             if let Some(rgb) = outline {
                 self.mark_outline(&out[entity_start..], rgb);
                 if let Some(((first, _, _), _)) = skinned {
