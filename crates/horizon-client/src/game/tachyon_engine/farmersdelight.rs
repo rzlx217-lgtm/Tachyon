@@ -801,6 +801,37 @@ impl Game<'_> {
         Some(lines)
     }
 
+    /// Read the same server snapshot as the renderer without cloning item stacks.
+    pub(in crate::game) fn fd_stove_particles(&mut self) {
+        if self.remote.is_none()
+            || self
+                .pack
+                .assets
+                .registry
+                .default_state("farmersdelight:stove")
+                .is_none()
+        {
+            return;
+        }
+        super::CLIENT.with_borrow(|client| {
+            if client.dimension != self.dim.id() {
+                return;
+            }
+            for (&pos, items) in &client.shown.held {
+                let [x, y, z] = pos;
+                if !items.is_empty() && self.world.loaded(x, z) {
+                    horizon_client::animate_tick::stove_particles(
+                        self.res.animate(),
+                        &mut self.particles,
+                        self.world.block(x, y, z),
+                        pos,
+                        items,
+                    );
+                }
+            }
+        });
+    }
+
     pub(super) fn fd_render(&self, shown: &Shown, camera: DVec3, out: &mut Vec<Vertex>) {
         for (&pos, items) in &shown.held {
             let origin = DVec3::from_array(pos.map(f64::from)) - camera;
@@ -844,7 +875,8 @@ impl Game<'_> {
                     continue;
                 }
                 let offset = if grid {
-                    Vec3::new(0.3 - (i % 3) as f32 * 0.3, 0., 0.2 - (i / 3) as f32 * 0.4)
+                    let [x, z] = stove::SLOT_OFFSETS[i];
+                    Vec3::new(x, 0., z)
                 } else {
                     Vec3::ZERO
                 };

@@ -93,6 +93,12 @@ tanpa properti `lit` menghasilkan kompor padam. Dalam mode bertahan hidup,
 pemantik dan sekop kehilangan satu poin ketahanan per pemakaian biasa.
 Bola api habis satu dan ember air menjadi ember kosong.
 
+Saat menyala, kompor mengeluarkan asap dan api dari sisi depan. Setiap kali
+klien memilih blok ini untuk animasi, peluang bunyi kayu berderak adalah
+1 dari 10. Tiap slot berisi bahan memiliki peluang 20% per tick untuk
+mengeluarkan tiga partikel asap di atas kisi. Pengaturan partikel dan jarak
+kamera memengaruhi jumlah yang terlihat.
+
 Setiap klik memasukkan satu bahan ke slot kosong pertama dari enam slot.
 Bahan bisa diletakkan saat api padam. Progres berkurang dua tick per tick
 selama kompor padam, hingga nol. Resep 600 tick perlu 30 detik dengan
@@ -203,9 +209,11 @@ kompor enam slot.
 
 Uji logika kompor mencakup pemilihan alat, irisan bentuk blok dengan kisi,
 urutan slot setelah bahan matang, pendinginan setelah muat ulang, pembacaan
-simpanan lama dan pengembalian bahan saat tertutup. Luka akibat menginjak
-kisi, penghindaran oleh mob, asap, partikel api dan suara latar kompor masih
-perlu dicocokkan dengan JAR.
+simpanan lama dan pengembalian bahan saat tertutup. Uji partikel klien
+memeriksa urutan pengacakan bunyi dan posisi partikel, empat arah kompor,
+slot kosong dan kondisi padam. Tampilan efek dan pemutaran suara pada EXE
+masih perlu diverifikasi. Luka akibat menginjak kisi dan penghindaran oleh
+mob masih perlu dicocokkan dengan JAR.
 
 Uji logika juga mencakup `EffectCures.MILK`, penyimpanan bahan bernama
 dalam wajan dan pengembalian satu bahan setelah muat ulang. Uji mesin dan
@@ -237,7 +245,7 @@ $env:FD_HMOD = Join-Path (Resolve-Path ..).Path 'FarmersDelight-1.3.4-20261226.h
 $env:FD_RESOURCES = (Resolve-Path ../runtime/Tachyon/resources).Path
 python tools/farmersdelight/build.py $env:FD_JAR $env:FD_HMOD
 cargo test -j 1 --locked -p mod-farmers-delight -- --include-ignored --test-threads=1 --nocapture
-cargo test -j 1 --locked -p horizon-client-lib --lib -- cooking_pot_ skillet_ milk_cures_survive --test-threads=1
+cargo test -j 1 --locked -p horizon-client-lib --lib -- cooking_pot_ skillet_ stove_ milk_cures_survive --test-threads=1
 cargo check -j 1 --locked -p horizon-client --no-default-features --bin tachyon-desktop
 ```
 

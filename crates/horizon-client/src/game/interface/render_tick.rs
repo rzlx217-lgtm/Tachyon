@@ -846,6 +846,7 @@ impl Game<'_> {
                     _ => [false; 4],
                 },
             );
+            self.fd_stove_particles();
         }
         laps.lap("tp_rain_campfire");
     }

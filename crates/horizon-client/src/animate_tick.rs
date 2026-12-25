@@ -30,14 +30,20 @@ use std::{
 };
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+enum Firebox {
+    Furnace,
+    BlastFurnace,
+    Stove,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum Animate {
     None,
     Torch(T),
     WallTorch(T, [i32; 3]),
     RedstoneTorch,
     RedstoneWallTorch([i32; 3]),
-    Furnace([i32; 3]),
-    BlastFurnace([i32; 3]),
+    Firebox(Firebox, [i32; 3]),
     Smoker,
     Campfire {
         spawn_particles: bool,
@@ -135,8 +141,9 @@ fn classify(name: &str, prop: &dyn Fn(&str) -> Option<String>) -> Animate {
         "copper_wall_torch" => Animate::WallTorch(T::CopperFireFlame, facing()),
         "redstone_torch" if lit => Animate::RedstoneTorch,
         "redstone_wall_torch" if lit => Animate::RedstoneWallTorch(facing()),
-        "furnace" if lit => Animate::Furnace(facing()),
-        "blast_furnace" if lit => Animate::BlastFurnace(facing()),
+        "farmersdelight:stove" if lit => Animate::Firebox(Firebox::Stove, facing()),
+        "furnace" if lit => Animate::Firebox(Firebox::Furnace, facing()),
+        "blast_furnace" if lit => Animate::Firebox(Firebox::BlastFurnace, facing()),
         "smoker" if lit => Animate::Smoker,
         "campfire" if lit => Animate::Campfire {
             spawn_particles: true,
@@ -927,6 +934,49 @@ fn fluid_animate_tick(
         }
     }
 }
+
+fn firebox_particles(engine: &mut ParticleEngine, kind: Firebox, facing: [i32; 3], pos: [i32; 3]) {
+    let [fx, fy, fz] = pos.map(f64::from);
+    let (x, y, z) = (fx + 0.5, fy, fz + 0.5);
+    let blast = kind == Firebox::BlastFurnace;
+    // StoveBlock.animateTick draws an integer before the two position draws.
+    let (crackle, name) = match kind {
+        Firebox::Stove => (
+            next_int(engine.random(), 10) == 0,
+            "farmersdelight:block.stove.crackle",
+        ),
+        Firebox::BlastFurnace => (
+            engine.random().next_double() < 0.1,
+            "minecraft:block.blastfurnace.fire_crackle",
+        ),
+        Firebox::Furnace => (
+            engine.random().next_double() < 0.1,
+            "minecraft:block.furnace.fire_crackle",
+        ),
+    };
+    if crackle {
+        sound(engine, name, [x, y, z], 1.0, 1.0);
+    }
+    let r = engine.random();
+    let ss = r.next_double() * 0.6 - 0.3;
+    let dx = if facing[0] != 0 {
+        f64::from(facing[0]) * 0.52
+    } else {
+        ss
+    };
+    let dy = r.next_double() * if blast { 9.0 } else { 6.0 } / 16.0;
+    let dz = if facing[2] != 0 {
+        f64::from(facing[2]) * 0.52
+    } else {
+        ss
+    };
+    let p = [x + dx, y + dy, z + dz];
+    add(engine, T::Smoke, p, [0.0; 3]);
+    if !blast {
+        add(engine, T::Flame, p, [0.0; 3]);
+    }
+}
+
 #[allow(clippy::too_many_lines)]
 fn block_animate_tick(
     tables: &AnimateTables,
@@ -971,36 +1021,8 @@ fn block_animate_tick(
             ];
             redstone(engine, p);
         }
-        Animate::Furnace(facing) | Animate::BlastFurnace(facing) => {
-            let blast = matches!(tables.kind(state), Animate::BlastFurnace(_));
-            let (x, y, z) = (fx + 0.5, fy, fz + 0.5);
-            let r = engine.random();
-            if r.next_double() < 0.1 {
-                let name = if blast {
-                    "minecraft:block.blastfurnace.fire_crackle"
-                } else {
-                    "minecraft:block.furnace.fire_crackle"
-                };
-                sound(engine, name, [x, y, z], 1.0, 1.0);
-            }
-            let r = engine.random();
-            let ss = r.next_double() * 0.6 - 0.3;
-            let dx = if facing[0] != 0 {
-                f64::from(facing[0]) * 0.52
-            } else {
-                ss
-            };
-            let dy = r.next_double() * if blast { 9.0 } else { 6.0 } / 16.0;
-            let dz = if facing[2] != 0 {
-                f64::from(facing[2]) * 0.52
-            } else {
-                ss
-            };
-            let p = [x + dx, y + dy, z + dz];
-            add(engine, T::Smoke, p, [0.0; 3]);
-            if !blast {
-                add(engine, T::Flame, p, [0.0; 3]);
-            }
+        Animate::Firebox(kind, facing) => {
+            firebox_particles(engine, kind, facing, pos);
         }
         Animate::Smoker => {
             let r = engine.random();
@@ -1987,6 +2009,36 @@ fn candle(engine: &mut ParticleEngine, p: [f64; 3]) {
     }
     add(engine, T::SmallFlame, p, [0.0; 3]);
 }
+/// Farmer's Delight 1.3.4 StoveBlockEntity.particleTick. Empty positions in
+/// the synchronized list keep their slot but consume no level random draw.
+pub fn stove_particles(
+    tables: &AnimateTables,
+    engine: &mut ParticleEngine,
+    state: BlockStateId,
+    pos: [i32; 3],
+    items: &[(String, u32)],
+) {
+    let Animate::Firebox(Firebox::Stove, [dx, _, dz]) = tables.kind(state) else {
+        return;
+    };
+    let [x, y, z] = pos.map(f64::from);
+    for ((id, count), [u, v]) in items.iter().zip(mod_farmers_delight::stove::SLOT_OFFSETS) {
+        if *count == 0 || id == "minecraft:air" || engine.level_random().next_float() >= 0.2 {
+            continue;
+        }
+        // The JAR swaps axes for east/west, then applies clockwise minus facing.
+        let (u, v) = if dx != 0 { (v, u) } else { (u, v) };
+        let at = [
+            x + 0.5 + f64::from(-dz - dx) * f64::from(u),
+            y + 1.0,
+            z + 0.5 + f64::from(dx - dz) * f64::from(v),
+        ];
+        for _ in 0..3 {
+            add(engine, T::Smoke, at, [0.0, 0.0005, 0.0]);
+        }
+    }
+}
+
 /// `CampfireBlockEntity.particleTick` for every lit campfire; `cooking` says
 /// which of a campfire's four slots hold an item.
 pub fn campfire_particles<'a>(
@@ -2192,6 +2244,94 @@ mod tests {
         assert!(0 < kept && kept < 20);
         assert_eq!(run(1, near), (20, kept), "Decreased");
     }
+    fn stove_engine() -> ParticleEngine {
+        let mut engine = ParticleEngine::new(
+            &crate::resource_source::ResourceSource::indexed(Default::default()),
+            &Default::default(),
+            &Default::default(),
+        );
+        engine.requested = Some(Vec::new());
+        engine.seed_randoms(0, 1, 0);
+        engine
+    }
+
+    #[test]
+    fn stove_mouth_draws_crackle_before_paired_flame_and_smoke() {
+        let mut engine = stove_engine();
+        let stove = classify("farmersdelight:stove", &|k| match k {
+            "lit" => Some("true".into()),
+            "facing" => Some("north".into()),
+            _ => None,
+        });
+        let Animate::Firebox(kind, facing) = stove else {
+            panic!()
+        };
+        firebox_particles(&mut engine, kind, facing, [2, 63, 5]);
+        // java.util.Random(0) draws 0, then offsets 0.19886459 and 0.22737946.
+        assert_eq!(
+            engine.sounds,
+            [(
+                "farmersdelight:block.stove.crackle",
+                [2.5, 63., 5.5],
+                1.,
+                1.,
+                false
+            )]
+        );
+        let requests = engine.requested.unwrap();
+        assert_eq!(requests.len(), 2);
+        for ((options, at, velocity), ty) in requests.iter().zip([T::Smoke, T::Flame]) {
+            assert_eq!(options.ty, ty);
+            assert!((at[0] - 2.698864593272237).abs() < 1e-12);
+            assert!((at[1] - 63.22737945599901).abs() < 1e-12);
+            assert_eq!(at[2], 4.98);
+            assert_eq!(*velocity, [0.; 3]);
+        }
+    }
+
+    #[test]
+    fn stove_smoke_skips_cold_grills_and_slot_holes_in_all_four_directions() {
+        let items = [
+            ("minecraft:beef".into(), 1),
+            ("minecraft:air".into(), 0),
+            ("minecraft:chicken".into(), 1),
+        ];
+        for (facing, x, z) in [
+            ("north", 0.2, 0.7),
+            ("east", 0.3, 0.2),
+            ("south", 0.8, 0.3),
+            ("west", 0.7, 0.8),
+        ] {
+            let mut engine = stove_engine();
+            let state = |lit: &str| {
+                classify("farmersdelight:stove", &|k| match k {
+                    "lit" => Some(lit.into()),
+                    "facing" => Some(facing.into()),
+                    _ => None,
+                })
+            };
+            let tables = AnimateTables {
+                kinds: vec![state("false"), state("true")],
+                ..Default::default()
+            };
+            // java.util.Random(1) rolls 0.7308782 and 0.100473166. Only slot 2 smokes.
+            for id in [0, 1] {
+                stove_particles(&tables, &mut engine, BlockStateId(id), [0, 64, 0], &items);
+            }
+            let requests = engine.requested.unwrap();
+            assert_eq!(requests.len(), 3);
+            for (options, at, velocity) in requests {
+                assert_eq!(options.ty, T::Smoke);
+                assert!(
+                    (at[0] - x).abs() < 1e-7 && (at[2] - z).abs() < 1e-7,
+                    "{facing} {at:?}"
+                );
+                assert_eq!(at[1], 65.);
+                assert_eq!(velocity, [0., 0.0005, 0.]);
+            }
+        }
+    }
+
     #[test]
     fn classifies_animated_blocks() {
         let none = |_: &str| None;
@@ -2199,7 +2339,7 @@ mod tests {
         let lit = |k: &str| (k == "lit").then(|| "true".to_owned());
         assert_eq!(
             classify("minecraft:furnace", &lit),
-            Animate::Furnace([0, -1, 0])
+            Animate::Firebox(Firebox::Furnace, [0, -1, 0])
         );
         assert_eq!(classify("minecraft:furnace", &none), Animate::None);
         let wall = |k: &str| (k == "facing").then(|| "north".to_owned());
