@@ -1659,6 +1659,7 @@ impl Game<'_> {
         };
         let dimension = self.dim.id();
         let root = self.save.root.clone();
+        let mut skillet_drops = Vec::new();
         let (split, nature, mut changed, drops) = OWNERS.with_borrow_mut(|owners| {
             let owner = owners.entry(dimension).or_default();
             owner.load(&root, dimension);
@@ -1713,7 +1714,7 @@ impl Game<'_> {
             }
             // A millstone, a depot or a basin broken drops what it held.
             let mut drops: Vec<([i32; 3], ItemStack)> = Vec::new();
-            if self.fd_tick(owner, &mut drops) {
+            if self.fd_tick(owner, &mut drops, &mut skillet_drops) {
                 owner.save(&root, dimension);
             }
             for p in &removed {
@@ -1778,6 +1779,13 @@ impl Game<'_> {
         self.fd_sync_pots();
         for (p, stack) in drops {
             self.pop_resource(p, stack);
+        }
+        for (p, stack, cooked) in skillet_drops {
+            if cooked {
+                self.fd_eject_from_skillet(p, stack);
+            } else {
+                self.pop_resource(p, stack);
+            }
         }
         let natural = nature.map(|parts| self.tachyon_natural(&parts));
         // Redstone at the clutches, gearshifts, arms and funnel points, and

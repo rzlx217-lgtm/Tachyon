@@ -86,7 +86,27 @@ impl Game<'_> {
         self.fd_property(source, "lit") != Some("false")
     }
 
-    pub(super) fn fd_tick(&self, owner: &mut Owner, drops: &mut Vec<(Pos, ItemStack)>) -> bool {
+    pub(super) fn fd_eject_from_skillet(&mut self, [x, y, z]: Pos, stack: ItemStack) {
+        let speed = f64::from(0.08_f32);
+        let [dx, dz] = match self.fd_property([x, y, z], "facing") {
+            Some("east") => [0., speed],
+            Some("south") => [-speed, 0.],
+            Some("west") => [0., -speed],
+            _ => [speed, 0.],
+        };
+        self.spawn_item_thrown(
+            stack,
+            [f64::from(x) + 0.5, f64::from(y) + 0.3, f64::from(z) + 0.5],
+            [dx, 0.25, dz],
+        );
+    }
+
+    pub(super) fn fd_tick(
+        &self,
+        owner: &mut Owner,
+        drops: &mut Vec<(Pos, ItemStack)>,
+        skillet_drops: &mut Vec<(Pos, ItemStack, bool)>,
+    ) -> bool {
         if owner.kitchens.is_empty()
             || self
                 .pack
@@ -107,7 +127,7 @@ impl Game<'_> {
             if let Station::Skillet(pan) = station {
                 if removed || self.fd_property(p, "waterlogged") == Some("true") {
                     if let Some(input) = skillet::extract(pan) {
-                        drops.push((p, input));
+                        skillet_drops.push((p, input, false));
                         changed = true;
                     }
                     changed |= removed;
@@ -137,7 +157,12 @@ impl Game<'_> {
                 station.tick_with_limit(heated, |id| self.stack_max_size(&ItemStack::new(id, 1)))
             {
                 for Stack(id, n) in change.output {
-                    drops.push(([x, y + 1, z], ItemStack::new(&id, n)));
+                    let stack = ItemStack::new(&id, n);
+                    if matches!(station, Station::Skillet(_)) {
+                        skillet_drops.push((p, stack, true));
+                    } else {
+                        drops.push(([x, y + 1, z], stack));
+                    }
                 }
                 changed = true;
             } else if was_progressing || station.progressing() {
@@ -620,7 +645,10 @@ impl Game<'_> {
                 format!("{name}  {progress}%")
             });
         }
-        if matches!(block, "farmersdelight:cooking_pot" | "farmersdelight:skillet") {
+        if matches!(
+            block,
+            "farmersdelight:cooking_pot" | "farmersdelight:skillet"
+        ) {
             let mut counts = std::collections::BTreeMap::new();
             for (id, count) in items {
                 *counts.entry(id).or_insert(0u32) += count;
