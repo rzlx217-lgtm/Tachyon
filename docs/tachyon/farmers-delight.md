@@ -33,7 +33,7 @@ Gunakan klien yang dibangun dari `port/farmers-delight-1.3.4` dan satu
 paket hasil konversi dari revisi yang sama. Untuk menguji dunia kreatif
 Pantry, salin `lab/saves/Pantry` ke profil sementara lalu jalankan EXE
 dengan `--world Pantry` dan `--dev-mod` yang menunjuk ke
-`FarmersDelight-1.3.4-20261226.hmod`. Dapur berada di sekitar `0 106 0`.
+`FarmersDelight-1.3.4-20261226-burn.hmod`. Dapur berada di sekitar `0 106 0`.
 Simpan cadangan jika memindahkan dunia ke profil lain. Hindari memuat JAR dan paket yang sama
 secara bersamaan.
 
@@ -98,6 +98,14 @@ klien memilih blok ini untuk animasi, peluang bunyi kayu berderak adalah
 1 dari 10. Tiap slot berisi bahan memiliki peluang 20% per tick untuk
 mengeluarkan tiga partikel asap di atas kisi. Pengaturan partikel dan jarak
 kamera memengaruhi jumlah yang terlihat.
+
+Pemain atau mob yang menginjak kisi kompor menyala menerima satu poin
+luka dasar dari `farmersdelight:stove_burn`. Kisi mencakup bagian tengah
+10 × 10 piksel setinggi satu piksel di atas kompor. Jongkok, Frost Walker,
+dan Fire Resistance melindungi pemain. Luka ini tidak menyulut api atau
+mendorong korban. Mob mengenali kompor menyala sebagai bahaya api saat
+mencari jalan. Paket lama tanpa definisi luka tetap bisa dimuat. Buat ulang
+paket untuk mengaktifkan luka pada kisi.
 
 Setiap klik memasukkan satu bahan ke slot kosong pertama dari enam slot.
 Bahan bisa diletakkan saat api padam. Progres berkurang dua tick per tick
@@ -212,8 +220,10 @@ urutan slot setelah bahan matang, pendinginan setelah muat ulang, pembacaan
 simpanan lama dan pengembalian bahan saat tertutup. Uji partikel klien
 memeriksa urutan pengacakan bunyi dan posisi partikel, empat arah kompor,
 slot kosong dan kondisi padam. Tampilan efek dan pemutaran suara pada EXE
-masih perlu diverifikasi. Luka akibat menginjak kisi dan penghindaran oleh
-mob masih perlu dicocokkan dengan JAR.
+masih perlu diverifikasi. Uji impor membandingkan definisi luka dan empat
+berkas tag dengan JAR. Uji klien mencakup batas kisi, jenis jalur pada kompor
+menyala dan padam, serta efek luka pada mob dengan dan tanpa perlindungan.
+Uji pijakan pemain dan mob di EXE masih terbuka.
 
 Uji logika juga mencakup `EffectCures.MILK`, penyimpanan bahan bernama
 dalam wajan dan pengembalian satu bahan setelah muat ulang. Uji mesin dan
@@ -241,7 +251,7 @@ hasil konversi ke repo.
 
 ```powershell
 $env:FD_JAR = (Resolve-Path ../fd.jar).Path
-$env:FD_HMOD = Join-Path (Resolve-Path ..).Path 'FarmersDelight-1.3.4-20261226.hmod'
+$env:FD_HMOD = Join-Path (Resolve-Path ..).Path 'FarmersDelight-1.3.4-20261226-burn.hmod'
 $env:FD_RESOURCES = (Resolve-Path ../runtime/Tachyon/resources).Path
 python tools/farmersdelight/build.py $env:FD_JAR $env:FD_HMOD
 cargo test -j 1 --locked -p mod-farmers-delight -- --include-ignored --test-threads=1 --nocapture

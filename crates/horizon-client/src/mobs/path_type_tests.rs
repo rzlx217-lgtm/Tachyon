@@ -6,6 +6,32 @@ use super::{MobData, PartAnswers, PathComputationType, PathType};
 use crate::blocks::BlockFacts;
 use horizon_world::registry::{BlockRegistry, BlockStateId};
 
+#[test]
+fn stove_only_overrides_brick_paths_while_lit() {
+    let registry = BlockRegistry::from_facts_json(
+        &br#"{
+        "states": [
+            [0,false,false,0,{"id":"farmersdelight:stove","properties":{"lit":"false"}}],
+            [0,false,false,0,{"id":"farmersdelight:stove","properties":{"lit":"true"}}],
+            [0,false,false,0,{"id":"minecraft:furnace","properties":{"lit":"true"}}]
+        ], "defaults":{"farmersdelight:stove":0,"minecraft:furnace":2}
+    }"#[..],
+    )
+    .unwrap();
+    let mut data = MobData::from_json(&serde_json::json!({
+        "states": [["BLOCKED",0,1],["BLOCKED",0,1],["BLOCKED",0,1]]
+    }));
+    data.bind_stove_paths(&registry);
+    assert_eq!(
+        [0, 1, 2].map(|id| data.path_type(BlockStateId(id))),
+        [PathType::Blocked, PathType::Fire, PathType::Blocked]
+    );
+    assert_eq!(
+        super::vanilla_adjacent(data.path_type(BlockStateId(1))),
+        Some(PathType::FireInNeighbor)
+    );
+}
+
 /// The prepared 26.3 resources the game tests read: a missing folder fails the test.
 fn load() -> (&'static BlockRegistry, BlockFacts, MobData) {
     let root = std::path::PathBuf::from(

@@ -585,9 +585,14 @@ impl NamedDamage {
     pub const IS_EXPLOSION: u32 = 1 << 8;
     pub const IS_FALL: u32 = 1 << 9;
     pub const BYPASSES_ENCHANTMENTS: u32 = 1 << 10;
+    pub const PANIC_ENVIRONMENTAL_CAUSES: u32 = 1 << 11;
 
     /// Each flag with the damage tag it stands for.
-    const TAG_FLAGS: [(u32, &'static str); 11] = [
+    const TAG_FLAGS: [(u32, &'static str); 12] = [
+        (
+            Self::PANIC_ENVIRONMENTAL_CAUSES,
+            "minecraft:panic_environmental_causes",
+        ),
         (Self::IS_FIRE, "minecraft:is_fire"),
         (Self::BYPASSES_ARMOR, "minecraft:bypasses_armor"),
         (Self::NO_KNOCKBACK, "minecraft:no_knockback"),
@@ -629,11 +634,14 @@ impl NamedDamage {
                 leaked
             }
         };
+        Some(Self::from_tags(name, |tag| catalog.in_tag(id, tag)))
+    }
+    fn from_tags(name: &'static str, in_tag: impl Fn(&str) -> bool) -> Self {
         let tags = Self::TAG_FLAGS
             .iter()
-            .filter(|(_, tag)| catalog.in_tag(id, tag))
+            .filter(|(_, tag)| in_tag(tag))
             .fold(0, |tags, (flag, _)| tags | flag);
-        Some(Self { name, tags })
+        Self { name, tags }
     }
     pub const fn has(self, tag: u32) -> bool {
         self.tags & tag != 0
@@ -6642,6 +6650,51 @@ mod named_damage_tests {
             NamedDamage::IS_FIRE | NamedDamage::BYPASSES_ARMOR | tags,
         )))
     }
+    #[test]
+    fn stove_burn_is_environmental_fire_without_knockback_or_ignition() {
+        use horizon_world::damage_source::Catalog;
+        use mod_farmers_delight::stove::BURN;
+        use serde_json::json;
+
+        let mut items = crate::items::Items::empty();
+        let mut bare = pig();
+        let mut tags = json!({
+            "minecraft:panic_causes": r##"{"values":["#minecraft:panic_environmental_causes"]}"##
+        });
+        for tag in [
+            "is_fire",
+            "no_knockback",
+            "panic_environmental_causes",
+            "burn_from_stepping",
+        ] {
+            tags[format!("minecraft:{tag}")] = json!(json!({"values": [BURN]}).to_string());
+        }
+        let catalog = Catalog::from_json(&json!({
+            "data_version": horizon_world::DATA_VERSION,
+            "types": [{"id": BURN, "message_id": "farmersdelight.stove", "exhaustion": "3dcccccd",
+                "scaling": "when_caused_by_living_non_player", "effects": "burning", "death_message_type": "default"}]
+        }), &tags).unwrap();
+        // Tags alone cannot create an ID in a world opened with an old pack.
+        Arc::make_mut(&mut items.enchantments).bind_damage_catalog(&catalog);
+        assert_eq!(ai::stove_damage(&bare, &items), None);
+        items.bind_component_damage_catalog(&catalog);
+        let source = Damage::of(ai::stove_damage(&bare, &items).unwrap());
+        assert!(source.causes_panic() && armadillo::environmental(source.kind));
+        gear::upgrade(&mut bare, gear::FEET, "minecraft:frost_walker", 1);
+        assert_eq!(ai::stove_damage(&bare, &items), None);
+        gear::set(&mut bare, gear::FEET, vec![]);
+        let mut world = crate::health::TestLevel::new(0);
+        Arc::make_mut(&mut bare.kind).armor = 0.;
+        let health = bare.health;
+        assert!(bare.damage(&mut world.level(), 1., source));
+        assert_eq!(bare.health, health - 1.);
+        assert_eq!(bare.velocity, Vec3::ZERO);
+        assert!(!bare.is_on_fire());
+        let mut resistant = pig();
+        resistant.add_effect("minecraft:fire_resistance", -1, 0);
+        assert!(!resistant.damage(&mut world.level(), 1., source));
+    }
+
     #[test]
     fn named_fire_uses_normal_immunity_and_protection_without_becoming_on_fire() {
         let mut test_level = crate::health::TestLevel::new(0);

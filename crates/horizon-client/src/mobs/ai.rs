@@ -1310,6 +1310,32 @@ pub fn finish_tick(
     // level's entity list in this tick, after the rest of its tick ran.
     !(m.removed && m.species() == Species::TraderLlama)
 }
+/// MobWorld's item tables carry the world's frozen damage IDs and reloaded
+/// tags. A pack from before stove_burn was added has no such source.
+pub(super) fn stove_damage(m: &Mob, items: &crate::items::Items) -> Option<DamageKind> {
+    use mod_farmers_delight::stove::BURN;
+    items
+        .component_registry
+        .ids("minecraft:damage_type")
+        .binary_search_by(|id| id.as_str().cmp(BURN))
+        .ok()?;
+    let member = |tag: &str| {
+        items
+            .enchantments
+            .damage_tags
+            .get(tag)
+            .is_some_and(|set| set.contains(BURN))
+    };
+    if member("minecraft:burn_from_stepping")
+        && super::gear::level(m, super::gear::FEET, "minecraft:frost_walker") > 0
+    {
+        return None;
+    }
+    Some(DamageKind::Named(super::NamedDamage::from_tags(
+        BURN, member,
+    )))
+}
+
 /// `LivingEntity.aiStep` -> `Entity.applyEffectsFromBlocks` for the blocks
 /// that hurt, hold or slide a mob: the cactus (`CactusBlock.entityInside`, 1),
 /// the cobweb (stuck at 0.25, 0.05, 0.25), the sweet berry bush
@@ -1335,17 +1361,31 @@ pub(crate) fn effects_from_blocks(
         // 0.2 below the feet, or the supporting block when the centre is over
         // its edge.
         let [x, y, z] = m.block_on_legacy(w);
+        let pos = horizon_core::position::BlockPos::new(x, y, z);
+        let state = w.world.block(x, y, z);
+        let block = &*w.facts.get(state).name;
         crate::block_contact::step_on(
-            w.block_name(x, y, z),
+            block,
             crate::block_contact::Contact {
                 entity: m.id as i32,
                 kind: &m.kind.id,
-                state: w.world.block(x, y, z),
-                position: horizon_core::position::BlockPos::new(x, y, z),
+                state,
+                position: pos,
             },
         );
-        if w.block_name(x, y, z) == "minecraft:magma_block" {
-            m.damage(level, 1.0, Damage::of(DamageKind::HotFloor));
+        let burn = match block {
+            "minecraft:magma_block" => Some(DamageKind::HotFloor),
+            "farmersdelight:stove"
+                if w.registry.state(state).is_some_and(|s| {
+                    crate::block_contact::stove_burns(s, pos, m.bounds(), false)
+                }) =>
+            {
+                w.items.and_then(|items| stove_damage(m, items))
+            }
+            _ => None,
+        };
+        if let Some(kind) = burn {
+            m.damage(level, 1.0, Damage::of(kind));
             // Enderman.hurtServer finishes before stepOn returns; the scan
             // below still uses the movements captured before that hurt.
             hurt_teleports(m, w, events);

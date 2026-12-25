@@ -306,6 +306,32 @@ pub fn in_level<R>(dimension: Option<&'static str>, f: impl FnOnce() -> R) -> R 
     f()
 }
 
+/// AbstractStoveBlock.stepOn uses the living entity's entire box, even
+/// when its supporting block is off centre. The grill is above the block.
+pub(crate) fn stove_burns(
+    state: &horizon_world::chunk::BlockState,
+    pos: BlockPos,
+    bounds: horizon_core::geometry::Aabb,
+    careful: bool,
+) -> bool {
+    if careful
+        || state.name != "farmersdelight:stove"
+        || state.properties.get("lit").map(String::as_str) != Some("true")
+    {
+        return false;
+    }
+    let (lo, hi) = (bounds.min_position(), bounds.max_position());
+    let (x, y, z) = (f64::from(pos.x), f64::from(pos.y) + 1., f64::from(pos.z));
+    mod_farmers_delight::stove::covers_grill([
+        lo.x - x,
+        lo.y - y,
+        lo.z - z,
+        hi.x - x,
+        hi.y - y,
+        hi.z - z,
+    ])
+}
+
 /// `Block.stepOn` for a mod block: the entity stands on `contact`'s block.
 pub fn step_on(block: &str, contact: Contact<'_>) {
     if block.starts_with("minecraft:") {
@@ -480,6 +506,27 @@ pub fn is_precise(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn stove_step_requires_an_overlap_above_a_lit_grill_and_no_sneaking() {
+        use horizon_core::geometry::{Aabb, Vec3};
+        let mut state = horizon_world::chunk::BlockState {
+            name: "farmersdelight:stove".into(),
+            properties: [("lit".to_owned(), "true".to_owned())]
+                .into_iter()
+                .collect(),
+        };
+        let pos = BlockPos::new(-2, 30, 4);
+        let feet = |x, y| Aabb::new(Vec3::new(x - 0.6, y, 4.3), Vec3::new(x, y + 1.8, 4.9));
+        let edge = -2. + 3. / 16.;
+        let overlap = feet(edge + 0.001, 31.);
+        assert!(stove_burns(&state, pos, overlap, false));
+        assert!(!stove_burns(&state, pos, feet(edge, 31.), false));
+        assert!(!stove_burns(&state, pos, feet(-1.2, 31.0625), false));
+        assert!(!stove_burns(&state, pos, overlap, true));
+        state.properties.insert("lit".into(), "false".into());
+        assert!(!stove_burns(&state, pos, overlap, false));
+    }
+
     /// `checkInsideBlocks`' `isPrecise`: a long move, or the box at the target
     /// touching the block.
     #[test]

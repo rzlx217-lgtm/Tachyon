@@ -1581,6 +1581,21 @@ impl MotionWorld<'_, '_, '_> {
             let slime = under.is_some_and(|s| s.name == "minecraft:slime_block");
             if magma && !self.player.shift_key_down {
                 self.environment_hurt("minecraft:hot_floor", 1.0)?;
+            } else if under.is_some_and(|state| {
+                crate::block_contact::stove_burns(
+                    state,
+                    on,
+                    self.player.bounds(),
+                    self.player.shift_key_down,
+                )
+            }) && self
+                .health
+                .damage
+                .id(mod_farmers_delight::stove::BURN)
+                .is_some()
+            {
+                // Earlier content packs have a stove but no stove_burn definition.
+                self.environment_hurt(mod_farmers_delight::stove::BURN, 1.0)?;
             }
             // TurtleEggBlock.stepOn: a step that is not careful may break an egg.
             if !self.player.shift_key_down {

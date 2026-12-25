@@ -2,6 +2,8 @@
 use super::{Grill, Stack};
 use serde::{Deserialize, Serialize};
 
+pub const BURN: &str = "farmersdelight:stove_burn";
+
 /// Local (x, z) positions shared by the item renderer and the cooking smoke.
 pub const SLOT_OFFSETS: [[f32; 2]; 6] = [
     [0.3, 0.2],
@@ -12,7 +14,7 @@ pub const SLOT_OFFSETS: [[f32; 2]; 6] = [
     [-0.3, -0.2],
 ];
 
-/// The outline of the block above the stove, in that block's local coordinates.
+/// A block outline or living entity's bounds, relative to the space above the stove.
 pub fn covers_grill([x0, y0, z0, x1, y1, z1]: [f64; 6]) -> bool {
     x0 < 13. / 16. && y0 < 1. / 16. && z0 < 13. / 16. && x1 > 3. / 16. && y1 > 0. && z1 > 3. / 16.
 }

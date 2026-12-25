@@ -129,6 +129,26 @@ fn verify_tachyon_models() {
     // Both converters use the same overlay. Also check the source directly,
     // so a shared regression cannot silently replace the original art.
     let mut source = zip::ZipArchive::new(fs::File::open(&jar).unwrap()).unwrap();
+    // The damage registry and its nested panic tag must be present in the
+    // content pack before a world opens. Compare to the actual JAR, too.
+    for name in [
+        "data/farmersdelight/damage_type/stove_burn.json",
+        "data/minecraft/tags/damage_type/burn_from_stepping.json",
+        "data/minecraft/tags/damage_type/is_fire.json",
+        "data/minecraft/tags/damage_type/no_knockback.json",
+        "data/minecraft/tags/damage_type/panic_environmental_causes.json",
+    ] {
+        let mut original = Vec::new();
+        source
+            .by_name(name)
+            .unwrap()
+            .read_to_end(&mut original)
+            .unwrap();
+        assert_eq!(
+            files[name], original,
+            "changed stove damage resource {name}"
+        );
+    }
     let mut counts = [0; 3];
     for index in 0..source.len() {
         let mut entry = source.by_index(index).unwrap();

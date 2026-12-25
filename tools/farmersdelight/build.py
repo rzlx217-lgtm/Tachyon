@@ -570,7 +570,8 @@ def build(jar):
                 files[path] = convert_recipe(r)
         elif path.startswith(DATA+"loot_table/blocks/"):
             files[path] = loot(read(jar, path))
-        elif path.startswith((DATA+"tags/item/", DATA+"tags/block/", "data/minecraft/tags/block/",
+        elif path.startswith((DATA+"damage_type/", "data/minecraft/tags/damage_type/",
+                              DATA+"tags/item/", DATA+"tags/block/", "data/minecraft/tags/block/",
                               "data/minecraft/tags/item/", "data/c/tags/block/")):
             files[path] = read(jar, path)
     for k, vs in tags.items():

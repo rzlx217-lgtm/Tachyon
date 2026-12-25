@@ -209,6 +209,21 @@ impl MobData {
         data.random_textures = std::sync::RwLock::new(random);
         data
     }
+    /// The stove inherits a solid brick template. Its lit states supply the
+    /// fire path type before the per-state pathfinding answers are cached.
+    pub fn bind_stove_paths(&mut self, registry: &horizon_world::registry::BlockRegistry) {
+        if registry.default_state("farmersdelight:stove").is_none() {
+            return;
+        }
+        for (i, row) in self.states.iter_mut().enumerate() {
+            if registry.state(BlockStateId(i as u32)).is_some_and(|s| {
+                s.name == "farmersdelight:stove"
+                    && s.properties.get("lit").map(String::as_str) == Some("true")
+            }) {
+                row.path = PathType::Fire;
+            }
+        }
+    }
     /// Only the keyframe animation definitions of `mob-data.json`.
     pub fn load_animations(root: &Path) -> HashMap<String, Animation> {
         fs::read(root.join("mob-data.json"))

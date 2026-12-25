@@ -11,17 +11,20 @@ impl MotionWorld<'_, '_, '_> {
         if self.player.invulnerable || self.player.spectator {
             return Ok(());
         }
-        // Frost walker's `damage_immunity`: #burn_from_stepping (magma, campfire).
-        if self.player.burn_from_stepping_immune
-            && matches!(source, "minecraft:hot_floor" | "minecraft:campfire")
-        {
-            return Ok(());
-        }
         let id = self
             .health
             .damage
             .id(source)
             .ok_or("missing environment damage type")?;
+        // Frost Walker follows the world's tag, including modded hot surfaces.
+        if self.player.burn_from_stepping_immune
+            && self
+                .health
+                .damage
+                .in_tag(id, "minecraft:burn_from_stepping")
+        {
+            return Ok(());
+        }
         let rules = self.scene.health_rules;
         self.player.hurt(
             &mut crate::health::DamageLevel::of(
