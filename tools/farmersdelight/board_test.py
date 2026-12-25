@@ -5,7 +5,6 @@ from contextlib import contextmanager
 from pathlib import Path
 import re
 import socket
-import time
 
 from heat_test import instance, wait_for
 
@@ -63,7 +62,7 @@ def check_board(host, observer, home):
                                 ("minecraft:air", 1, 0), ("minecraft:iron_axe", 1, 15)):
         equip(host, item, amount)
         # Leave four game ticks between separate use clicks.
-        time.sleep(0.35)
+        host("wait 6")
         host("mouse right click")
         signal(power)
         if item == "minecraft:beef":
@@ -94,6 +93,65 @@ def check_board(host, observer, home):
     print("PASS source placement and water after support loss", flush=True)
 
 
+def check_dispenser(host, observer, home):
+    # Keep both the power source and test markers away from the comparator.
+    host("command tp @s 0.5 105 -2.5 0 27")
+    host("look 0 27")
+    host("hotbar 1")
+    equip(host, "minecraft:air")
+    host("setblock 0 105 0 " + BOARD)
+    host("setblock 1 105 0 minecraft:comparator[facing=west]")
+    host("setblock 2 105 0 minecraft:redstone_wire")
+    host("setblock 0 105 1 minecraft:dispenser[facing=north]")
+    wait_for(lambda: (host("status").get("target") or {}).get("pos") == [0, 105, 0])
+    knife = "farmersdelight:iron_knife"
+
+    def pulse():
+        host("setblock 0 105 2 minecraft:redstone_block")
+        wait_for(lambda: "triggered=true" in host("block 0 105 1")["state"])
+        host("wait 12")
+        host("setblock 0 105 2 minecraft:air")
+        wait_for(lambda: "triggered=false" in host("block 0 105 1")["state"])
+
+    def slot(predicate):
+        host("setblock 4 105 4 minecraft:stone")
+        host("command execute if items block 0 105 1 container.0 " + predicate
+             + " run setblock 4 105 4 minecraft:gold_block")
+        try:
+            wait_for(lambda: host("block 4 105 4")["block"] == "minecraft:gold_block")
+        except TimeoutError as exc:
+            raise AssertionError((predicate, host("command data get block 0 105 1 Items"))) from exc
+
+    def minced():
+        stacks = (v["item"] for v in observer("entities 12 minecraft:item")["entities"])
+        return sum(s["count"] for s in stacks if s["item"] == "farmersdelight:minced_beef")
+
+    load = "command item replace block 0 105 1 container.0 with "
+    host(load + knife)
+    pulse()
+    slot(knife + "[minecraft:damage=0]")
+    assert minced() == 0
+    print("PASS empty board keeps dispenser knife", flush=True)
+    equip(host, "minecraft:beef", 32)
+    host("mouse right click")
+    expect(observer, 2, "power=8")
+    host(load + "minecraft:egg")
+    pulse()
+    slot("minecraft:egg")
+    expect(observer, 2, "power=8")
+    assert minced() == 0
+    print("PASS wrong tool stays in dispenser", flush=True)
+    host(load + knife)
+    pulse()
+    slot(knife + "[minecraft:damage=1]")
+    expect(observer, 2, "power=7")
+    wait_for(lambda: minced() == 2)
+    host("wait 8")
+    assert minced() == 2
+    host(f"screenshot {home / 'board-dispenser.png'}")
+    print("PASS dispenser cut one beef, produced two minced beef and wore knife once", flush=True)
+
+
 @contextmanager
 def observe(args, host):
     if not args.lan:
@@ -119,12 +177,16 @@ def main():
     for name in ("exe", "resources", "hmod"):
         parser.add_argument(name, type=Path)
     parser.add_argument("--lan", action="store_true", help="Read the circuit from a second loopback client")
+    parser.add_argument("--dispenser", action="store_true", help="Exercise dispenser tools and failed pulses")
     args = parser.parse_args()
     with instance(args) as (host, home):
         host("fill -5 104 -5 5 104 5 minecraft:stone")
         host("fill -5 105 -5 5 111 5 minecraft:air")
         with observe(args, host) as observer:
-            check_board(host, observer, home)
+            if args.dispenser:
+                check_dispenser(host, observer, home)
+            else:
+                check_board(host, observer, home)
 
 
 if __name__ == "__main__":

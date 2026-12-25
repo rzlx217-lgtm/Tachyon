@@ -642,7 +642,15 @@ impl Game<'_> {
         let item = stack.item.to_string();
         // A stack able to `shears_harvest` is dispensed as shears are, whatever its item.
         let shears = self.stack_shears(&stack, ability::SHEARS_HARVEST);
+        let (x, y, z) = offset(pos, facing);
         let (left, event) = match item.as_str() {
+            _ if self.fd_block([x, y, z]) == "farmersdelight:cutting_board" => {
+                if self.fd_dispense_board([x, y, z], &stack) {
+                    (self.hurt_and_break(stack, 1), CLICK)
+                } else {
+                    (Some(stack), FAIL)
+                }
+            }
             _ if shears => self.dispense_shears(pos, facing, stack)?,
 
             "minecraft:arrow"

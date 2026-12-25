@@ -56,9 +56,9 @@ impl Game<'_> {
             && self.fd_block(pos) == "farmersdelight:cutting_board"
     }
 
-    pub(in crate::game) fn fd_use_board(&mut self, pos: Pos, carve: bool) -> bool {
+    fn fd_board_at(&self, pos: Pos) -> Option<Board> {
         let dim = self.dim.id();
-        let Some(mut board) = OWNERS.with_borrow_mut(|owners| {
+        OWNERS.with_borrow_mut(|owners| {
             let owner = owners.entry(dim).or_default();
             owner.load(&self.save.root, dim);
             match owner.kitchens.get(&pos) {
@@ -66,7 +66,23 @@ impl Game<'_> {
                 Some(Station::Board(board)) => Some(board.clone()),
                 _ => None,
             }
-        }) else {
+        })
+    }
+
+    /// CuttingBoardDispenserMixin tries the selected stack as a tool, even
+    /// when that stack would normally be launched or placed by a dispenser.
+    pub(in crate::game) fn fd_dispense_board(&mut self, pos: Pos, stack: &ItemStack) -> bool {
+        let Some(board) = self.fd_board_at(pos) else {
+            return false;
+        };
+        let Some(raw) = stored(&board) else {
+            return false;
+        };
+        self.fd_cut_board(pos, board, raw, stack, false)
+    }
+
+    pub(in crate::game) fn fd_use_board(&mut self, pos: Pos, carve: bool) -> bool {
+        let Some(mut board) = self.fd_board_at(pos) else {
             return false;
         };
         let input = stored(&board);
@@ -118,13 +134,26 @@ impl Game<'_> {
             return true;
         }
         let Some(raw) = input else { return true };
-        let fortune = held.enchantment_level("minecraft:fortune");
-        let Some(change) = board.cut(&held.item, fortune, || self.world.random.next_float()) else {
+        if !self.fd_cut_board(pos, board, raw, &held, true) {
             self.send_overlay_message(Text::translate(
                 "block.farmersdelight.cutting_board.invalid_tool",
                 &[],
             ));
-            return true;
+        }
+        true
+    }
+
+    fn fd_cut_board(
+        &mut self,
+        pos: Pos,
+        mut board: Board,
+        raw: ItemStack,
+        held: &ItemStack,
+        by_player: bool,
+    ) -> bool {
+        let fortune = held.enchantment_level("minecraft:fortune");
+        let Some(change) = board.cut(&held.item, fortune, || self.world.random.next_float()) else {
+            return false;
         };
         let left = board.count();
         self.fd_store_board(pos, board);
@@ -143,8 +172,10 @@ impl Game<'_> {
                 [dx * f64::from(0.2_f32), 0., dz * f64::from(0.2_f32)],
             );
         }
-        self.damage_held(1);
-        self.award_stat("used", &held.item, 1);
+        if by_player {
+            self.damage_held(1);
+            self.award_stat("used", &held.item, 1);
+        }
         if let Some(level) = self.native_level(self.native_dimension()) {
             let mut options = ParticleOptions::simple(ParticleType::Item);
             options.item_stack = Some(raw.clone());
@@ -178,6 +209,9 @@ impl Game<'_> {
                     .map_or("minecraft:block.wood.break", |s| s.break_sound.as_ref());
                 self.fd_sound_at(pos, event, 1., 0.8);
             }
+        }
+        if !by_player {
+            return true;
         }
         self.trigger("farmersdelight:use_cutting_board", |_, _| true);
         self.send_overlay_message(if left == 0 {

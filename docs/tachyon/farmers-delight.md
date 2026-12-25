@@ -93,6 +93,13 @@ Komparator membaca 0 saat talenan kosong. Setengah tumpukan seperti
 32 daging dipotong, sinyal turun menjadi 7. Tumpukan penuh atau satu
 kapak yang tidak bisa ditumpuk menghasilkan 15.
 
+Arahkan dispenser ke talenan dan masukkan pisau ke dalam dispenser.
+Satu pulsa memotong satu bahan dan mengurangi ketahanan alat satu poin.
+Jika talenan kosong atau alat tidak cocok, item tetap di dispenser tanpa
+keausan. Pemotongan otomatis tidak memberi statistik atau advancement
+pemain. Ini mengikuti setelan bawaan `enableCuttingBoardDispenserBehavior`
+pada JAR 1.3.4. Sakelar konfigurasi NeoForge belum tersedia di Tachyon.
+
 Letakkan talenan di atas permukaan yang menopang pinggiran atau bagian
 tengahnya, misalnya batu atau pagar. Pelat bawah tidak cukup tinggi.
 Jika penyangga hilang, talenan terlepas dan isinya keluar. Talenan yang
@@ -244,18 +251,23 @@ dalam wajan dan pengembalian satu bahan setelah muat ulang. Talenan mencakup
 tumpukan tersisa, peluang hasil per unit dengan Fortune, kompatibilitas simpanan
 lama, alat ukir setelah muat ulang, sinyal komparator dan batas tumpukan.
 Uji impor memeriksa 2.546 keadaan blok, termasuk empat arah talenan basah
-dan kering. Pengujian mesin dan tali mod pendamping masih terbuka. Uji lokal dua proses belum mencakup latensi
+dan kering. Pengujian mesin dan tali mod pendamping masih terbuka.
+Uji lokal dua proses belum mencakup latensi
 jaringan nyata atau semua kondisi putus sambungan. Pratinjau HTML di folder
 uji membedakan simulasi dari tangkapan layar game.
 
 Untuk menguji talenan pada EXE Windows, gunakan perintah berikut dengan
 paket baru. Jalankan satu per satu. Mode LAN membaca kabel redstone dan
 keadaan talenan dari klien tamu. Skrip juga memeriksa pagar, pelat bawah,
-penempatan di sumber air dan hilangnya penyangga.
+penempatan di sumber air dan hilangnya penyangga. Dengan `--dispenser`,
+skrip memeriksa pisau saat talenan kosong, telur yang seharusnya tetap di
+slot, lalu satu potongan daging dan keausan pisau. Tambahkan `--lan` untuk
+mengamati hasil dan kabel dari klien kedua.
 
 ```powershell
 python tools/farmersdelight/board_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD
 python tools/farmersdelight/board_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --lan
+python tools/farmersdelight/board_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --dispenser
 ```
 
 Untuk menguji perbedaan sumber panas pada EXE Windows, jalankan dari root
