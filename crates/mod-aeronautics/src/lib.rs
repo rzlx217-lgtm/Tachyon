@@ -397,6 +397,9 @@ impl IPayloadHandler for NetHandler {
                             player,
                         } => ui::update_cargo(vessel_id, block_index, revision, slots, player),
                         net::ServerMsg::Snapshot(snap) => solid::apply_snapshot(snap),
+                        net::ServerMsg::ReceiverVisuals { vessel_id, visuals } => {
+                            solid::set_receivers(vessel_id, visuals)
+                        }
                         net::ServerMsg::PoseUpdate(upd) => solid::apply_pose_update(upd),
                         net::ServerMsg::Spring(update) => spring::apply(update),
                         net::ServerMsg::Plunger(update) => plunger::apply(update),
@@ -569,6 +572,7 @@ impl Hooks for Mod {
         fx::register(r);
         if cx.mods().get("aeronautics").is_some() {
             fx::burner::register(r);
+
             server::cannon::register(r);
             server::gust::register(r);
         }

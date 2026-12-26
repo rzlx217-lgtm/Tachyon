@@ -2,6 +2,14 @@
 
 **26 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 15 — Receiver kapal, auger dan burner darat
+
+- **Receiver kapal.** Server mengirim isi kedua slot dan data pelat lewat pesan terpisah dari snapshot kapal. Klien menggambar pelat serta item frekuensi mengikuti pose blok, termasuk warna item. Periksa keenam muka, kapal miring dan klien yang bergabung belakangan.
+- **Auger kapal.** Pemasangan dan pelepasan menyegarkan ujung rangkaian pada sumbu lokal. Edit yang gagal disimpan memulihkan data kapal dan inventori. Putaran, port Cog dan perpindahan item masih perlu diuji terpisah.
+- **Adjustable Burner di darat.** State api mengikuti masukan redstone. Perubahan varian bahan bakar memerlukan izin membangun. Periksa transisi di dunia aktif dan setelah muat ulang, lalu dengarkan campuran suara dengan burner kapal.
+- **ValueBox Create.** Penanda nilai lama tetap di dalam rel tanpa mengubah pengaturan saat panel dibuka. Shift-drag bisa mencapai batas atas ketika interval terakhir lebih pendek. Uji dengan mouse dan sentuhan pada ukuran GUI berbeda.
+- **Bukti.** Sebanyak 342 tes Aeronautics dan 13 tes ValueBox di `mod-create` lulus secara lokal. [Catatan playtest](aeronautics-playtest-followup.md#milestone-15-verification) memisahkan uji kode dari hasil laptop M12 yang memakai commit sebelumnya.
+
 ## Milestone 14 — Orientasi sensor dan bentuk lensa
 
 Optical Sensor dan Laser Sensor menghadap pemain saat dipasang. Shift membalik arah pengamatan. Saat melihat ke atas atau ke bawah, kedua blok mempertahankan putaran horizontal masing-masing. Importer v28 memakai bentuk seleksi yang sama di darat dan kapal. Lensa optik menonjol 2/16 blok. Laser Sensor memiliki lekukan 1/16 di samping lensa. Tabrakan badan tetap satu kubus. Pembacaan sinar serta sinyal keluaran masih terbuka.

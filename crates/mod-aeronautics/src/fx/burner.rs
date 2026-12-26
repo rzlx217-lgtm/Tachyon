@@ -3,13 +3,17 @@
 //! to the camera incrementally, then maintain the index from client block and chunk changes.
 
 use super::Voice;
+use crate::server;
 use aeronautics_physics::Pos;
 use aeronautics_physics::math::{v_add, v_len, v_len_sq, v_scale, v_sub};
-use mod_api::{BlockKey, BlockPart, ClientHost, LevelSide, OnBlockStateChangeEvent, Registrar};
+use mod_api::{
+    BlockKey, BlockPart, ClientHost, LevelSide, NeighborChangedEvent, OnBlockStateChangeEvent,
+    Registrar, ServerHost, UseItemOnEvent,
+};
 use std::collections::HashSet;
 use std::sync::{LazyLock, Mutex, MutexGuard, OnceLock, PoisonError};
 
-pub(super) const BLOCK: &str = "aeronautics:adjustable_burner";
+pub(super) use server::burner::BLOCK;
 const RADIUS: i32 = 10;
 const TILE: i32 = 4;
 const TILES_PER_TICK: usize = 8;
@@ -171,17 +175,42 @@ pub(crate) fn register(r: &mut dyn Registrar) {
     r.block_part(key, Burner);
 }
 
-struct Burner;
+pub(crate) struct Burner;
 
 #[mod_api::horizon_part]
 impl BlockPart for Burner {
     fn on_block_state_change(&self, level: LevelSide<'_>, event: &mut OnBlockStateChangeEvent) {
+        let pos = [event.pos.x, event.pos.y, event.pos.z];
         if let LevelSide::Client(level) = level {
             let lit = event.new.block() == event.state.block()
                 && level.state_with_property(event.new, "powered", "true") == Some(event.new);
-            let pos = [event.pos.x, event.pos.y, event.pos.z];
             index().observe(event.dimension.key().id(), pos, lit);
+        } else if let LevelSide::Server(level) = level {
+            let old = level.state_block(event.old) == Some(BLOCK);
+            let new = level.state_block(event.new) == Some(BLOCK);
+            if old != new {
+                server::burner::queue(event.dimension.key().id(), pos);
+            }
         }
+    }
+
+    fn neighbor_changed(
+        &self,
+        _: &mut dyn mod_api::LevelTicksHost,
+        event: &mut NeighborChangedEvent,
+    ) {
+        server::burner::queue(
+            event.dimension.key().id(),
+            [event.pos.x, event.pos.y, event.pos.z],
+        );
+    }
+
+    fn use_item_on(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut UseItemOnEvent<'_>,
+    ) -> Option<mod_api::InteractionResult> {
+        server::burner::use_item_on(host, event)
     }
 }
 

@@ -5,6 +5,9 @@ use aeronautics_physics::{
     Vec3, WheelVisualState, catalog,
 };
 
+mod receivers;
+pub use receivers::{FrequencyItem, FrequencyPose, PlatePose, ReceiverVisual, ReceiverVisuals};
+
 pub const PAYLOAD_ID: &str = "tachyon_aeronautics:net";
 const STATE_RECORD: u32 = 1 << 31;
 const EXTRA_VESSEL_ANIM: u32 = u32::MAX;
@@ -449,6 +452,7 @@ pub struct VesselSnapshot {
     pub telemetry: StepTelemetry,
     pub blocks: Vec<RenderBlock>,
     pub cannon_visuals: std::sync::Arc<Vec<CannonVisual>>,
+    pub receiver_visuals: ReceiverVisuals,
 }
 
 /// Compact per-tick server -> client delta update (omits static block list).
@@ -531,6 +535,11 @@ impl ReceiverReading {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ServerMsg {
+    /// Separate from Snapshot so clients without receiver rendering can still load the hull.
+    ReceiverVisuals {
+        vessel_id: u64,
+        visuals: ReceiverVisuals,
+    },
     OpenVesselReceiver {
         session: u64,
         dimension: String,
@@ -837,6 +846,7 @@ pub fn snapshot_from(
         telemetry,
         blocks: render_blocks_from(&vessel.blocks),
         cannon_visuals: Default::default(),
+        receiver_visuals: ReceiverVisuals::new(),
     }
 }
 
@@ -1169,6 +1179,11 @@ impl ServerMsg {
     pub fn encode(&self) -> Vec<u8> {
         let mut out = Vec::new();
         match self {
+            ServerMsg::ReceiverVisuals { vessel_id, visuals } => {
+                out.push(28);
+                out.extend_from_slice(&vessel_id.to_le_bytes());
+                receivers::encode(&mut out, visuals);
+            }
             ServerMsg::OpenVesselReceiver {
                 session,
                 dimension,
@@ -1514,6 +1529,7 @@ impl ServerMsg {
     pub fn decode(data: &[u8]) -> Option<Self> {
         let mut r = Reader(data);
         match r.u8()? {
+            28 => receivers::decode(r),
             26 => {
                 let session = r.u64()?;
                 let dimension = r.dimension()?;
@@ -1881,6 +1897,7 @@ impl ServerMsg {
                     telemetry,
                     blocks,
                     cannon_visuals: cannon_visuals.into(),
+                    receiver_visuals: ReceiverVisuals::new(),
                 }))
             }
             9 => {
@@ -2241,6 +2258,7 @@ mod tests {
             grabbed_by: Some(0xAAAA_BBBB_CCCC_DDDD_1111_2222_3333_4444),
             propeller_angle: 1.75,
             cannon_visuals: Default::default(),
+            receiver_visuals: Default::default(),
             wheel_visuals: vec![WheelVisualState {
                 local: [1, 0, -2],
                 compression: 0.25,

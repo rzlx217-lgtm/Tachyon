@@ -1132,12 +1132,19 @@ mod tests {
         ] {
             for sticky in [true, false] {
                 let (sender, _) = mpsc::channel();
+                // A saved filter amount can outlive a switch to a smaller stack.
+                // Both the original white marker and the moving cursor must fit.
+                let values = board::Values {
+                    max_stack: 16,
+                    count: 64,
+                    ..Default::default()
+                };
                 let mut open = Open::new(
                     Destination::External(sender),
                     behaviour,
-                    64,
+                    values.max_stack,
                     "Long title ".repeat(8),
-                    Settings::default(),
+                    board::settings_of(behaviour, &values),
                     sticky,
                 );
                 for [width, height] in [[128, 80], [160, 96], [240, 96], [320, 96], [640, 96]] {

@@ -43,6 +43,13 @@ impl Cell {
         Self { state, data: None }
     }
 
+    pub fn empty_with_data(state: BlockState, data: Compound) -> Self {
+        Self {
+            state,
+            data: Some(data),
+        }
+    }
+
     pub fn capture(host: &dyn ServerHost, level: LevelRef, pos: Pos) -> Result<Self, Text> {
         let state = level
             .block_state(host, pos)

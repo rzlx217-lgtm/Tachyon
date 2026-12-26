@@ -2212,6 +2212,55 @@ impl Game<'_> {
         (sky << 4) | block
     }
 
+    fn aeronautics_receiver(
+        &self,
+        visual: &mod_aeronautics::net::ReceiverVisual,
+        facing: mod_aeronautics::solid::Facing,
+        block_mat: glam::Mat4,
+        light: u32,
+        out: &mut Vec<horizon_client::mesher::Vertex>,
+    ) {
+        use glam::{Mat4, Vec3};
+        if let Some(plates) = visual.plates(facing)
+            && let Some(model) = self.pack.render.model_catalog.standalone(plates.model)
+        {
+            let start = out.len();
+            let center = Vec3::splat(0.5);
+            let rotation = Mat4::from_rotation_y(plates.yaw.to_radians())
+                * Mat4::from_rotation_x(plates.pitch.to_radians())
+                * Mat4::from_translation(-center);
+            for offset in plates.offsets {
+                let pose = block_mat
+                    * Mat4::from_translation(center + Vec3::from_array(offset))
+                    * rotation;
+                self.baked_model_vertices([model], pose, |_| light, true, |_| None, out);
+            }
+            self.lit_entity(start..out.len());
+        }
+        for (index, item) in visual.items.iter().enumerate() {
+            let Some(item) = item else { continue };
+            let mut stack = horizon_client::items::ItemStack::new(&item.id, 1);
+            if let Some(color) = item.dyed_color {
+                stack.data_mut().dyed_color = Some(color);
+            }
+            let state = self.resolve_item(
+                &stack,
+                horizon_assets::item_model::DisplayContext::Fixed,
+                None,
+                0,
+            );
+            let block = self.pack.assets.registry.default_state(&item.id).is_some();
+            let slot = mod_aeronautics::net::FrequencyPose::on_vessel(facing, index == 0, block);
+            let pose = block_mat
+                * Mat4::from_translation(Vec3::from_array(slot.center))
+                * Mat4::from_rotation_y(slot.yaw.to_radians())
+                * Mat4::from_rotation_x(slot.pitch.to_radians())
+                * Mat4::from_scale(Vec3::splat(slot.scale))
+                * Mat4::from_translation(Vec3::Z * slot.depth);
+            self.submit_item_world(&state, pose, light, out);
+        }
+    }
+
     fn aeronautics_nameplate_text(
         &self,
         plate: &mod_aeronautics::net::RenderBlock,
@@ -2306,6 +2355,7 @@ impl Game<'_> {
                 .default_state("minecraft:oak_planks");
             let mut states = std::collections::HashMap::new();
             let mut block_lights = std::collections::HashMap::new();
+            let receivers = mod_aeronautics::solid::render_receivers(&vessel);
             let rotors = mod_aeronautics::solid::rotor_transforms(&vessel, partial as f32);
             for (index, b) in vessel.blocks.iter().enumerate() {
                 let rel = glam::DVec3::new(
@@ -2316,8 +2366,12 @@ impl Game<'_> {
                 // Pivot in the vessel grid first, then apply the interpolated hull pose.
                 // Lighting must follow the rotating sail, including the far tip of a row.
                 let rotor = rotors.get(&index).map(|&(pivot, axis, angle)| {
-                    let pivot = glam::DVec3::from_array(pivot.map(f64::from)) - glam::DVec3::from_array(com);
-                    let turn = glam::DQuat::from_axis_angle(glam::DVec3::from_array(axis.map(f64::from)), f64::from(angle));
+                    let pivot = glam::DVec3::from_array(pivot.map(f64::from))
+                        - glam::DVec3::from_array(com);
+                    let turn = glam::DQuat::from_axis_angle(
+                        glam::DVec3::from_array(axis.map(f64::from)),
+                        f64::from(angle),
+                    );
                     (pivot, turn)
                 });
                 let centre = rotor.map_or(rel, |(pivot, turn)| pivot + turn * (rel - pivot));
@@ -2366,7 +2420,8 @@ impl Game<'_> {
                     b.local[2] as f32 - com[2] as f32,
                 );
                 let block_mat = if let Some((_, turn)) = rotor {
-                    vessel_mat * glam::Mat4::from_translation(centre.as_vec3())
+                    vessel_mat
+                        * glam::Mat4::from_translation(centre.as_vec3())
                         * glam::Mat4::from_quat(turn.as_quat())
                         * glam::Mat4::from_translation(glam::Vec3::splat(-0.5))
                 } else {
@@ -2684,6 +2739,11 @@ impl Game<'_> {
                         self.special_block_model(sid, block_mat, packed_light, out);
                     }
                     self.lit_entity(start..out.len());
+                    if let Some(visual) = receivers.as_ref().and_then(|r| r.get(&b.local))
+                        && block_world.distance_squared(camera) < 64.0 * 64.0
+                    {
+                        self.aeronautics_receiver(visual, b.facing, block_mat, light, out);
+                    }
                     if !vessel.name.is_empty()
                         && mod_aeronautics::is_nameplate(&b.block_id)
                         && block_world.distance_squared(camera) < 64.0 * 64.0

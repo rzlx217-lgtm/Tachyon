@@ -325,6 +325,15 @@ fn changing_a_vessel_slot_rolls_back_on_refused_save_then_persists_across_landin
     assert!(w.sent.is_empty() && w.sounds.is_empty());
     w.refuse_save = false;
     assert!(receiver::onboard(&mut w, player, DIM, &hit));
+    let Some(ServerMsg::ReceiverVisuals { vessel_id, visuals }) =
+        ServerMsg::decode(&w.sent.pop().unwrap().1.0)
+    else {
+        panic!()
+    };
+    assert_eq!(vessel_id, id);
+    assert_eq!(visuals[&local].items[0].as_ref().unwrap().id, FIRST);
+    assert!(visuals[&local].items[1].is_none());
+    assert!(w.sent.is_empty(), "slot edits do not resend the hull");
     clear();
     load(&w);
     disassemble_vessel(&mut w, id, None).unwrap();
@@ -493,7 +502,22 @@ fn vessel_receiver_uses_the_raycast_and_updates_only_its_viewer_then_lands_with_
     );
     w.refuse_save = false;
     let session = open_lifted(&mut w);
+    w.online.push(api::__private::game::player_ref(
+        api::EntityRef::new(api::WorldEpoch::new(1), 8),
+        8,
+    ));
     edit_lifted(&mut w, session, Some([36, 36]));
+    edit_lifted(&mut w, session, Some([36, 36]));
+    assert_eq!(w.sent.len(), 2, "each player gets one plate update");
+    for (uuid, packet) in w.sent.drain(..) {
+        assert!(matches!(uuid, 7 | 8));
+        let Some(ServerMsg::ReceiverVisuals { vessel_id, visuals }) = ServerMsg::decode(&packet.0)
+        else {
+            panic!()
+        };
+        assert_eq!(vessel_id, id);
+        assert_eq!(visuals[&hit.local].range, Some([36, 36]));
+    }
     let mut v = lock().vessels.remove(&id).unwrap();
     mod_create::manual_entry_add(0, FIRST, LAST, TX);
     step(&mut w, &mut v);
@@ -650,4 +674,94 @@ fn edits_follow_rotated_bottom_centre_and_require_loaded_terrain() {
     ));
     assert!(!receiver::onboard(&mut w, player, DIM, &hit));
     clear();
+}
+
+#[test]
+fn receiver_visuals_survive_login_tilt_and_grid_changes_without_transmitting_custom_data() {
+    use crate::solid;
+    let _server = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let _client = solid::SOLID_TEST_LOCK
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    solid::clear();
+    for state_id in [111, 113] {
+        let mut w = World::default();
+        w.online.push(api::__private::game::player_ref(
+            api::EntityRef::new(api::WorldEpoch::new(1), 7),
+            7,
+        ));
+        w.blocks
+            .extend([(POS, state(state_id)), (SUPPORT, state(1))]);
+        let mut nbt = data();
+        let Tag::Compound(item) = nbt.get_mut(&"FrequencyFirst".into()).unwrap() else {
+            panic!()
+        };
+        item.insert(
+            "components".into(),
+            Tag::Compound(Compound::from([
+                ("minecraft:dyed_color".into(), Tag::Int(0x42a9e3)),
+                (
+                    "minecraft:custom_name".into(),
+                    Tag::String("private-name".into()),
+                ),
+            ])),
+        );
+        w.contents.insert(POS, nbt);
+        load(&w);
+        let (id, _) = assemble_at(&mut w, DIM, POS, None).unwrap();
+        let initial = w
+            .sent
+            .iter()
+            .find_map(|(_, packet)| {
+                matches!(
+                    ServerMsg::decode(&packet.0),
+                    Some(ServerMsg::ReceiverVisuals { .. })
+                )
+                .then(|| packet.0.clone())
+            })
+            .unwrap();
+        assert!(!initial.windows(12).any(|part| part == b"private-name"));
+        w.sent.clear();
+        clear();
+        load(&w);
+        player_logged_in(&mut w, 7);
+        let mut messages = w
+            .sent
+            .iter()
+            .filter_map(|(_, packet)| ServerMsg::decode(&packet.0));
+        let Some(ServerMsg::Snapshot(mut snap)) = messages.next() else {
+            panic!()
+        };
+        let Some(ServerMsg::ReceiverVisuals { vessel_id, visuals }) = messages.next() else {
+            panic!()
+        };
+        assert_eq!(vessel_id, id);
+        assert_eq!(w.sent[1].1.0, initial);
+        assert_eq!(visuals.len(), 1);
+        let (&local, visual) = visuals.first_key_value().unwrap();
+        assert_eq!(visual.items[0].as_ref().unwrap().dyed_color, Some(0x42a9e3));
+        assert_eq!(visual.items[1].as_ref().unwrap().id, LAST);
+        assert_eq!(visual.range, (state_id == 113).then_some([8, 64]));
+        solid::apply_snapshot(snap.clone());
+        let first = solid::render_vessels(DIM, 0.).remove(0);
+        assert!(solid::render_receivers(&first).is_none());
+        let mut invalid = visuals.clone();
+        invalid.insert([99, 99, 99], visual.clone());
+        solid::set_receivers(id, invalid);
+        assert!(solid::render_receivers(&first).is_none());
+        solid::set_receivers(id, visuals.clone());
+        assert_eq!(*solid::render_receivers(&first).unwrap(), visuals);
+        snap.orientation = aeronautics_physics::math::quat_from_euler(0.25, 0.7, 0.4);
+        snap.blocks.reverse();
+        solid::apply_snapshot(snap.clone());
+        assert!(solid::render_receivers(&first).is_none());
+        let reordered = solid::render_vessels(DIM, 0.5).remove(0);
+        assert_eq!(*solid::render_receivers(&reordered).unwrap(), visuals);
+        snap.blocks.retain(|block| block.local != local);
+        solid::apply_snapshot(snap);
+        let removed = solid::render_vessels(DIM, 0.).remove(0);
+        assert!(solid::render_receivers(&removed).is_none());
+        solid::clear();
+        clear();
+    }
 }

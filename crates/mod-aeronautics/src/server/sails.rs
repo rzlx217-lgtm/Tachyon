@@ -1,6 +1,6 @@
 //! Attach and extend a sail in the rotor's *rest* grid. Only placement checks
 //! against the surrounding world use its instantaneous angular position.
-mod clearance;
+pub(super) mod clearance;
 
 use super::*;
 use aeronautics_physics::{BlockCell, aero::propeller_bearing, is_sail, math::quat_rotate_inv};

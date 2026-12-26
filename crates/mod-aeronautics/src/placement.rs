@@ -1,6 +1,6 @@
 //! Directional placement for optional imported blocks. The importer groups blocks
 //! by their actual property domains, so a missing pack registers no concrete keys.
-mod auger;
+pub(crate) mod auger;
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
@@ -90,7 +90,7 @@ fn sail_normal(yaw: f32, pitch: f32) -> Dir {
     funnel::nearest_looking(yaw, pitch)[0]
 }
 
-fn destination(pos: [i32; 3], face: Dir, replaceable: bool) -> Option<[i32; 3]> {
+pub(crate) fn destination(pos: [i32; 3], face: Dir, replaceable: bool) -> Option<[i32; 3]> {
     if replaceable {
         return Some(pos);
     }
@@ -695,10 +695,19 @@ fn gearshift_placement(
 }
 
 fn nearby_axle(level: &dyn LevelHost, pos: [i32; 3]) -> Option<Axis> {
-    use create_kinetics::{generators, rules::contraption::State, state};
-    generators::preferred_shaft(|side| {
+    preferred_axis(|side| {
         let at = destination(pos, side, false)?;
-        let block = State::parse(&level.state_string(level.block_state(at)?)?);
+        let text = level.state_string(level.block_state(at)?)?;
+        Some(create_kinetics::rules::contraption::State::parse(&text))
+    })
+}
+
+pub(crate) fn preferred_axis(
+    mut neighbour: impl FnMut(Dir) -> Option<create_kinetics::rules::contraption::State>,
+) -> Option<Axis> {
+    use create_kinetics::{generators, state};
+    generators::preferred_shaft(|side| {
+        let block = neighbour(side)?;
         if block.name.starts_with("minecraft:") {
             return None;
         }

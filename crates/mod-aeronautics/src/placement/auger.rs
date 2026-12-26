@@ -5,7 +5,7 @@ use create_kinetics::{
 };
 use mod_api::{BlockState, LevelHost, PlacementContext, UpdateShapeEvent};
 
-pub(super) fn is_auger(id: &str) -> bool {
+pub(crate) fn is_auger(id: &str) -> bool {
     matches!(id, "simulated:auger_shaft" | "simulated:auger_cog")
 }
 
@@ -16,12 +16,12 @@ pub(super) fn place(
     face: Dir,
 ) -> Option<BlockState> {
     let pos = [ctx.pos.x, ctx.pos.y, ctx.pos.z];
-    // RotatedPillarKineticBlock uses the clicked face only to override an axle.
-    let axis = match super::nearby_axle(level, pos) {
-        Some(_) if ctx.sneaking => face.axis(),
-        Some(axis) => axis,
-        None => funnel::nearest_looking(ctx.yaw, ctx.pitch)[0].axis(),
-    };
+    let axis = placement_axis(
+        super::nearby_axle(level, pos),
+        face,
+        ctx.sneaking,
+        funnel::nearest_looking(ctx.yaw, ctx.pitch)[0].axis(),
+    );
     let aligned = level.state_with_property(state, "axis", axis.name())?;
     refresh(level, pos, aligned, None)
 }
@@ -32,19 +32,35 @@ pub(super) fn update(level: &dyn LevelHost, event: &UpdateShapeEvent) -> Option<
     refresh(level, pos, event.state, Some((side, event.neighbour)))
 }
 
-fn port(level: &dyn LevelHost, other: BlockState, side: Dir) -> bool {
-    match level.state_block(other) {
-        Some("create:chute") => side.axis() == Axis::Y,
-        Some(
-            "create:andesite_funnel"
+/// RotatedPillarKineticBlock uses the clicked face only to override an axle.
+pub(crate) fn placement_axis(preferred: Option<Axis>, face: Dir, sneak: bool, look: Axis) -> Axis {
+    match preferred {
+        Some(_) if sneak => face.axis(),
+        Some(axis) => axis,
+        None => look,
+    }
+}
+
+pub(crate) fn port_block(id: &str) -> bool {
+    matches!(
+        id,
+        "create:chute"
+            | "create:andesite_funnel"
             | "create:brass_funnel"
             | "create:andesite_belt_funnel"
-            | "create:brass_belt_funnel",
-        ) => level
-            .state_string(other)
-            .is_some_and(|text| State::parse(&text).dir("facing") == Some(side)),
-        _ => false,
+            | "create:brass_belt_funnel"
+    )
+}
+
+/// Auger barrels join only an identical barrel on their own axis.
+pub(crate) fn connected(first: &State, second: &State, face: Dir) -> bool {
+    if !is_auger(&first.name) || first.name != second.name {
+        return false;
     }
+    let Some(axis) = first.get("axis").and_then(Axis::from_name) else {
+        return false;
+    };
+    face.axis() == axis && second.get("axis") == Some(axis.name())
 }
 
 fn refresh(
@@ -53,33 +69,55 @@ fn refresh(
     state: BlockState,
     changed: Option<(Dir, BlockState)>,
 ) -> Option<BlockState> {
-    let current = State::parse(&level.state_string(state)?);
-    let axis = Axis::from_name(current.get("axis")?)?;
-    let mut next = state;
-    let mut joined = [false; 2];
-    for side in Dir::ALL {
-        // Only the imported Shaft declares ports. A neighbour notification
-        // owns one port, while placement initializes every declared one.
-        let update_port = changed.is_none_or(|(d, _)| d == side) && current.has(side.name());
-        if side.axis() != axis && !update_port {
-            continue;
-        }
+    let mut current = State::parse(&level.state_string(state)?);
+    let modified = connect(&mut current, changed.map(|(d, _)| d), |side| {
         let other = match changed {
             Some((d, neighbour)) if d == side => neighbour,
             _ => level.block_state(super::destination(pos, side, false)?)?,
         };
-        if side.axis() == axis && other.block() == state.block() {
-            let neighbour = State::parse(&level.state_string(other)?);
-            joined[usize::from(side.sign() > 0)] = neighbour.get("axis") == Some(axis.name());
+        let id = level.state_block(other)?;
+        if !is_auger(id) && !port_block(id) {
+            return Some(State::new(id));
+        }
+        Some(State::parse(&level.state_string(other)?))
+    })?;
+    let mut next = state;
+    for key in modified {
+        next = level.state_with_property(next, key, current.get(key)?)?;
+    }
+    Some(next)
+}
+
+/// Compute caps and ports in the grid that owns the state. The ground hook
+/// updates one port at a time, a moving or landing grid initializes all ports.
+pub(crate) fn connect(
+    current: &mut State,
+    changed: Option<Dir>,
+    mut neighbour: impl FnMut(Dir) -> Option<State>,
+) -> Option<Vec<&'static str>> {
+    let axis = Axis::from_name(current.get("axis")?)?;
+    let mut modified = Vec::new();
+    let mut joined = [false; 2];
+    for side in Dir::ALL {
+        // Only the imported Shaft declares ports. A neighbour notification
+        // owns one port, while placement initializes every declared one.
+        let update_port = changed.is_none_or(|d| d == side) && current.has(side.name());
+        if side.axis() != axis && !update_port {
+            continue;
+        }
+        let other = neighbour(side)?;
+        if side.axis() == axis && other.name == current.name {
+            joined[usize::from(side.sign() > 0)] = other.get("axis") == Some(axis.name());
         }
         if update_port {
-            let open = port(level, other, side);
+            let open = if other.name == "create:chute" {
+                side.axis() == Axis::Y
+            } else {
+                port_block(&other.name) && other.dir("facing") == Some(side)
+            };
             if current.flag(side.name()) != open {
-                next = level.state_with_property(
-                    next,
-                    side.name(),
-                    if open { "true" } else { "false" },
-                )?;
+                current.set(side.name(), if open { "true" } else { "false" });
+                modified.push(side.name());
             }
         }
     }
@@ -90,11 +128,11 @@ fn refresh(
         [true, false] => "front",
         [true, true] => "middle",
     };
-    if current.get("section") == Some(section) {
-        Some(next)
-    } else {
-        level.state_with_property(next, "section", section)
+    if current.get("section") != Some(section) {
+        current.set("section", section);
+        modified.push("section");
     }
+    Some(modified)
 }
 
 #[cfg(test)]
@@ -254,6 +292,17 @@ mod tests {
         let unchanged = level.change(cog, Direction::West, crosswise).unwrap();
         assert_eq!(level.read(unchanged), barrel(COG, "x"));
         assert_eq!(level.change(axle, Direction::Down, shaft), None);
+    }
+
+    #[test]
+    fn only_matching_augers_along_their_axis_form_a_run() {
+        let shaft_x = barrel(SHAFT, "x");
+        let cog_x = barrel(COG, "x");
+        let shaft_y = barrel(SHAFT, "y");
+        assert!(connected(&shaft_x, &shaft_x, Dir::East));
+        assert!(!connected(&shaft_x, &cog_x, Dir::East));
+        assert!(!connected(&shaft_x, &shaft_y, Dir::East));
+        assert!(!connected(&shaft_x, &shaft_x, Dir::Up));
     }
 
     #[test]

@@ -1,6 +1,6 @@
 //! A modulating receiver has two moving gold plates marking its configured
 //! endpoints. Both travel along the outward normal, even on floor mounts.
-use super::{Dir, RANGE_LIMIT, number};
+use super::{Dir, RANGE_LIMIT, range};
 use create_kinetics::rules::value_box::{horizontal_angle, vertical_angle};
 use mod_api::{BlockEntitySubmitEvent, ClientHost, Identifier, ModelRef, StandaloneModelsEvent};
 use std::sync::{Mutex, PoisonError};
@@ -36,19 +36,33 @@ fn rotation(face: Dir) -> (f32, f32) {
     )
 }
 
+fn pose(face: Dir, [min, max]: [i32; 2]) -> crate::net::PlatePose {
+    let (yaw, pitch) = rotation(face);
+    crate::net::PlatePose {
+        model: PLATE,
+        yaw,
+        pitch,
+        offsets: [offset(min, false), offset(max, true)]
+            .map(|distance| face.normal().map(|n| n as f32 * distance)),
+    }
+}
+
+impl crate::net::ReceiverVisual {
+    pub fn plates(&self, face: aeronautics_physics::Facing) -> Option<crate::net::PlatePose> {
+        Some(pose(Dir::from_name(face.as_str())?, self.range?))
+    }
+}
+
 pub(super) fn draw(face: Dir, event: &mut BlockEntitySubmitEvent<'_>) {
     let Some(plate) = *MODEL.lock().unwrap_or_else(PoisonError::into_inner) else {
         return;
     };
-    let (yaw, pitch) = rotation(face);
-    for (key, default, outer) in [("MinRange", 8, false), ("MaxRange", 64, true)] {
-        let distance = offset(number(&event.entity.nbt, key).unwrap_or(default), outer);
+    let pose = pose(face, range::read(&event.entity.nbt));
+    for offset in pose.offsets {
         event.draw.push();
-        event
-            .draw
-            .translate(face.normal().map(|n| n as f32 * distance));
-        event.draw.rotate_about([0., 1., 0.], yaw, [0.5; 3]);
-        event.draw.rotate_about([1., 0., 0.], pitch, [0.5; 3]);
+        event.draw.translate(offset);
+        event.draw.rotate_about([0., 1., 0.], pose.yaw, [0.5; 3]);
+        event.draw.rotate_about([1., 0., 0.], pose.pitch, [0.5; 3]);
         let _ = event.draw.model(plate, u32::MAX);
         event.draw.pop();
     }

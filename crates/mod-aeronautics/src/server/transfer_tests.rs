@@ -6,7 +6,7 @@ use mod_api::{self as api, Compound, ConfigFileError, ConfigFiles, ConfigPath, L
 use std::cell::RefCell;
 
 const DIM: &str = "minecraft:overworld";
-const STATES: [&str; 115] = [
+const STATES: [&str; 129] = [
     "minecraft:air",
     "minecraft:stone",
     "minecraft:oak_planks",
@@ -122,6 +122,20 @@ const STATES: [&str; 115] = [
     "simulated:directional_linked_receiver[facing=north,powered=true]",
     "simulated:modulating_linked_receiver[facing=north,powered=false]",
     "simulated:modulating_linked_receiver[facing=north,powered=true]",
+    "aeronautics:adjustable_burner[powered=false,variant=fire]",
+    "aeronautics:adjustable_burner[powered=true,variant=fire]",
+    "aeronautics:adjustable_burner[powered=false,variant=soulful]",
+    "aeronautics:adjustable_burner[powered=true,variant=soulful]",
+    "simulated:auger_shaft[axis=x,encased=false,section=single]",
+    "simulated:auger_shaft[axis=x,encased=false,section=end]",
+    "simulated:auger_shaft[axis=x,encased=false,section=front]",
+    "simulated:auger_shaft[axis=x,encased=false,section=middle]",
+    "simulated:auger_cog[axis=x,encased=false,section=single]",
+    "simulated:auger_cog[axis=x,encased=false,section=end]",
+    "simulated:auger_cog[axis=x,encased=false,section=front]",
+    "simulated:auger_cog[axis=x,encased=false,section=middle]",
+    "simulated:auger_shaft[axis=x,encased=false,section=single,up=true]",
+    "simulated:auger_shaft[axis=x,encased=false,section=single,up=false]",
 ];
 
 fn state(i: u32) -> BlockState {
@@ -143,7 +157,8 @@ struct World {
     feet: Option<Vec3>,
     comparator_updates: Vec<Pos>,
     held: Option<ItemStack>,
-    journal: api::testing::FakeJournal<(Option<ItemStack>, usize, usize)>,
+    returned: Vec<ItemStack>,
+    journal: api::testing::FakeJournal<(Option<ItemStack>, usize, usize, usize)>,
     shots: Vec<(Vec3, Compound)>,
     refuse_shot: Option<usize>,
     refuse_ammo: bool,
@@ -209,6 +224,12 @@ api::impl_host_areas!(
 );
 impl KeysBackend for World {
     fn item_key_id(&self, key: api::ItemKey) -> String {
+        if key == api::__private::parts_installation::item_key(11) {
+            return "simulated:auger_shaft".into();
+        }
+        if key == api::__private::parts_installation::item_key(12) {
+            return "simulated:auger_cog".into();
+        }
         if key == api::__private::parts_installation::item_key(10) {
             return "simulated:linked_typewriter".into();
         }
@@ -242,6 +263,8 @@ impl ItemsHost for World {
     }
     fn item_key(&self, id: &api::Identifier) -> Option<api::ItemKey> {
         match id.to_string().as_str() {
+            "simulated:auger_shaft" => Some(api::__private::parts_installation::item_key(11)),
+            "simulated:auger_cog" => Some(api::__private::parts_installation::item_key(12)),
             "offroad:tire" => Some(api::__private::parts_installation::item_key(8)),
             "create:flywheel" => Some(api::__private::parts_installation::item_key(9)),
             "simulated:white_symmetric_sail" => {
@@ -276,6 +299,11 @@ impl EntitiesHost for World {
 }
 impl BlockStatesHost for World {
     fn block_state_id(&self, name: &str) -> Option<BlockState> {
+        match name {
+            "simulated:auger_shaft[axis=x]" => return Some(state(119)),
+            "simulated:auger_cog[axis=x]" => return Some(state(123)),
+            _ => {}
+        }
         STATES
             .iter()
             .position(|s| *s == name)
@@ -338,14 +366,19 @@ impl EntitiesServerHost for World {
 }
 impl ModStateServerHost for World {
     fn transaction_open(&mut self) -> api::TransactionSeal {
-        self.journal
-            .open((self.held.clone(), self.drops.len(), self.shots.len()))
+        self.journal.open((
+            self.held.clone(),
+            self.drops.len(),
+            self.shots.len(),
+            self.returned.len(),
+        ))
     }
     fn transaction_close(&mut self, seal: &api::TransactionSeal, commit: bool) {
-        if let Some((held, drops, shots)) = self.journal.close(seal, commit) {
+        if let Some((held, drops, shots, returned)) = self.journal.close(seal, commit) {
             self.held = held;
             self.drops.truncate(drops);
             self.shots.truncate(shots);
+            self.returned.truncate(returned);
         }
     }
 }
@@ -525,6 +558,7 @@ impl BlockStatesBackend for World {
                 .chain(83..=84)
                 .chain(90..=93)
                 .chain(99..=114)
+                .chain(119..=128)
                 .any(|i| s == state(i)),
         )
     }
@@ -585,6 +619,14 @@ impl PlayersBackendMut for World {
         _: PlayerRef,
         stack: ItemStack,
     ) -> Result<(), api::PlayerDataRefusal> {
+        if self
+            .held
+            .as_ref()
+            .is_some_and(|s| s.item().id(self) == "create:wrench")
+        {
+            self.returned.push(stack);
+            return Ok(());
+        }
         let count = self.held.as_ref().map_or(0, |s| {
             assert!(s.is_stackable_with(&stack));
             s.count()
@@ -1619,6 +1661,12 @@ fn only_a_seated_owner_drives_and_switching_is_transactional() {
 
 #[path = "smart_tests.rs"]
 mod smart_tests;
+
+#[path = "auger_tests.rs"]
+mod auger_tests;
+
+#[path = "burner_tests.rs"]
+mod burner_tests;
 
 #[path = "tires_tests.rs"]
 mod tires_tests;

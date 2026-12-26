@@ -11,7 +11,7 @@ pub use aeronautics_physics::{Facing, TireKind};
 use aeronautics_physics::{StepTelemetry, WheelVisualState};
 
 use crate::entity_collision::{self, Hull};
-use crate::net::{RenderBlock, VesselPoseUpdate, VesselSnapshot};
+use crate::net::{ReceiverVisuals, RenderBlock, VesselPoseUpdate, VesselSnapshot};
 use create_kinetics::rules::collider::EntityBody;
 use std::sync::Arc;
 
@@ -26,6 +26,7 @@ pub(crate) struct ClientVessel {
     drive_sequence: u64,
     drives: Arc<Vec<crate::net::DriveReading>>,
     pub snapshot: VesselSnapshot,
+    receivers: Option<Arc<ReceiverVisuals>>,
     cogs: Arc<Vec<crate::render::CannonCog>>,
     cutters: Option<Arc<crate::render::borehead::Cutters>>,
     name: Arc<str>,
@@ -214,6 +215,17 @@ pub fn render_vessels(dimension: &str, partial: f64) -> Vec<RenderVessel> {
         .collect()
 }
 
+/// Read once per hull. A grid replacement between pose sampling and model
+/// submission must never attach items to a different block.
+pub fn render_receivers(vessel: &RenderVessel) -> Option<Arc<ReceiverVisuals>> {
+    let map = vessels();
+    let current = map.get(&vessel.id)?;
+    if !Arc::ptr_eq(&current.blocks, &vessel.blocks) {
+        return None;
+    }
+    current.receivers.clone()
+}
+
 /// A newer block snapshot can arrive between collecting the vessel poses and
 /// submitting models. Never index its cutting faces into a different grid.
 pub(crate) fn render_cutters(
@@ -330,6 +342,28 @@ pub(crate) fn set_drives(id: u64, sequence: u64, readings: Vec<crate::net::Drive
     {
         v.drive_sequence = sequence;
         v.drives = Arc::new(readings);
+    }
+}
+
+pub(crate) fn set_receivers(id: u64, visuals: ReceiverVisuals) {
+    let mut map = vessels();
+    let Some(v) = map.get_mut(&id) else { return };
+    let matches = v
+        .blocks
+        .iter()
+        .filter(|b| {
+            visuals
+                .get(&b.local)
+                .is_some_and(|visual| visual.matches(&b.block_id))
+        })
+        .count();
+    if matches != visuals.len() || matches == 0 {
+        return;
+    }
+    if let Some(old) = &mut v.receivers {
+        Arc::make_mut(old).extend(visuals);
+    } else {
+        v.receivers = Some(Arc::new(visuals));
     }
 }
 
@@ -473,6 +507,27 @@ pub(crate) fn apply_snapshot(mut snap: VesselSnapshot) {
         || crate::render::borehead::Cutters::new(&blocks).map(Arc::new),
         |v| v.cutters.clone(),
     );
+    // Power and structural updates can replace or reorder the block list.
+    let receivers = if !snap.receiver_visuals.is_empty() {
+        Some(Arc::new(snap.receiver_visuals.clone()))
+    } else {
+        map.get(&snap.id).and_then(|old| {
+            let previous = old.receivers.as_ref()?;
+            if unchanged_blocks.is_some() {
+                return Some(Arc::clone(previous));
+            }
+            let retained: ReceiverVisuals = blocks
+                .iter()
+                .filter_map(|b| {
+                    let visual = previous.get(&b.local)?;
+                    visual
+                        .matches(&b.block_id)
+                        .then(|| (b.local, visual.clone()))
+                })
+                .collect();
+            (!retained.is_empty()).then(|| Arc::new(retained))
+        })
+    };
     let mut passengers = map
         .get(&snap.id)
         .map(|v| v.passengers.clone())
@@ -499,6 +554,7 @@ pub(crate) fn apply_snapshot(mut snap: VesselSnapshot) {
             drives,
             cogs,
             cutters,
+            receivers,
             snapshot: snap,
             name,
             blocks,
@@ -1428,6 +1484,7 @@ mod tests {
             grabbed_by: None,
             propeller_angle: 0.0,
             cannon_visuals: Default::default(),
+            receiver_visuals: Default::default(),
             wheel_visuals: Vec::new(),
             telemetry: StepTelemetry::default(),
             blocks: vec![RenderBlock {
@@ -1507,6 +1564,7 @@ mod tests {
             grabbed_by: None,
             propeller_angle: 0.0,
             cannon_visuals: Default::default(),
+            receiver_visuals: Default::default(),
             wheel_visuals: Vec::new(),
             telemetry: StepTelemetry::default(),
             blocks: vec![RenderBlock {
@@ -1593,6 +1651,7 @@ mod tests {
             grabbed_by: None,
             propeller_angle: 0.0,
             cannon_visuals: Default::default(),
+            receiver_visuals: Default::default(),
             wheel_visuals: Vec::new(),
             telemetry: StepTelemetry::default(),
             blocks: vec![RenderBlock {
@@ -1657,6 +1716,7 @@ mod tests {
             grabbed_by: None,
             propeller_angle: 0.0,
             cannon_visuals: Default::default(),
+            receiver_visuals: Default::default(),
             wheel_visuals: Vec::new(),
             telemetry: StepTelemetry::default(),
             blocks: Vec::new(),

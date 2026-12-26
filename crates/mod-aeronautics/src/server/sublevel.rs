@@ -212,6 +212,7 @@ pub(super) fn restore(body: &mut RigidContraption, cargo: &mut [CargoBlock]) -> 
     if body.blocks.len() != cargo.len() {
         return Err(error("cargo"));
     }
+    super::auger::reconnect(body, cargo)?;
     for (cell, saved) in body.blocks.iter_mut().zip(cargo) {
         // Upgrade vessels carrying these as plain blocks before their first landing.
         if matches!(

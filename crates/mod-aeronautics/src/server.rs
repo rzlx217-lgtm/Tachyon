@@ -1,15 +1,16 @@
 //! Authoritative 20 TPS server simulation, assembly/disassembly, interactions, and `/aero` commands.
 
+mod auger;
 mod borehead;
+pub(crate) mod burner;
 pub(crate) mod cannon;
 pub(crate) mod dock;
 mod dye;
+pub(crate) mod gearshift;
 pub(crate) mod gust;
 mod honey;
-pub(crate) mod gearshift;
 pub(crate) mod inductor;
 pub(crate) mod items;
-pub(crate) mod tires;
 pub(crate) mod nameplate;
 mod pilot;
 mod plunger;
@@ -20,6 +21,7 @@ mod smart;
 mod spring;
 mod sublevel;
 pub(crate) mod swivel;
+pub(crate) mod tires;
 pub(crate) mod torsion;
 
 use crate::transfer::{self, CargoBlock, Cell, Edit, error};
@@ -160,6 +162,7 @@ impl ActiveVessel {
         snap.pilot_seat = self.pilot_seat;
         snap.grabbed_by = grabbed_by;
         snap.cannon_visuals = self.cannon_visuals().into();
+        snap.receiver_visuals = receiver::visuals(self);
         for (block, cargo) in snap.blocks.iter_mut().zip(&self.cargo) {
             if cargo.state != block.block_id {
                 block.state = Some(cargo.state.clone());
@@ -225,6 +228,7 @@ impl ActiveVessel {
             telemetry: self.telemetry,
             blocks: Vec::new(),
             cannon_visuals: Default::default(),
+            receiver_visuals: Default::default(),
         }
     }
 }
@@ -310,6 +314,8 @@ struct State {
     #[serde(skip)]
     last_block_click: HashMap<u128, i64>,
     #[serde(skip)]
+    last_auger_edit: HashMap<u128, i64>,
+    #[serde(skip)]
     smart: HashMap<u128, smart::Preview>,
     #[serde(skip)]
     smart_token: u64,
@@ -346,6 +352,7 @@ pub(crate) fn load(host: &dyn ServerHost) {
     inductor::clear();
     receiver::clear();
     gust::clear();
+    burner::clear();
     items::clear();
     WORLD_RUNNING.store(true, Ordering::Relaxed);
     let result = match host.world_data_files().read(&save_path()) {
@@ -448,6 +455,7 @@ pub(crate) fn clear() {
     inductor::clear();
     receiver::clear();
     gust::clear();
+    burner::clear();
     items::clear();
     WORLD_RUNNING.store(true, Ordering::Relaxed);
     *lock() = State::default();
@@ -533,6 +541,7 @@ pub(crate) fn player_logged_out(host: &mut dyn ServerHost, player_uuid: u128) {
         s.smart.remove(&player_uuid);
         s.glue_release.remove(&player_uuid);
         s.last_block_click.remove(&player_uuid);
+        s.last_auger_edit.remove(&player_uuid);
         s.plunger_cooldown.remove(&player_uuid);
         s.viewers.remove(&player_uuid);
         s.receiver_editors.remove(&player_uuid);
@@ -607,6 +616,15 @@ fn send_to_player(host: &mut dyn ServerHost, uuid: u128, msg: &ServerMsg) {
     if let Some(player) = host.player(uuid) {
         let channel = PayloadId(PAYLOAD_ID.to_owned());
         let _ = player.send_payload(host, &channel, PayloadBytes(msg.encode()));
+        if let ServerMsg::Snapshot(snapshot) = msg
+            && !snapshot.receiver_visuals.is_empty()
+        {
+            let visuals = ServerMsg::ReceiverVisuals {
+                vessel_id: snapshot.id,
+                visuals: snapshot.receiver_visuals.clone(),
+            };
+            let _ = player.send_payload(host, &channel, PayloadBytes(visuals.encode()));
+        }
     }
 }
 
@@ -666,6 +684,15 @@ fn broadcast_msg(host: &mut dyn ServerHost, msg: &ServerMsg) {
     let players = host.players().server_players();
     for player in players {
         let _ = player.send_payload(host, &channel, PayloadBytes(bytes.clone()));
+        if let ServerMsg::Snapshot(snapshot) = msg
+            && !snapshot.receiver_visuals.is_empty()
+        {
+            let visuals = ServerMsg::ReceiverVisuals {
+                vessel_id: snapshot.id,
+                visuals: snapshot.receiver_visuals.clone(),
+            };
+            let _ = player.send_payload(host, &channel, PayloadBytes(visuals.encode()));
+        }
     }
 }
 
@@ -737,25 +764,30 @@ fn assemble(
         let tire = (block_id == tires::BLOCK)
             .then(|| next.mounted_tires.get(&key).copied())
             .flatten();
-        let heat = next.burner_heat.get(&key).copied().unwrap_or_else(|| {
-            if block_id == "aeronautics:adjustable_burner" {
-                if !powered {
-                    0
-                } else if variant == "soulful" {
-                    14
-                } else {
-                    8
-                }
-            } else if block_id == "create:blaze_burner" {
-                8
-            } else {
-                0
-            }
-        });
+        let grounded_burner = block_id == burner::BLOCK;
+        // The source can change during the tick in which a ship is assembled.
+        let heat = if grounded_burner {
+            level.best_neighbor_signal(&*host, pos).map_or_else(
+                || {
+                    next.burner_heat.get(&key).copied().unwrap_or(if !powered {
+                        0
+                    } else if variant == "soulful" {
+                        14
+                    } else {
+                        8
+                    })
+                },
+                |signal| signal.clamp(0, 15) as u8,
+            )
+        } else if block_id == "create:blaze_burner" {
+            8
+        } else {
+            0
+        };
         Some(WorldBlockSample {
             id: block_id,
             facing,
-            powered,
+            powered: if grounded_burner { heat > 0 } else { powered },
             heat,
             tire,
         })
@@ -787,6 +819,7 @@ fn assemble(
             || attached(a, dir)
             || attached(b, dir.opposite())
             || sails::connected(host, level, a, b, dir)
+            || auger::connected(host, level, a, b, dir)
     };
     let assembled = assemble_connected(id, origin, MAX_BLOCKS, read_block, connected);
     if missing.get() {
@@ -969,6 +1002,7 @@ fn assemble(
     let ropes = rope::lift(&mut next, dimension, &positions, &vessel.body);
     let plungers = plunger::lift(&mut next, dimension, &positions, &vessel.body);
     next.vessels.insert(id, vessel);
+    auger::transfer_shapes(host, level, &mut edits)?;
     let _moving = gust::moving_blocks();
     if let Err(err) = transfer::apply(host, level, &edits, |host| {
         commit_transfer(host, &next, &create_glue, &remaining)
@@ -1131,6 +1165,7 @@ pub(crate) fn disassemble_vessel(
     for [a, b] in vessel.super_glue {
         restored.add(GlueBox::span(a, b).transformed(&transform));
     }
+    auger::transfer_shapes(host, level, &mut edits)?;
     let _moving = gust::moving_blocks();
     transfer::apply(host, level, &edits, |host| {
         commit_transfer(host, &next, &create_glue, &restored)
@@ -1896,6 +1931,10 @@ pub(crate) fn on_client_packet(host: &mut dyn ServerHost, player_uuid: u128, dat
                     return;
                 }
             }
+            // This packet is a fresh empty-space click. It cannot be the item
+            // hook paired with the block click that set the one-shot auger
+            // marker, so do not let a frozen game clock consume this input.
+            lock().last_auger_edit.remove(&player_uuid);
             try_interact_vessel(host, player_uuid, None, &held_id);
         }
         ACTION_STAFF_THROW => {
@@ -2244,6 +2283,7 @@ pub(crate) fn right_click_block(
     }
     let pos = event.click.pos;
     let player_uuid = event.click.player;
+    lock().last_auger_edit.remove(&player_uuid);
     let Some(player) = host.player(player_uuid) else {
         return Flow::Continue;
     };
@@ -2471,46 +2511,6 @@ pub(crate) fn right_click_block(
         return Flow::Cancel;
     }
 
-    if block_id == "aeronautics:adjustable_burner" {
-        let next_heat = {
-            let mut s = lock();
-            let entry = s.burner_heat.entry((dimension.clone(), pos)).or_insert(0);
-            *entry = match *entry {
-                0 => 5,
-                1..=5 => 10,
-                6..=10 => 15,
-                _ => 0,
-            };
-            *entry
-        };
-        let (powered, variant) = burner_state_for_heat(next_heat);
-        let mut updated_state = state;
-        if let Some(next) = with_prop(
-            host,
-            updated_state,
-            "powered",
-            if powered { "true" } else { "false" },
-        ) {
-            updated_state = next;
-        }
-        if let Some(next) = with_prop(host, updated_state, "variant", variant) {
-            updated_state = next;
-        }
-        let _ = level.set_block(
-            host,
-            pos,
-            updated_state,
-            BlockUpdateFlags::NEIGHBORS | BlockUpdateFlags::CLIENTS,
-        );
-        tell(
-            host,
-            player_uuid,
-            &format!("Burner level: {next_heat}/15 ({variant})."),
-        );
-        *event.cancellation_result = InteractionResult::Consume;
-        return Flow::Cancel;
-    }
-
     if captures_assembly_use(&block_id, &held_id, sneaking) {
         if held_id == "simulated:creative_physics_staff" {
             activate_assembler(host, player_uuid, &dimension, pos, true);
@@ -2662,6 +2662,14 @@ fn try_interact_vessel(
         return false;
     };
     let dim = player_dim(host, player);
+    // The block-click hook may be followed by an item-click hook for the same
+    // input. Consume that one marker once, even while /tick freeze holds time.
+    if max_dist_limit.is_none()
+        && let Some(tick) = host.level(&dim).and_then(|level| level.game_time(host))
+        && lock().last_auger_edit.remove(&player_uuid) == Some(tick)
+    {
+        return true;
+    }
     let Some((eye, look)) = pilot::eye_and_look(&*host, player) else {
         return false;
     };
@@ -2686,6 +2694,18 @@ fn try_interact_vessel(
         crate::interact::raycast_vessel_blocks(&candidates, eye, look, reach)
     };
     let Some(hit) = hit else { return false };
+    if auger::handles(&hit, held_id, sneaking) {
+        let result = auger::onboard(host, player, &dim, &hit, held_id, eye, look);
+        if max_dist_limit.is_some()
+            && let Some(tick) = host.level(&dim).and_then(|level| level.game_time(host))
+        {
+            lock().last_auger_edit.insert(player_uuid, tick);
+        }
+        if let Err(message) = result {
+            tell_error(host, player_uuid, message);
+        }
+        return true;
+    }
     if receiver::onboard(host, player, &dim, &hit) {
         return true;
     }
@@ -3193,6 +3213,10 @@ pub(crate) fn right_click_item(
     }
     let held_id = event.click.stack.item().id(&*host);
     let player_uuid = event.click.player;
+    // A separate item-click event is never the block-click duplicate after
+    // this hook has classified the input. Clear any stale one-shot marker so
+    // frozen worlds cannot eat a later item interaction.
+    lock().last_auger_edit.remove(&player_uuid);
     let at_block = host
         .player(player_uuid)
         .and_then(|p| host.level(&player_dim(host, p)))
@@ -3275,6 +3299,7 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
         return;
     };
     let build_height = bottom..bottom.saturating_add(height);
+    burner::tick(host, level, dimension);
     gust::tick(host, level, dimension);
     items::tick(host, level, dimension, bottom, height);
     tires::migrate_landed(host, level, dimension);
@@ -3633,7 +3658,10 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
         if mining {
             let changed = borehead::tick(host, level, id, &build_height, &air_states);
             if changed || instruments.is_some() {
-                instruments = lock().vessels.get(&id).map(|v| sublevel::instruments(&v.body));
+                instruments = lock()
+                    .vessels
+                    .get(&id)
+                    .map(|v| sublevel::instruments(&v.body));
             }
         }
         crate::entity_collision::server_pass_with_hull(

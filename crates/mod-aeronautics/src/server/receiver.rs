@@ -83,6 +83,41 @@ fn frequency(data: &Compound, key: &str) -> (String, i32) {
     (id.to_string_lossy(), colour)
 }
 
+fn visual(id: &str, data: &Compound) -> crate::net::ReceiverVisual {
+    crate::net::ReceiverVisual {
+        items: [FIRST, LAST].map(|key| {
+            let (id, color) = frequency(data, key);
+            crate::net::FrequencyItem::new(id, color)
+        }),
+        range: (id == MODULATING).then(|| range::read(data)),
+    }
+}
+
+pub(super) fn visuals(vessel: &super::ActiveVessel) -> crate::net::ReceiverVisuals {
+    let visuals: crate::net::ReceiverVisuals = vessel
+        .body
+        .blocks
+        .iter()
+        .zip(&vessel.cargo)
+        .filter(|(cell, _)| is_receiver(&cell.id))
+        .filter_map(|(cell, cargo)| {
+            let data = cargo.data().ok()?.unwrap_or_default();
+            Some((cell.local, visual(&cell.id, &data)))
+        })
+        .collect();
+    visuals
+}
+
+fn sync_visual(host: &mut dyn ServerHost, vessel_id: u64, local: Pos, id: &str, data: &Compound) {
+    super::broadcast_msg(
+        host,
+        &crate::net::ServerMsg::ReceiverVisuals {
+            vessel_id,
+            visuals: [(local, visual(id, data))].into(),
+        },
+    );
+}
+
 // Both arguments are in world coordinates. Transforming the receiver's unit
 // axis preserves the dot product with the transmitter's displacement.
 fn sample(id: &str, data: &mut Compound, level: u8, center: Vec3, facing_world: Vec3) -> u8 {

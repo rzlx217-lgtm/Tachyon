@@ -123,7 +123,6 @@ pub(crate) fn onboard(
         .find_map(|(s, item)| (*s == slot_index as u32).then_some(item));
     let (id, index) = (hit.vessel_id, hit.block_index);
     let mut state = server::lock();
-    let grabber = server::grabber_of(&state.grabs, id);
     let Some(v) = state.vessels.get_mut(&id).filter(|v| v.dimension == dim) else {
         return false;
     };
@@ -170,11 +169,32 @@ pub(crate) fn onboard(
     if !super::vessel::save(&mut state, host, id, index, &data) {
         return true;
     }
-    let snapshot = state.vessels[&id].snapshot(grabber);
     drop(state);
     feedback(host, level, point);
-    server::broadcast_msg(host, &server::ServerMsg::Snapshot(snapshot));
+    super::sync_visual(host, id, hit.local, &hit.block_id, &data);
     true
+}
+
+fn pose(face: Dir, first: bool, block: bool) -> crate::net::FrequencyPose {
+    let (yaw, pitch) = match face {
+        Dir::Up => (0., 90.),
+        Dir::Down => (0., 270.),
+        _ => (horizontal_angle(face.normal()) as f32 + 180., 0.),
+    };
+    let size = if block { 1.0 } else { 0.5 };
+    crate::net::FrequencyPose {
+        center: center(face, first).map(|n| n as f32),
+        yaw,
+        pitch,
+        scale: 0.5 * (size + 1. / 64.),
+        depth: if block { 0. } else { -0.15 },
+    }
+}
+
+impl crate::net::FrequencyPose {
+    pub fn on_vessel(face: aeronautics_physics::Facing, first: bool, block: bool) -> Self {
+        pose(Dir::from_name(face.as_str()).unwrap(), first, block)
+    }
 }
 
 pub(super) fn draw(
@@ -182,11 +202,6 @@ pub(super) fn draw(
     face: Dir,
     event: &mut mod_api::BlockEntitySubmitEvent<'_>,
 ) {
-    let (yaw, pitch) = match face {
-        Dir::Up => (0., 90.),
-        Dir::Down => (0., 270.),
-        _ => (horizontal_angle(face.normal()) as f32 + 180., 0.),
-    };
     for key in [FIRST, LAST] {
         let Some(Tag::Compound(item)) = event.entity.nbt.get(&key.into()) else {
             continue;
@@ -195,17 +210,13 @@ pub(super) fn draw(
             continue;
         };
         let block = host.block_key(&stack.item().id(host)).is_some();
+        let pose = pose(face, key == FIRST, block);
         event.draw.push();
-        event
-            .draw
-            .translate(center(face, key == FIRST).map(|n| n as f32));
-        event.draw.rotate_about([0., 1., 0.], yaw, [0.; 3]);
-        event.draw.rotate_about([1., 0., 0.], pitch, [0.; 3]);
-        let size = if block { 1.0 } else { 0.5 };
-        event.draw.scale([0.5 * (size + 1. / 64.); 3]);
-        if !block {
-            event.draw.translate([0., 0., -0.15]);
-        }
+        event.draw.translate(pose.center);
+        event.draw.rotate_about([0., 1., 0.], pose.yaw, [0.; 3]);
+        event.draw.rotate_about([1., 0., 0.], pose.pitch, [0.; 3]);
+        event.draw.scale([pose.scale; 3]);
+        event.draw.translate([0., 0., pose.depth]);
         let _ = event
             .draw
             .item(&stack, mod_api::ItemDisplayContext::Fixed, None, 0);

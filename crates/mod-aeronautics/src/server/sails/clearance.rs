@@ -137,7 +137,7 @@ fn terrain(
     Ok(())
 }
 
-pub(super) fn check<'a>(
+pub(in crate::server) fn check<'a>(
     host: &dyn ServerHost,
     level: LevelRef,
     body: &RigidContraption,

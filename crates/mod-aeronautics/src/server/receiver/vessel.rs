@@ -143,11 +143,16 @@ pub(in crate::server) fn configure_vessel(
     if !range::valid(bounds) {
         return;
     }
-    let (id, index) = (editor.vessel, editor.index);
-    if let Some(mut data) = host.player(uuid).and_then(|p| editor.data(&state, host, p))
-        && (!range::set(&mut data, bounds) || save(&mut state, host, id, index, &data))
-    {
-        return;
+    let (id, index, local) = (editor.vessel, editor.index, editor.local);
+    if let Some(mut data) = host.player(uuid).and_then(|p| editor.data(&state, host, p)) {
+        if !range::set(&mut data, bounds) {
+            return;
+        }
+        if save(&mut state, host, id, index, &data) {
+            drop(state);
+            super::sync_visual(host, id, local, MODULATING, &data);
+            return;
+        }
     }
     state.receiver_editors.remove(&uuid);
     drop(state);

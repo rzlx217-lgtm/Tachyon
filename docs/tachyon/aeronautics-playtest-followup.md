@@ -54,6 +54,23 @@ On 26 December 2026, an Android 13 Z2352N running the ARM64 build from `7c69daab
 
 Milestone 12 passed 329 Aeronautics library tests, including vessel editor invalidation and a seated viewer on a second hull. [Tachyon check 51952033204](https://github.com/rzlx217-lgtm/Tachyon/actions/runs/51952033204) passed on the preceding `1e70b49761` for desktop and Android ARM64 with native packaging disabled.
 
+### Windows M12 artifact and laptop retest
+
+[Tachyon Windows 51959422811](https://github.com/rzlx217-lgtm/Tachyon/actions/runs/51959422811) passed on `fcb740ed2070fa3df1bcf446e54acea7706fda91`. The downloaded ZIP matched the SHA-256 reported by Actions (`83ce64559f3f042f7340d47e097c920ae96879d0994a36e8870b2e0025c7f242`). The executable was extracted from that ZIP.
+
+On the laptop, the isolated Creative session reached ground auger placement and the receiver screen. Reopening the receiver showed both Min and Max at 256. Windows ran out of paging space before the assembler check finished. This session has no result for the assembler, touch or audio. It predates the reticle and sensor fixes and the Milestone 15 changes.
+
+### Milestone 15 verification
+
+The Aeronautics suite passed 342 tests locally. The added cases cover receiver frequency items and plate state, vessel auger edits and rollback, and ground burner behavior. The focused Create screen suite passed 13 ValueBox tests. See the [implementation summary](aeronautics-port.md#milestone-15--receiver-kapal-auger-dan-burner-darat).
+
+| Area | Next check on the matching Windows build |
+| --- | --- |
+| Receiver | Put a dyed item and a block into the two slots. Check the items and moving plates on a tilted hull from the host and a late-joining client. Apply a distance change, reopen, land and repeat on the ground. |
+| Auger | Extend and shorten a row on a tilted hull. Check both end caps, inventory after a rejected edit and state after landing. Item transport needs separate implementation and tests. |
+| Ground burner | Apply no signal and two distinct strengths. Change the variant and inspect the flame and saved block state. Check build permissions. Listen with a ground burner and a nearby vessel burner. |
+| ValueBox | Open a legacy value outside the current range, then Shift-drag to the upper endpoint. Check that the marker stays inside the track at the smallest and largest GUI scales. Repeat with touch when a device is available. |
+
 ### Manual checks
 
 Run these checks on a clean world and a copy of an existing save. Use matching builds on the host and a second client. Record platform, input mode, GUI scale, language, pack version and whether a second player joined late. Capture the screen and sound for each failure. These are manual checks. Passing a Rust test does not confirm a phone gesture, an audible effect or a live LAN session.

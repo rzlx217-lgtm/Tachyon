@@ -340,8 +340,16 @@ impl Layout {
         }
     }
 
+    /// A saved filter can hold 64 even after switching to a 16-stack item.
+    /// Keep its marker and the first wheel step on the new track without
+    /// rewriting the saved setting just because the board was opened.
+    fn on_track(&self, value: i32) -> i32 {
+        value.clamp(0, self.board.max_value)
+    }
+
     /// `getCoordinateOfValue`: the centre of the cursor for `column` of `row`.
     pub fn coordinate_of(&self, row: i32, column: i32) -> [f32; 2] {
+        let column = self.on_track(column);
         let interval = self.board.milestone_interval;
         let mut x = self.gui_left as f32
             + (((column.max(1) - 1) / interval) * self.milestone_size) as f32
@@ -362,48 +370,34 @@ impl Layout {
         [x, y]
     }
 
-    /// `getClosestCoordinate`: the setting nearest the pointer. With `milestones_only` (Shift held) only the
-    /// marked values count.
+    /// `getClosestCoordinate`: Shift snaps to milestones and both endpoints.
     pub fn closest(&self, mouse: [f32; 2], milestones_only: bool) -> Settings {
-        let interval = self.board.milestone_interval;
         let rows = self.board.rows.len() as i32;
-        let mut row = 0;
-        let mut best = f32::MAX;
-        while row < rows {
-            let diff = (self.coordinate_of(row, 0)[1] - mouse[1]).abs();
-            if best < diff {
-                break;
-            }
-            best = diff;
-            row += 1;
-        }
-        row -= 1;
-        let row = row.max(0);
+        let first_y = self.coordinate_of(0, 0)[1];
+        let row = (((mouse[1] - first_y) / 11.).round() as i32).clamp(0, rows - 1);
 
-        let mut column = 0;
-        best = f32::MAX;
-        while column <= self.board.max_value {
-            let at = if milestones_only {
-                column * interval
+        // Milestones occupy extra pixels. Search the actual centres even on
+        // a compressed bar, including a short final interval (e.g. 60..64).
+        let step = if milestones_only {
+            self.board.milestone_interval
+        } else {
+            1
+        };
+        let mut lo = 0;
+        let mut hi = (self.board.max_value + step - 1) / step;
+        while lo < hi {
+            let mid = (lo + hi) / 2;
+            let left = self.coordinate_of(row, mid * step)[0];
+            let right = self.coordinate_of(row, (mid + 1) * step)[0];
+            if mouse[0] < (left + right) * 0.5 {
+                hi = mid;
             } else {
-                column
-            };
-            let diff = (self.coordinate_of(row, at)[0] - mouse[0]).abs();
-            if best < diff {
-                break;
+                lo = mid + 1;
             }
-            best = diff;
-            column += 1;
         }
-        column -= 1;
-        let column = column.max(0);
         Settings {
             row,
-            value: if milestones_only {
-                (column * interval).min(self.board.max_value)
-            } else {
-                column
-            },
+            value: self.on_track(lo * step),
         }
     }
 
@@ -417,7 +411,7 @@ impl Layout {
         } else {
             1
         };
-        let value = (from.value + steps.signum() as i32 * step).clamp(0, self.board.max_value);
+        let value = self.on_track(self.on_track(from.value) + steps.signum() as i32 * step);
         Settings {
             row: from.row,
             value,
@@ -825,6 +819,39 @@ mod tests {
         assert_eq!(l.closest([x, y], true).value, 30);
         // Past the end it stops at the maximum, not the next milestone.
         assert_eq!(l.closest([1000.0, y], true).value, 64);
+    }
+
+    #[test]
+    fn shift_drag_stops_at_the_actual_end_of_a_partial_interval() {
+        for limit in [2, 8, 17, 63, 99] {
+            for width in [128, 640] {
+                let layout = Layout::new(board(Behaviour::Amount, limit, &words), 40, [width, 96]);
+                let last = (limit / 16) * 16;
+                let [x, y] = layout.coordinate_of(1, limit);
+                let midpoint = (layout.coordinate_of(1, last)[0] + x) * 0.5;
+                assert_eq!(
+                    layout.closest([x, y], true),
+                    Settings {
+                        row: 1,
+                        value: limit
+                    }
+                );
+                assert_eq!(layout.closest([midpoint - 0.1, y], true).value, last);
+                assert_eq!(layout.closest([midpoint, y], true).value, limit);
+            }
+        }
+    }
+
+    #[test]
+    fn a_saved_count_above_the_stack_limit_stays_on_the_bar_and_can_step_back() {
+        let layout = Layout::new(board(Behaviour::Amount, 16, &words), 40, [128, 96]);
+        let current = Settings { row: 1, value: 64 };
+        assert_eq!(layout.coordinate_of(1, 64), layout.coordinate_of(1, 16));
+        assert_eq!(
+            layout.scrolled(current, -1., false),
+            Settings { row: 1, value: 15 }
+        );
+        assert_eq!(layout.scrolled(current, 0., false), current);
     }
 
     #[test]
