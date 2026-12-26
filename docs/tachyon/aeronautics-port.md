@@ -2,9 +2,22 @@
 
 **26 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 6 — Kristalisasi dan kontak rotor (`89a7703c75`)
+
+- **Kristalisasi.** Server memeriksa sumber Levitite Blend setelah pembaruan cairan. Katalis biasa memulai Levitite, sedangkan api jiwa memulai Pearlescent Levitite. Hitung mundur awal dan jeda antarpercobaan masing-masing 10–39 tick. Peluang berawal dari nol dan naik 10 poin persentase per kegagalan pada sumber awal atau 20 pada sumber yang tertular. Hilangnya jenis panas yang sesuai selama hitung mundur awal membatalkan proses.
+- **Penyebaran.** Setelah kristal terbentuk, sumber yang berbagi muka dapat ikut tumbuh mulai tick berikutnya. Jenisnya mengikuti bobot blok di sekitar sumber tujuan. Tanpa bobot, jenis asal tetap dipakai. Cetakan rapuh yang masih berbagi muka dengan sumber lain tetap utuh. Server menyimpan pertumbuhan per dimensi dan menunda pembacaan di batas chunk yang belum dimuat.
+- **Kontak rotor di kapal.** Pemeriksaan antara dua tick memakai arah putaran dan sumbu giroskop. Satu poros memberi paling banyak satu koreksi per pemeriksaan. Di atas 32 RPM dalam kedua arah, koreksi posisi setelah dibatasi medan turun menjadi 20% dan perubahan kecepatan menjadi 25%. Batasnya 16 pose per rotor dan 8.192 kotak tambahan per pemeriksaan. Pose akhir tetap diperiksa.
+- **Pemasangan layar.** Server memeriksa bentuk layar baru terhadap medan dan kapal lain pada sudut pemasangan. Bila tepi terhalang, item, simpanan dan paket tetap utuh. Uji mencakup sudut kosong, pagar dan bentuk rendah. Hambatan sepanjang satu putaran dan rotor mandiri di darat masih perlu dibandingkan dengan referensi.
+
+## Directional Gearshift (`2c73035c81`)
+
+Masukan kiri saja meneruskan putaran, kanan saja membaliknya. Kedua masukan aktif atau keduanya mati memutus keluaran. Sisi sumber tetap terhubung. Saat dipasang, Gearshift mencari poros tetangga. Berjongkok mengabaikan pilihan itu dan membalik letak terminal. Uji mencakup kedua ujung setiap sumbu, dioda terbalik, pergantian terminal di darat, data kapal dan pendaratan setelah muat ulang. Analog Transmission masih diperlakukan sebagai poros di kapal.
+
+Cakupan di atas berasal dari kode dan skenario uji pada kedua commit. [Skenario perangkat dan LAN](aeronautics-playtest-followup.md#crystals-rotors-and-gearshift) masih terbuka. Hasil CI Milestone 5 hanya berlaku untuk revisi sebelumnya.
+
 ## Milestone 5 — Gerak dalam cairan, jukebox lokal dan roda
 
-Uji lokal importer dan geometri lulus **23/23**. `aeronautics-physics` mencatat **143 lulus dan 1 diabaikan**. [Tachyon check 51899969320](https://github.com/rzlx217-lgtm/Tachyon/actions/runs/51899969320) dijalankan pada `7c69daab59` untuk empat pustaka, `swivel_world`, uji dunia dan klien terpilih, pemeriksaan desktop dan Android serta pustaka native ARM64. Hasil CI belum tercatat pada titik ini. Angka 3.247 di Milestone 4 berlaku untuk revisi sebelumnya.
+Uji lokal importer dan geometri lulus **23/23**. `aeronautics-physics` mencatat **143 lulus dan 1 diabaikan**. [Tachyon check 51899969320](https://github.com/rzlx217-lgtm/Tachyon/actions/runs/51899969320) lulus pada `7c69daab59`. Empat pustaka di CI mencatat **3.255 lulus dan 2 diabaikan** (143 fisika, 2.642 kinetik, 272 Aeronautics dan 198 Create). Secara terpisah, `swivel_world` lulus 1/1, uji terpilih `horizon-world` 4/4 dan `horizon-client` 3/3. Pemeriksaan desktop dan Android ARM64 serta build pustaka native ARM64 lulus. Angka fisika lokal dan CI mencakup uji yang sama.
 
 - **Levitite Blend (`68f336cbc6`).** Pemain dan mob memakai kedalaman terbesar dari sumber dan aliran yang bersentuhan. Gravitasi berkurang sesuai kedalaman hingga nol pada satu blok. Berjongkok mempertahankan gravitasi. Redaman menyisakan setengah kecepatan tiap sumbu di cairan dalam. Pada atau di bawah ambang lompatan, sumbu vertikal memakai faktor 0,7 dan penyesuaian saat jatuh. Periksa gerak di tepi cairan, saat berlari, terbang dan menyentuh air atau lava sekaligus.
 - **Cloud Skipper (`68f336cbc6`).** Importer v22 memulihkan rekaman jukebox ini dari bundle lokal pemain. Uji memeriksa event streaming, ukuran berkas, header Ogg, berkas hilang dan pengecualian lagu lain. Rekaman ini dihitung terpisah dari 102 sampel efek. Pemutaran, penghentian, komparator dan pengeluaran cakram perlu diuji di dalam game. Tidak ada rekaman dalam repo atau artefak CI.
@@ -246,6 +259,9 @@ Empat pustaka mencatat **3.247 lulus dan 2 diabaikan**. Uji terpisah importer da
 | `engine_dye.rs` | Pewarnaan Portable Engine | Pertahankan komponen mesin dan keluarkan satu item |
 | `server/inductor.rs`, `server/inductor_tests.rs` | Inductor dan Accumulator di darat serta pada kapal | Keduanya memakai bidang simpan yang sama dengan aturan perubahan daya masing-masing |
 | `server/tires.rs`, `server/tires_tests.rs` | Slot tunggal Wheel Mount, pertukaran dengan pemain dan migrasi data lama | Di kapal, simpan kargo sebelum menyiarkan pose terbaru |
+| `server/items/crystals.rs` | Antrean pembaruan cairan, pemilihan katalis, peluang pertumbuhan dan efek | `State::blend_crystals` menyimpan proses aktif dan pemeriksaan tertunda per dimensi |
+| `entity_collision/rotor.rs`, `server/sails/clearance.rs` | Kontak bilah dan pemeriksaan ruang untuk layar baru | Kontak memakai beberapa sudut, pemasangan hanya sudut saat itu |
+| `server/gearshift.rs`, `server/gearshift_tests.rs` | Dua terminal Gearshift di darat dan kapal | `rules/gearshift.rs` menentukan penerusan, pembalikan atau pemutusan putaran |
 | `server/gust.rs` | Pemeriksaan lubang di darat dan pengecualian transfer | Mengamati perubahan pada blok bertag `aeronautics:airtight` |
 | `placement.rs`, `server/sails.rs`, `server/dye.rs` | Menempatkan dan mewarnai layar pada kisi lokal | `create-kinetics` memasok aturan warna dan pemilihan tetangga. `server/transfer_tests.rs` mencakup kegagalan simpan dan pendaratan |
 | `server/rope.rs`, `server/rope_tests.rs` | Pilihan pemain, transaksi item dan simpan, pemindahan ujung, putaran dan tegangan tali | Winch dunia memakai `mod_create::rope_winch_rpm`. Winch kapal membaca putaran dari hasil simulasi jaringan sebelumnya. |
