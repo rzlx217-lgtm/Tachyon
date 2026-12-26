@@ -306,6 +306,23 @@ fn verify_tachyon_models() {
         .find(|b| b.id == "farmersdelight:gleaming_salad_block")
         .unwrap();
     let pixels = |coords: [f64; 6]| coords.map(|v| v / 16.);
+    let net = content
+        .blocks
+        .iter()
+        .find(|b| b.id == "farmersdelight:safety_net")
+        .unwrap();
+    assert_eq!(net.default_state["waterlogged"], "false");
+    assert_eq!(net.shapes, net.collision_shapes);
+    assert_eq!(
+        net.shapes.as_ref().unwrap().default.as_deref().unwrap(),
+        [pixels([0., 7., 0., 16., 9., 16.])]
+    );
+    let rice = content
+        .blocks
+        .iter()
+        .find(|b| b.id == "farmersdelight:rice_bale")
+        .unwrap();
+    assert_eq!(rice.default_state["facing"], "up");
     assert_eq!(salad.shapes, salad.collision_shapes);
     assert_eq!(
         salad.shapes.as_ref().unwrap().default.as_deref().unwrap(),

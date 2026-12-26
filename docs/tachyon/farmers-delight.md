@@ -128,8 +128,11 @@ labu isi langsung hilang. Klik lagi untuk membongkar wadah kosong hidangan
 lainnya. Pie dan nampan terlepas saat kehilangan penyangga. Cahaya salad
 berkurang dari 12 ke 9, 6, 3, lalu 0 seiring berkurangnya porsi.
 
-Paket `FarmersDelight-1.3.4-20261227-feast-v2.hmod` memiliki SHA-256
-`c59abbbce47a9e6741b85fd62828e84f76f64b1f876ff680dc4d38f8d2e3f5e3`.
+Paket `FarmersDelight-1.3.4-20261227-feast-v2.hmod` dari commit `06b374c2`
+memiliki SHA-256 `c59abbbce47a9e6741b85fd62828e84f76f64b1f876ff680dc4d38f8d2e3f5e3`.
+Paket `FarmersDelight-1.3.4-20261227-net.hmod` menambahkan geometri jaring
+serta orientasi awal bale padi dari JAR. SHA-256-nya
+`3535132a80f2d87250d00bcd544a966693c3af776e2dbeaf8bd8eccdca22ec70`.
 Sebanyak 48 uji logika dan satu uji impor lulus. Uji impor memeriksa
 bentuk mangkuk salad, sumbu nampan sushi, cahaya per porsi dan 8.174
 bidang model. Simulasi HTML mencakup 44 porsi dan sepuluh kondisi kosong.
@@ -172,9 +175,18 @@ dipasang di sumber air menampung air itu. Aliran air tidak mengisinya
 saat dipasang. Buat ulang paket dari JAR untuk mendapatkan properti
 `waterlogged`. Paket lama hanya menyediakan arah hadap.
 
+### Jaring pengaman
+
+Jaring menempati lapisan tipis setebal dua piksel dan menerima sumber air
+serta ember seperti di JAR. Bale padi memakai arah hadap awal vertikal dari
+JAR, supaya model dan rotasi `/setblock` tetap cocok. Uji EXE mencakup
+penempatan jaring kering atau berair, penggunaan ember, dan aliran air yang
+tidak berubah menjadi sumber. Pantulan jatuh pada pemain, mob, dan benda
+serta pengaruh jongkok belum diverifikasi pada EXE.
+
 ### Air pada peralatan dan tali
 
-Panci, wajan, talenan, dan tali menampung air saat dipasang di blok sumber.
+Panci, wajan, talenan, tali, dan jaring menampung air saat dipasang di blok sumber.
 Aliran air saja tidak cukup. Jongkok dan klik kanan dengan ember kosong
 untuk menguras air atau ember air untuk mengisinya. Panci dan wajan
 menyesuaikan dudukan saat api unggun di bawahnya diganti. Panci yang

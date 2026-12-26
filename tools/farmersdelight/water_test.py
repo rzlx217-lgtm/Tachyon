@@ -10,6 +10,7 @@ from heat_test import count, instance, wait_for
 POT = "farmersdelight:cooking_pot"
 PAN = "farmersdelight:skillet"
 ROPE = "farmersdelight:rope"
+NET = "farmersdelight:safety_net"
 
 
 def click(host, item, target_y, *, sneak=True, amount=1):
@@ -32,7 +33,7 @@ def click(host, item, target_y, *, sneak=True, amount=1):
 
 def check_water(host, observer, home):
     for item, props in ((POT, ("facing=north", "support=none")),
-                        (PAN, ("facing=south", "support=false")), (ROPE, ())):
+                        (PAN, ("facing=south", "support=false")), (ROPE, ()), (NET, ())):
         # A stone rim holds the player above the cell while crouching. The
         # first click must hit its floor, not the rim or the water surface.
         host("setblock 0 105 0 minecraft:water")
@@ -41,7 +42,7 @@ def check_water(host, observer, home):
         host("look 0 69")
         click(host, item, 104)
         expect(observer, 0, item, "waterlogged=true", *props)
-        if item != ROPE:
+        if item in (POT, PAN):
             tray = "support=tray" if item == POT else "support=true"
             host("setblock 0 104 0 minecraft:campfire[lit=false]")
             expect(observer, 0, item, tray, "waterlogged=true")
@@ -59,7 +60,7 @@ def check_water(host, observer, home):
 
 def check_flow(host, observer):
     # Only one adjacent source, so the flow cannot form another source.
-    for item in (POT, PAN, ROPE):
+    for item in (POT, PAN, ROPE, NET):
         host("setblock -1 105 0 minecraft:water")
         host("setblock 0 105 0 minecraft:air")
         expect(host, 0, "minecraft:water[level=1]")

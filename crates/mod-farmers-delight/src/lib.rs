@@ -8,6 +8,8 @@ pub mod board;
 pub mod import;
 pub mod loot;
 
+pub const SAFETY_NET: &str = "farmersdelight:safety_net";
+
 /// LivingIncomingDamage uses the full 3-D separation for normalization, then
 /// drops the vertical component before the dot product with the victim's view.
 pub fn backstab(level: u32, from: [f64; 3], target: [f64; 3], look: [f64; 3]) -> f32 {

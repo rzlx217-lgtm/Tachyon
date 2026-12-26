@@ -290,10 +290,9 @@ def declare_block(name, state):
         props.update({k: ["false", "true"] for k in ("north", "east", "south", "west", "tied_to_bell")})
     elif name == "canvas_rug" or name.endswith("_mat"):
         template = "white_carpet"
-    elif name == "safety_net":
-        template = "slime_block"
     boxes = {"cutting_board": (1, 0, 1, 15, 1, 15), "cooking_pot": (2, 0, 2, 14, 10, 14),
-             "skillet": (1, 0, 1, 15, 4, 15), "rope": (6.5, 0, 6.5, 9.5, 16, 9.5)}
+             "skillet": (1, 0, 1, 15, 4, 15), "rope": (6.5, 0, 6.5, 9.5, 16, 9.5),
+             "safety_net": (0, 7, 0, 16, 9, 16)}
     food = name.endswith(("_block", "_pie")) or name == "sweet_berry_cheesecake"
     if food or name in boxes:
         template = "glass"
@@ -310,6 +309,8 @@ def declare_block(name, state):
         # adding the chain axis or replacing the custom shapes above.
         template = "waxed_copper_grate"
         inherit.add("waterlogged")
+    if name == "safety_net":
+        block["properties"].update(hardness=0.2, sounds=MC+"brown_carpet")
     if name == "rope":
         block["collision_shapes"] = {"default": []}
     for key in state.get("variants", {}):
@@ -319,7 +320,7 @@ def declare_block(name, state):
                 props[k].append(v)
     block["template"] = MC+template
     if props:
-        defaults = {"facing": "north", "support": "none", "part": "foot"}
+        defaults = {"facing": "up" if name == "rice_bale" else "north", "support": "none", "part": "foot"}
         block["state_properties"] = {}
         block["default_state"] = {}
         for k, vs in props.items():
@@ -328,7 +329,7 @@ def declare_block(name, state):
             block["default_state"][k] = ("false" if boolean else
                                          max(vs) if k == "servings" else defaults.get(k, vs[0]))
     if "waterlogged" in inherit:
-        block["default_state"]["waterlogged"] = "false"
+        block.setdefault("default_state", {})["waterlogged"] = "false"
     return block
 
 

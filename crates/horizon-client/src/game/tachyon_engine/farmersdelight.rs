@@ -56,6 +56,7 @@ impl Game<'_> {
                 | "farmersdelight:cooking_pot"
                 | "farmersdelight:skillet"
                 | ROPE
+                | mod_farmers_delight::SAFETY_NET
         ) && self.fd_property(pos, "waterlogged") == Some("false")
     }
 
@@ -1098,7 +1099,7 @@ impl super::super::GameLevel<'_> {
         // These blocks check Fluids.WATER, not the broader irrigation rule
         // that also accepts flowing water. Keep a flow from becoming a source.
         let mut state = state;
-        if matches!(name, "cutting_board" | "cooking_pot" | "skillet" | "rope")
+        if matches!(name, "cutting_board" | "cooking_pot" | "skillet" | "rope" | "safety_net")
             && self
                 .behaviours
                 .fluid(self.world.block(p.x, p.y, p.z))
@@ -1108,6 +1109,10 @@ impl super::super::GameLevel<'_> {
             state = self
                 .native_state_with_property(state, "waterlogged", "true")
                 .unwrap_or(state);
+        }
+        if name == "safety_net" {
+            *answer = Some(Some(state));
+            return;
         }
         if name == "rope" {
             for d in Direction::ALL {
