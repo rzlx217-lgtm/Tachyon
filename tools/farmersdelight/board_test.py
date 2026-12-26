@@ -194,7 +194,7 @@ def check_automation(host, observer):
     print("PASS hopper extracts the board stack", flush=True)
 
     # A hopper above the board inserts its stack through the output.
-    host("setblock 0 104 0 minecraft:air")
+    host("setblock 0 104 0 minecraft:stone")
     host("setblock 0 106 0 minecraft:hopper[facing=down]")
     host("command item replace block 0 106 0 container.0 with minecraft:egg 8")
     expect(observer, 2, "power=2")
