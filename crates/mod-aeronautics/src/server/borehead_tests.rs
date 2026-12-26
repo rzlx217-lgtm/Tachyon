@@ -58,6 +58,85 @@ fn chest(v: &mut ActiveVessel) -> &mut CargoBlock {
     &mut v.cargo[i]
 }
 
+fn reading(v: &ActiveVessel) -> crate::net::DriveReading {
+    let index = v
+        .body
+        .blocks
+        .iter()
+        .position(|b| b.id == borehead::BEARING)
+        .unwrap();
+    let ServerMsg::Drives { readings, .. } = sublevel::instruments(&v.body) else {
+        panic!("drives")
+    };
+    let i = readings
+        .binary_search_by_key(&(index as u16), |d| d.index)
+        .unwrap();
+    readings[i]
+}
+
+#[test]
+fn cutter_phase_and_speed_follow_the_saved_drive_instead_of_the_shaft() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let (mut w, id) = assemble(true, true, -256);
+    assert_eq!(reading(&lock().vessels[&id]).rpm, 0.);
+    step(&mut w, id, 1);
+    let first = reading(&lock().vessels[&id]);
+    assert!((first.rpm + 256. / (4. * 50.)).abs() < 1e-5);
+    let phase = (first.rpm * std::f32::consts::TAU / 1200.).rem_euclid(std::f32::consts::TAU);
+    assert!((first.angle - phase).abs() < 1e-6);
+    assert!(!first.stalled);
+    save(&w);
+    clear();
+    load(&w);
+    let restored = reading(&lock().vessels[&id]);
+    assert_eq!((restored.rpm, restored.angle), (first.rpm, first.angle));
+    solve(id);
+    step(&mut w, id, 1);
+    let second = reading(&lock().vessels[&id]);
+    assert!(second.rpm < first.rpm && second.angle < first.angle);
+}
+
+#[test]
+fn legacy_drive_survives_reindex_but_detached_cutters_lose_their_progress() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let (_, id) = assemble(true, false, 256);
+    let mut s = lock();
+    let v = s.vessels.get_mut(&id).unwrap();
+    let head = v
+        .body
+        .blocks
+        .iter()
+        .position(|b| b.id == borehead::BEARING)
+        .unwrap();
+    let wheel = v
+        .body
+        .blocks
+        .iter()
+        .position(|b| b.id == "offroad:rockcutting_wheel")
+        .unwrap();
+    let legacy = serde_json::json!({"speed": 3.0, "angle": 1.5, "recovery": 4});
+    v.boreheads
+        .insert(head, serde_json::from_value(legacy.clone()).unwrap());
+    v.boreheads
+        .insert(99, serde_json::from_value(legacy).unwrap());
+    borehead::restore(v);
+    assert_eq!(v.boreheads.len(), 1);
+    let original = v.body.cutter_drive([0; 3]).unwrap();
+    assert!((original.0 - 10.).abs() < 1e-5 && original.1 == 1.5 && original.2);
+    v.body.blocks.swap(head, wheel);
+    v.cargo.swap(head, wheel);
+    borehead::restore(v);
+    assert!(v.boreheads.contains_key(&wheel));
+    assert_eq!(v.body.cutter_drive([0; 3]), Some(original));
+    assert_eq!(reading(v).index, wheel as u16);
+    v.body.blocks.remove(head);
+    v.cargo.remove(head);
+    borehead::restore(v);
+    assert!(v.boreheads.is_empty());
+    assert_eq!(v.body.cutter_drive([0; 3]), None);
+    assert!(v.hull.is_none());
+}
+
 #[test]
 fn powered_pair_mines_shared_target_once_and_reopens_with_its_loot() {
     let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
@@ -169,6 +248,8 @@ fn no_drive_or_no_storage_leaves_the_rock_in_place() {
         w.blocks.insert(TARGET, state(76));
         step(&mut w, id, 60);
         assert_eq!(w.blocks.get(&TARGET), Some(&state(76)));
+        let drive = lock().vessels[&id].body.cutter_drive([0; 3]);
+        assert_eq!(drive, storage.then_some((0., 0., false)));
     }
 }
 
@@ -239,8 +320,14 @@ fn full_chest_stalls_then_merges_only_what_fits_and_drops_the_remainder() {
     fill(64);
     w.blocks.insert(TARGET, state(76));
     step(&mut w, id, 60);
+    let stalled = reading(&lock().vessels[&id]);
+    assert!(stalled.stalled && stalled.rpm > 0. && stalled.rpm <= 16.);
     fill(63);
-    step(&mut w, id, 10);
+    step(&mut w, id, 9);
+    assert!(reading(&lock().vessels[&id]).stalled);
+    step(&mut w, id, 1);
+    let recovered = reading(&lock().vessels[&id]);
+    assert!(!recovered.stalled && recovered.rpm > stalled.rpm);
     assert!(w.blocks.contains_key(&TARGET));
     step(&mut w, id, 10);
     assert!(!w.blocks.contains_key(&TARGET));

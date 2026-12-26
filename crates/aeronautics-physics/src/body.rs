@@ -55,7 +55,7 @@ pub struct RigidContraption {
     /// Blade boxes pivot independently from the rest of the hull.
     #[serde(skip)]
     pub(crate) rotor_colliders: Vec<RotorColliders>,
-    /// Fingerprint of `(local, shape)` used to detect caller shape mutations without rebuilding colliders.
+    /// Fingerprint of positions, shapes and cutting-face membership inputs.
     #[serde(skip)]
     pub(crate) cached_collider_hash: u64,
     /// Integrated propeller blade phase in radians `[0, TAU)`.
@@ -69,6 +69,10 @@ pub struct RigidContraption {
     /// Signed blade speeds, separate from instantaneous shaft speeds. Sorted by socket.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub blade_rpms: Vec<(Pos, f32)>,
+    /// Runtime mirror of the server's saved borehead drives, sorted by socket.
+    /// The physics shaft solver advances independently of the reduced cutter speed.
+    #[serde(skip)]
+    cutter_drives: Vec<(Pos, f32, f32, bool)>,
     /// Hull-local gyro normals, ordered by socket. Old saves start centred.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub gyro_axes: Vec<(Pos, Vec3)>,
@@ -198,6 +202,11 @@ fn compute_cached_colliders(
         .iter()
         .enumerate()
         .map(|(i, b)| (i, b.local, b.id.as_str(), b.facing));
+    // Sable excludes the moving borehead face from rigid contact. Keeping
+    // its rest-pose colliders would stop the cutter at the first rock.
+    for (_, members) in crate::aero::borehead::cutting_faces(grid.clone()) {
+        rotating.extend(members);
+    }
     for (index, members) in crate::aero::sail_rotors(grid) {
         let socket = blocks[index].local;
         let pivot = socket.map(|n| f64::from(n) + 0.5);
@@ -308,6 +317,13 @@ pub(crate) fn compute_collider_hash(blocks: &[BlockCell]) -> u64 {
         mix(&mut h, b.local[0] as u64);
         mix(&mut h, b.local[1] as u64);
         mix(&mut h, b.local[2] as u64);
+        use crate::aero::borehead;
+        match b.id.as_str() {
+            borehead::BEARING => mix(&mut h, 8 + b.facing as u64),
+            borehead::WHEEL => mix(&mut h, 16 + b.facing as u64),
+            id if borehead::storage(id) => mix(&mut h, 24),
+            _ => {}
+        }
         match &b.shape {
             None => mix(&mut h, u64::MAX),
             Some(boxes) => {
@@ -357,6 +373,7 @@ impl RigidContraption {
             onboard: Default::default(),
             rotor_angles: Vec::new(),
             blade_rpms: Vec::new(),
+            cutter_drives: Vec::new(),
             gyro_axes: Vec::new(),
             wheel_visuals: Vec::new(),
             has_onboard_sources,
@@ -372,6 +389,30 @@ impl RigidContraption {
             .binary_search_by_key(&pos, |(p, _)| *p)
             .ok()
             .map(|i| self.blade_rpms[i].1)
+    }
+
+    /// Actual cutter speed in RPM, phase in radians, and storage stall state.
+    pub fn cutter_drive(&self, pos: Pos) -> Option<(f32, f32, bool)> {
+        let i = self
+            .cutter_drives
+            .binary_search_by_key(&pos, |d| d.0)
+            .ok()?;
+        let (_, rpm, angle, stalled) = self.cutter_drives[i];
+        Some((rpm, angle, stalled))
+    }
+
+    /// Phase alone advances predictably on the client. Changes to a socket,
+    /// RPM or stall state require a fresh authoritative reading.
+    pub fn set_cutter_drives(&mut self, mut drives: Vec<(Pos, f32, f32, bool)>) -> bool {
+        drives.sort_unstable_by_key(|d| d.0);
+        let changed = self.cutter_drives.len() != drives.len()
+            || self
+                .cutter_drives
+                .iter()
+                .zip(&drives)
+                .any(|(a, b)| a.0 != b.0 || a.1 != b.1 || a.3 != b.3);
+        self.cutter_drives = drives;
+        changed
     }
 
     /// Populates skipped or stale runtime caches (surface indices and merged colliders).

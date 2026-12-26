@@ -489,18 +489,26 @@ pub(super) fn instruments(body: &RigidContraption) -> super::ServerMsg {
         .filter_map(|(i, cell)| {
             let pos = &cell.local;
             let blade = body.blade_rpm(*pos);
-            if blade.is_none() && !net.drives.contains_key(pos) && crate::rotor_id(&cell.id) {
+            let cutter = body.cutter_drive(*pos);
+            if blade.is_none()
+                && cutter.is_none()
+                && !net.drives.contains_key(pos)
+                && crate::rotor_id(&cell.id)
+            {
                 return None;
             }
             let network = solution.network_of.get(pos);
             let stats = network.map(|&id| solution.networks[id]);
-            let rpm = blade
+            let rpm = cutter
+                .map(|c| c.0)
+                .or(blade)
                 .or_else(|| net.drives.get(pos).copied())
                 .or_else(|| solution.speeds.get(pos).copied())?;
-            let angle = body
-                .rotor_angles
-                .binary_search_by_key(pos, |(p, _)| *p)
-                .map_or(0., |i| body.rotor_angles[i].1);
+            let angle = cutter.map(|c| c.1).unwrap_or_else(|| {
+                body.rotor_angles
+                    .binary_search_by_key(pos, |(p, _)| *p)
+                    .map_or(0., |i| body.rotor_angles[i].1)
+            });
             let stroke = cell.machine.as_ref().and_then(|m| m.stroke);
             Some(crate::net::DriveReading {
                 index: i as u16,
@@ -510,7 +518,8 @@ pub(super) fn instruments(body: &RigidContraption) -> super::ServerMsg {
                 stroke,
                 stress: stats.map_or(0., |s| s.stress),
                 capacity: stats.map_or(0., |s| s.capacity),
-                stalled: stats.is_some_and(|s| s.overstressed)
+                stalled: cutter.is_some_and(|c| c.2)
+                    || stats.is_some_and(|s| s.overstressed)
                     || network.is_some_and(|id| jammed.contains(id)),
             })
         })

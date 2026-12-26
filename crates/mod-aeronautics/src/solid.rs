@@ -67,7 +67,7 @@ pub struct RenderVessel {
     pub blocks: Arc<Vec<RenderBlock>>,
 }
 
-/// Each sail keeps its grid position in the save. The renderer and ray tests
+/// Each sail or cutting wheel keeps its grid position in the save. The renderer and ray tests
 /// apply this secondary rotation before transforming the complete vessel.
 pub type RotorTransform = ([f32; 3], [f32; 3], f32);
 
@@ -101,6 +101,15 @@ pub fn rotor_transforms(vessel: &RenderVessel, partial: f32) -> HashMap<usize, R
         .iter()
         .enumerate()
         .map(|(i, b)| (i, b.local, b.block_id.as_str(), b.facing));
+    for (i, members) in aeronautics_physics::aero::borehead::cutting_faces(blocks.clone()) {
+        let bearing = &vessel.blocks[i];
+        let Ok(j) = vessel.drives.binary_search_by_key(&(i as u16), |r| r.index) else {
+            continue;
+        };
+        let angle = vessel.drives[j].rotation(partial);
+        let transform = rotor_transform(bearing.local, bearing.facing.unit(), angle, None);
+        result.extend(members.into_iter().map(|m| (m, transform)));
+    }
     for (i, members) in aeronautics_physics::aero::sail_rotors(blocks) {
         let bearing = &vessel.blocks[i];
         let drive = vessel
@@ -1160,6 +1169,72 @@ mod tests {
         assert_eq!(instruments(10, dim).unwrap().drive, Some(stalled));
         remove_vessel(10);
         assert!(instruments(10, dim).is_none());
+    }
+
+    #[test]
+    fn borehead_rotation_uses_its_own_phase_for_render_and_selection() {
+        use aeronautics_physics::aero::borehead::{BEARING, WHEEL};
+        use aeronautics_physics::{BlockCell, RigidContraption};
+        let _guard = SOLID_TEST_LOCK
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        clear();
+        let dim = "minecraft:overworld";
+        let mut body = RigidContraption::from_blocks(
+            8,
+            [4., 65., 15.],
+            vec![
+                BlockCell::new([0; 3], BEARING, Facing::South),
+                BlockCell::new([0, 0, 1], WHEEL, Facing::South),
+                BlockCell::new([1, 0, 1], WHEEL, Facing::South),
+                BlockCell::new([3, 0, 1], WHEEL, Facing::South),
+                BlockCell::new([-1, 0, 0], "minecraft:chest", Facing::Up),
+            ],
+        );
+        body.propeller_angle = 3.;
+        body.rotor_angles.push(([0; 3], 0.2));
+        body.orientation = aeronautics_physics::quat_from_euler(0.32, 0.17, -0.5);
+        apply_snapshot(crate::net::snapshot_from(
+            &body,
+            dim,
+            None,
+            StepTelemetry::default(),
+        ));
+        assert!(rotor_transforms(&render_vessels(dim, 0.)[0], 0.).is_empty());
+        let angle = std::f32::consts::FRAC_PI_2;
+        let rpm = -40.;
+        body.set_cutter_drives(vec![([0; 3], rpm, angle, false)]);
+        set_drives(
+            8,
+            1,
+            vec![crate::net::DriveReading {
+                index: 0,
+                angle,
+                rpm,
+                ..Default::default()
+            }],
+        );
+        let vessel = &render_vessels(dim, 0.)[0];
+        let transformed = rotor_transforms(vessel, 0.);
+        assert_eq!(transformed, crate::interact::body_rotors(&body));
+        assert_eq!(transformed.len(), 2);
+        assert!(!transformed.contains_key(&3));
+        let p = rotor_point(Some(transformed[&2]), [1.5, 0.5, 1.5]);
+        assert!(v_len(v_sub(p, [0.5, 1.5, 1.5])) < 1e-6);
+        let predicted = rotor_transforms(vessel, 0.5)[&2].2;
+        assert!((predicted - angle + std::f32::consts::PI / 30.).abs() < 1e-6);
+        let aim = |p| {
+            crate::interact::raycast_vessel_blocks(
+                &[(8, &body)],
+                body.local_to_world(p),
+                quat_rotate(body.orientation, [0., 0., -1.]),
+                4.,
+            )
+        };
+        assert!(aim([1.5, 0.5, 3.]).is_none());
+        assert_eq!(aim([0.5, 1.5, 3.]).unwrap().local, [1, 0, 1]);
+        assert_eq!(aim([3.5, 0.5, 3.]).unwrap().local, [3, 0, 1]);
+        clear();
     }
 
     #[test]

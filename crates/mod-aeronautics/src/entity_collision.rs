@@ -61,11 +61,18 @@ impl Hull {
             .iter()
             .enumerate()
             .map(|(i, b)| (i, b.local, b.block_id.as_str(), b.facing));
+        let cutters = aeronautics_physics::aero::borehead::cutting_faces(grid.clone());
         let groups = sail_rotors(grid);
-        if groups.is_empty() {
+        if groups.is_empty() && cutters.is_empty() {
             return Self::boxes(snap.blocks.iter());
         }
         let mut rotating = vec![false; snap.blocks.len()];
+        // Moving cutters must not leave a second solid deck at their rest pose.
+        for (_, members) in cutters {
+            for index in members {
+                rotating[index] = true;
+            }
+        }
         let mut rotors = Vec::with_capacity(groups.len());
         for (index, members) in groups {
             let bearing = &snap.blocks[index];
@@ -501,6 +508,37 @@ mod tests {
     use super::*;
     use crate::net::snapshot_from;
     use aeronautics_physics::{BlockCell, Facing, RigidContraption, StepTelemetry};
+
+    #[test]
+    fn borehead_rest_pose_does_not_make_a_ghost_deck() {
+        use aeronautics_physics::aero::borehead::{BEARING, WHEEL};
+        let mut body = RigidContraption::from_blocks(
+            1,
+            [0.; 3],
+            vec![
+                BlockCell::new([0; 3], BEARING, Facing::South),
+                BlockCell::new([0, 0, 1], WHEEL, Facing::South),
+                BlockCell::new([2, 0, 1], WHEEL, Facing::South),
+                BlockCell::new([0, 0, -1], "minecraft:barrel", Facing::Up),
+            ],
+        );
+        let hull = |body: &RigidContraption| {
+            Hull::new(&snapshot_from(
+                body,
+                "minecraft:overworld",
+                None,
+                StepTelemetry::default(),
+            ))
+        };
+        let active = hull(&body);
+        assert!(!active.has_rotors());
+        assert_eq!(active.list.len(), 3);
+        assert!(ray_boxes(&active.list, [0.5, 2., 1.5], [0.5, -1., 1.5]).is_none());
+        assert!(ray_boxes(&active.list, [2.5, 2., 1.5], [2.5, -1., 1.5]).is_some());
+        body.blocks.pop();
+        let loose = hull(&body);
+        assert!(ray_boxes(&loose.list, [0.5, 2., 1.5], [0.5, -1., 1.5]).is_some());
+    }
 
     #[test]
     fn knot_friction_cannot_slide_through_a_corner_on_a_large_deck() {

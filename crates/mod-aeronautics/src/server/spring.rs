@@ -356,6 +356,7 @@ pub(super) fn refresh(v: &mut ActiveVessel) {
     let origin = v.body.local_to_world([0.; 3]);
     let old_center = v.body.local_to_world(v.body.mass.center_of_mass);
     let angular_velocity = quat_rotate(v.body.orientation, v.body.angular_velocity);
+    super::borehead::restore(v);
     v.body.refresh_structure();
     v.body.position = v_add(
         v.body.position,

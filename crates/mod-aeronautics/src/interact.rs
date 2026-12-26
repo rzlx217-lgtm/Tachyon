@@ -189,6 +189,15 @@ pub(crate) fn body_rotors(
         .enumerate()
         .map(|(i, b)| (i, b.local, b.id.as_str(), b.facing));
     let mut result = std::collections::HashMap::new();
+    for (i, members) in aeronautics_physics::aero::borehead::cutting_faces(blocks.clone()) {
+        let bearing = &body.blocks[i];
+        let Some((_, angle, _)) = body.cutter_drive(bearing.local) else {
+            continue;
+        };
+        let transform =
+            crate::solid::rotor_transform(bearing.local, bearing.facing.unit(), angle, None);
+        result.extend(members.into_iter().map(|m| (m, transform)));
+    }
     for (i, members) in aeronautics_physics::aero::sail_rotors(blocks) {
         let bearing = &body.blocks[i];
         let angle = body

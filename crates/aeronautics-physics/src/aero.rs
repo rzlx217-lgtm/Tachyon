@@ -1,5 +1,7 @@
 //! Aerodynamic lift/drag, propeller & steam-vent propulsion, and pilot control torques.
 
+pub mod borehead;
+
 use crate::catalog::{self, BlockRole};
 use crate::mass::{BlockCell, MassProperties};
 use crate::math::{

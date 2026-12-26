@@ -378,6 +378,7 @@ pub(crate) fn load(host: &dyn ServerHost) {
                     );
                     return;
                 }
+                borehead::restore(v);
                 v.body.ensure_caches();
             }
             spring::validate_save(&mut saved);
@@ -948,6 +949,7 @@ fn assemble(
         last_broadcast_tick: 0,
         last_broadcast_grab: None,
     };
+    borehead::restore(&mut vessel);
     let snap = vessel.snapshot(None);
     vessel.hull = Some(Arc::new(crate::entity_collision::Hull::new(&snap)));
     let springs = spring::lift(&mut next, dimension, &positions, &vessel.body)?;
@@ -3614,7 +3616,10 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
             (hull, snap, angles, active.body.gyro_axes.clone())
         };
         if mining {
-            borehead::tick(host, level, id, &build_height, &air_states);
+            let changed = borehead::tick(host, level, id, &build_height, &air_states);
+            if changed || instruments.is_some() {
+                instruments = lock().vessels.get(&id).map(|v| sublevel::instruments(&v.body));
+            }
         }
         crate::entity_collision::server_pass_with_hull(
             host,

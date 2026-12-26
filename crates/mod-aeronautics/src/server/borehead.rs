@@ -1,13 +1,13 @@
 //! Onboard drills share the ship's storage. Only the cutting wheels connected to the
 //! bearing's front form a cutting face. An unconnected spare wheel never mines.
 use super::*;
+pub(super) use aeronautics_physics::aero::borehead::BEARING;
+use aeronautics_physics::aero::borehead::{cutting_faces, storage};
 use create_kinetics::rules::{bearing, drill};
 use mod_api::{Compound, LevelRef, Tag};
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
-pub(super) const BEARING: &str = "offroad:borehead_bearing";
-const WHEEL: &str = "offroad:rockcutting_wheel";
 const RECOVERY: u8 = 10;
 const PROGRESS_TIMEOUT: u8 = 20;
 
@@ -19,6 +19,8 @@ fn mining_slowdown(contacts: usize, rpm: f32) -> f32 {
 
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub(super) struct Drive {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    socket: Option<Pos>,
     speed: f32,
     angle: f32,
     recovery: u8,
@@ -34,52 +36,76 @@ struct BreakProgress {
     idle_ticks: u8,
 }
 
-// Multi-source traversal gives each wheel one owner even when faces touch.
 pub(super) fn connect(body: &mut RigidContraption) {
-    if !body.blocks.iter().any(|b| b.id == BEARING) {
+    let grid = body
+        .blocks
+        .iter()
+        .enumerate()
+        .map(|(i, b)| (i, b.local, b.id.as_str(), b.facing));
+    let faces = cutting_faces(grid);
+    for cell in &mut body.blocks {
+        if cell.id == BEARING
+            && let Some(machine) = &mut cell.machine
+        {
+            machine.cutters.clear();
+        }
+    }
+    for (head, members) in faces {
+        if let Some(machine) = &mut body.blocks[head].machine {
+            machine.cutters = members;
+        }
+    }
+}
+
+/// Rebuild the runtime mirror after loading cargo or changing block indices.
+/// Older saves only have a block index. Once a socket is known its location
+/// takes precedence, so removing a block never transfers spin to another head.
+pub(super) fn restore(v: &mut ActiveVessel) {
+    if v.boreheads.is_empty() && !v.body.blocks.iter().any(|b| b.id == BEARING) {
+        v.body.set_cutter_drives(Vec::new());
         return;
     }
-    let mut wheels = HashMap::new();
-    let mut queue = VecDeque::new();
-    for (i, cell) in body.blocks.iter_mut().enumerate() {
-        match cell.id.as_str() {
-            BEARING => {
-                let n = cell.facing.unit();
-                let front = [0, 1, 2].map(|a| cell.local[a] + n[a] as i32);
-                queue.push_back((i, front, cell.facing));
-                cell.machine.as_mut().unwrap().cutters.clear();
-            }
-            WHEEL => {
-                wheels.insert(cell.local, i);
-            }
-            _ => {}
-        }
-    }
-    while let Some((head, pos, face)) = queue.pop_front() {
-        let Some(&index) = wheels.get(&pos) else {
-            continue;
+    connect(&mut v.body);
+    let mut saved = BTreeMap::new();
+    for (index, drive) in std::mem::take(&mut v.boreheads) {
+        let legacy = || {
+            v.body
+                .blocks
+                .get(index)
+                .filter(|b| b.id == BEARING)
+                .map(|b| b.local)
         };
-        if body.blocks[index].facing != face {
-            continue;
-        }
-        wheels.remove(&pos);
-        body.blocks[head]
-            .machine
-            .as_mut()
-            .unwrap()
-            .cutters
-            .push(index);
-        for axis in 0..3 {
-            if face.unit()[axis] != 0. {
-                continue;
-            }
-            for d in [-1, 1] {
-                let mut next = pos;
-                next[axis] += d;
-                queue.push_back((head, next, face));
-            }
+        if let Some(pos) = drive.socket.or_else(legacy) {
+            saved.insert(pos, drive);
         }
     }
+    for (i, cell) in v.body.blocks.iter().enumerate() {
+        if cell.id != BEARING || cell.machine.as_ref().is_none_or(|m| m.cutters.is_empty()) {
+            continue;
+        }
+        let mut drive = saved.remove(&cell.local).unwrap_or_default();
+        drive.socket = Some(cell.local);
+        v.boreheads.insert(i, drive);
+    }
+    publish(v);
+    v.hull = None;
+}
+
+fn publish(v: &mut ActiveVessel) -> bool {
+    let drives = v
+        .boreheads
+        .values()
+        .filter_map(|d| {
+            // The bearing stores degrees per tick, while the client predicts in RPM.
+            Some((
+                d.socket?,
+                d.speed / bearing::convert_to_angular(1.),
+                d.angle,
+                d.recovery != 0,
+            ))
+        })
+        .collect();
+    v.body.set_cutter_drives(drives)
 }
 
 impl Drive {
@@ -339,11 +365,11 @@ pub(super) fn tick(
     id: u64,
     height: &Range<i32>,
     air: &[BlockState],
-) {
+) -> bool {
     let (mut lockers, heads) = {
         let mut s = lock();
         let Some(v) = s.vessels.get_mut(&id) else {
-            return;
+            return false;
         };
         let body = &v.body;
         let pose = (body.position, body.mass.center_of_mass, body.orientation);
@@ -351,10 +377,7 @@ pub(super) fn tick(
         let mut heads = Vec::new();
         let mut lockers = Vec::new();
         for (i, b) in body.blocks.iter().enumerate() {
-            if matches!(
-                b.id.as_str(),
-                "minecraft:chest" | "minecraft:trapped_chest" | "minecraft:barrel"
-            ) {
+            if storage(&b.id) {
                 if let Some(l) = Locker::open(i, &v.cargo[i]) {
                     lockers.push(l);
                 }
@@ -388,15 +411,9 @@ pub(super) fn tick(
                     (wheel.local, wheel.facing.unit())
                 })
                 .collect();
-            heads.push((
-                i,
-                rpm,
-                pose,
-                pivot,
-                axis,
-                wheels,
-                v.boreheads.get(&i).cloned().unwrap_or_default(),
-            ));
+            let mut drive = v.boreheads.get(&i).cloned().unwrap_or_default();
+            drive.socket = Some(b.local);
+            heads.push((i, rpm, pose, pivot, axis, wheels, drive));
         }
         (lockers, heads)
     };
@@ -494,9 +511,12 @@ pub(super) fn tick(
             .retain(|_, entry| entry.idle_ticks <= PROGRESS_TIMEOUT);
         drives.insert(i, drive);
     }
-    if let Some(v) = lock().vessels.get_mut(&id) {
+    let changed = if let Some(v) = lock().vessels.get_mut(&id) {
         v.boreheads = drives;
-    }
+        publish(v)
+    } else {
+        false
+    };
     let committed = commit(host, id, lockers).is_ok();
     for (pos, stack, remaining) in loot {
         let moved = if committed {
@@ -508,6 +528,7 @@ pub(super) fn tick(
             let _ = level.pop_resource(host, pos, rest);
         }
     }
+    changed
 }
 
 #[cfg(test)]
