@@ -288,27 +288,8 @@ pub(crate) fn collide(
     )
 }
 
-/// The canvas has its own oriented collision list. Keep a single copy in
-/// its rest frame, then compose the shaft rotation with the vessel pose.
-/// It is a moving obstacle, not a deck that can carry a player around a shaft.
-pub(crate) fn collide_rotors(
-    hull: &Hull,
-    snap: &VesselSnapshot,
-    rotation: impl Fn(usize, Pos) -> (f32, Option<Vec3>),
-    actor: &mut EntityBody,
-    allowed: &mut dyn FnMut(Vec3, &Aabb) -> Vec3,
-) -> bool {
-    let mut contacted = false;
-    for rotor in &hull.rotors {
-        let pivot = rotor.socket.map(|n| f64::from(n) + 0.5);
-        let center = to_world(snap.position, snap.orientation, snap.center_of_mass, pivot);
-        let (angle, axis) = rotation(rotor.index, rotor.socket);
-        let q = gyro::rotation(rotor.axis, angle, axis);
-        let pose = (v_sub(center, pivot), quat_mul(snap.orientation, q));
-        contacted |= collide_at(&rotor.hull, pose, pivot, pose, actor, allowed).is_some();
-    }
-    contacted
-}
+mod rotor;
+pub(crate) use rotor::collide_rotors;
 
 fn collide_at(
     hull: &Hull,
@@ -433,7 +414,7 @@ pub(crate) fn server_pass_with_hull(
     hull: &Hull,
     snap: &VesselSnapshot,
     previous: (Vec3, Quat),
-    rotor_angles: &[(Pos, f32)],
+    rotor_angles: &[(Pos, f32, f32)],
     gyro_axes: &[(Pos, Vec3)],
 ) {
     if hull.list.is_empty() && !hull.has_rotors() {
@@ -493,10 +474,12 @@ pub(crate) fn server_pass_with_hull(
             hull,
             snap,
             |_, pos| {
-                let angle = rotor_angles
-                    .binary_search_by_key(&pos, |(p, _)| *p)
-                    .map_or(snap.propeller_angle, |i| rotor_angles[i].1);
-                (angle, gyro::lookup(gyro_axes, pos))
+                let (angle, rpm) = rotor_angles
+                    .binary_search_by_key(&pos, |(p, _, _)| *p)
+                    .map_or((snap.propeller_angle, 0.), |i| {
+                        (rotor_angles[i].1, rotor_angles[i].2)
+                    });
+                (angle, rpm, gyro::lookup(gyro_axes, pos))
             },
             &mut actor,
             &mut clip,
@@ -571,7 +554,7 @@ mod tests {
             collide_rotors(
                 &hull,
                 &snap,
-                |_, _| (angle, None),
+                |_, _| (angle, 0., None),
                 &mut actor,
                 &mut |m, _| m,
             )

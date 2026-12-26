@@ -523,6 +523,14 @@ impl Hooks for Mod {
         }
     }
 
+    fn fluid_tick(
+        &self,
+        host: &dyn mod_api::LevelHost,
+        event: &mut mod_api::FluidTickEvent<'_>,
+    ) -> mod_api::Flow {
+        server::items::fluid_tick(host, event)
+    }
+
     fn register_fluid_models(
         &self,
         cx: &RegistrationContext,

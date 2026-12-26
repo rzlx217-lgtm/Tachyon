@@ -11,9 +11,9 @@ use mod_api::{
     SoundSource,
 };
 
-static FLAME: OnceLock<ParticleKey> = OnceLock::new();
-static SOUL_FLAME: OnceLock<ParticleKey> = OnceLock::new();
-static SMOKE: OnceLock<ParticleKey> = OnceLock::new();
+pub(crate) static FLAME: OnceLock<ParticleKey> = OnceLock::new();
+pub(crate) static SOUL_FLAME: OnceLock<ParticleKey> = OnceLock::new();
+pub(crate) static SMOKE: OnceLock<ParticleKey> = OnceLock::new();
 static CLOUD: OnceLock<ParticleKey> = OnceLock::new();
 static END_ROD: OnceLock<ParticleKey> = OnceLock::new();
 

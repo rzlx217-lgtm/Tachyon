@@ -1,5 +1,7 @@
 //! Attach and extend a sail in the rotor's *rest* grid. Only placement checks
 //! against the surrounding world use its instantaneous angular position.
+mod clearance;
+
 use super::*;
 use aeronautics_physics::{BlockCell, aero::propeller_bearing, is_sail, math::quat_rotate_inv};
 use mod_api::{Identifier, LevelRef};
@@ -95,31 +97,6 @@ pub(super) fn place(
     if propeller_bearing(&block.id) && (direction != facing || normal.axis() != facing.axis()) {
         return Err(error("state"));
     }
-    let point = v.body.local_to_world(crate::solid::rotor_point(
-        rotor,
-        pos.map(|n| f64::from(n) + 0.5),
-    ));
-    let target = point.map(|v| v.floor() as i32);
-    let (bottom, height) = level.height(host).ok_or_else(|| error("unloaded"))?;
-    if !(bottom..bottom.saturating_add(height)).contains(&target[1])
-        || !level.is_loaded(host, target)
-    {
-        return Err(error("unloaded"));
-    }
-    let state = level
-        .block_state(host, target)
-        .ok_or_else(|| error("unloaded"))?;
-    if host.block_states().replaceable(state) != Some(true)
-        || next.vessels.values().any(|other| {
-            if other.body.id == id || other.dimension != dim {
-                return false;
-            }
-            let local = other.body.world_to_local(point).map(|x| x.floor() as i32);
-            other.body.blocks.iter().any(|b| b.local == local)
-        })
-    {
-        return Err(error("occupied"));
-    }
     let text = if item.starts_with("simulated:") {
         format!("{item}[axis={}]", normal.axis().name())
     } else {
@@ -129,6 +106,17 @@ pub(super) fn place(
     let cargo = Cell::empty(state).pack(host)?;
     let mut cell = BlockCell::new(pos, item, parse_state_props(&text).1);
     sublevel::project(&mut cell, &cargo)?;
+    let point = clearance::check(
+        host,
+        level,
+        &v.body,
+        &mut cell,
+        state,
+        next.vessels
+            .values()
+            .filter(|other| other.body.id != id && other.dimension == dim)
+            .map(|other| &other.body),
+    )?;
     let bond = !attached(&block.id, block.facing, direction, item, cell.facing);
     let v = next.vessels.get_mut(&id).expect("checked above");
     // A placement on ordinary structure needs a two-cell bond so a future

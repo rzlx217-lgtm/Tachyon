@@ -1277,6 +1277,56 @@ fn joined_honey_survives_rollback_seams_landing_and_reload() {
 }
 
 #[test]
+fn sail_placement_checks_the_rotated_edge_before_consuming_or_persisting() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let p = api::__private::game::player_ref(api::EntityRef::new(api::WorldEpoch::new(1), 7), 7);
+    let root = [7, 65, 8];
+    let mut w = World {
+        held: ItemStack::new(api::__private::parts_installation::item_key(7), 1),
+        online: vec![p],
+        ..Default::default()
+    };
+    w.blocks.insert(root, state(94));
+    load(&w);
+    let (id, _) = assemble_at(&mut w, DIM, root, None).unwrap();
+    let look = [0., -1., 0.];
+    let hit = {
+        let mut s = lock();
+        let body = &mut s.vessels.get_mut(&id).unwrap().body;
+        body.rotor_angles
+            .push(([0; 3], std::f32::consts::FRAC_PI_4));
+        let eye = body.local_to_world([0.5, 3., 0.5]);
+        crate::interact::raycast_vessel_blocks(&[(id, body)], eye, look, 4.).unwrap()
+    };
+    let place = |w: &mut World| {
+        sails::place(
+            w,
+            p,
+            DIM,
+            &hit,
+            "simulated:white_symmetric_sail",
+            look,
+            false,
+        )
+    };
+    let saved = w.file.borrow().clone();
+    w.sent.clear();
+    w.blocks.insert([8, 66, 8], state(1));
+    assert!(place(&mut w).is_err());
+    assert_eq!(w.held.as_ref().unwrap().count(), 1);
+    assert!(w.sent.is_empty());
+    assert_eq!(*w.file.borrow(), saved);
+    assert_eq!(lock().vessels[&id].body.blocks.len(), 1);
+    // The diagonal block only intersects the bounding box, not the canvas.
+    w.blocks.remove(&[8, 66, 8]);
+    w.blocks.insert([8, 66, 9], state(1));
+    place(&mut w).unwrap();
+    assert!(w.held.is_none());
+    assert_eq!(lock().vessels[&id].body.blocks.len(), 2);
+    clear();
+}
+
+#[test]
 fn mounting_canvas_on_a_spinning_plate_is_atomic_and_restores_its_axis() {
     let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
     let p = api::__private::game::player_ref(api::EntityRef::new(api::WorldEpoch::new(1), 7), 7);

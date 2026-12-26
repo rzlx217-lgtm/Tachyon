@@ -965,9 +965,9 @@ fn player_pass(
                 vessel
                     .drives
                     .binary_search_by_key(&(index as u16), |r| r.index)
-                    .map_or((snap.propeller_angle, None), |i| {
+                    .map_or((snap.propeller_angle, 0., None), |i| {
                         let d = vessel.drives[i];
-                        (d.angle, d.gyro.map(|axis| axis.map(f64::from)))
+                        (d.angle, d.rpm, d.gyro.map(|axis| axis.map(f64::from)))
                     })
             },
             &mut body,

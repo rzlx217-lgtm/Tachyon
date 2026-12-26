@@ -248,6 +248,12 @@ struct State {
         with = "position_map",
         skip_serializing_if = "HashMap::is_empty"
     )]
+    blend_crystals: HashMap<(String, Pos), items::Crystal>,
+    #[serde(
+        default,
+        with = "position_map",
+        skip_serializing_if = "HashMap::is_empty"
+    )]
     landed_names: HashMap<(String, Pos), String>,
     #[serde(
         default,
@@ -335,6 +341,7 @@ fn save_path() -> mod_api::ConfigPath {
 pub(crate) fn load(host: &dyn ServerHost) {
     inductor::clear();
     gust::clear();
+    items::clear();
     WORLD_RUNNING.store(true, Ordering::Relaxed);
     let result = match host.world_data_files().read(&save_path()) {
         Ok(bytes) => serde_json::from_slice::<State>(&bytes).map_err(|e| e.to_string()),
@@ -434,6 +441,7 @@ fn lock() -> MutexGuard<'static, State> {
 pub(crate) fn clear() {
     inductor::clear();
     gust::clear();
+    items::clear();
     WORLD_RUNNING.store(true, Ordering::Relaxed);
     *lock() = State::default();
 }
@@ -3254,6 +3262,7 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
     };
     let build_height = bottom..bottom.saturating_add(height);
     gust::tick(host, level, dimension);
+    items::tick(host, level, dimension, bottom, height);
     tires::migrate_landed(host, level, dimension);
     swivel::tick(host, level, dimension);
     let springs = spring::tick(host, level, dimension, bottom, height);
@@ -3592,7 +3601,12 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
             let hull = active.ensure_hull(v.grabbed_by);
             let snap = active.pose_only_snapshot(v.grabbed_by);
             let angles = if hull.has_rotors() {
-                active.body.rotor_angles.clone()
+                active
+                    .body
+                    .rotor_angles
+                    .iter()
+                    .map(|&(pos, angle)| (pos, angle, active.body.blade_rpm(pos).unwrap_or(0.)))
+                    .collect()
             } else {
                 Vec::new()
             };
