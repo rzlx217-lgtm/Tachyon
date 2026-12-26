@@ -2269,6 +2269,9 @@ impl RestitutionWorld for MobRestitution<'_, '_, '_> {
     fn block_suppresses_bounce(&mut self, state: BlockStateId) -> Result<bool, ()> {
         Ok(self.movement(state)?.suppresses_bounce)
     }
+    fn direct_rebound(&self, state: BlockStateId, y: f64) -> Option<f64> {
+        mod_farmers_delight::net_rebound(&self.world.registry.state(state)?.name, y, true)
+    }
     /// `Entity.getBlockBounciness`: the restitution of the block under the
     /// entity, so a mob landing on a slime block or a bed bounces too, after
     /// the block's parts, on the side that ticks the mob.

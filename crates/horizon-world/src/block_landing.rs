@@ -13,6 +13,7 @@ pub enum FallDefinition {
     Hay,
     Honey { volume: f32, pitch: f32 },
     Slime,
+    Cushion,
     PowderSnow,
     PointedDripstone,
     Farmland { base_block: String },
@@ -29,6 +30,7 @@ enum Rule {
     Hay,
     Honey { volume: f32, pitch: f32 },
     Slime,
+    Cushion,
     PowderSnow,
     DripstoneTip,
     Farmland { base: BlockStateId },
@@ -197,6 +199,7 @@ impl BlockLandingRegistry {
                     pitch: *pitch,
                 },
                 FallDefinition::Slime => Rule::Slime,
+                FallDefinition::Cushion => Rule::Cushion,
                 FallDefinition::PowderSnow => Rule::PowderSnow,
                 FallDefinition::PointedDripstone => {
                     let direction = state
@@ -385,7 +388,7 @@ impl BlockLandingRegistry {
                 }
                 return Ok(());
             }
-            Rule::Slime => {
+            Rule::Slime | Rule::Cushion => {
                 if !world.suppressing_bounce().map_err(LandingError::World)? {
                     cause(
                         world,
@@ -394,8 +397,12 @@ impl BlockLandingRegistry {
                         distance,
                         0.0,
                     )?;
+                    return Ok(());
                 }
-                return Ok(());
+                // A cushion reverts to the ordinary fall when sneaking.
+                if matches!(data.rule, Rule::Slime) {
+                    return Ok(());
+                }
             }
             Rule::PowderSnow => {
                 if (distance >= 4.0 || distance.is_nan()) && entity.living() {

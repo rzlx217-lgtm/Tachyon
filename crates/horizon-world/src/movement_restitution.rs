@@ -20,6 +20,11 @@ pub trait RestitutionWorld {
     fn effective_gravity(&mut self) -> Result<f64, Self::Error>;
     fn block_suppresses_bounce(&mut self, block: BlockStateId) -> Result<bool, Self::Error>;
     fn block_bounce_restitution(&mut self, block: BlockStateId) -> Result<f32, Self::Error>;
+    /// Some blocks reflect the incident velocity directly, without the
+    /// fractional-tick adjustment of the normal restitution coefficient.
+    fn direct_rebound(&self, _block: BlockStateId, _y: f64) -> Option<f64> {
+        None
+    }
     fn air_drag(&mut self) -> Result<f32, Self::Error>;
     fn movement_support_position(&mut self) -> Result<BlockPos, Self::Error>;
     /// `Block.bounceOn`: the entity bounced off `block`; `movement` is what the bounce leaves
@@ -67,7 +72,13 @@ pub fn restitute_movement<W: RestitutionWorld>(
         velocity.z = -old.z * bounce;
     }
     let mut emit = bounce > 0.0 && (input.collided_x || input.collided_z);
-    if input.vertical_collision {
+    if input.vertical_collision
+        && input.collision_below
+        && let Some(y) = world.direct_rebound(input.block, old.y)
+    {
+        velocity.y = if world.suppressing_bounce()? { 0.0 } else { y };
+        emit |= velocity.y > 0.0;
+    } else if input.vertical_collision {
         if input.collision_below {
             if -old.y <= world.effective_gravity()?
                 || world.suppressing_bounce()?

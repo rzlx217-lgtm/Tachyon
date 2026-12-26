@@ -310,6 +310,8 @@ def declare_block(name, state):
         template = "waxed_copper_grate"
         inherit.add("waterlogged")
     if name == "safety_net":
+        # Keep SimpleWaterloggedBlock for bucket pickup and refill. The runtime
+        # handles SafetyNetBlock's landing separately from the grate template.
         block["properties"].update(hardness=0.2, sounds=MC+"brown_carpet")
     if name == "rope":
         block["collision_shapes"] = {"default": []}

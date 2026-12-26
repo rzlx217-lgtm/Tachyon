@@ -69,8 +69,14 @@ fn slime_support_name(block: &str, moving_moved: Option<&str>) -> bool {
     block == "minecraft:slime_block" || moving_moved == Some("minecraft:slime_block")
 }
 
-/// A piston-moved slime is `moving_piston` with `movedState = slime`.
-fn slime_at(world: &World, facts: &BlockFacts, position: BlockPos) -> bool {
+/// A moving piston can carry the block the item landed on.
+fn item_landing_velocity(
+    world: &World,
+    facts: &BlockFacts,
+    position: BlockPos,
+    y: f64,
+    moved: f64,
+) -> f64 {
     let block = &*facts
         .get(world.block(position.x, position.y, position.z))
         .name;
@@ -79,7 +85,15 @@ fn slime_at(world: &World, facts: &BlockFacts, position: BlockPos) -> bool {
         .iter()
         .find(|(pos, _)| *pos == [position.x, position.y, position.z])
         .map(|(_, piston)| &*facts.get(piston.moved_state).name);
-    slime_support_name(block, moving_moved)
+    mod_farmers_delight::net_rebound(moving_moved.unwrap_or(block), y, false).unwrap_or_else(|| {
+        vertical_collision_velocity(
+            y,
+            moved,
+            ITEM_GRAVITY,
+            true,
+            slime_support_name(block, moving_moved),
+        )
+    })
 }
 
 mod fluids;
@@ -2321,7 +2335,14 @@ impl ArmorStand {
                 velocity.x = 0.0;
             }
             if moved.y != wanted.y {
-                velocity.y = 0.0;
+                velocity.y = if self.on_ground {
+                    let pos = self.on_pos_legacy(|_| false);
+                    let state = scene.world.block(pos.x, pos.y, pos.z);
+                    mod_farmers_delight::net_rebound(&facts.get(state).name, velocity.y, true)
+                        .unwrap_or(0.0)
+                } else {
+                    0.0
+                };
             }
             if (wanted.z - moved.z).abs() >= f64::from(1.0e-5_f32) {
                 horizontal_collision = true;

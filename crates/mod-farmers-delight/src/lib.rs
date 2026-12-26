@@ -10,6 +10,12 @@ pub mod loot;
 
 pub const SAFETY_NET: &str = "farmersdelight:safety_net";
 
+/// SafetyNetBlock.bounceEntity reflects the incoming speed directly, before
+/// the entity applies its own gravity and drag for the next tick.
+pub fn net_rebound(block: &str, y: f64, living: bool) -> Option<f64> {
+    (block == SAFETY_NET && y < 0.0).then_some(-y * if living { 0.6 } else { 0.8 })
+}
+
 /// LivingIncomingDamage uses the full 3-D separation for normalization, then
 /// drops the vertical component before the dot product with the victim's view.
 pub fn backstab(level: u32, from: [f64; 3], target: [f64; 3], look: [f64; 3]) -> f32 {

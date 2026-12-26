@@ -2597,6 +2597,9 @@ impl RestitutionWorld for MotionWorld<'_, '_, '_> {
     fn block_suppresses_bounce(&mut self, state: BlockStateId) -> Result<bool> {
         Ok(self.resources.blocks.get(state)?.suppresses_bounce)
     }
+    fn direct_rebound(&self, state: BlockStateId, y: f64) -> Option<f64> {
+        mod_farmers_delight::net_rebound(&self.assets.registry.state(state)?.name, y, true)
+    }
     fn block_bounce_restitution(&mut self, state: BlockStateId) -> Result<f32> {
         self.part_bounce_restitution(state)
     }

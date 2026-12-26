@@ -1,5 +1,15 @@
 use super::*;
 
+#[test]
+fn safety_net_reflects_only_downward_motion_by_entity_type() {
+    assert_eq!(net_rebound(SAFETY_NET, -2.5, true), Some(1.5));
+    assert_eq!(net_rebound(SAFETY_NET, -2.5, false), Some(2.0));
+    assert_eq!(net_rebound(SAFETY_NET, -0.05, true), Some(0.03));
+    assert_eq!(net_rebound(SAFETY_NET, 0.0, true), None);
+    assert_eq!(net_rebound(SAFETY_NET, 0.8, false), None);
+    assert_eq!(net_rebound("minecraft:slime_block", -2.5, true), None);
+}
+
 fn put(station: &mut Station, item: &str) {
     let change = station.interact(Some(item), None, || 0.5).unwrap();
     assert!(change.consume && change.output.is_empty());

@@ -311,6 +311,7 @@ fn verify_tachyon_models() {
         .iter()
         .find(|b| b.id == "farmersdelight:safety_net")
         .unwrap();
+    assert_eq!(net.template, "minecraft:waxed_copper_grate");
     assert_eq!(net.default_state["waterlogged"], "false");
     assert_eq!(net.shapes, net.collision_shapes);
     assert_eq!(
