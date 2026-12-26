@@ -69,12 +69,12 @@ function draw(message) {
     const item = ingredients[i];
     return `<div class="cell ${item ? 'ready' : ''}">${icon(item)}<small>${item ? label(item) : `Slot ${i}`}</small>${item ? '<span class="count">1</span>' : ''}</div>`;
   }).join('');
-  $('mealLabel').textContent = meal ? `${recipe.servings} ? ${label(meal)}` : 'Kosong';
+  $('mealLabel').textContent = meal ? `${recipe.servings} × ${label(meal)}` : 'Kosong';
   $('containerCell').innerHTML = `${icon(container)}${container ? label(container) : 'Slot 7'}<small>wadah saji</small>`;
-  $('outputCell').innerHTML = output ? `${icon(output)}${recipe.servings} ? ${label(output)}<small>hasil siap</small>` : 'Slot 8<small>keluaran</small>';
+  $('outputCell').innerHTML = output ? `${icon(output)}${recipe.servings} × ${label(output)}<small>hasil siap</small>` : 'Slot 8<small>keluaran</small>';
   $('progress').style.width = `${progress / recipe.ticks * 100}%`;
   $('time').textContent = `${progress} / ${recipe.ticks} tick`;
-  $('seconds').textContent = ingredients.length ? `${(recipe.ticks - progress) / 20} detik dengan api` : '?';
+  $('seconds').textContent = ingredients.length ? `${(recipe.ticks - progress) / 20} detik dengan api` : '—';
   $('xp').textContent = `${xp.toFixed(2)} XP`;
   $('fire').classList.toggle('on', lit);
   $('heatBadge').textContent = lit ? 'Api menyala' : 'Api padam';
@@ -88,7 +88,7 @@ function draw(message) {
   $('mealIcon').hidden = !src;
   if (src) $('mealIcon').src = src;
   $('mealName').textContent = recipe.label;
-  $('recipeMeta').textContent = `${recipe.servings} porsi ? ${recipe.ticks} tick ? ${recipe.experience} XP ? ${recipe.container ? label(recipe.container) : 'tanpa wadah'}`;
+  $('recipeMeta').textContent = `${recipe.servings} porsi · ${recipe.ticks} tick · ${recipe.experience} XP · ${recipe.container ? label(recipe.container) : 'tanpa wadah'}`;
 }
 function choose() {
   recipe = recipes[Number($('recipe').value)];
