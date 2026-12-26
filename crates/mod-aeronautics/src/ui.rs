@@ -24,7 +24,7 @@ use crate::interact::{
     VALUE_ALTITUDE_MAX, VALUE_ALTITUDE_MIN, VALUE_STEERING_LIMIT, VALUE_THROTTLE_TRIM,
     VALUE_VELOCITY_MAX, VALUE_WHEEL_STIFFNESS,
 };
-use crate::net::{ClientMsg, PAYLOAD_ID};
+use crate::net::{ClientMsg, PAYLOAD_ID, ReceiverReading};
 
 const LEFT_MOUSE: i32 = 0;
 const RIGHT_MOUSE: i32 = 1;
@@ -128,9 +128,7 @@ pub(crate) fn clear() {
 
 pub(crate) fn queue_diagram(vessel_id: u64, block_index: u32, mass_kg: f64, glue_zones: u32) {
     let mut s = lock();
-    if matches!(s.active, Some(ActiveUi::Cargo(_))) {
-        s.outbox.push(ClientMsg::CargoClose);
-    }
+    s.close_active();
     s.active = Some(ActiveUi::Diagram(Diagram::new(
         vessel_id,
         block_index,
@@ -159,6 +157,7 @@ pub(crate) fn queue_value_box(
     step: i32,
 ) {
     let mut s = lock();
+    s.close_active();
     s.active = Some(ActiveUi::ValueBox(ValueBoxUi {
         vessel_id,
         block_index,
@@ -180,20 +179,43 @@ pub(crate) fn queue_receiver_range(
     range: [i32; 2],
     closest: f64,
 ) {
+    queue_receiver(receiver::ReceiverRange::new(dimension, pos, range, closest));
+}
+
+pub(crate) fn queue_vessel_receiver(
+    dimension: String,
+    session: u64,
+    range: [i32; 2],
+    reading: ReceiverReading,
+) {
+    queue_receiver(receiver::ReceiverRange::aboard(
+        dimension, session, range, reading,
+    ));
+}
+
+pub(crate) fn update_vessel_receiver(session: u64, reading: Option<ReceiverReading>) {
+    let mut s = lock();
+    if let Some(ActiveUi::Receiver(screen)) = s.active.as_mut()
+        && !screen.update(session, reading)
+    {
+        // Reject any unsent changes when the server invalidates this editor.
+        s.active = None;
+        s.want_open = false;
+        s.want_close = true;
+    }
+}
+
+fn queue_receiver(screen: receiver::ReceiverRange) {
     let mut s = lock();
     s.close_active();
-    s.active = Some(ActiveUi::Receiver(receiver::ReceiverRange::new(
-        dimension, pos, range, closest,
-    )));
+    s.active = Some(ActiveUi::Receiver(screen));
     s.want_open = true;
     s.want_close = false;
 }
 
 pub(crate) fn queue_altitude_sensor(vessel_id: u64, block_index: u32, min_y: i32, max_y: i32) {
     let mut s = lock();
-    if matches!(s.active, Some(ActiveUi::Cargo(_))) {
-        s.outbox.push(ClientMsg::CargoClose);
-    }
+    s.close_active();
     s.active = Some(ActiveUi::AltitudeSensor(AltitudeSensor::new(
         vessel_id,
         block_index,
@@ -255,7 +277,7 @@ impl UiState {
     fn close_active(&mut self) {
         match self.active.take() {
             Some(ActiveUi::Cargo(_)) => self.outbox.push(ClientMsg::CargoClose),
-            Some(ActiveUi::Receiver(screen)) => self.outbox.extend(screen.pending()),
+            Some(ActiveUi::Receiver(screen)) => screen.close(&mut self.outbox),
             Some(ActiveUi::LinkedTypewriter(mut typewriter)) => {
                 self.outbox.extend(typewriter.release_all())
             }
@@ -303,6 +325,9 @@ pub(crate) fn queue_cargo(
 ) {
     let mut s = lock();
     let already_cargo = matches!(s.active, Some(ActiveUi::Cargo(_)));
+    if !already_cargo {
+        s.close_active();
+    }
     s.active = Some(ActiveUi::Cargo(CargoUi {
         revision,
         vessel_id,
@@ -777,7 +802,7 @@ pub(crate) fn screen_key_pressed_pre(
                     | "key.keyboard.escape"
                     | "key.keyboard.e"
             ) {
-                s.outbox.extend(panel.pending());
+                panel.close(&mut s.outbox);
                 s.want_close = true;
                 return Flow::Cancel;
             }

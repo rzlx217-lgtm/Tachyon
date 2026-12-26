@@ -417,3 +417,237 @@ fn ground_range_checks_authority_and_squared_reach_before_a_single_save() {
     assert_eq!(receiver::closest(&saved), 36.);
     clear();
 }
+
+fn lifted_receiver() -> (World, VesselHit) {
+    let player =
+        api::__private::game::player_ref(api::EntityRef::new(api::WorldEpoch::new(1), 7), 7);
+    let mut w = World::default();
+    w.online.push(player);
+    w.feet = Some([10.5, 65.5 - 1.62, 8.5]);
+    w.blocks.extend([(POS, state(113)), (SUPPORT, state(1))]);
+    w.contents.insert(POS, data());
+    load(&w);
+    let (id, _) = assemble_at(&mut w, DIM, POS, None).unwrap();
+    w.sent.clear();
+    let (eye, look) = pilot::eye_and_look(&w, player).unwrap();
+    let hit =
+        crate::interact::raycast_vessel_blocks(&[(id, &lock().vessels[&id].body)], eye, look, 4.5)
+            .unwrap();
+    assert_eq!(hit.block_id, receiver::MODULATING);
+    (w, hit)
+}
+
+fn open_lifted(w: &mut World) -> u64 {
+    assert!(try_interact_vessel(w, 7, None, ""));
+    let (uuid, packet) = w.sent.pop().unwrap();
+    assert_eq!(uuid, 7);
+    let Some(ServerMsg::OpenVesselReceiver {
+        session,
+        dimension,
+        range,
+        reading,
+    }) = ServerMsg::decode(&packet.0)
+    else {
+        panic!()
+    };
+    assert_eq!(dimension, DIM);
+    assert_eq!(range, [8, 64]);
+    assert_eq!((reading.closest, reading.powered), (256., false));
+    session
+}
+
+fn edit_lifted(w: &mut World, session: u64, range: Option<[i32; 2]>) {
+    on_client_packet(
+        w,
+        7,
+        &ClientMsg::VesselReceiverRange { session, range }.encode(),
+    );
+}
+
+#[test]
+fn vessel_receiver_uses_the_raycast_and_updates_only_its_viewer_then_lands_with_both_limits() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let (mut w, hit) = lifted_receiver();
+    let (id, i) = (hit.vessel_id, hit.block_index);
+    let player = w.online[0];
+    w.held = ItemStack::new(api::__private::parts_installation::item_key(10), 1);
+    assert!(!receiver::onboard(&mut w, player, DIM, &hit));
+    w.held = None;
+    w.sneaking = true;
+    assert!(!receiver::onboard(&mut w, player, DIM, &hit));
+    w.sneaking = false;
+    w.deny_build = true;
+    assert!(!receiver::onboard(&mut w, player, DIM, &hit));
+    w.deny_build = false;
+    assert!(w.sent.is_empty());
+    let session = open_lifted(&mut w);
+    w.refuse_save = true;
+    edit_lifted(&mut w, session, Some([1, 256]));
+    assert_eq!(lock().vessels[&id].cargo[i].data().unwrap(), Some(data()));
+    assert_eq!(
+        ServerMsg::decode(&w.sent.pop().unwrap().1.0),
+        Some(ServerMsg::VesselReceiverUpdate {
+            session,
+            reading: None
+        })
+    );
+    w.refuse_save = false;
+    let session = open_lifted(&mut w);
+    edit_lifted(&mut w, session, Some([36, 36]));
+    let mut v = lock().vessels.remove(&id).unwrap();
+    mod_create::manual_entry_add(0, FIRST, LAST, TX);
+    step(&mut w, &mut v);
+    mod_create::manual_entry_remove(0, FIRST, LAST, TX);
+    assert_eq!(v.body.blocks[i].machine.as_ref().unwrap().signal, 15);
+    lock().vessels.insert(id, v);
+    receiver::sync_editors(&mut w, DIM);
+    receiver::sync_editors(&mut w, DIM);
+    assert_eq!(w.sent.len(), 1);
+    assert_eq!(w.sent[0].0, 7);
+    assert_eq!(
+        ServerMsg::decode(&w.sent[0].1.0),
+        Some(ServerMsg::VesselReceiverUpdate {
+            session,
+            reading: Some(crate::net::ReceiverReading {
+                closest: 36.,
+                powered: true
+            }),
+        })
+    );
+    edit_lifted(&mut w, session, None);
+    edit_lifted(&mut w, session, Some([1, 2]));
+    assert_eq!(
+        lock().vessels[&id].cargo[i].data().unwrap().unwrap()[&"MinRange".into()],
+        Tag::Int(36)
+    );
+    clear();
+    load(&w);
+    disassemble_vessel(&mut w, id, None).unwrap();
+    edit_lifted(&mut w, session, Some([1, 2]));
+    let mut expected = data();
+    expected.insert("MinRange".into(), Tag::Int(36));
+    expected.insert("MaxRange".into(), Tag::Int(36));
+    assert_eq!(w.contents[&POS], expected);
+    clear();
+}
+
+#[test]
+fn stale_vessel_edits_cannot_follow_a_replaced_cell_another_player_or_a_new_world() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let (mut w, hit) = lifted_receiver();
+    let (id, i) = (hit.vessel_id, hit.block_index);
+    let old = open_lifted(&mut w);
+    clear();
+    load(&w);
+    let fresh = open_lifted(&mut w);
+    assert_ne!(old, fresh);
+    let changed = Some([4, 9]);
+    edit_lifted(&mut w, old, changed);
+    w.online.push(api::__private::game::player_ref(
+        api::EntityRef::new(api::WorldEpoch::new(1), 8),
+        8,
+    ));
+    on_client_packet(
+        &mut w,
+        8,
+        &ClientMsg::VesselReceiverRange {
+            session: fresh,
+            range: changed,
+        }
+        .encode(),
+    );
+    for invalid in [[0, 1], [2, 257], [4, 3]] {
+        edit_lifted(&mut w, fresh, Some(invalid));
+    }
+    w.deny_build = true;
+    edit_lifted(&mut w, fresh, changed);
+    w.deny_build = false;
+    assert_eq!(lock().vessels[&id].cargo[i].data().unwrap(), Some(data()));
+    for fault in 0..7 {
+        let session = open_lifted(&mut w);
+        let mut vessel = lock().vessels.remove(&id).unwrap();
+        let before = vessel.clone();
+        match fault {
+            0 => vessel.body.blocks[i].local[0] += 1,
+            1 => vessel.body.blocks[i].id = receiver::DIRECTIONAL.into(),
+            2 => {
+                vessel.body.blocks[i].facing = Facing::South;
+                vessel.cargo[i].state = vessel.cargo[i].state.replace("north", "south");
+            }
+            3 => vessel.cargo[i].state = STATES[111].into(),
+            4 => vessel.dimension = "minecraft:the_nether".into(),
+            5 => vessel.body.position[0] += 7.,
+            _ => vessel.body.id += 1,
+        }
+        lock().vessels.insert(id, vessel);
+        edit_lifted(&mut w, session, changed);
+        let rejected = lock().vessels.insert(id, before).unwrap();
+        assert_eq!(rejected.cargo[i].data().unwrap(), Some(data()));
+        assert_eq!(
+            ServerMsg::decode(&w.sent.pop().unwrap().1.0),
+            Some(ServerMsg::VesselReceiverUpdate {
+                session,
+                reading: None
+            })
+        );
+        edit_lifted(&mut w, session, changed);
+        assert_eq!(lock().vessels[&id].cargo[i].data().unwrap(), Some(data()));
+    }
+    let session = open_lifted(&mut w);
+    disassemble_vessel(&mut w, id, None).unwrap();
+    edit_lifted(&mut w, session, changed);
+    assert_eq!(w.contents[&POS], data());
+    clear();
+}
+
+#[test]
+fn edits_follow_rotated_bottom_centre_and_require_loaded_terrain() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let (mut w, hit) = lifted_receiver();
+    let (id, i) = (hit.vessel_id, hit.block_index);
+    let session = open_lifted(&mut w);
+    let mut vessel = lock().vessels.remove(&id).unwrap();
+    vessel.body.position = [31., 80., -10.];
+    vessel.body.orientation = aeronautics_physics::math::quat_from_euler(0.25, 0.7, 0.4);
+    let [x, y, z] = hit.local.map(f64::from);
+    let bottom = vessel.body.local_to_world([x + 0.5, y, z + 0.5]);
+    lock().vessels.insert(id, vessel);
+    let current =
+        || lock().vessels[&id].cargo[i].data().unwrap().unwrap()[&"MaxRange".into()].clone();
+    w.feet = Some(v_add(bottom, [3.999, 2., 0.]));
+    edit_lifted(&mut w, session, Some([8, 72]));
+    assert_eq!(current(), Tag::Int(72));
+    w.feet = Some(v_add(bottom, [4.001, 2., 0.]));
+    edit_lifted(&mut w, session, Some([8, 89]));
+    assert_eq!(current(), Tag::Int(72));
+    // When riding, entity coordinates can still report the last place on
+    // solid ground. The transformed seat, even on a second hull, owns reach.
+    let seat = [31, 80, -10];
+    let second = [32, 80, -10];
+    w.blocks.extend([(seat, state(14)), (second, state(14))]);
+    lock().glued_boxes.insert(DIM.into(), vec![[seat, second]]);
+    let (chair, _) = assemble_at(&mut w, DIM, seat, Some(8)).unwrap();
+    lock().board(7, DIM, chair, [1, 0, 0]).unwrap();
+    let player = w.online[0];
+    w.feet = Some([0.; 3]);
+    assert!(receiver::onboard(&mut w, player, DIM, &hit));
+    let Some(ServerMsg::OpenVesselReceiver { session, .. }) =
+        ServerMsg::decode(&w.sent.pop().unwrap().1.0)
+    else {
+        panic!()
+    };
+    edit_lifted(&mut w, session, Some([8, 88]));
+    assert_eq!(current(), Tag::Int(88));
+    assert_eq!(lock().passengers.remove(&7), Some((chair, [1, 0, 0])));
+    w.feet = Some(bottom);
+    assert!(receiver::onboard(&mut w, player, DIM, &hit));
+    lock().vessels.get_mut(&id).unwrap().body.position[0] += 512.;
+    w.feet = Some(v_add(bottom, [512., 0., 0.]));
+    receiver::sync_editors(&mut w, DIM);
+    assert!(matches!(
+        ServerMsg::decode(&w.sent.pop().unwrap().1.0),
+        Some(ServerMsg::VesselReceiverUpdate { reading: None, .. })
+    ));
+    assert!(!receiver::onboard(&mut w, player, DIM, &hit));
+    clear();
+}

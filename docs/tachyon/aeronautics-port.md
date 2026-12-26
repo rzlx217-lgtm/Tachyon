@@ -2,11 +2,17 @@
 
 **26 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 12 — Receiver kapal dan sambungan auger
+
+- **Receiver kapal.** Panel mengikuti pemancar terdekat dan daya receiver. Setiap lima tick server mengirim perubahan ke pemain yang membuka panel. Sebelum menyimpan, server memeriksa kembali identitas kapal, indeks, posisi lokal, arah, dimensi, izin dan jarak dari pemain, termasuk saat duduk di kapal kedua. Kegagalan simpan memulihkan data lama.
+- **Auger di darat.** Segmen sejenis pada satu sumbu memperbarui bagian awal, tengah dan akhir saat dipasang atau dilepas. Auger Shaft mengenali Funnel yang menghadap keluar dan Chute biasa di atas atau bawah. Port Cog, transportasi item serta pembaruan sambungan di kapal belum tercakup.
+- **Hasil.** 329 tes Aeronautics lulus. [Pemeriksaan M11](https://github.com/rzlx217-lgtm/Tachyon/actions/runs/51952033204) lulus untuk desktop dan Android ARM64 tanpa pengemasan native. [Playtest Windows](aeronautics-playtest-followup.md#windows-laptop) memisahkan hasil versi awal dari pengujian lanjutan.
+
 ## Milestone 11 — Tuas dan pengaturan jarak
 
 - **Physics Assembler.** Importer v26 menyelaraskan poros tuas pada tinggi 7/16 blok dengan putaran 45°. Tangkai dan kepala tuas bisa dibidik terpisah dari rel, termasuk dalam posisi terkunci di kapal. Tabrakan badan tetap sama. Rel HUD menyesuaikan ukuran layar. Jarak satu tarikan penuh di Android kini 32 dp. Pembatalan sentuhan mengabaikan posisi akhir dari sistem.
 - **Modulating Linked Receiver di darat.** Klik di luar slot frekuensi untuk membuka panel 182 × 99 dari bundle lokal. Gulir angka, tahan Shift untuk langkah puluhan, seret angka vertikal atau penanda horizontal. Batas 1–256 blok dikirim bersama setelah 20 tick tanpa perubahan atau saat ditutup. Server memeriksa izin, dimensi, blok dan jarak kuadrat maksimum 20. Panel menampilkan jarak pemancar aktif terdekat.
-- **Validasi.** Empat pustaka mencatat 3.317 tes lulus dan dua diabaikan. Seluruh 28 tes importer dan geometri lokal lulus. Periksa [skenario jarak dan jaringan](aeronautics-playtest-followup.md#linked-receivers) saat bermain. Editor kapal, Clipboard dan uji dua klien masih terbuka.
+- **Validasi.** Empat pustaka mencatat 3.317 tes lulus dan dua diabaikan. Seluruh 28 tes importer dan geometri lokal lulus. Periksa [skenario jarak dan jaringan](aeronautics-playtest-followup.md#linked-receivers) saat bermain. M12 melanjutkan editor ke kapal. Clipboard dan uji dua klien masih terbuka.
 
 ## Milestone 10 — Efek suara dan bentuk auger
 

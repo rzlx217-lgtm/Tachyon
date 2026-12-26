@@ -99,6 +99,12 @@ pub fn valid_typewriter_frequency(id: &str) -> bool {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ClientMsg {
+    /// Only the server knows the vessel cell that belongs to this player and session.
+    /// `None` releases the editor after its last pending change.
+    VesselReceiverRange {
+        session: u64,
+        range: Option<[i32; 2]>,
+    },
     SetReceiverRange {
         dimension: String,
         pos: Pos,
@@ -157,6 +163,15 @@ impl ClientMsg {
         let mut out = Vec::with_capacity(24);
         out.push(CLIENT_MSG_MAGIC);
         match *self {
+            Self::VesselReceiverRange { session, range } => {
+                out.push(13);
+                out.extend_from_slice(&session.to_le_bytes());
+                out.push(u8::from(range.is_some()));
+                if let Some([min, max]) = range {
+                    out.extend_from_slice(&min.to_le_bytes());
+                    out.extend_from_slice(&max.to_le_bytes());
+                }
+            }
             Self::SetReceiverRange {
                 ref dimension,
                 pos,
@@ -267,6 +282,16 @@ impl ClientMsg {
         }
         let mut r = Reader(&data[1..]);
         match r.u8()? {
+            13 => {
+                let session = r.u64()?;
+                let range = match r.u8()? {
+                    0 => None,
+                    1 => Some(r.receiver_bounds()?),
+                    _ => return None,
+                };
+                (session != 0 && r.0.is_empty())
+                    .then_some(Self::VesselReceiverRange { session, range })
+            }
             10 => {
                 let (dimension, pos, range) = r.receiver_range()?;
                 r.0.is_empty().then_some(Self::SetReceiverRange {
@@ -491,8 +516,32 @@ impl DriveReading {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ReceiverReading {
+    pub closest: f64,
+    pub powered: bool,
+}
+
+impl ReceiverReading {
+    fn encode(self, out: &mut Vec<u8>) {
+        out.extend_from_slice(&self.closest.to_le_bytes());
+        out.push(u8::from(self.powered));
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum ServerMsg {
+    OpenVesselReceiver {
+        session: u64,
+        dimension: String,
+        range: [i32; 2],
+        reading: ReceiverReading,
+    },
+    /// `None` invalidates a screen whose vessel or permissions have changed.
+    VesselReceiverUpdate {
+        session: u64,
+        reading: Option<ReceiverReading>,
+    },
     OpenReceiverRange {
         dimension: String,
         pos: Pos,
@@ -875,9 +924,13 @@ fn push_wheels(out: &mut Vec<u8>, wheels: &[WheelVisualState]) {
     }
 }
 
-fn push_receiver_range(out: &mut Vec<u8>, dimension: &str, pos: Pos, range: [i32; 2]) {
+fn push_dimension(out: &mut Vec<u8>, dimension: &str) {
     out.extend_from_slice(&(dimension.len() as u16).to_le_bytes());
     out.extend_from_slice(dimension.as_bytes());
+}
+
+fn push_receiver_range(out: &mut Vec<u8>, dimension: &str, pos: Pos, range: [i32; 2]) {
+    push_dimension(out, dimension);
     for value in pos.into_iter().chain(range) {
         out.extend_from_slice(&value.to_le_bytes());
     }
@@ -899,13 +952,34 @@ impl<'a> Reader<'a> {
         let name = std::str::from_utf8(self.take(len)?).ok()?;
         (self.0.is_empty() && valid_name(name)).then(|| name.to_owned())
     }
-    fn receiver_range(&mut self) -> Option<(String, Pos, [i32; 2])> {
+    fn dimension(&mut self) -> Option<String> {
         let len = usize::from(self.u16()?);
         let dimension = std::str::from_utf8(self.take(len)?).ok()?;
         mod_api::Identifier::parse(dimension).ok()?;
-        let pos = [self.i32()?, self.i32()?, self.i32()?];
+        Some(dimension.to_owned())
+    }
+    fn receiver_bounds(&mut self) -> Option<[i32; 2]> {
         let range = [self.i32()?, self.i32()?];
-        crate::server::receiver::valid(range).then(|| (dimension.to_owned(), pos, range))
+        crate::server::receiver::valid(range).then_some(range)
+    }
+    fn receiver_range(&mut self) -> Option<(String, Pos, [i32; 2])> {
+        let dimension = self.dimension()?;
+        let pos = [self.i32()?, self.i32()?, self.i32()?];
+        Some((dimension, pos, self.receiver_bounds()?))
+    }
+    fn receiver_distance(&mut self) -> Option<f64> {
+        let closest = self.f64()?;
+        (0.0..=f64::from(crate::server::receiver::RANGE_LIMIT))
+            .contains(&closest)
+            .then_some(closest)
+    }
+    fn receiver_reading(&mut self) -> Option<ReceiverReading> {
+        let closest = self.receiver_distance()?;
+        let powered = self.u8()?;
+        (powered <= 1).then_some(ReceiverReading {
+            closest,
+            powered: powered != 0,
+        })
     }
     fn i32(&mut self) -> Option<i32> {
         Some(i32::from_le_bytes(self.take(4)?.try_into().ok()?))
@@ -1095,6 +1169,28 @@ impl ServerMsg {
     pub fn encode(&self) -> Vec<u8> {
         let mut out = Vec::new();
         match self {
+            ServerMsg::OpenVesselReceiver {
+                session,
+                dimension,
+                range,
+                reading,
+            } => {
+                out.push(26);
+                out.extend_from_slice(&session.to_le_bytes());
+                push_dimension(&mut out, dimension);
+                for value in range {
+                    out.extend_from_slice(&value.to_le_bytes());
+                }
+                reading.encode(&mut out);
+            }
+            ServerMsg::VesselReceiverUpdate { session, reading } => {
+                out.push(27);
+                out.extend_from_slice(&session.to_le_bytes());
+                out.push(u8::from(reading.is_some()));
+                if let Some(value) = reading {
+                    value.encode(&mut out);
+                }
+            }
             ServerMsg::OpenReceiverRange {
                 dimension,
                 pos,
@@ -1418,12 +1514,32 @@ impl ServerMsg {
     pub fn decode(data: &[u8]) -> Option<Self> {
         let mut r = Reader(data);
         match r.u8()? {
+            26 => {
+                let session = r.u64()?;
+                let dimension = r.dimension()?;
+                let range = r.receiver_bounds()?;
+                let reading = r.receiver_reading()?;
+                (session != 0 && r.0.is_empty()).then_some(Self::OpenVesselReceiver {
+                    session,
+                    dimension,
+                    range,
+                    reading,
+                })
+            }
+            27 => {
+                let session = r.u64()?;
+                let reading = match r.u8()? {
+                    0 => None,
+                    1 => Some(r.receiver_reading()?),
+                    _ => return None,
+                };
+                (session != 0 && r.0.is_empty())
+                    .then_some(Self::VesselReceiverUpdate { session, reading })
+            }
             23 => {
                 let (dimension, pos, range) = r.receiver_range()?;
-                let closest = r.f64()?;
-                (r.0.is_empty()
-                    && (0.0..=f64::from(crate::server::receiver::RANGE_LIMIT)).contains(&closest))
-                .then_some(Self::OpenReceiverRange {
+                let closest = r.receiver_distance()?;
+                r.0.is_empty().then_some(Self::OpenReceiverRange {
                     dimension,
                     pos,
                     range,

@@ -1,5 +1,7 @@
 //! Directional placement for optional imported blocks. The importer groups blocks
 //! by their actual property domains, so a missing pack registers no concrete keys.
+mod auger;
+
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use crate::{guide, interact, solid};
@@ -695,10 +697,15 @@ fn gearshift_placement(
 fn nearby_axle(level: &dyn LevelHost, pos: [i32; 3]) -> Option<Axis> {
     use create_kinetics::{generators, rules::contraption::State, state};
     generators::preferred_shaft(|side| {
-        let at = [0, 1, 2].map(|i| pos[i] + side.normal()[i]);
+        let at = destination(pos, side, false)?;
         let block = State::parse(&level.state_string(level.block_state(at)?)?);
         if block.name.starts_with("minecraft:") {
             return None;
+        }
+        if auger::is_auger(&block.name) {
+            return Some(create_kinetics::Kind::Shaft(Axis::from_name(
+                block.get("axis")?,
+            )?));
         }
         if block.name == crate::server::gearshift::BLOCK {
             return Some(create_kinetics::rules::gearshift::directional(
@@ -814,6 +821,9 @@ impl BlockPart for Mount {
         let face = Dir::from_normal(ctx.face.normal())?;
         let id = level.state_block(event.state)?;
         let mut state = event.state;
+        if auger::is_auger(id) {
+            return Some(auger::place(level, state, ctx, face));
+        }
         if id == crate::server::gearshift::BLOCK {
             let preferred = (!ctx.sneaking)
                 .then(|| nearby_axle(level, [ctx.pos.x, ctx.pos.y, ctx.pos.z]))
@@ -857,6 +867,17 @@ impl BlockPart for Mount {
             },
         );
         Some(Some(state))
+    }
+
+    fn update_shape(
+        &self,
+        level: &mut dyn mod_api::LevelTicksHost,
+        event: &mut mod_api::UpdateShapeEvent,
+    ) -> Option<BlockState> {
+        if !matches!(self, Self::Axis) || !auger::is_auger(level.state_block(event.state)?) {
+            return None;
+        }
+        auger::update(level, event)
     }
 }
 

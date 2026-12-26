@@ -240,6 +240,8 @@ struct State {
     #[serde(skip)]
     viewers: HashMap<u128, (u64, usize)>,
     #[serde(skip)]
+    receiver_editors: HashMap<u128, receiver::Editor>,
+    #[serde(skip)]
     grabs: HashMap<u128, StaffGrab>,
     #[serde(with = "position_map")]
     mounted_tires: HashMap<(String, Pos), TireKind>,
@@ -533,6 +535,7 @@ pub(crate) fn player_logged_out(host: &mut dyn ServerHost, player_uuid: u128) {
         s.last_block_click.remove(&player_uuid);
         s.plunger_cooldown.remove(&player_uuid);
         s.viewers.remove(&player_uuid);
+        s.receiver_editors.remove(&player_uuid);
         s.grabs.remove(&player_uuid);
         for v in s.vessels.values_mut() {
             let held: Vec<(usize, [i32; 3])> = v
@@ -1742,6 +1745,9 @@ pub(crate) fn on_client_packet(host: &mut dyn ServerHost, player_uuid: u128, dat
             } => inductor::use_panel(host, player_uuid, vessel_id, pos, settings),
             ClientMsg::PullAssembler { vessel_id, pos } => {
                 pull_assembler(host, player_uuid, vessel_id, pos)
+            }
+            ClientMsg::VesselReceiverRange { session, range } => {
+                receiver::configure_vessel(host, player_uuid, session, range);
             }
             ClientMsg::SetReceiverRange {
                 dimension,
@@ -3661,6 +3667,9 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
         if let Some(upd) = to_broadcast {
             broadcast_msg(host, &ServerMsg::PoseUpdate(upd));
         }
+    }
+    if tick % 5 == 0 {
+        receiver::sync_editors(host, dimension);
     }
 }
 

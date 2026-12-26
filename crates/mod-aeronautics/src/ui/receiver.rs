@@ -1,6 +1,7 @@
-//! Ground Modulating Linked Receiver. Coordinates belong to the 182 x 99
+//! Modulating Linked Receiver. Coordinates belong to the 182 x 99
 //! Simulated sheet. Pointer input is converted back to those same GUI pixels.
 use super::{ClientHost, ClientMsg, DrawContext, Identifier, fit_label, in_rect, tex};
+use crate::net::ReceiverReading;
 use crate::server::receiver::{MODULATING, RANGE_LIMIT, closest};
 use mod_api::{Scene, SceneBlock, SceneBlockEntity, SceneView, Tag, Text};
 
@@ -66,10 +67,16 @@ enum Drag {
     Marker(usize),
 }
 
+#[derive(Debug, Clone, Copy)]
+enum Source {
+    Ground([i32; 3]),
+    Vessel { session: u64, closest: f64 },
+}
+
 #[derive(Debug)]
 pub(super) struct ReceiverRange {
     pub(super) dimension: String,
-    pos: [i32; 3],
+    source: Source,
     range: [i32; 2],
     sent: [i32; 2],
     distance: [f64; 2],
@@ -81,13 +88,47 @@ pub(super) struct ReceiverRange {
 
 impl ReceiverRange {
     pub(super) fn new(dimension: String, pos: [i32; 3], range: [i32; 2], distance: f64) -> Self {
+        Self::from_source(
+            dimension,
+            Source::Ground(pos),
+            range,
+            ReceiverReading {
+                closest: distance,
+                powered: false,
+            },
+        )
+    }
+
+    pub(super) fn aboard(
+        dimension: String,
+        session: u64,
+        range: [i32; 2],
+        reading: ReceiverReading,
+    ) -> Self {
+        Self::from_source(
+            dimension,
+            Source::Vessel {
+                session,
+                closest: reading.closest,
+            },
+            range,
+            reading,
+        )
+    }
+
+    fn from_source(
+        dimension: String,
+        source: Source,
+        range: [i32; 2],
+        reading: ReceiverReading,
+    ) -> Self {
         Self {
             dimension,
-            pos,
+            source,
             range,
             sent: range,
-            distance: [distance; 2],
-            powered: false,
+            distance: [reading.closest; 2],
+            powered: reading.powered,
             drag: None,
             idle: 0,
             sound: None,
@@ -107,12 +148,40 @@ impl ReceiverRange {
         self.idle = 0;
     }
 
-    pub(super) fn pending(&self) -> Option<ClientMsg> {
-        (self.range != self.sent).then(|| ClientMsg::SetReceiverRange {
-            dimension: self.dimension.clone(),
-            pos: self.pos,
-            range: self.range,
+    fn pending(&self) -> Option<ClientMsg> {
+        (self.range != self.sent).then(|| match self.source {
+            Source::Ground(pos) => ClientMsg::SetReceiverRange {
+                dimension: self.dimension.clone(),
+                pos,
+                range: self.range,
+            },
+            Source::Vessel { session, .. } => ClientMsg::VesselReceiverRange {
+                session,
+                range: Some(self.range),
+            },
         })
+    }
+
+    pub(super) fn close(&self, outbox: &mut Vec<ClientMsg>) {
+        outbox.extend(self.pending());
+        if let Source::Vessel { session, .. } = self.source {
+            outbox.push(ClientMsg::VesselReceiverRange {
+                session,
+                range: None,
+            });
+        }
+    }
+
+    /// Return false when this particular session is no longer valid.
+    pub(super) fn update(&mut self, id: u64, reading: Option<ReceiverReading>) -> bool {
+        if let Source::Vessel { session, closest } = &mut self.source
+            && *session == id
+        {
+            let Some(reading) = reading else { return false };
+            *closest = reading.closest;
+            self.powered = reading.powered;
+        }
+        true
     }
 
     fn advance(&mut self, target: f64) -> Option<ClientMsg> {
@@ -134,9 +203,13 @@ impl ReceiverRange {
     pub(super) fn tick(&mut self, host: &dyn ClientHost) -> Option<ClientMsg> {
         // Keep edits local while this screen is open. Incoming NBT still
         // drives the closest-transmitter indicator and powered preview.
+        let pos = match self.source {
+            Source::Vessel { closest, .. } => return self.advance(closest),
+            Source::Ground(pos) => pos,
+        };
         let data = host
             .level(host.dimension())
-            .and_then(|level| host.block_entity(level, self.pos))
+            .and_then(|level| host.block_entity(level, pos))
             .and_then(|entity| entity.data(host));
         if let Some(data) = data.as_ref() {
             self.powered = crate::server::receiver::output(data) > 0;
@@ -348,6 +421,97 @@ mod tests {
         }
         for distance in [-1., 256.001, f64::INFINITY, f64::NAN] {
             assert!(ServerMsg::decode(&open([1, 256], distance).encode()).is_none());
+        }
+    }
+
+    #[test]
+    fn a_vessel_dial_refreshes_the_preview_without_replacing_the_pending_limits() {
+        let reading = ReceiverReading {
+            closest: 18.,
+            powered: true,
+        };
+        let mut editor = ReceiverRange::aboard(DIM.into(), 7, [8, 64], reading);
+        editor.set(1, 37);
+        assert!(editor.update(1, None));
+        assert!(editor.update(
+            7,
+            Some(ReceiverReading {
+                closest: 95.,
+                powered: false
+            })
+        ));
+        assert!(!editor.powered);
+        assert!(matches!(
+            editor.source,
+            Source::Vessel {
+                session: 7,
+                closest: 95.
+            }
+        ));
+        let mut outbox = Vec::new();
+        editor.close(&mut outbox);
+        assert_eq!(
+            outbox,
+            [
+                ClientMsg::VesselReceiverRange {
+                    session: 7,
+                    range: Some([8, 37])
+                },
+                ClientMsg::VesselReceiverRange {
+                    session: 7,
+                    range: None
+                },
+            ]
+        );
+        for msg in outbox {
+            let mut bytes = msg.encode();
+            assert_eq!(ClientMsg::decode(&bytes), Some(msg));
+            assert!(ClientMsg::decode(&bytes[..bytes.len() - 1]).is_none());
+            bytes.push(0);
+            assert!(ClientMsg::decode(&bytes).is_none());
+        }
+        assert!(!editor.update(7, None));
+        for msg in [
+            ServerMsg::OpenVesselReceiver {
+                session: 7,
+                dimension: DIM.into(),
+                range: [8, 37],
+                reading,
+            },
+            ServerMsg::VesselReceiverUpdate {
+                session: 7,
+                reading: Some(reading),
+            },
+            ServerMsg::VesselReceiverUpdate {
+                session: 7,
+                reading: None,
+            },
+        ] {
+            let mut bytes = msg.encode();
+            assert_eq!(ServerMsg::decode(&bytes), Some(msg));
+            assert!(ServerMsg::decode(&bytes[..bytes.len() - 1]).is_none());
+            *bytes.last_mut().unwrap() = 2;
+            assert!(ServerMsg::decode(&bytes).is_none());
+        }
+        assert!(
+            ClientMsg::decode(
+                &ClientMsg::VesselReceiverRange {
+                    session: 0,
+                    range: None
+                }
+                .encode()
+            )
+            .is_none()
+        );
+        for closest in [f64::NAN, f64::INFINITY, -1., 257.] {
+            let msg = ServerMsg::VesselReceiverUpdate {
+                session: 7,
+                reading: Some(ReceiverReading {
+                    closest,
+                    powered: true,
+                }),
+            };
+            assert!(ServerMsg::decode(&msg.encode()).is_none());
         }
     }
 

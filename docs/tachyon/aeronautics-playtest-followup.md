@@ -36,6 +36,20 @@ Milestone 11 passed 3,317 local library tests (149 physics, 2,644 kinetics, 322 
 
 On 26 December 2026, an Android 13 Z2352N running the ARM64 build from `7c69daab59` imported the Aeronautics 1.3.3 bundle and Create from the local SHA-512 cache. In a separate Creative world, the player obtained a Levitite Blend Bucket with `/give`, used it and saw the fluid flow. The player also dyed a white Symmetric Sail red. The placement preview arrow obscured the block on the phone. Repeat the placement test at several distances with the Cogwheel, Large Cogwheel, Create Sail and Symmetric Sail. Check that the small arrow sits beside the central crosshair and leaves the block visible. This is the requested fix and still needs verification. Audio was off. This session did not cover refilling, machine recipes, crystallisation, the jukebox or LAN. It predates the Milestone 6 and 7 changes.
 
+### Windows laptop
+
+[Tachyon Windows 51945603273](https://github.com/rzlx217-lgtm/Tachyon/actions/runs/51945603273) passed on `2cba96dfa0`. The laptop ran its SHA-256-verified artifact offscreen in a separate Creative save with local Create 6.0.10 and Aeronautics 1.3.3. Input came through the game control socket. The client rendered at 1344 × 756 with a 448 × 252 GUI. Audio was disabled.
+
+| Interaction | Observed result on `2cba96dfa0` |
+| --- | --- |
+| Placement | One direction arrow at the reticle for Cogwheel, Large Cogwheel, Sail, Sail Frame and Symmetric Sail. The row click kept `axis=z` for a white Symmetric Sail next to red. Both north-facing propeller bearing types accepted a white sail on the front with `axis=z`. |
+| Creative Motor | The framed control opened with 16 RPM. Dragging beyond the track reached 256 and reversing reached 1. Confirming 123 and reopening showed 123. Both endpoint labels were visible. |
+| Red Seat | Use moved the player to the centre of the seat. Shift dismounted. No second player took part. |
+| Honey Glue | Two adjoining 2 × 1 × 1 selections reported one zone after the second selection. |
+| Physics Assembler | A centre ray through the visible shaft missed at pitch 19.46°. A lower hit at 23.43° showed the moving HUD. A 42-count pull cancelled, 84 assembled one block and −84 restored it. Yaw and pitch stayed fixed. Repeat the shaft hit after the v26 shape upgrade. |
+
+Milestone 12 passed 329 Aeronautics library tests, including vessel editor invalidation and a seated viewer on a second hull. [Tachyon check 51952033204](https://github.com/rzlx217-lgtm/Tachyon/actions/runs/51952033204) passed on the preceding `1e70b49761` for desktop and Android ARM64 with native packaging disabled.
+
 ### Manual checks
 
 Run these checks on a clean world and a copy of an existing save. Use matching builds on the host and a second client. Record platform, input mode, GUI scale, language, pack version and whether a second player joined late. Capture the screen and sound for each failure. These are manual checks. Passing a Rust test does not confirm a phone gesture, an audible effect or a live LAN session.
@@ -77,12 +91,13 @@ Run these checks on a clean world and a copy of an existing save. Use matching b
 
 ### Linked receivers
 
-Milestone 8 reads each active transmitter on a matching Create frequency pair. Milestone 11 adds the ground range editor. Record the build used for each scenario.
+Milestone 8 reads each active transmitter on a matching Create frequency pair. Milestone 11 adds the ground range editor. Milestone 12 adds the vessel editor. Record the build used for each scenario.
 
 | Area | Steps | What to check |
 | --- | --- | --- |
 | Frequency slots | Mount both receivers on a wall, floor and ceiling. Configure each slot with a stack of dyed items. Swap the pair, change one dye and use an empty hand to clear a slot. Repeat after landing. | No items leave the hand. Check that the pair is ordered, dye colours matter and a spectator cannot edit either slot. Verify both item icons after a late join. |
 | Ground range editor | Click outside the two slots. Scroll either limit, try Shift, drag a number vertically and a marker horizontally. Wait 20 ticks, close, reopen and reload. Walk out of range or switch dimension before confirming an edit. | Both values stay ordered within 1–256. A valid edit keeps both frequency slots and changes the output on the next sample. Out-of-range and cross-dimension packets leave the limits intact. |
+| Vessel range editor | Open the screen from a second hull, rotate both hulls and change distance. Mine an earlier block, land the target or leave range before saving. | Distance and power refresh without resetting unsent edits. An invalidated session must never modify a neighbouring or landed receiver. |
 | Directional output | Use a strength-15 transmitter ahead, at 45°, to the side and behind. Try 256 and 257 blocks directly ahead. Rotate a vessel across the same line. | Expect 15, 8, 0 and 0 at the four angles and 15 then 0 at the boundary. A transmitter of strength 9 straight ahead should beat one of strength 15 at 45°. |
 | Distance and redstone | With default limits, try a strength-15 source at 8, 36, 63 and 64 blocks. Place a second source of strength 2 at 3 blocks. Connect a comparator through the support and apply a separate strength-15 signal to a side. | For the first source alone expect 15, 8, 1 and 0. At 36 blocks adding the closer source leaves the output at 8. Check that the support alone receives direct power. The separate signal must leave receiver output unchanged. Remove the support and check for a single drop. |
 

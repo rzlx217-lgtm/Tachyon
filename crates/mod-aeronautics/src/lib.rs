@@ -446,6 +446,19 @@ impl IPayloadHandler for NetHandler {
                         } => {
                             ui::queue_diagram(vessel_id, block_index, mass_kg, glue_zones);
                         }
+                        net::ServerMsg::OpenVesselReceiver {
+                            session,
+                            dimension,
+                            range,
+                            reading,
+                        } => {
+                            if context.client_host().map_err(failed)?.dimension() == dimension {
+                                ui::queue_vessel_receiver(dimension, session, range, reading);
+                            }
+                        }
+                        net::ServerMsg::VesselReceiverUpdate { session, reading } => {
+                            ui::update_vessel_receiver(session, reading);
+                        }
                         net::ServerMsg::OpenReceiverRange {
                             dimension,
                             pos,

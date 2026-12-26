@@ -16,10 +16,12 @@ use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 mod plates;
 mod range;
 mod slots;
+mod vessel;
 pub(crate) use plates::{on_models_baked, register_models};
 pub(super) use range::configure;
 pub(crate) use range::{closest, valid};
 pub(super) use slots::{interact_world, onboard};
+pub(super) use vessel::{Editor, configure_vessel, sync_editors};
 
 pub(crate) const DIRECTIONAL: &str = "simulated:directional_linked_receiver";
 pub(crate) const MODULATING: &str = "simulated:modulating_linked_receiver";

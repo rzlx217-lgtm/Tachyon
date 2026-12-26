@@ -121,9 +121,6 @@ pub(crate) fn onboard(
     let held = slots
         .iter()
         .find_map(|(s, item)| (*s == slot_index as u32).then_some(item));
-    let Some(item) = filter(host, player, held) else {
-        return false;
-    };
     let (id, index) = (hit.vessel_id, hit.block_index);
     let mut state = server::lock();
     let grabber = server::grabber_of(&state.grabs, id);
@@ -142,6 +139,18 @@ pub(crate) fn onboard(
         return false;
     };
     let Some(key) = slot(face, hit.local, hit.local_point) else {
+        if cell.id != super::MODULATING || !super::range::can_open(host, player, held) {
+            return false;
+        }
+        let facing = cell.facing;
+        let Some(msg) = super::vessel::open(&mut state, host, player, dim, hit, facing) else {
+            return false;
+        };
+        drop(state);
+        server::send_to_player(host, player.uuid(), &msg);
+        return true;
+    };
+    let Some(item) = filter(host, player, held) else {
         return false;
     };
     let point = v.body.local_to_world(hit.local.map(|n| f64::from(n) + 0.5));
@@ -158,15 +167,7 @@ pub(crate) fn onboard(
         return true;
     }
     data.insert(key.into(), item);
-    let mut next = cargo.clone();
-    if next.replace_data(&data).is_err() {
-        return true;
-    }
-    // The next server tick samples this frequency and projects its signal.
-    // Until then the previous power and block state are still in effect.
-    let old = std::mem::replace(cargo, next);
-    if server::persist(host, &state).is_err() {
-        state.vessels.get_mut(&id).unwrap().cargo[index] = old;
+    if !super::vessel::save(&mut state, host, id, index, &data) {
         return true;
     }
     let snapshot = state.vessels[&id].snapshot(grabber);

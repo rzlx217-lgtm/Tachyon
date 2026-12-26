@@ -400,7 +400,7 @@ CREATE_SHOWCASE = [
 ]
 
 
-def placement(control, out):
+def placement(control, out, aeronautics=False):
     """Capture the same target with an empty hand and with each helper active."""
     x, y, z = map(math.floor, control.send("status")["player"]["position"])
     # Face south with a dark background behind the ghost. Aim east of the
@@ -420,16 +420,18 @@ def placement(control, out):
             return False
     time.sleep(2)
     good = True
-    for block, items, dy in [
-        ("red_sail[facing=north]", ["white_sail", "sail_frame"], 0),
-        ("shaft[axis=x]", ["shaft"], 0),
-        ("cogwheel[axis=z]", ["cogwheel", "large_cogwheel"], 0.12),
-    ]:
-        control.send(f"chat /setblock {x} {y+1} {z} create:{block}")
+    cases = [
+        ("create:red_sail[facing=north]", ["create:white_sail", "create:sail_frame"], 0),
+        ("create:shaft[axis=x]", ["create:shaft"], 0),
+        ("create:cogwheel[axis=z]", ["create:cogwheel", "create:large_cogwheel"], 0.12),
+    ]
+    if aeronautics:
+        cases.append(("simulated:red_symmetric_sail[axis=z]", ["simulated:white_symmetric_sail"], 0))
+    for block, items, dy in cases:
+        control.send(f"chat /setblock {x} {y+1} {z} {block}")
         look_at(control, [x+0.5, y+1.62, z-2.5], [x+0.32, y+1+dy, z])
-        target = {"block": "create:" + block.split("[")[0], "pos": [x, y+1, z]}
-        for item in [None, *items]:
-            held = "create:" + item if item else None
+        target = {"block": block.split("[")[0], "pos": [x, y+1, z]}
+        for held in [None, *items]:
             control.send("chat /item replace entity @s weapon.mainhand with " + (held or "minecraft:air"))
             # Commands are asynchronous on the server. Also let the ghost and
             # the hand animation settle on the software renderer before capture.
@@ -445,8 +447,42 @@ def placement(control, out):
                     good = False
                     break
             time.sleep(1.5)
-            name = item or (items[0] + "-empty")
+            name = (held or (items[0] + "-empty")).split(":")[1]
             if not control.send("screenshot " + os.path.join(out, name + ".png")).get("ok"):
+                good = False
+    if aeronautics:
+        # Keep the held sail from the last comparison. A click on the front
+        # must place it on the bearing's axis, not replace the bearing.
+        for name in ("propeller_bearing", "gyroscopic_propeller_bearing"):
+            block = "aeronautics:" + name
+            control.send(f"chat /setblock {x} {y+1} {z-1} minecraft:air")
+            control.send(f"chat /setblock {x} {y+1} {z} {block}[facing=north]")
+            look_at(control, [x+0.5, y+1.62, z-2.5], [x, y+1, z])
+            deadline = time.monotonic() + 15
+            while time.monotonic() < deadline:
+                status = control.send("status")
+                if (status.get("target") == {"block": block, "pos": [x, y+1, z]}
+                        and (status.get("held") or {}).get("item") == "simulated:white_symmetric_sail"):
+                    break
+                time.sleep(0.5)
+            else:
+                good = False
+                control.send("chat-log 5")
+                continue
+            if not control.send("mouse right click").get("ok"):
+                good = False
+            deadline = time.monotonic() + 15
+            while time.monotonic() < deadline:
+                placed = control.send(f"block {x} {y+1} {z-1}")
+                if placed.get("block") == "simulated:white_symmetric_sail" and "axis=z" in placed.get("state", ""):
+                    break
+                time.sleep(0.5)
+            else:
+                good = False
+                control.send("chat-log 5")
+            if control.send(f"block {x} {y+1} {z}").get("block") != block:
+                good = False
+            if not control.send("screenshot " + os.path.join(out, name + "-sail.png")).get("ok"):
                 good = False
     return good
 
@@ -1123,6 +1159,8 @@ def main():
             scene = placement if mode == "placement" else create
             if not scene(control, out):
                 failed.append(mode)
+            if mode == "create" and world == "Aeronautics" and not placement(control, out, aeronautics=True):
+                failed.append("aeronautics-placement")
             control.send("quit")
             return finish(failed, f"the {mode} scene is done")
         for name in ["world", "world-again"]:
