@@ -1,8 +1,15 @@
 # Port Create Aeronautics (`simulated` + `aeronautics` + `offroad`) — Handoff & Progress Ledger
 
-> **Untuk agen AI berikutnya:** Baca dokumen ini lebih dulu sebelum memindai ulang kode. Seluruh status progres, peta file, bug yang sudah terverifikasi, keputusan lisensi fisika, aset/kode Create yang bisa dipakai ulang, dan tahapan kerja terurut dicatat secara jujur di sini.
+**26 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
-- **Tanggal pembaruan** 26 Desember 2026
+## Milestone 2 — Symmetric Sail (`da0b7e4fb5`)
+
+- **Pewarnaan.** Pakai pewarna pada layar di darat atau di kapal. Klik berulang pada warna yang sama memilih tetangga terdekat, kemudian mengisi bidang terhubung dalam batas pencarian Create. Sumbu setiap layar tetap sama. Server memeriksa izin, menyimpan perubahan kapal sebelum menyiarkan snapshot dan mempertahankan kecepatan serta fase rotor.
+- **Hasil penambangan.** Importer v19 memulihkan tabel loot putih untuk 16 warna. Item berwarna lama tetap tersedia. Periksa penambangan Survival, Pick Block, inventaris lama dan tampilan rotor di dua klien sebelum menghapus item tambahan.
+- **Verifikasi.** Empat pustaka mencatat 3.232 lulus, 0 gagal dan 2 diabaikan. Rinciannya 135 `aeronautics-physics`, 2.641 `create-kinetics`, 258 `mod-aeronautics` dan 198 `mod-create`. Uji terpisah importer, bentuk dan geometri lokal lulus 20/20. Pemeriksaan `tachyon-desktop` dan `tachyon-android` untuk `aarch64-linux-android` lulus dengan peringatan. `git diff --check` dan `python tools/check_public_tree.py` lulus. Lihat [skenario uji langsung](aeronautics-playtest-followup.md#playtest-on-26-december-2026) untuk batas bukti ini.
+
+## Catatan implementasi sebelumnya
+
 - **Tindak lanjut playtest** [Daftar uji Windows, Android dan LAN](aeronautics-playtest-followup.md#playtest-on-26-december-2026) mencakup bingkai dan sisi aktif ValueBox, seret slider, satu panah Cogwheel, arah kedua jenis Sail, kursi, bentuk tabrakan, rotor, Honey Glue dan tuas perakitan. Uji visual, suara di perangkat, latensi sentuh serta dua pemain langsung masih perlu dicatat terpisah.
 - **Efek suara 1.3.3** Importer versi `18` memulihkan [102 sampel efek lokal](aeronautics-registry-1.3.3.md#audit-efek-suara) dan tekstur tuas. Pada kapal, `fx.rs` memeriksa RPM bilah setiap empat tick, memilih hingga delapan lapisan suara terdekat dalam radius 48 blok dan membaurkan dua suara bearing pada radius rotor 11–17 blok. Volume tiap lapisan dibatasi 0,85. Perubahan posisi atau nada yang besar memulai ulang lapisan. Perlu uji transisi dengan audio aktif dan verifikasi terpisah untuk rotor yang tetap di darat.
 - **Kursi dan rotor** Penumpang yang duduk sebelum perakitan tetap menjadi penumpang. Pada kapal tanpa pilot, pemain pertama yang menaiki kursi bebas mendapat kendali. Paket `Riders` mengirim kursi lokal penumpang, termasuk kepada pemain yang baru bergabung. Model penumpang mengikuti rotasi kapal. Kamera menggeser titik mata menurut arah atas kursi dan pemain tetap bebas melihat. Kursi darat dipulihkan lewat antrean setelah pendaratan berhasil. Tabrakan bilah mengikuti posisi tiap tick. Kalibrasi dorongan dan kontak kontinu masih perlu dibandingkan dengan referensi.
@@ -75,7 +82,7 @@
 
 ## 1. Status Singkat: Apa yang Sudah Jalan vs Belum
 
-### Integrasi sublevel bergerak [#7](https://github.com/barkfart34-netizen/Tachyon/issues/7)
+### Integrasi sublevel bergerak [#7](https://github.com/rzlx217-lgtm/Tachyon/issues/7)
 
 - Setiap kapal memakai `create-kinetics` untuk RPM bertanda, rasio roda gigi, kopling, pembalik arah dan batas stres. Propeler dan roda membaca hasil per posisi. Kapal tanpa transmisi Create atau motor yang terhubung langsung masih memakai kendali pilot. Pada kapal berkabel, aktuator terputus berhenti.
 - `server/sublevel.rs` merekonstruksi properti dan konfigurasi dari kargo. `mod-create/src/sublevel.rs` memproses Millstone, Mixer dengan Basin, Press dengan Depot atau Basin, burner dan kontrol lokal. Perubahan inventaris ditampung sampai seluruh batch berhasil. Mesin lain seperti jalur belt, funnel, jaringan pipa dan Mechanical Crafter belum memiliki pemrosesan lengkap di kapal.
@@ -173,12 +180,12 @@
         - **`python tools/check_public_tree.py`:** `Public tree check passed.`
 
 ### Fondasi sebelumnya (`586c9dda2a`) yang tetap aktif
-- **Unduh & staging aset runtime (tanpa aset ARR di repo):** `tachyon/fetch.rs` mengunduh JAR bundel Create Aeronautics 1.3.3 dan `tachyon/aeronautics_port.rs` (`VERSION = "9"`) mengekstrak `aeronautics`, `simulated`, dan `offroad` secara bersih (strip namespace `create` lintas-mod & direktori nested `horizon/`), merestorasi JSON `neoforge:obj`, dan menormalkan cuboid model.
+- **Unduh & staging aset runtime (tanpa aset ARR di repo):** `tachyon/fetch.rs` mengunduh JAR bundel Create Aeronautics 1.3.3 dan `tachyon/aeronautics_port.rs` mengekstrak `aeronautics`, `simulated`, dan `offroad` secara bersih (strip namespace `create` lintas-mod & direktori nested `horizon/`), merestorasi JSON `neoforge:obj`, dan menormalkan cuboid model.
 - **Tab Kreatif tunggal:** Semua blok dan item `aeronautics`, `simulated`, dan `offroad` tergabung dalam 1 tab kreatif `"Create Aeronautics"` (`"aeronautics:tachyon_tab"`), tetap dapat dicari per namespace.
 - **Kamera bebas & HUD pilot:** Kamera pilot bebas (`Shift` turun, `Ctrl`/`C` turun ketinggian); HUD pilot strip berbingkai brass tampil saat mengemudi (`render.rs::render_gui_post`).
 
 ### Gap tersisa terhadap Create Aeronautics asli
-- **Tersisa di Tahap 3:** tidak ada untuk item-level mekanik inti (catatan aset: blok `control_surface` & `aero_turbine` terpisah tidak ada pada JSON blok bundle 1.3.2; kendali aerodinamik ditangani oleh `BlockRole::Sail` / `simulated:*_symmetric_sail`).
+- **Mesin dan item.** Uji perilaku darat dan kapal secara terpisah untuk sensor, receiver, urutan redstone, poros, mesin portabel dan rotor. Periksa [124 resep dan 137 tabel loot](aeronautics-registry-1.3.3.md#resep-dan-hasil-penambangan), terutama resep mesin Create, pewarnaan mesin dan migrasi item. Daftar per registrasi mencakup juga Levitite Blend, kacamata, bubuk, jukebox serta perbedaan gerak dan efek entitas.
 - **Tersisa di Tahap 4** uji Swivel Bearing berpenggerak di dalam game, uji visual Spring dan RopeWinch di dalam game, transfer melalui Docking Connector, uji Plunger dan sambungan Backtank, playtest Borehead dan Mounted Potato Cannon, benchmark server penuh 2.048 blok, uji main layar baru, serta penyesuaian HUD sentuh Android untuk kemudi dan GUI baru.
 
 ---
@@ -188,20 +195,20 @@
 ### A. Crate Fisika Pure-Rust — `crates/aeronautics-physics/src/`
 | File | Peran | Catatan penting |
 |---|---|---|
-| `lib.rs` | Re-export publik (`RigidContraption`, `RapierScene`, `step_vessels`, `WheelVisualState`, dll.) & tes fisika | 61 tes lulus, satu benchmark diabaikan |
+| `lib.rs` | Re-export publik (`RigidContraption`, `RapierScene`, `step_vessels`, `WheelVisualState`, dll.) & tes fisika | Benchmark parkir dijalankan terpisah dari uji pustaka |
 | `rapier_world.rs` *(baru)* | Integrasi **`rapier3d-f64 0.36.1`** (`step_vessels`, greedy cuboid merge untuk hull, `SharedShape::voxels` medan statis, CCD, `LINEAR_SLOP = 1e-7`) | Pakai Apache-2.0 Dimforge resmi; jangan ganti ke `sable_rapier` (PolyForm Shield) |
 | `catalog.rs` | Klasifikasi ID blok (`BlockRole`), `TireKind`, `is_unmovable` | Sudah mengenali `create:*_seat` & `simulated:*_seat` |
-| `mass.rs` | `BlockCell`, `MassProperties` (massa total, `center_of_mass`, tensor inersia diagonal, `bounds_min`/`bounds_max`) | — |
+| `mass.rs` | `BlockCell`, `MassProperties` (massa total, `center_of_mass`, tensor inersia, `bounds_min`/`bounds_max`) | — |
 | `math.rs` | `Vec3`, `Quat`, `Pos`, `Facing`, rotasi/SLERP kuaternion, Euler | — |
 | `assembly.rs` | `assemble_connected` menelusuri Honey Glue, Super Glue, Chassis serta penopang pegas dan pengait tali | `assemble_from_world` dipertahankan untuk pemanggil lama |
 | `body.rs` | `RigidContraption`, `StepTelemetry`, `surface_indices`, `propeller_angle`, `wheel_visuals`, `landing_anchor`, `snap_disassembly` | Memanggil delegasi ke `rapier_world::step_vessels` |
 | `contact.rs` *(baru)* | Helper SAT `BoxFrame`, kontak/ray-box helpers & tes regresi/stabilitas (`#[cfg_attr(not(test), allow(dead_code))]`) | Diverifikasi lewat tes SAT & kontak |
-| `aero.rs` | `PilotInput`, gaya dorong baling-baling, lift sayap, drag, kontrol arcade | Masih `PilotInput` langsung, menunggu RPM Kinetik di Tahap 3 |
+| `aero.rs` | `PilotInput`, gaya dorong baling-baling, lift sayap, drag, kontrol arcade | Menggunakan putaran penggerak di kapal. `PilotInput` tetap tersedia untuk konfigurasi tanpa transmisi |
 | `buoyancy.rs` | `BalloonLayerGraph` 3D (`layer_volumes`), `LiftingGasType`, `step_balloon_gas`, daya apung balon & levitite | Mengisi/mendinginkan kantong udara bertahap; terhubung ke `step_vessels_with_drives` |
 | `rope.rs` | `wind`, `Point`, `tension` menghitung perubahan panjang, posisi dan kecepatan ujung serta impuls pada kapal | `onboard/transmission.rs` memetakan kedua sisi poros winch ke jaringan Create |
 | `onboard.rs` *(baru)* | Evaluasi redstone BFS & jaringan Kinetik Create (`evaluate_onboard`) untuk kapal aktif | Menghubungkan tuas/sensor ke burner/steam vent/rem serta mesin/shaft/clutch ke propeller/wheel |
 | `wheels.rs` | Raycast suspensi berbasis bentuk medan, `WheelVisualState` (`compression`, `steer_rad`, `spin_rad`, `grounded`), grip lateral & Ackerman | Hub berputar terhadap pusat massa + animasi suspensi/belok/putar |
-| `sensors.rs` | Pembacaan altimeter/speedometer/kompas & `burner_state_for_heat` | Belum terhubung ke redstone onboard |
+| `sensors.rs` | `altitude_sensor_signal`, `velocity_sensor_signal` dan `burner_state_for_heat` | `onboard.rs` memetakan ketinggian dan kecepatan ke daya 0–15 |
 
 ### B. Mod Native Horizon — `crates/mod-aeronautics/src/`
 | File | Peran | Catatan penting |
@@ -209,6 +216,7 @@
 | `lib.rs` | Hook mod native: lifecycle server/klien, `server_tick` (`/tick freeze` guard), `standalone_models`, `model_baking_completed`, `right_click_empty`, input pilot & GUI HUD | Mengirim `ACTION_INTERACT_VESSEL` saat `right_click_empty` |
 | `net.rs` | Protokol biner `tachyon_aeronautics:net`, `VesselSnapshot`, `RenderBlock`, `EXTRA_VESSEL_ANIM`, `ACTION_INTERACT_VESSEL = 6`, `GlueView`, `OpenAltitudeSensor` (10), `OpenLinkedTypewriter` (11), `OpenNameplate` (12), `VesselName` (13), `Spring` (18), `Rope` (19) | Pesan klien `TypewriterKey` (4), `SetTypewriterFrequency` (5) dan `SetNameplate` (6). Nama divalidasi terpisah dari paket posisi dan geometri. |
 | `server.rs`, `server/nameplate.rs`, `server/transfer_tests.rs` | Perakitan, pendaratan, simpan/muat `vessels-v1.json`, `WORLD_RUNNING`, rollback lem, muatan dan nama, `try_interact_vessel`, `fx::tick_vessel_fx`, Honey Glue, `level_tick`, `/aero` | `ActiveVessel::name` untuk kapal aktif dan `State::landed_names` untuk papan setelah pembongkaran. Hook `simulated:nameplate_blocks` membersihkan nama saat papan dilepas. |
+| `placement.rs`, `server/sails.rs`, `server/dye.rs` | Menempatkan dan mewarnai layar pada kisi lokal | `create-kinetics` memasok aturan warna dan pemilihan tetangga. `server/transfer_tests.rs` mencakup kegagalan simpan dan pendaratan |
 | `server/rope.rs`, `server/rope_tests.rs` | Pilihan pemain, transaksi item dan simpan, pemindahan ujung, putaran dan tegangan tali | Winch dunia memakai `mod_create::rope_winch_rpm`. Winch kapal membaca putaran dari hasil simulasi jaringan sebelumnya. |
 | `server/cannon.rs`, `server/cannon/barrel.rs`, `server/sublevel.rs` | Pemuatan, status `CHARGING` → `CHARGED` → `FIRING`, pemeriksaan laras di dunia dan kapal, arah tembak 3D dan recoil | `mod-create/src/machines/potato_cannon.rs` memakai snowball dengan NBT amunisi dan penanganan dampak Create. Kerusakan tembakan dari dudukan dikali dua. `server/cannon_tests.rs` menguji alur server dan gerak Rapier. |
 | `rope.rs`, `rope/tests.rs` | Sambungan per dimensi, pratinjau, garis tali mengikuti interpolasi kapal | Memakai `spring::Anchor` untuk menyimpan posisi dan arah pengait. |
@@ -224,8 +232,8 @@
 | File & Simbol | Peran |
 |---|---|
 | `crates/horizon-client/src/tachyon/fetch.rs` | Sumber unduhan JAR `AERONAUTICS` (tanpa menyalin `data/create/` lintas-namespace) |
-| `crates/horizon-client/src/tachyon/aeronautics_port.rs` | `VERSION = "9"`, `refresh_all`, `fix`, `restore_recipes`, strip namespace asing & normalisasi model OBJ/cuboid |
-| `crates/horizon-client/src/tachyon/import.rs:138-140` | Memanggil `aeronautics_port::fix` & `restore_recipes` saat impor mod |
+| `crates/horizon-client/src/tachyon/aeronautics_port.rs` | `refresh_all`, `fix` dan `restore_recipes` menyiapkan konten lokal, termasuk model, loot layar dan perbaikan resep Minecraft |
+| `crates/horizon-client/src/tachyon/import.rs` | Memanggil `aeronautics_port::fix` & `restore_recipes` saat impor mod |
 | `crates/horizon-client/src/creative.rs` | Menggabungkan `aeronautics`, `simulated`, `offroad` ke tab `"Create Aeronautics"` (`"aeronautics:tachyon_tab"`) |
 | `crates/horizon-client/src/tachyon_native_mods.rs:14,17,112` | Pendaftaran `mod_aeronautics` bersama `horizon_quests` dan `mod_create` |
 | `crates/horizon-client/src/game.rs` | `Game::aeronautics_vessel_geometry` merender blok kapal 6-DOF, tulisan pada papan (`aeronautics_nameplate_text`) dan ban `offroad:*_tire` beranimasi (`drop_y`, `steer`, `spin`) |
@@ -236,7 +244,7 @@
 
 ### D. KODE CREATE YANG SUDAH DIPAKAI ULANG & YANG MASIH TERBUKA UNTUK TAHAP 3–4
 - **Sudah dipakai ulang:** `collider_obb.rs`, `collider.rs`, `solid.rs` (untuk `entity_collision.rs`), `super_glue.rs` (`GlueBox`, `GlueSet`, `minimised`), `chassis.rs` (`is_chassis`, `is_sticky`), `contraption.rs` (`Transform`, `State`), dan `nixie_tube::look_vector`.
-- **Masih terbuka untuk Tahap 3–4:** `crates/mod-create/src/machines/{value_box.rs,value_box_draw.rs,value_box_screen.rs}` (panel `ValueBox` sprite asli Create untuk `WheelMount` suspension & `SteeringWheel` sudut) serta solver jaringan `create-kinetics` onboard.
+- **Integrasi lanjutan.** `onboard/transmission.rs` memakai solver `create-kinetics` per kapal. Perbandingan terhadap jaringan di darat, kesetaraan mesin per blok dan pengujian ValueBox pada Windows serta perangkat Android masih berjalan.
 
 ---
 
@@ -272,31 +280,31 @@ Persentase dalam tabel ini merupakan perkiraan lama. Gunakan [inventaris 1.3.3](
 3. **BUG #3 (Collision badan kapal ke dunia 1 titik tidak realistis) — SELESAI & TERVERIFIKASI:** diganti dengan solver `rapier3d-f64 0.36.1` (`rapier_world.rs`, compound cuboid + terrain voxel + CCD + tumbukan antarkapal); lulus unit test 12 & 45 blok/detik, parkir 200 tick, dan tumpukan 2 kapal.
 4. **BUG #4 (`glued_boxes` tidak dipakai & 0% visual Honey Glue) — SELESAI & TERVERIFIKASI:** `assemble_connected` membaca Honey Glue + Create Super Glue + sisi lengket chassis; outline 3D & preview (`glue.rs`), partikel/suara, dan pelepasan klik kiri aktif serta diverifikasi lewat tangkapan layar Vulkan `glue-preview.png` & `glue-area.png` + `smoke.py`.
 5. **BUG #5 (Render kapal statis tanpa animasi/partikel) — SELESAI SEBAGIAN BESAR (Tahap 2):** animasi putar baling-baling/bearing/api burner (`render.rs`), animasi suspensi/steer/spin ban `offroad` (`game.rs`), partikel/suara (`fx.rs`) sudah aktif. Tuas `PhysicsAssembler` mengikuti tarikan dan suara propeler mengikuti kecepatan bilah.
-6. **GAP #6 (Interaksi blok onboard & simulasi Create) — PARSIAL (Tahap 2 → Tahap 3):** raycast 6-DOF klik kanan kursi, `steering_wheel`, `adjustable_burner`, `wheel_mount`, dan `physics_assembler` sudah jalan (`interact.rs`), sedangkan interaksi blok umum (peti, tuas) dan jaringan Kinetik/Redstone onboard tetap di **Tahap 3**.
-7. **GAP #7 (GUI kustom `simulated` & mekanika lanjutan) — TERBUKA (Tahap 3–4).**
+6. **Interaksi dan mesin di kapal.** Raycast 6-DOF, kontrol, kargo dan jaringan kapal berjalan untuk blok yang tercantum di [cakupan sublevel](#1-status-singkat-apa-yang-sudah-jalan-vs-belum). Belt, funnel, pipa dan Mechanical Crafter masih memerlukan pemrosesan lanjutan.
+7. **GUI dan mekanika lanjutan.** Tahap 4 mencakup diagram, panel sensor, Linked Typewriter dan papan nama. Lihat [celah per blok](aeronautics-registry-1.3.3.md#simulated) untuk interaksi, data dan efek yang tersisa.
 
 ---
 
 ## 5. Tahapan Pengerjaan (Roadmap Terurut)
 
-> **Catatan eksekusi:** Tahap 1 telah terverifikasi penuh; lanjutkan ke penyelesaian sisa Tahap 2 lalu Tahap 3–4 secara berurutan.
+> Tanda centang mencatat lingkup awal tiap tahap. Pekerjaan aktif meliputi Tahap 4 dan pengujian ulang tahap sebelumnya berdasarkan bundle 1.3.3.
 
-### Tahap 1 — Fondasi Fisika, OBB Collision & Honey Glue Asli *(SELESAI & TERVERIFIKASI)*
+### Tahap 1 — Fondasi Fisika, OBB Collision & Honey Glue Asli *(fondasi teruji)*
 - [x] Perbaikan hub roda terotasi & raycast bentuk medan (`wheels.rs`).
 - [x] Collision OBB 6 sisi + carry + anti-clipping pemain klien, mob, dan item server (`entity_collision.rs`, `solid.rs`), teruji lewat `deck.py`.
 - [x] Migrasi rigid-body hull & antarkapal ke **`rapier3d-f64 0.36.1`** (Apache-2.0) dengan compound cuboid greedy + terrain voxels + CCD (`rapier_world.rs`).
 - [x] Honey Glue asli (konektivitas terukur, outline 3D + preview, partikel/suara, hapus klik kiri), capture/rollback NBT container + Super Glue, `/tick freeze` guard, persistensi `vessels-v1.json`, teruji lewat `smoke.py` & `lan.py`, plus `cargo check` Desktop & Android (`aarch64-linux-android`).
 
-### Tahap 2 — Visual Dinamis, Animasi Bagian, Audio & Interaksi Kursi/Blok *(SELESAI)*
+### Tahap 2 — Visual Dinamis, Animasi Bagian, Audio & Interaksi Kursi/Blok *(cakupan awal selesai)*
 - [x] Animasi putar baling-baling & piringan bearing + api burner (`render.rs`, `net.rs`, `solid.rs`) serta tuas `PhysicsAssembler` dengan efek tarikan dan hasil dari `simulated`.
 - [x] Animasi ban `offroad:*_tire` (kompresi suspensi `drop_y`, `steer`, `spin`) di `game.rs:2322-2375` + cahaya per-blok `sample_vessel_block_light` + render `special_block_model` (peti, banner, dll.).
 - [x] Partikel burner/baling-baling/debu ban & suara `campfire.crackle` / propeler (`aeronautics:block.propeller_bearing.small_loop` dan `large_loop`) / roda (`block.gravel.step`) / lem (`fx.rs`, `server.rs`).
 - [x] Resize Honey Glue via `Ctrl+Scroll` & `[`/`]` (`ACTION_GLUE_RESIZE`), plus raycast 6-DOF & interaksi klik kanan untuk kursi, kemudi, burner, wheel mount, tarik tuas assembler, dan toggle tuas/tombol/pintu 2-blok/trapdoor/lampu (`interact.rs`, `server.rs`).
 
-### Tahap 3 — Integrasi Kinetik Create Onboard & Mekanika Asli Aeronautics *(SELESAI)*
+### Tahap 3 — Integrasi Kinetik Create Onboard & Mekanika Asli Aeronautics *(cakupan awal selesai)*
 - [x] **Simulasi Kinetik Create & Redstone Onboard (`onboard.rs`, `rapier_world.rs`):** BFS redstone (tuas, tombol, redstone block, `altitude_sensor`, `velocity_sensor` -> burner, steam vent, rem roda), trim analog `throttle_lever` (`analog_throttle_trim`), & jaringan Kinetik Create (`shaft`/`cogwheel`/`clutch`/engine -> propeller & wheel mount) dengan mode kompatibilitas penuh `PilotInput`.
 - [x] **Balon 3D & Pendaratan Lembut (`buoyancy.rs`, `rapier_world.rs`):** `BalloonLayerGraph` per-Y-layer + `LiftingGasType` + `step_balloon_gas`, serta `soft_landing_alignment_torque` saat rem ditekan di darat.
-- [x] **Kemudi, Suspensi, Kontainer Onboard & Permukaan Aerodinamik (`wheels.rs`, `aero.rs`, `transfer.rs`, `ui.rs`, `lib.rs`):** `SteeringWheel` (tahan klik kanan + gerak mouse + `ValueBox` batas kemudi), `WheelMount` (`ValueBox` kekakuan suspensi per-roda), layar Cargo kontainer onboard 9x3 dengan pelestarian tag non-`Items`, serta permukaan kendali aerodinamik via `BlockRole::Sail` (`simulated:*_symmetric_sail`; tidak ada blok terpisah `control_surface`/`aero_turbine` pada JSON aset 1.3.2 yang di-stage).
+- [x] **Kemudi, Suspensi, Kontainer Onboard & Permukaan Aerodinamik (`wheels.rs`, `aero.rs`, `transfer.rs`, `ui.rs`, `lib.rs`):** `SteeringWheel` (tahan klik kanan + gerak mouse + `ValueBox` batas kemudi), `WheelMount` (`ValueBox` kekakuan suspensi per-roda), layar Cargo kontainer onboard 9x3 dengan pelestarian tag non-`Items`, serta permukaan kendali aerodinamik via `BlockRole::Sail` (`simulated:*_symmetric_sail` tanpa blok `control_surface` atau `aero_turbine` terpisah).
 
 ### Tahap 4 — GUI `simulated`, blok lanjutan dan kontrol Android *(berjalan)*
 1. **Sensor Terkonfigurasi & GUI Kustom (`simulated`):**
@@ -318,24 +326,33 @@ Persentase dalam tabel ini merupakan perkiraan lama. Gunakan [inventaris 1.3.3](
   $env:RUSTFLAGS = "-C debuginfo=0"
   $env:CARGO_INCREMENTAL = "0"
   ```
-  - **Jangan** jalankan `cargo test -p horizon-client --lib` penuh sekaligus (sering OOM). Jalankan per target sempit dengan `--locked --offline -j 1`:
-    ```powershell
-    Set-Location E:\Experiment\horizon
-    $env:RUSTFLAGS = "-C debuginfo=0"; $env:CARGO_INCREMENTAL = "0"
-    cargo test --locked --offline --no-fail-fast -j 1 -p aeronautics-physics -p mod-aeronautics --message-format short
-    cargo test --locked --offline -j 1 -p horizon-client-lib -- creative
-    cargo test --locked --offline -j 1 -p horizon-client --bin tachyon-desktop -- aeronautics_port
-    cargo build --locked --offline -j 1 -p horizon-client --bin tachyon-desktop --message-format short
-    cargo check --locked --offline -j 1 -p tachyon-android --message-format short
-    cargo check --locked --offline -j 1 -p tachyon-android --target aarch64-linux-android --message-format short
-    ```
+- Jalankan pemeriksaan satu per satu dari akar repo. Pada host 8 GB, satu agen utama menjalankan Cargo. Periksa proses aktif sebelum **setiap** kompilasi, termasuk uji importer terpisah. Tunggu proses sebelumnya selesai. Hindari uji penuh `horizon-client --lib` di host ini.
+
+  ```powershell
+  function Wait-TachyonCompiler {
+      while ($active = Get-Process -Name cargo,rustc -ErrorAction SilentlyContinue) {
+          $active | Wait-Process -ErrorAction SilentlyContinue
+      }
+  }
+  Wait-TachyonCompiler
+  cargo test --locked --offline --lib --no-fail-fast -j 1 -p aeronautics-physics -p create-kinetics -p mod-aeronautics -p mod-create
+  Wait-TachyonCompiler
+  cargo test --locked --offline -j 1 -p mod-create --test swivel_world
+  Wait-TachyonCompiler
+  cargo check --locked --offline -j 1 -p horizon-client --bin tachyon-desktop
+  Wait-TachyonCompiler
+  cargo check --locked --offline -j 1 -p tachyon-android --target aarch64-linux-android
+  git diff --check
+  python tools/check_public_tree.py
+  ```
+
+  Pemeriksaan Android memerlukan target Rust dan sysroot Android untuk dependensi C. Untuk uji geometri opsional, arahkan `TACHYON_AERO_BUNDLE` ke bundle lengkap 1.3.3 dan `TACHYON_TEST_RESOURCES` ke direktori sumber daya vanilla 26.3 yang sudah disiapkan. Jalankan [audit registrasi](aeronautics-registry-1.3.3.md#cara-mengulang-audit) setelah mengubah tabel.
 - **Catatan tes `mod-create`:** sejak upgrade `Create-Horizon` `5dff5d42d7` (`0.1.6`) pada 12 Desember 2026, tes `machines::trains::tests::a_tree_survives_the_tag` sudah lulus (`crate` memakai skema kunci terurut `BTreeMap` sesuai `Compound` Horizon).
 
 ### Aturan Repo, Lisensi & Push
 - **DILARANG keras menyalin kode `ryanhcode/sable` / `sable_rapier`** (PolyForm Shield 1.0.0) atau **menaruh/commit aset Mojang / ARR mod** (Create / Create Aeronautics textures, models, sounds, JAR) ke dalam repo. Verifikasi selalu dengan `python tools/check_public_tree.py` sebelum commit.
-- Remote push Tachyon: cabang lokal `tachyon` dipush ke `tachyon/main` (`https://github.com/barkfart34-netizen/Tachyon.git`):
+- Untuk pekerjaan ini, periksa `git status -sb` dan pastikan cabang aktif `tachyon-aeronautics-kinetics`. Setelah verifikasi dan commit, dorong ke cabang yang sama pada remote `tachyon`.
   ```powershell
-  $env:GIT_TERMINAL_PROMPT = "0"
-  git push tachyon HEAD:main
+  git push tachyon HEAD:refs/heads/tachyon-aeronautics-kinetics
   ```
 - Setiap selesai satu tahap atau memperbaiki bug besar, **selalu perbarui dokumen ini** (baseline, tabel progres, hasil verifikasi nyata, daftar gap tersisa) agar agen berikutnya selalu memulai dengan konteks akurat.

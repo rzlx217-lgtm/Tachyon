@@ -1,7 +1,9 @@
-"""Check the Tachyon registry inventory against the pinned Aeronautics bundle."""
+"""Check Tachyon's registry, recipe and block loot inventory against the pinned Aeronautics bundle."""
 
 import argparse
+from collections import Counter
 import hashlib
+import json
 from pathlib import Path
 import re
 import subprocess
@@ -110,6 +112,93 @@ def registries(ns, jar, executable):
     return dict(zip(KINDS, (blocks, items | block_items, types, entities))), len(models - (items | block_items))
 
 
+def data_files(archive, ns, folder):
+    prefix = f"data/{ns}/{folder}/"
+    return {name[len(prefix):-5]: json.loads(archive.read(name)) for name in archive.namelist()
+            if name.startswith(prefix) and name.endswith(".json")}
+
+
+def check_recipes(ns, recipes):
+    # Keep the expected machine paths independent of Tachyon's importer. A vanilla
+    # fallback with a matching result would still lose the machine interaction.
+    machine = {
+        "aeronautics": {
+            "create:crushing": ["end_stone_powder"],
+            "create:deploying": [f"deploying_envelope_{dye}" for dye in DYES],
+            "create:mechanical_crafting": ["mounted_potato_cannon"],
+            "create:mixing": ["levitite_blend"],
+            "create:splashing": ["envelope_washing"],
+        },
+        "simulated": {
+            "create:filling": ["honey_glue"],
+            "create:mechanical_crafting": ["docking_connector", "linked_typewriter", "plunger_launcher"],
+            "create:sequenced_assembly": ["engine_assembly", "gyroscopic_mechanism"],
+        },
+        "offroad": {},
+    }
+    expected = {(f"{kind.split(':')[1]}/{name}", kind) for kind, names in machine[ns].items() for name in names}
+    if ns == "simulated":
+        expected.add(("crafting/portable_engine_dyeing", "simulated:portable_engine_dyeing"))
+        sail = recipes["white_symmetric_sail"]
+        if (sail["type"] != "minecraft:crafting_shapeless"
+                or [item.get("item") for item in sail["ingredients"]] != ["create:white_sail"] * 2
+                or sail["result"].get("id") != "simulated:white_symmetric_sail"
+                or sail["result"].get("count") != 2):
+            raise ValueError("expected two white Create sails to craft two white Symmetric Sails")
+    vanilla = {"minecraft:crafting_shaped", "minecraft:crafting_shapeless"}
+    require_equal(f"{ns} machine and custom recipes",
+                  {(path, data["type"]) for path, data in recipes.items() if data["type"] not in vanilla}, expected)
+    counts = Counter(data["type"].split(":")[0] for data in recipes.values())
+    return counts["minecraft"], counts["create"], counts["simulated"]
+
+
+def expected_drops(ns, block):
+    if ns == "simulated":
+        if block.endswith("_symmetric_sail"):
+            return ["simulated:white_symmetric_sail"]
+        if block == "merging_glue":
+            return ["minecraft:air"]
+        if block == "swivel_bearing_link_block":
+            return ["simulated:swivel_bearing"]
+    if ns == "aeronautics" and block.endswith("_envelope_encased_shaft"):
+        return ["aeronautics:" + block.removesuffix("_encased_shaft"), "create:shaft"]
+    return [f"{ns}:{block}"]
+
+
+def check_loot(ns, blocks, loot):
+    missing = {"aeronautics": {"levitite", "pearlescent_levitite", "levitite_blend"},
+               "simulated": {"paired_docking_connector"}, "offroad": set()}
+    require_equal(f"{ns} block loot tables", set(loot), blocks - missing[ns])
+    for block, table in loot.items():
+        if table.get("type") != "minecraft:block" or table.get("random_sequence") != f"{ns}:blocks/{block}":
+            raise ValueError(f"{ns}:{block}: unexpected loot table type or random sequence")
+        actual = []
+        for pool in table["pools"]:
+            if (pool.get("rolls") != 1 or pool.get("bonus_rolls", 0) != 0
+                    or pool.get("conditions") != [{"condition": "minecraft:survives_explosion"}]
+                    or len(pool["entries"]) != 1 or pool["entries"][0].get("type") != "minecraft:item"):
+                raise ValueError(f"{ns}:{block}: expected one item per explosion-guarded pool")
+            actual.append(pool["entries"][0]["name"])
+        expected = expected_drops(ns, block)
+        if sorted(actual) != sorted(expected):
+            raise ValueError(f"{ns}:{block}: found drops {actual}, expected {expected}")
+
+
+def check_data_report(counts):
+    section = REPORT.read_text(encoding="utf-8").split("## Resep dan hasil penambangan\n", 1)[-1]
+    rows = {}
+    for line in section.split("\n## ", 1)[0].splitlines():
+        if not line.startswith(("| `", "| Total |")):
+            continue
+        name, *columns = [cell.strip(" `") for cell in line.strip("|").split("|")]
+        if name in rows:
+            raise ValueError(f"duplicate recipe and loot row for {name}")
+        rows[name] = tuple(map(int, columns))
+    totals = tuple(map(sum, zip(*counts.values())))
+    require_equal("recipe and loot inventory", set(rows.items()), set(dict(counts, Total=totals).items()))
+    print(f"Verified {sum(totals[:3])} recipes and {totals[3]} block loot tables.")
+
+
 def report_ids():
     ns = None
     rows = set()
@@ -149,6 +238,7 @@ def main():
         if hashlib.file_digest(bundle, "sha512").hexdigest() != pin:
             raise ValueError("bundle SHA-512 does not match the Aeronautics pin in fetch.rs")
     found = set()
+    data_counts = {}
     with ZipFile(args.bundle) as bundle, tempfile.TemporaryDirectory(prefix="tachyon-aero-registry-") as scratch:
         for ns in PACKAGES:
             (entry,) = [n for n in bundle.namelist() if n.startswith("META-INF/jarjar/")
@@ -156,9 +246,15 @@ def main():
             jar = Path(scratch) / f"{ns}.jar"
             jar.write_bytes(bundle.read(entry))
             counts, partials = registries(ns, jar, args.javap)
+            with ZipFile(jar) as archive:
+                recipes = data_files(archive, ns, "recipe")
+                loot = data_files(archive, ns, "loot_table/blocks")
+            check_loot(ns, counts["Block"], loot)
+            data_counts[ns] = (*check_recipes(ns, recipes), len(loot))
             found.update((ns, kind, name) for kind, ids in counts.items() for name in ids)
             print(ns, ", ".join(f"{len(ids)} {kind.lower()}" for kind, ids in counts.items()),
                   f"({partials} internal item models)")
+    check_data_report(data_counts)
     require_equal("registry inventory", found, report_ids())
     print(f"Verified all {len(found)} registry entries.")
 

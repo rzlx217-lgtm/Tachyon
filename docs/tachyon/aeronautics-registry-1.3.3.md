@@ -1,6 +1,6 @@
 # Inventaris registrasi Create Aeronautics 1.3.3
 
-Audit awal pada `f5e49decf9`, diperbarui 26 Desember 2026. Inventaris ini memecah [issue #10](https://github.com/rzlx217-lgtm/Tachyon/issues/10) per registrasi Java. Setiap tabel memisahkan konten yang dibentuk importer, perilaku Rust yang ditemukan, bukti yang tersedia, dan pekerjaan yang belum selesai. Entri dengan status parsial masih memerlukan perbandingan perilaku dengan referensi. Kolom bukti menunjukkan cakupan kode uji. Lihat [catatan validasi](aeronautics-port.md) untuk hasil eksekusi.
+Audit awal pada `f5e49decf9`, diperbarui 26 Desember 2026 setelah `da0b7e4fb5`. Inventaris ini memecah [issue #10](https://github.com/rzlx217-lgtm/Tachyon/issues/10) per registrasi Java. Setiap tabel memisahkan konten yang dibentuk importer, perilaku Rust yang ditemukan, bukti yang tersedia, dan pekerjaan yang belum selesai. Entri dengan status parsial masih memerlukan perbandingan perilaku dengan referensi. Kolom bukti menunjukkan cakupan kode uji. Lihat [catatan validasi](aeronautics-port.md) untuk hasil eksekusi.
 
 ## Cara mengulang audit
 
@@ -19,7 +19,7 @@ Pemeriksa mencocokkan SHA-512 dengan pin di `fetch.rs`, membaca inisialisasi `*B
 | `offroad` | 3 | 7 | 3 | 1 | 12 |
 | Total | 141 | 139 | 42 | 6 | 25 |
 
-Item mencakup block item dan item mandiri. Model di subfolder staff, launcher dan ban hanya komponen render. `minecraft:slime_ball` ditambahkan ke tab kreatif oleh `SimItems` tanpa registrasi `simulated:slime_ball`. `anchor` dan `void_anchor` tidak muncul pada keempat registri. Levitite Blend dicatat sebagai keluarga cairan dengan blok dan ember. Daftar ini belum mengaudit registri lain seperti resep, attachment data atau komponen item.
+Item mencakup block item dan item mandiri. Model di subfolder staff, launcher dan ban hanya komponen render. `minecraft:slime_ball` ditambahkan ke tab kreatif oleh `SimItems` tanpa registrasi `simulated:slime_ball`. `anchor` dan `void_anchor` tidak muncul pada keempat registri. Levitite Blend dicatat sebagai keluarga cairan dengan blok dan ember. Cakupan 328 registrasi ini terpisah dari resep, tabel loot, data yang menempel pada entitas dan komponen item.
 
 `<color>` mencakup `white`, `orange`, `magenta`, `light_blue`, `yellow`, `lime`, `pink`, `gray`, `light_gray`, `cyan`, `purple`, `blue`, `brown`, `green`, `red`, dan `black`. `<dyed>` mencakup 15 warna yang sama tanpa putih. Awalan namespace mengikuti judul tabel.
 
@@ -30,6 +30,21 @@ Item mencakup block item dan item mandiri. Model di subfolder staff, launcher da
 - **Bundle** merujuk ke [`imported_aeronautics_133_geometry`](../../crates/horizon-client/src/tachyon/aeronautics_bundle_tests.rs). Uji ini membutuhkan JAR dan data Minecraft yang sudah disiapkan. Cakupan geometri tidak membuktikan fungsi blok.
 - **Fisika** merujuk ke suite [`aeronautics-physics`](../../crates/aeronautics-physics/src/). **Server** dan **Klien** merujuk ke suite [`mod-aeronautics`](../../crates/mod-aeronautics/src/). [Ledger](aeronautics-port.md) dan [skenario playtest](aeronautics-playtest-followup.md) mencatat hasil historis serta batas pengujiannya.
 - **Belum ada** pada kolom uji berarti audit ini tidak menemukan uji perilaku yang membuktikan fitur tersebut. Nama file tanpa awalan mengacu pada crate yang disebut di kolom yang sama.
+
+## Resep dan hasil penambangan
+
+Penghitungan terpisah pada JAR 1.3.3 mencakup JSON di `data/<namespace>/recipe/` dan `data/<namespace>/loot_table/blocks/` milik masing-masing mod. Jumlah berkas menunjukkan apa yang perlu diuji. Sebagian resep menghasilkan lebih dari satu barang.
+
+| Namespace | Resep Minecraft | Resep Create | Resep khusus Simulated | Tabel loot blok |
+|---|---:|---:|---:|---:|
+| `aeronautics` | 25 | 20 | 0 | 40 |
+| `simulated` | 65 | 6 | 1 | 94 |
+| `offroad` | 7 | 0 | 0 | 3 |
+| Total | 97 | 26 | 1 | 137 |
+
+- Pada `da0b7e4fb5`, `aeronautics_port::normalize_recipe` menerima tipe Minecraft. `restore_recipes_from_zip` menghapus berkas keluaran untuk tipe yang ditolak. Verifikasi jalur mesin untuk seluruh 26 resep Create dan jalur pewarnaan `simulated:portable_engine_dyeing`. Dua di antaranya memakai `create:sequenced_assembly` untuk `engine_assembly` dan `gyroscopic_mechanism`.
+- Uji semua 16 poros berkelongsong. Tabel loot masing-masing berisi satu envelope sewarna dan satu `create:shaft`. Tabel `swivel_bearing_link_block` menunjuk ke `simulated:swivel_bearing`, sedangkan `merging_glue` menunjuk ke `minecraft:air`. Keempat blok tanpa tabel di direktori tersebut adalah `levitite`, `pearlescent_levitite`, `levitite_blend` dan `paired_docking_connector`. Periksa perilaku blok sebelum menyimpulkan apa yang jatuh.
+- Resep `white_symmetric_sail` mengubah dua `create:white_sail` menjadi dua layar simetris putih. Seluruh 16 tabel layar menghasilkan `simulated:white_symmetric_sail` dengan syarat `minecraft:survives_explosion`. Dalam referensi, Pick Block pada layar berwarna juga mengambil item putih.
 
 ## Audit efek suara
 
@@ -51,7 +66,7 @@ Pendaftaran sebuah event belum menjamin permainan memicunya. [Skenario uji suara
 | Jenis | ID | Konten Tachyon | Perilaku Rust | Bukti yang tersedia | Celah terbuka |
 |---|---|---|---|---|---|
 | Block | `<color>_envelope` | Deklarasi dan model | `catalog.rs` dan `buoyancy.rs` menghitung kantong | Fisika menguji volume per lapisan dan pendinginan | Bandingkan batas kantong, pewarnaan dan gaya referensi |
-| Block | `<color>_envelope_encased_shaft` | Deklarasi dan model | Role envelope pada `catalog.rs`, transmisi pada `onboard/transmission.rs` | Fisika menguji kantong dan jaringan poros secara terpisah | Uji poros berkelongsong dalam satu kantong saat bergerak dan di darat |
+| Block | `<color>_envelope_encased_shaft` | Deklarasi dan model | Role envelope pada `catalog.rs`, transmisi pada `onboard/transmission.rs` | Fisika menguji kantong dan jaringan poros secara terpisah | Uji poros dalam satu kantong di darat dan saat bergerak. Periksa kedua hasil loot |
 | Block | `adjustable_burner` | Deklarasi dan model | `interact.rs`, `fx.rs`, `onboard.rs` mengatur panas, api dan sinyal | Fisika menguji burner melalui kabel dan pendinginan saat mati | Bandingkan mode panas, interaksi darat dan visual |
 | Block | `steam_vent` | Deklarasi dan model | `onboard.rs` dan `rapier_world.rs` memasok uap per ventilasi | Fisika menguji sinyal analog independen setelah perakitan | Periksa sumber fluida, varian dan operasi di darat |
 | Block | `propeller_bearing` | Deklarasi dan model | `server/sails.rs` mengikat layar ke rotor. `aero.rs` menghitung gaya dan `fx.rs` memilih suara sesuai radius | Fisika menguji putaran. Klien menguji campuran suara | Uji pemasangan saat berputar, penghalang dan pemulihan rotor di LAN |
@@ -59,7 +74,7 @@ Pendaftaran sebuah event belum menjamin permainan memicunya. [Skenario uji suara
 | Block | `wooden_propeller`, `andesite_propeller` | Deklarasi dan model | `aero.rs`, `interact.rs`, `render.rs`, `fx.rs` menangani gaya, pembalikan, animasi dan efek | Fisika menguji tanda RPM. Klien menguji pembalikan dengan kunci pas | Kalibrasi gaya dan cocokkan efek, perilaku darat dan hambatan |
 | Block | `smart_propeller` | Deklarasi dan model terpisah | `aero.rs`, `server/smart.rs`, `render.rs` menangani arah, engsel dan bilah | Fisika menguji batas 45 derajat. Bundle menguji model dan orientasi | Cocokkan koefisien dan uji desktop, LAN dan sentuh fisik |
 | Block | `mounted_potato_cannon` | Deklarasi dan bagian animasi | `server/cannon.rs` menembak dan `render.rs` menggambar animasi kapal | Server menguji sumbu, penghalang, rentetan, transaksi dan animasi tembakan terakhir | Visual blok darat, stack komponen, adapter proyektil, LAN dan Android |
-| Block | `levitite`, `pearlescent_levitite` | Deklarasi dan model | `catalog.rs` dan fisika kapal memberi gaya angkat | Fisika menguji angkat levitite pada `balloon_reaches_altitude_ceiling_and_levitite_lifts` | Bandingkan varian, item jatuh dan kurva angkat referensi |
+| Block | `levitite`, `pearlescent_levitite` | Deklarasi dan model | `catalog.rs` dan fisika kapal memberi gaya angkat | Fisika menguji angkat levitite pada `balloon_reaches_altitude_ceiling_and_levitite_lifts` | Ukur kedua varian, benda jatuh dan batas angkat diri menurut `floating_materials/levitite.json`. Bandingkan redaman di sekitar kecepatan transisi 3 |
 | Block | `levitite_blend` | Deklarasi blok padat dan model animasi. Tachyon membuat block item tambahan | Belum ada perilaku cairan asli | Bundle memeriksa model dan tekstur animasi | Registrasi cairan, aliran, gerak entitas, reaksi lava dan migrasi blok pengganti |
 | Item | `<color>_envelope`, `<color>_envelope_encased_shaft` | Block item dan model | Penempatan model blok, termasuk arah poros dari tag placement | Belum ada uji item per varian | Bandingkan pewarnaan, resep, loot dan penempatan poros |
 | Item | `adjustable_burner`, `steam_vent` | Block item dan model | Penempatan blok melalui importer | Belum ada uji item khusus | Cocokkan varian, resep, placement dan loot |
@@ -67,8 +82,8 @@ Pendaftaran sebuah event belum menjamin permainan memicunya. [Skenario uji suara
 | Item | `mounted_potato_cannon` | Block item dan model | Penempatan blok dengan arah dan sumbu dari importer | Klien menguji sumbu render. Belum ada uji item khusus | Cocokkan placement, resep dan loot |
 | Item | `levitite`, `pearlescent_levitite` | Block item dan model | Penempatan blok | Belum ada uji item khusus | Komponen levitasi dan sifat stack |
 | Item | `levitite_blend_bucket` | Deklarasi item generik dan model | Belum ada fungsi ember khusus | Belum ada | Isi, tuang, suara dan interaksi cairan |
-| Item | `aviators_goggles` | Deklarasi item generik dan model | Belum ada dukungan khusus | Belum ada | Perlengkapan, tampilan saat dipakai dan integrasi dengan sistem kacamata |
-| Item | `end_stone_powder` | Deklarasi item generik dan model | Bahan resep, tanpa komponen levitasi asli | Belum ada | Sifat item dan alur resep |
+| Item | `aviators_goggles` | Deklarasi item generik dan model | Belum ada dukungan khusus | Belum ada | Uji resep kulit dan `create:goggles`, slot perlengkapan, tampilan dan informasi mesin |
+| Item | `end_stone_powder` | Deklarasi item generik dan model | Bahan resep, tanpa komponen levitasi asli | Belum ada | Periksa item jatuh, hasil crushing End Stone dan mixing berpemanas untuk 500 mB Levitite Blend |
 | Item | `music_disc_cloud_skipper` | Deklarasi item generik dan model | Belum ada perilaku jukebox khusus | Belum ada | Sifat cakram dan registrasi lagu dari aset yang dimiliki pemain |
 | Block entity | `adjustable_burner`, `steam_vent` | Adaptor state, mengikuti blok | Daya dan pengaruh terhadap gas pada `onboard.rs`, `rapier_world.rs` | Fisika menguji daya analog dan pendinginan | Data mesin darat, sumber fluida, animasi referensi |
 | Block entity | `envelope_encased_shaft` | Adaptor poros kapal | `onboard/transmission.rs` memodelkan sumbu | Fisika menguji jaringan poros umum | Bukti jaringan darat dan rotasi saat dirakit |
@@ -97,22 +112,22 @@ Pendaftaran sebuah event belum menjamin permainan memicunya. [Skenario uji suara
 | Block | `linked_typewriter` | Deklarasi dan model | Slot frekuensi dan sinyal selama tombol ditahan pada kapal | Fisika menguji tahan dan lepas. Codec menguji paket | Entitas blok dunia, Curios, slot hantu dan beberapa pemain |
 | Block | `directional_linked_receiver`, `modulating_linked_receiver` | Deklarasi dan model | Belum ditemukan adaptor receiver khusus | Belum ada | Keluaran, frekuensi, arah, modulasi dan jaringan |
 | Block | `redstone_accumulator` | Deklarasi dan model | `onboard.rs` memperlakukan accumulator sebagai penghantar sederhana | Belum ada uji akumulasi | Isi dan lepas daya, timing, analog dan persistensi |
-| Block | `redstone_inductor` | Deklarasi, model dan bentuk empat arah | Kapal dan darat membaca belakang dan mengirim sinyal normal atau terbalik ke depan. Kabel tersambung sepanjang sumbu. Garis panel dan interval di HUD | Uji bidikan kapal miring, alas dan kumparan setelah muat ulang, daya langsung dan lemah, masukan samping, inversi, izin, kunci pas dan bunyi | Teks pada kumparan, animasi dan efek |
+| Block | `redstone_inductor` | Deklarasi, model dan bentuk empat arah | Kapal dan darat membaca belakang dan mengirim sinyal normal atau terbalik ke depan. Kabel tersambung sepanjang sumbu. Garis panel dan interval di HUD | Uji bidikan kapal miring, alas dan kumparan setelah muat ulang, daya langsung dan lemah, masukan samping, inversi, izin, kunci pas, bunyi dan warna daya 0–15 beserta batas atas | Teks pada kumparan, animasi dan efek |
 | Block | `redstone_magnet` | Deklarasi dan model | Belum ditemukan adaptor magnet khusus | Belum ada | Interaksi listrik dan fisika, state, audio dan visual |
 | Block | `copper_handle`, `iron_handle`, `<color>_handle` | Deklarasi dan model | Penempatan dan tampilan. Belum ditemukan perilaku pegangan khusus | Belum ada | Pegangan pemain, gerak relatif, state dan sinkronisasi |
 | Block | `<color>_portable_engine` | Deklarasi dan model | `catalog.rs` mengenali engine. Jaringan dan fallback memberi tenaga kapal | Fisika menguji poros, propeler dan putus daya | Bahan bakar, inventaris, stres, animasi, redstone dan lifecycle mesin |
 | Block | `<color>_nameplate` | Deklarasi dan model | `server/nameplate.rs` dan UI menyimpan serta menggambar nama kapal | Codec menguji Unicode. Ledger mencatat pemulihan dan proyeksi glif | Darat, beberapa papan, wax, dye dan perangkat fisik |
-| Block | `white_symmetric_sail`, `<dyed>_symmetric_sail` | Deklarasi dan model. Tachyon membentuk block item juga untuk warna nonputih | `placement.rs` dan `aero.rs` mengatur placement dan gaya normal bidang | Klien menguji model placement. Fisika menguji gaya dan jatuh | Pewarnaan dan loot referensi, migrasi item, gaya dan windmill Create |
+| Block | `white_symmetric_sail`, `<dyed>_symmetric_sail` | Deklarasi dan model untuk 16 warna. Item berwarna lama tetap tersedia | `server/dye.rs` mewarnai titik klik, tetangga terdekat lalu bidang terhubung di darat atau kapal. `placement.rs` dan `aero.rs` menangani orientasi dan gaya | Tiga sumbu, celah bidang, izin, kegagalan simpan, muat ulang dan pendaratan. `windmill::is_sail` mengenali warna yang valid | Bandingkan gaya dan RPM kincir. Uji pengecatan rotor aktif, pemain yang baru bergabung dan migrasi item lama |
 | Item | `physics_assembler`, `swivel_bearing`, `rope_winch`, `rope_connector`, `docking_connector`, `torsion_spring` | Block item dan model | Penempatan melalui deklarasi dan tag placement | Klien menguji arah Docking Connector. Belum ada uji item lengkap | Penempatan, loot dan resep tiap item |
 | Item | `spring` | Satu ID item disuplai oleh deklarasi blok, dengan model | Pemasangan dan pengembalian melalui `server/spring.rs` | Server menguji konsumsi dan pengembalian | Cocokkan sifat item mandiri dan placement tanpa duplikasi |
 | Item | `altitude_sensor`, `velocity_sensor`, `gimbal_sensor`, `optical_sensor`, `laser_pointer`, `laser_sensor`, `navigation_table`, `linked_typewriter`, `directional_linked_receiver`, `modulating_linked_receiver` | Block item dan model | Penempatan melalui deklarasi | Belum ada uji item khusus | Resep, loot, placement dan penggunaan khusus |
 | Item | `analog_transmission`, `directional_gearshift`, `auger_shaft`, `auger_cog`, `steering_wheel`, `throttle_lever`, `redstone_accumulator`, `redstone_magnet` | Block item dan model | Penempatan melalui deklarasi | Belum ada uji item khusus | Resep, loot dan pemasangan sesuai orientasi |
 | Item | `redstone_inductor` | Block item dan model | Masukan mengikuti arah horizontal yang berlawanan dengan pandangan pemain | Uji empat arah, enam sisi dan kedua posisi berjongkok | Resep, loot dan uji penempatan dalam game |
 | Item | `copper_handle`, `iron_handle`, `<color>_handle`, `<color>_portable_engine`, `<color>_nameplate` | Block item dan model | Penempatan melalui deklarasi | Belum ada uji item khusus | Pewarnaan, resep, loot dan placement |
-| Item | `white_symmetric_sail` | Block item dan model. Referensi memberi item hanya untuk putih | `placement.rs` menangani deret layar | Klien menguji pratinjau semua sumbu | Pewarnaan dan loot kembali ke item putih |
+| Item | `white_symmetric_sail` | Satu item layar pada referensi. Importer v19 memulihkan tabel loot putih | `placement.rs` menangani deret layar. Warna melekat pada blok | Klien menguji pratinjau tiga sumbu. `all_symmetric_sails_drop_white_and_repair_old_exports` memeriksa 16 tabel dan perbaikan ekspor lama | Uji resep, Pick Block dan hasil penambangan sesungguhnya dalam mode Survival |
 | Item | `contraption_diagram` | Deklarasi dan model | Alat inspeksi dan layar tiga proyeksi | Klien menguji bidikan. Codec menguji payload | Entitas diagram yang ditempatkan, perilaku darat dan LAN |
 | Item | `creative_physics_staff` | Deklarasi dan model dengan komponen render | `server.rs` mengangkat, melempar dan melepas kapal | Fisika menguji hover dan jatuh. Server menguji buka ulang | Bandingkan mode, hak akses dan kontrol referensi |
-| Item | `engine_assembly`, `gyroscopic_mechanism`, `incomplete_engine_assembly`, `incomplete_gyroscopic_mechanism` | Deklarasi dan model | Bahan dan perantara recipe yang dibawa importer | Belum ada uji urutan khusus | Uji siklus sequenced assembly, komponen dan visibilitas tab |
+| Item | `engine_assembly`, `gyroscopic_mechanism`, `incomplete_engine_assembly`, `incomplete_gyroscopic_mechanism` | Deklarasi dan model | Bahan dan item antara. Pemulihan resep Minecraft belum membuktikan operasi mesin | Belum ada uji urutan khusus | Uji pemuatan kedua resep Create, progres lintas mesin, hasil acak dan visibilitas tab |
 | Item | `honey_glue` | Deklarasi dan model | `glue.rs` menggambar permukaan luar. `server/honey.rs` menyatukan seleksi yang beririsan atau berbagi muka | Server menguji jembatan, sudut kosong, resize dan rollback | Uji sambungan miring, tampilan setelah muat ulang dan LAN |
 | Item | `rope_coupling` | Deklarasi dan model | Memilih ujung dan memasang tali dalam `server/rope.rs` | Server menguji pasangan, batas jarak dan transfer | Bandingkan umpan balik, mode dan sentuhan fisik |
 | Item | `plunger_launcher` | Deklarasi item tahan 100 penggunaan dan model | `server/plunger.rs` menangani dua tembakan dan lepas kait | Server menguji jarak, pemuatan, pemindahan dan paket | Suplai udara Backtank, gerak, model dan efek referensi |
@@ -146,6 +161,10 @@ Pendaftaran sebuah event belum menjamin permainan memicunya. [Skenario uji suara
 
 ## Urutan kerja yang disarankan
 
-1. Perbaiki selisih registrasi item bersama alur yang menggantikannya. Item layar berwarna sudah bisa dimainkan di Tachyon, jadi implementasikan pewarnaan di dunia dan drop item putih sebelum melepas item tambahan. Blok padat Levitite Blend juga memerlukan migrasi saat cairannya tersedia.
-2. Pilih satu kemampuan sublevel atau satu entitas blok dari tabel dan tetapkan uji perilakunya sebelum implementasi. [Issue #7](https://github.com/rzlx217-lgtm/Tachyon/issues/7) mengatur cakupan mesin dan lifecycle sublevel. [Issue #8](https://github.com/rzlx217-lgtm/Tachyon/issues/8) mengatur tali dan attachment.
-3. Pertahankan checkpoint Cannon di kapal sambil menyelesaikan animasi darat dan playtest lintas perangkat. Inventaris ini juga memisahkan celah suplai udara Backtank pada Plunger Launcher, mekanisme sensor, cairan dan entitas bergerak.
+Ke-83 baris di atas mengelompokkan registrasi yang berbagi perilaku. Ada 27 baris `aeronautics`, 48 `simulated` dan 8 `offroad`. Satu uji terhadap satu varian belum menutup seluruh baris. Kolom terakhir menyimpan selisih perilaku serta pengujian yang masih diperlukan.
+
+1. **Item dan cairan.** Ikuti alur End Stone → bubuk → Levitite Blend → ember. Periksa aliran, reaksi lava, gerak entitas, suara dan inventaris. Uji kacamata saat dipakai dan cakram pada jukebox dengan aset lokal. Muat dunia lama sebelum menonaktifkan item tambahan untuk layar berwarna, cairan dan blok internal.
+2. **Gaya dan rotor.** Bandingkan gas, panas, tekanan, angkat dan hambatan pada kapal yang sama. Ukur poros biasa, giroskop, tiga jenis propeler dan gust saat mulai berputar, berbalik arah, terhalang dan berhenti. Sertakan pemasangan di darat, rotasi pada kapal miring, simpan ulang serta replikasi rotor dan Borehead.
+3. **Sinyal dan tenaga.** Rekam perubahan masukan, keluaran tiap sisi, jeda, RPM dan stres untuk transmisi, pegas torsi, induktor, akumulator, receiver, magnet dan mesin portabel. Lanjutkan dengan sensor, laser, navigasi, kemudi, throttle, typewriter dan auger. Ulangi setelah perakitan dan pendaratan. [Issue #7](https://github.com/rzlx217-lgtm/Tachyon/issues/7) merinci mesin dan siklus sublevel.
+4. **Interaksi dan sambungan.** Periksa hak akses, item kembali, pelepasan dan kegagalan simpan untuk Assembler, staff, pegangan, kedua lem, swivel, tali, pegas, docking dan Plunger. Cakup transfer isi, suplai Backtank, papan nama, diagram, amunisi meriam serta empat ukuran ban. [Issue #8](https://github.com/rzlx217-lgtm/Tachyon/issues/8) merinci tali dan sambungan.
+5. **Bukti lintas sistem.** Untuk tiap kelompok, periksa resep, penempatan, loot dan migrasi data. Catat hasil uji otomatis terpisah dari [playtest Windows, Android dan LAN](aeronautics-playtest-followup.md#playtest-on-26-december-2026). Cocokkan tampilan, bunyi dan keadaan server dengan referensi, termasuk dari klien kedua yang masuk terlambat.

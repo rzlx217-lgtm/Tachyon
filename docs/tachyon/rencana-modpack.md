@@ -34,19 +34,9 @@ terbang dengan kapal udara ke pulau-pulau langit tempat dungeon dan bos terakhir
 
 ## 2. Batas yang harus dipahami dulu
 
-- **Mod Java tidak bisa dijalankan.** Tachyon (Horizon) adalah Minecraft yang ditulis ulang dalam
-  Rust. Create, Aeronautics, dan mod lain harus *dibuat ulang* dalam Rust, bukan disalin.
-- **Lisensi Create:** kodenya **MIT**, boleh dipelajari dan diadaptasi asal mencantumkan kredit.
-  **Asetnya (tekstur, model, suara) "All Rights Reserved"**, jadi semua gambar dan model harus
-  buatan kita sendiri. Nama "Create" juga tidak dipakai.
-- **Create: Aeronautics:** lisensinya belum saya periksa. Kita tidak menyalin kode atau asetnya,
-  hanya meniru *ide gameplay* (ide tidak dilindungi hak cipta).
-- **Sistem mod Horizon belum cukup.** API mod WebAssembly-nya (versi 0.2) baru bisa menambah data:
-  blok, item, resep, worldgen. Block entity, render animasi, entity, dan menu baru ada di rencana
-  Horizon (API 0.3 sampai 0.5) tanpa jadwal. Karena itu Kinetica, Arcana, dan lainnya ditulis
-  **native di dalam Tachyon** (lihat bagian 3).
-- **Tiruan, bukan salinan 1:1.** Mekaniknya akan terasa mirip Create, tapi angka, resep, dan
-  detailnya milik kita.
+- **Jalur eksekusi.** Port ini menjalankan kode Rust. `horizon-port-pack` menyiapkan data dan sumber daya. `mod-create` dan `mod-aeronautics` menangani mesin, interaksi, simulasi dan tampilan menggunakan API mod native.
+- **Aset lokal.** `LICENSE.md` dalam bundle Aeronautics 1.3.3 memisahkan kode MIT dari aset All Rights Reserved milik ketiga namespace. JAR, tekstur, model dan rekaman suara asli tetap di perangkat pemain. Repositori dan paket rilis tidak menyertakannya.
+- **Target perilaku.** Untuk Create 6.0.10 dan Aeronautics 1.3.3, cocokkan interaksi, resep, hasil, gerak dan waktu dengan referensi. Catat adaptasi Tachyon serta selisih yang terukur pada [inventaris Aeronautics](aeronautics-registry-1.3.3.md). Mod fantasi asli mengikuti rancangan tersendiri.
 
 ## 3. Arsitektur
 
@@ -136,20 +126,15 @@ pemain.
 satu kolam.
 
 ### Tahap 5: Create Aeronautics, kapal laut dan udara (XL, risiko tertinggi)
-- Create Aeronautics asli diunduh dari Modrinth seperti Create. Lisensinya sama: kode MIT, aset All
-  Rights Reserved, jadi asetnya hanya diambil di perangkat pemain. Kodenya (MIT) diporting ke Rust.
-- Fisika: Aeronautics memakai library **Sable**, yang intinya sudah ditulis dalam Rust di atas
-  **Rapier** (`sable_rapier/src/main/rust`: daya apung, tabrakan blok, sambungan, tali).
-  - Tachyon memakai Rapier langsung (Apache-2.0).
-  - Sable berlisensi PolyForm Shield (boleh dipakai dan dimodifikasi, kecuali untuk produk pesaing),
-    jadi kodenya hanya dijadikan acuan, tidak disalin.
+- Tahap 5 dalam rencana permainan ini berjalan bersama gelombang W2 dalam [rencana port modpack](all-of-create-aeronautics-plan.md). Tahap 4 di [catatan Aeronautics](aeronautics-port.md) merujuk ke pekerjaan GUI dan mekanika lanjutan di dalam port tersebut.
+- `mod-aeronautics` memakai `aeronautics-physics` dan Rapier untuk gerak kapal. Implementasi sublevel 6-DOF dikembangkan tanpa menyalin kode Sable atau `sable_rapier`.
 - Rakitan blok menjadi satu badan fisik yang mengapung di air (kapal, kapal selam), terbang
   (balon, baling-baling, levitite), atau melaju di darat.
 - Pemain berjalan di dek yang bergerak, tabrakan dengan dunia, berlabuh, simpan/muat, dan
   sinkronisasi multiplayer.
 - Urutan: kapal laut dulu (daya apung), lalu kapal udara, lalu kendaraan darat.
 
-**Selesai bila:** kapal kecil dirakit di pantai lalu berlayar, kapal udara terbang ke pulau langit
+**Skenario penerimaan tahap permainan.** Kapal kecil dirakit di pantai lalu berlayar, kapal udara terbang ke pulau langit
 dan berlabuh, keduanya tersimpan dan termuat ulang, dan pemain kedua lewat LAN bisa ikut menumpang.
 
 ### Tahap 6: Arcana, sihir (L)
@@ -195,13 +180,8 @@ berisiko, jadi dikerjakan setelah contraption terbukti jalan.
 
 ## 5. Aset (tekstur, model, suara)
 
-- Semua harus asli milik kita, karena aset Create "All Rights Reserved".
-- **Model blok/item:** saya tulis sebagai JSON model Minecraft (bisa dibuka di Blockbench).
-- **Tekstur 16×16:** saya buat dengan skrip pixel-art berbasis palet (logam, kayu, kuningan,
-  kristal) supaya gayanya konsisten. Hasilnya rapi tapi sederhana. Anda atau seniman bisa
-  menggantinya kapan saja tanpa mengubah kode.
-- **Suara:** sementara pakai suara vanilla. Suara khusus bisa menyusul.
-- Ini beban kerja yang besar. Kalau kualitas seni penting, sebaiknya ada seniman pixel-art.
+- Untuk Create dan Aeronautics, impor model, tekstur dan efek dari arsip lokal pemain. Jalankan `python tools/check_public_tree.py` untuk memeriksa pohon publik. Periksa tampilan dan suara di dalam game secara terpisah.
+- Untuk konten asli Tachyon, buat model JSON yang dapat dibuka di Blockbench dan tekstur 16×16 dengan palet per bahan. Gunakan suara vanilla atau efek orisinal yang sesuai.
 
 ## 6. Pengujian
 
@@ -348,8 +328,9 @@ berisiko, jadi dikerjakan setelah contraption terbukti jalan.
 ### Aeronautics pada 26 Desember 2026
 
 - **Cakupan** [Inventaris 1.3.3](aeronautics-registry-1.3.3.md) mencatat 141 blok, 139 item, 42 tipe entitas blok dan 6 tipe entitas. Audit efek suara mencatat 102 sampel di arsip lokal. Jumlah tersebut mengukur isi referensi. Setiap perilaku masih memerlukan bukti tersendiri.
+- **Milestone 2 (`da0b7e4fb5`).** Pewarnaan Symmetric Sail berjalan di darat dan kapal. Importer v19 memulihkan loot putih untuk semua warna. Empat pustaka mencatat 3.232 lulus dan dua diabaikan. Dua puluh uji importer, geometri dan bentuk lulus terpisah. Uji pemain masih mencakup hasil penambangan, Pick Block dan inventaris lama.
 - **Fokus playtest** Periksa bingkai dan slider Create, panduan pemasangan, kursi di darat dan di kapal, bentuk tabrakan, layar pada rotor, penyatuan Honey Glue, efek suara dan tuas perakitan Android. [Daftar uji](aeronautics-playtest-followup.md#playtest-on-26-december-2026) memisahkan observasi perangkat serta LAN dari hasil uji kode.
-- **Kelanjutan W2** Cocokkan hasil dengan [catatan port](aeronautics-port.md) dan kerjakan celah per registrasi. Tetap uji simpanan lama, siklus perakitan dan klien yang baru bergabung sebelum menutup pekerjaan masing-masing mesin.
+- **Kelanjutan W2.** Ikuti [urutan kerja per registrasi](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk cairan dan perlengkapan, rotor dan gaya, jaringan sinyal, mesin, sambungan serta kendaraan darat. Uji simpanan lama, perakitan serta klien yang baru bergabung. Periksa jalur resep mesin sebelum mengandalkan item itu untuk kemajuan quest atau addon W3.
 
 ### Riwayat tahap sebelumnya
 
