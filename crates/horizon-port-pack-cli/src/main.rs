@@ -16,6 +16,7 @@
 //!   local use. With the NeoForge oracle's `<work>/oracle/facts.json`
 //!   (`tools/neoforge_oracle.py`), blocks and items come from its facts;
 //!   `--resources` limits templates to the blocks Horizon's tables have.
+//! - `tachyon <instance>`: probe local All of Create data and print a JSON summary.
 //! - `report <work>`: the coverage report, per mod ported, partial, not yet
 //!   or not needed with the reason, in `<work>/coverage.json` and
 //!   `coverage.md`.
@@ -44,7 +45,7 @@ use std::{
     process::ExitCode,
 };
 
-const USAGE: &str = "usage: horizon-port-pack import <pack> <work> | inventory <work> [--offline] | fetch <work> [--from <folder>] [<mod id>...] | carry <work> [--resources <prepared>] [<mod id>...] | report <work> | check <jar> <out> | port <pack> <work> [--from <folder>] [--resources <prepared>] | upgrade-datapack <pack> (<out> | --world <world>) | events <jar or folder> [--hooks <hook-counterparts.json>]";
+const USAGE: &str = "usage: horizon-port-pack tachyon <instance> | import <pack> <work> | inventory <work> [--offline] | fetch <work> [--from <folder>] [<mod id>...] | carry <work> [--resources <prepared>] [<mod id>...] | report <work> | check <jar> <out> | port <pack> <work> [--from <folder>] [--resources <prepared>] | upgrade-datapack <pack> (<out> | --world <world>) | events <jar or folder> [--hooks <hook-counterparts.json>]";
 
 fn main() -> ExitCode {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
@@ -83,6 +84,10 @@ fn main() -> ExitCode {
             }
             Some("carry") => {
                 pipeline::carry(path(1)?, resources.as_deref(), &rest(), log).map(drop)
+            }
+            Some("tachyon") if args.len() == 2 => {
+                println!("{}", horizon_port_pack::tachyon::report(path(1)?)?);
+                Ok(())
             }
             Some("report") => {
                 let work = path(1)?;

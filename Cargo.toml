@@ -25,6 +25,7 @@ members = [
     "crates/horizon-world",
     "crates/horizon-client",
     "crates/tachyon-android",
+    "crates/tachyon-mod-support",
     "crates/horizon-quests",
     "crates/mod-create",
     "crates/mod-create/src/kinetics",

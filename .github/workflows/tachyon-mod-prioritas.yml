@@ -1,0 +1,65 @@
+name: Tachyon mod priorities
+on:
+  push:
+    branches: [tachyon-mod-prioritas]
+    paths: ['crates/**', 'Cargo.*', '.github/workflows/tachyon-mod-prioritas.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: mod-prioritas-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  rules:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      CARGO_INCREMENTAL: '0'
+      RUSTFLAGS: '-C debuginfo=0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+          key: mod-prioritas
+      - name: Native rules and portable Android library
+        run: |
+          cargo test --locked -p tachyon-mod-support
+          cargo check --locked -p tachyon-mod-support --target aarch64-linux-android
+          cargo fmt -p tachyon-mod-support --check
+          cargo clippy --locked -p tachyon-mod-support --all-targets -- -D warnings
+      - name: Importer and native Create fan
+        run: |
+          cargo test --locked -p horizon-port-pack --lib tachyon
+          cargo test --locked -p create-kinetics --lib fan
+          cargo test --locked -p mod-create --lib -- fan --test-threads=1
+      - name: Check tracked content
+        run: python3 tools/check_public_tree.py
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 35
+    env:
+      CARGO_INCREMENTAL: '0'
+      RUSTFLAGS: '-C debuginfo=0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+          key: mod-prioritas-win
+      - run: cargo build --locked -p horizon-port-pack-cli
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tachyon-mod-prioritas-windows
+          path: target/debug/horizon-port-pack.exe
+          if-no-files-found: error
+          retention-days: 7

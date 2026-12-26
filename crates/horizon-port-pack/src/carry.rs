@@ -1311,6 +1311,16 @@ pub fn carry(
             None
         };
         let off = keep && recipe_off(&name, &bytes, facts, loaded);
+        // An enabled channeling recipe may wrap its only input in a NeoForge
+        // compound. The native Create fan accepts a single ordinary item.
+        // Defer the active-mod decision to recipe_off (including oracle facts).
+        let unreadable = unreadable.or_else(|| {
+            if keep && !off && name.starts_with("data/create_aquatic_ambitions/recipe/") {
+                normalize_channeling(&mut bytes).err()
+            } else {
+                None
+            }
+        });
         if off {
             report.recipes_off.push(name.clone());
         }
@@ -1863,6 +1873,21 @@ pub fn carry(
         &serde_json::to_vec_pretty(&report).unwrap_or_default(),
     )?;
     Ok(report)
+}
+
+fn normalize_channeling(bytes: &mut Vec<u8>) -> Result<(), String> {
+    let mut value: Value = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+    if value["type"] != "create_aquatic_ambitions:channeling" {
+        return Ok(());
+    }
+    let recipe = tachyon_mod_support::aquatic::ChannelingRecipe::parse(bytes, |_| true)?
+        .ok_or("unresolved channeling recipe")?;
+    value["ingredients"] = json!([{"item": recipe.input()}]);
+    if let Some(fields) = value.as_object_mut() {
+        fields.remove("neoforge:conditions");
+    }
+    *bytes = serde_json::to_vec(&value).map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 /// A recipe of the mod's whose `neoforge:conditions` fail, so NeoForge never loads it: with the
@@ -3982,6 +4007,46 @@ mod tests {
                 .exists()
         );
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn tachyon_channeling_keeps_rolls_and_excludes_inactive_or_invalid_recipes() {
+        let dir = temp_dir("channeling");
+        let jar = dir.join("aquatic.jar");
+        let input = r#"{"type":"create_aquatic_ambitions:channeling",
+            "neoforge:conditions":[{"type":"neoforge:mod_loaded","modid":"example"}],
+            "ingredients":[{"type":"neoforge:compound","ingredients":[{"item":"minecraft:stone"}]}],
+            "results":[{"id":"minecraft:sand","chance":0.25}]}"#;
+        let good = "data/create_aquatic_ambitions/recipe/channeling/test.json";
+        let off = "data/create_aquatic_ambitions/recipe/channeling/inactive.json";
+        let bad = "data/create_aquatic_ambitions/recipe/channeling/bad.json";
+        write_jar(
+            &jar,
+            &[
+                (good, input.as_bytes()),
+                (off, input.replace("example", "absent").as_bytes()),
+                (bad, input.replace("0.25", "1.5").as_bytes()),
+            ],
+        );
+        let info = JarInfo {
+            mod_id: "create_aquatic_ambitions".into(),
+            ..Default::default()
+        };
+        let pack = Pack {
+            loaded: &|id| id == "example",
+            mods: &|_| false,
+        };
+        let out = dir.join("out");
+        let report = carry(&jar, &info, &out, None, &|_| true, &pack, &BTreeMap::new()).unwrap();
+        let root = out.join("carry");
+        let recipe: Value = serde_json::from_slice(&fs::read(root.join(good)).unwrap()).unwrap();
+        assert_eq!(recipe["ingredients"], json!([{"item":"minecraft:stone"}]));
+        assert_eq!(recipe["results"][0]["chance"], 0.25);
+        assert!(recipe.get("neoforge:conditions").is_none());
+        assert_eq!(report.recipes_off, [off]);
+        assert!(report.unreadable.contains_key(bad));
+        assert!(!root.join(bad).exists() && !root.join(off).exists());
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

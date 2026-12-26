@@ -2776,6 +2776,7 @@ dependencies = [
  "serde_json",
  "sha1",
  "sha2",
+ "tachyon-mod-support",
  "toml",
  "ureq",
  "url",
@@ -6012,6 +6013,15 @@ dependencies = [
  "wgpu",
  "winit",
  "zip",
+]
+
+[[package]]
+name = "tachyon-mod-support"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "toml",
 ]
 
 [[package]]
