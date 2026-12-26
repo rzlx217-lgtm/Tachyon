@@ -704,8 +704,8 @@ impl Game<'_> {
             let carried = menu.carried.clone();
             let _ = menu.click(env, i32::from(p.slot), i32::from(p.button), input(p.input));
             let after = menu.container_items();
-            if let Some(xp) = Self::fd_apply_click(&mut pot, &after) {
-                return Some((after, xp));
+            if let Some(rewards) = Self::fd_apply_click(&mut pot, &after) {
+                return Some((after, rewards));
             }
             // Reject the entire operation, including keyboard swaps and throws.
             for (i, s) in before.into_iter().enumerate() {
@@ -715,9 +715,12 @@ impl Game<'_> {
             menu.dropped.clear();
             None
         });
-        if let Some(Some((after, xp))) = result {
+        if let Some(Some((after, rewards))) = result {
             if items != after {
-                self.fd_store_pot(pos, pot, xp);
+                self.fd_store_pot(pos, pot);
+                if items[8] != after[8] {
+                    self.as_guest(conn, |game| game.fd_claim_pot(rewards));
+                }
             }
             if let Some(host) = self.lan.as_mut() {
                 *host.menus.entry(conn).or_default().crafting.machine = Some((p.container, menu));

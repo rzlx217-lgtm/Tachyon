@@ -8,9 +8,12 @@ use horizon_client::{
     text::Text,
 };
 use horizon_protocol::packets::play::{self, Clientbound as C};
-use mod_farmers_delight::{Pot, known_meals, pot::MENU};
+use mod_farmers_delight::{
+    Pot, known_meals,
+    pot::{MENU, PotRewards},
+};
 
-pub(super) fn items(pot: &Pot) -> Vec<Option<ItemStack>> {
+fn items(pot: &Pot) -> Vec<Option<ItemStack>> {
     pot.slots()
         .into_iter()
         .enumerate()
@@ -56,7 +59,7 @@ impl Game<'_> {
             && let Some(mut pot) = self.fd_read_pot(pos)
             && fill(&mut pot, index, &mut self.inventory)
         {
-            self.fd_store_pot(pos, pot, 0.);
+            self.fd_store_pot(pos, pot);
             self.fd_sync_pots();
         }
     }
@@ -92,7 +95,7 @@ impl Game<'_> {
         }
         let mut inventory = g.inventory.clone();
         if fill(&mut pot, id as usize, &mut inventory) {
-            self.fd_store_pot(pos, pot, 0.);
+            self.fd_store_pot(pos, pot);
             if let Some(host) = self.lan.as_mut() {
                 let _ = host.hub.update_guest(conn, |g| g.inventory = inventory);
             }
@@ -124,7 +127,7 @@ impl Game<'_> {
     pub(in crate::game) fn fd_apply_click(
         pot: &mut Pot,
         after: &[Option<ItemStack>],
-    ) -> Option<f32> {
+    ) -> Option<PotRewards> {
         if after.len() != 9 {
             return None;
         }
@@ -141,7 +144,7 @@ impl Game<'_> {
         pot.apply_inventory(&pot.slots(), slots, data)
     }
 
-    pub(in crate::game) fn fd_store_pot(&mut self, pos: Pos, pot: Pot, xp: f32) {
+    pub(in crate::game) fn fd_store_pot(&mut self, pos: Pos, pot: Pot) {
         let dim = self.dim.id();
         OWNERS.with_borrow_mut(|owners| {
             let owner = owners.entry(dim).or_default();
@@ -154,30 +157,47 @@ impl Game<'_> {
             owner.save(&self.save.root, dim);
         });
         self.container_changed(pos.into());
-        if xp > 0.0 {
-            let amount = xp.floor() as u32 + u32::from(self.world.random.next_float() < xp.fract());
-            if amount > 0 {
-                self.spawn_orbs(pos.map(|v| f64::from(v) + 0.5), amount);
-            }
+    }
+
+    fn fd_pot_orbs(&mut self, at: [f64; 3], rewards: &PotRewards) {
+        for amount in rewards.orbs(|| horizon_client::random_source::entity().next_double()) {
+            self.spawn_orbs(at, amount);
         }
     }
 
-    pub(in crate::game) fn fd_remove_pot(&mut self, pos: Pos, pot: Pot) {
-        let mut loose = items(&pot);
-        // The meal travels on the harvested pot itself.
-        loose[6] = None;
-        let (_, _, xp) = pot.dismantle();
-        let drops = self
+    pub(in crate::game) fn fd_claim_pot(&mut self, rewards: PotRewards) {
+        if self.lan_acting_fake {
+            return;
+        }
+        if let Some(player) = self.player.as_ref() {
+            let pos = player.position;
+            self.fd_pot_orbs([pos.x, pos.y, pos.z], &rewards);
+        }
+        // Native cooking recipes use the same per-player set as ingredient
+        // discovery. They are absent from the vanilla recipe index.
+        self.level.recipe_book.recipes.extend(rewards.recipes);
+    }
+
+    pub(super) fn fd_spill_pot(&mut self, pos: Pos, mut pot: Pot) {
+        if !self
             .ui
             .rules
-            .bool_at(horizon_client::gamerules::vanilla::BLOCK_DROPS);
-        self.fd_store_pot(pos, Pot::default(), if drops { xp } else { 0. });
-        if drops {
-            let at = pos.map(|v| f64::from(v) + 0.5);
-            for stack in loose.into_iter().flatten() {
-                self.spawn_item_own(stack, at, 10);
-            }
+            .bool_at(horizon_client::gamerules::vanilla::BLOCK_DROPS)
+        {
+            return;
         }
+        let mut loose = items(&pot);
+        // Slot 6 travels on the harvested pot, never as an extra loose item.
+        loose[6] = None;
+        for stack in loose.into_iter().flatten() {
+            self.drop_item_stack_containers(pos, stack);
+        }
+        self.fd_pot_orbs(pos.map(|v| f64::from(v) + 0.5), &pot.take_rewards());
+    }
+
+    pub(in crate::game) fn fd_remove_pot(&mut self, pos: Pos, pot: Pot) {
+        self.fd_store_pot(pos, Pot::default());
+        self.fd_spill_pot(pos, pot);
     }
 
     pub(in crate::game) fn fd_commit_pot(
@@ -192,11 +212,14 @@ impl Game<'_> {
         if items(&pot) != before {
             return false;
         }
-        let Some(xp) = Self::fd_apply_click(&mut pot, after) else {
+        let Some(rewards) = Self::fd_apply_click(&mut pot, after) else {
             return false;
         };
         if before != after {
-            self.fd_store_pot(pos, pot, xp);
+            self.fd_store_pot(pos, pot);
+            if before[8] != after[8] {
+                self.fd_claim_pot(rewards);
+            }
         }
         true
     }

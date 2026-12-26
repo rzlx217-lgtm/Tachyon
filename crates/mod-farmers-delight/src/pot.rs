@@ -29,10 +29,38 @@ pub struct Pot {
     container: Option<Stack>,
     #[serde(default)]
     output: Option<Stack>,
+    // Every completed recipe counts, even if its meal is waiting for a bowl.
+    // All 28 pinned recipes have distinct outputs. Store names, never indices.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    cooked: BTreeMap<String, u32>,
+    // Older worlds stored two undifferentiated XP balances.
     #[serde(default)]
     experience: f32,
     #[serde(default)]
     served_xp: f32,
+}
+
+/// CookingPotBlockEntity awards the recipe book entries and rolls fractional
+/// experience separately for each recipe, once per claim.
+#[derive(Default, Debug)]
+pub struct PotRewards {
+    pub recipes: Vec<String>,
+    experience: Vec<f32>,
+}
+
+impl PotRewards {
+    fn total(&self) -> f32 {
+        self.experience.iter().sum()
+    }
+
+    pub fn orbs(&self, mut roll: impl FnMut() -> f64) -> impl Iterator<Item = u32> {
+        self.experience.iter().filter_map(move |&xp| {
+            let fraction = xp.fract();
+            let amount =
+                xp.floor() as u32 + u32::from(fraction > 0.0 && roll() < f64::from(fraction));
+            (amount > 0).then_some(amount)
+        })
+    }
 }
 
 fn read_inputs<'de, D: Deserializer<'de>>(d: D) -> Result<[Option<Stack>; 6], D::Error> {
@@ -139,12 +167,28 @@ impl Pot {
         Some(serving)
     }
 
+    pub fn take_rewards(&mut self) -> PotRewards {
+        let mut rewards = PotRewards::default();
+        let old = std::mem::take(&mut self.experience) + std::mem::take(&mut self.served_xp);
+        if old > 0.0 {
+            rewards.experience.push(old);
+        }
+        for (id, count) in std::mem::take(&mut self.cooked) {
+            if let Some((index, recipe)) = RECIPES.meals.iter().enumerate().find(|(_, r)| r.1 == id)
+            {
+                rewards.recipes.push(super::recipe_ids()[index].clone());
+                rewards.experience.push(count as f32 * recipe.5);
+            }
+        }
+        rewards
+    }
+
     pub fn dismantle(mut self) -> (Option<Stack>, Vec<Stack>, f32) {
         let meal = self.ready.take();
         (
             meal,
             self.slots().into_iter().flatten().collect(),
-            self.experience + self.served_xp,
+            self.take_rewards().total(),
         )
     }
 
@@ -159,6 +203,7 @@ impl Pot {
 
     pub(super) fn empty(&self) -> bool {
         self.custom_name.is_none()
+            && self.cooked.is_empty()
             && self.experience == 0.0
             && self.served_xp == 0.0
             && self.inputs.iter().all(Option::is_none)
@@ -233,8 +278,8 @@ impl Pot {
         stack.1 - left
     }
 
-    /// Only a player taking the result claims recipe experience. A hopper
-    /// leaves it in the pot until a player takes another meal or breaks it.
+    /// Extraction leaves recipe experience in the pot until a player takes
+    /// a result from the menu or the pot is removed.
     pub fn extract(
         &mut self,
         top: bool,
@@ -393,7 +438,7 @@ impl Pot {
                 (before[i].as_ref()?.0 == item.0).then(|| (i, value.clone()))
             })
             .collect();
-        self.apply_inventory(before, after, data)
+        self.apply_inventory(before, after, data).map(|r| r.total())
     }
 
     pub fn apply_inventory(
@@ -401,7 +446,7 @@ impl Pot {
         before: &Slots,
         mut after: Slots,
         data: BTreeMap<usize, String>,
-    ) -> Option<f32> {
+    ) -> Option<PotRewards> {
         if &self.slots() != before
             || before[6] != after[6]
             || data
@@ -435,9 +480,9 @@ impl Pot {
         self.container = after[7].take();
         self.output = after[8].take();
         Some(if self.output != before[8] {
-            std::mem::take(&mut self.served_xp)
+            self.take_rewards()
         } else {
-            0.0
+            PotRewards::default()
         })
     }
 
@@ -449,7 +494,7 @@ impl Pot {
             }
             change.consume = held.is_some();
             change.output.push(Stack(ready.0.clone(), 1));
-            change.experience = std::mem::take(&mut self.experience);
+            // Serving by hand does not take a result from the menu.
             self.take_meal(1);
         } else if let Some(id) = held {
             if !accepts(0, id) {
@@ -460,7 +505,7 @@ impl Pot {
             change.consume = true;
         } else if let Some(s) = &self.output {
             change.output.push(Stack(s.0.clone(), 1));
-            change.experience = std::mem::take(&mut self.served_xp);
+            change.experience = self.take_rewards().total();
             take(&mut self.output, 1);
         } else {
             let i = self.inputs.iter().rposition(Option::is_some)?;
@@ -499,7 +544,6 @@ impl Pot {
             }
         }
         self.take_meal(n);
-        self.served_xp += std::mem::take(&mut self.experience);
         true
     }
 
@@ -533,7 +577,8 @@ impl Pot {
         self.progress = 0;
         self.ready = Some(Stack(r.1.clone(), count + r.2));
         self.meal_container = r.4.as_ref().map(|id| Stack(id.clone(), 1));
-        self.experience += r.5;
+        let uses = self.cooked.entry(r.1.clone()).or_default();
+        *uses = uses.saturating_add(1);
         self.serve(&max);
         Some(change)
     }

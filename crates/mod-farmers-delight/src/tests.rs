@@ -178,7 +178,16 @@ fn soup_reuses_neither_a_slot_nor_a_bowl_and_survives_a_reload() {
         .unwrap();
     assert!(take.consume);
     assert_eq!(take.output, [Stack("farmersdelight:onion_soup".into(), 1)]);
-    assert!(restored.empty());
+    assert_eq!(take.experience, 0.0);
+    assert!(restored.display().is_empty());
+    let Station::Pot(mut pot) = restored else {
+        unreachable!()
+    };
+    assert_eq!(pot.serve_held("minecraft:bowl"), None);
+    let rewards = pot.take_rewards();
+    assert_eq!(rewards.recipes, ["farmersdelight:cooking/onion_soup"]);
+    assert_eq!(rewards.orbs(|| unreachable!()).collect::<Vec<_>>(), [1]);
+    assert!(pot.empty());
 }
 
 #[test]
@@ -497,6 +506,74 @@ fn hopper_serving_does_not_claim_pot_experience() {
 }
 
 #[test]
+fn pot_claims_group_recipes_after_hopper_and_hand_serving_across_reload() {
+    let mut p = Pot::default();
+    let mut s = p.slots();
+    s[0] = stack("farmersdelight:rice", 2);
+    s[7] = stack("minecraft:bowl", 1);
+    p.apply(&p.slots(), s).unwrap();
+    for _ in 0..200 {
+        p.tick(true, |_| 16);
+    }
+    assert_eq!(
+        p.extract(false, 1, None).unwrap().0,
+        Stack("farmersdelight:cooked_rice".into(), 1)
+    );
+    assert_eq!(
+        p.serve_held("minecraft:bowl"),
+        stack("farmersdelight:cooked_rice", 1)
+    );
+    assert!(!p.empty());
+    let mut p: Pot = serde_json::from_slice(&serde_json::to_vec(&p).unwrap()).unwrap();
+    let mut s = p.slots();
+    s[0] = stack("farmersdelight:tomato", 1);
+    s[1] = stack("farmersdelight:tomato", 1);
+    s[7] = stack("minecraft:bowl", 1);
+    p.apply(&p.slots(), s).unwrap();
+    for _ in 0..100 {
+        p.tick(true, |_| 16);
+    }
+    let mut after = p.slots();
+    assert_eq!(after[8].take(), stack("farmersdelight:tomato_sauce", 1));
+    let rewards = p
+        .apply_inventory(&p.slots(), after, Default::default())
+        .unwrap();
+    assert_eq!(
+        rewards.recipes,
+        [
+            "farmersdelight:cooking/cooked_rice",
+            "farmersdelight:cooking/tomato_sauce"
+        ]
+    );
+    // Two separate draws for 2 * 0.35 and 1 * 0.35. A combined 1.05
+    // could never pay two points at a 0.3 draw.
+    let mut rolls = [0.3, 0.3].into_iter();
+    assert_eq!(
+        rewards.orbs(|| rolls.next().unwrap()).collect::<Vec<_>>(),
+        [1, 1]
+    );
+    assert!(rolls.next().is_none());
+    assert!(p.empty());
+    assert_eq!(p.dismantle().2, 0.0);
+}
+
+#[test]
+fn pot_keeps_legacy_xp_without_inventing_recipe_unlocks() {
+    let mut p: Pot =
+        serde_json::from_str(r#"{"inputs":[],"progress":0,"experience":0.25,"served_xp":1.75}"#)
+            .unwrap();
+    let rewards = p.take_rewards();
+    assert!(rewards.recipes.is_empty());
+    assert_eq!(
+        rewards
+            .orbs(|| panic!("whole XP needs no roll"))
+            .collect::<Vec<_>>(),
+        [2]
+    );
+    assert!(p.empty());
+}
+
+#[test]
 fn pot_signal_uses_all_nine_slots_and_the_stored_meal_limit() {
     let mut pot = Pot::default();
     assert_eq!(pot.signal(|_, _| 64), 0);
@@ -528,10 +605,15 @@ fn full_output_waits_and_serves_without_heat() {
     assert_eq!(full[8], full[6]);
     let mut picked = full.clone();
     picked[8] = None;
-    assert_eq!(p.apply(&full, picked), Some(0.35));
+    // Both batches were cooked before the first result click, even though
+    // the second portion is still in the internal meal slot.
+    assert_eq!(p.apply(&full, picked), Some(0.7));
     p.tick(false, |_| 1).unwrap();
     assert!(p.slots()[6].is_none() && p.slots()[7].is_none());
     assert_eq!(p.slots()[8], full[8]);
+    let mut taken = p.slots();
+    taken[8] = None;
+    assert_eq!(p.apply(&p.slots(), taken), Some(0.0));
 }
 
 #[test]

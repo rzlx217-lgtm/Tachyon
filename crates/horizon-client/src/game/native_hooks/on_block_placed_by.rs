@@ -24,7 +24,7 @@ impl Game<'_> {
             && self.fd_block([pos.x, pos.y, pos.z]) == mod_farmers_delight::pot::MENU
         {
             let pot = horizon_client::crafting::delight::placed_pot(stack);
-            self.fd_store_pot([pos.x, pos.y, pos.z], pot, 0.);
+            self.fd_store_pot([pos.x, pos.y, pos.z], pot);
         }
         if &*stack.item == horizon_client::crafting::delight::skillet::ITEM
             && self.is_logical_server()

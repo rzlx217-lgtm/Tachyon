@@ -23,6 +23,7 @@ pub(super) enum KitchenDrop {
     Skillet(ItemStack),
     Stove(ItemStack),
     PotChanged,
+    PotRemoved(Box<mod_farmers_delight::Pot>),
     Remainder(ItemStack),
     Spill(Vec<ItemStack>, bool),
 }
@@ -230,6 +231,7 @@ impl Game<'_> {
     pub(super) fn fd_drop(&mut self, p: Pos, kind: KitchenDrop) {
         match kind {
             KitchenDrop::Loose(stack) => self.pop_resource(p, stack),
+            KitchenDrop::PotRemoved(pot) => self.fd_spill_pot(p, *pot),
             KitchenDrop::PotChanged => self.container_changed(p.into()),
             KitchenDrop::Remainder(stack) => {
                 let [dx, dz] = self.fd_counterclockwise(p);
@@ -337,12 +339,8 @@ impl Game<'_> {
             }
             if removed {
                 if let Station::Pot(pot) = station {
-                    let mut stacks = screen::items(pot);
-                    stacks[6] = None;
-                    drops.push((
-                        p,
-                        KitchenDrop::Spill(stacks.into_iter().flatten().collect(), false),
-                    ));
+                    // Commands and other removals bypass player_destroy_block_removal.
+                    drops.push((p, KitchenDrop::PotRemoved(Box::new(std::mem::take(pot)))));
                 }
                 changed = true;
                 return false;
@@ -567,7 +565,7 @@ impl Game<'_> {
                         }
                     }
                 });
-                self.fd_store_pot(pos, pot, 0.);
+                self.fd_store_pot(pos, pot);
                 self.give_or_drop(ItemStack::new(&id, n));
                 self.fd_sound(pos, "farmersdelight:block.food.take_portion");
                 self.fd_sync_pots();

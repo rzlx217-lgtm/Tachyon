@@ -1604,7 +1604,7 @@ impl Game<'_> {
             }
             return Some(match self.add_item(None, hopper, one, Some(Direction::Down)) {
                 None => {
-                    self.fd_store_pot(at, remaining, 0.);
+                    self.fd_store_pot(at, remaining);
                     true
                 }
                 Some(_) => false,
@@ -2026,7 +2026,7 @@ impl Game<'_> {
             };
             for slot in 0..hopper.len() {
                 if self.move_in_item(None, hopper, one.clone(), slot).1 {
-                    self.fd_store_pot(board, remaining, 0.);
+                    self.fd_store_pot(board, remaining);
                     self.view_changed(hopper);
                     return Some(true);
                 }

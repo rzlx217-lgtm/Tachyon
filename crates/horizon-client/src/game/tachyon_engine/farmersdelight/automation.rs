@@ -65,7 +65,7 @@ impl Game<'_> {
     ) -> Option<ItemStack> {
         if let Some((pot, accepted)) = self.fd_pot_insert(pos, face, &stack) {
             stack.count -= accepted;
-            self.fd_store_pot(pos, pot, 0.);
+            self.fd_store_pot(pos, pot);
         }
         (stack.count > 0).then_some(stack)
     }
@@ -90,7 +90,7 @@ impl Game<'_> {
         filter: Option<&str>,
     ) -> Option<ItemStack> {
         let (pot, stack) = self.fd_pot_split(pos, face, most, filter)?;
-        self.fd_store_pot(pos, pot, 0.);
+        self.fd_store_pot(pos, pot);
         Some(stack)
     }
 }

@@ -93,6 +93,15 @@ menyiapkan `$env:FD_HMOD`, jalankan dari root repo.
 python tools/farmersdelight/pot_preview.py $env:FD_HMOD ../Pratinjau-Panci-FarmersDelight.html
 ```
 
+Setiap masakan matang menambah hitungan resep pada panci, termasuk yang
+masih menunggu wadah. Mengambil makanan dengan hopper atau memakai wadah
+langsung pada panci mempertahankan hitungan itu. Saat pemain mengambil
+hasil dari slot 8, pemain tersebut mempelajari resep yang tersimpan dan XP
+keluar di posisi pemain. Jika panci dibongkar lebih dulu dengan aturan
+jatuhan blok aktif, XP keluar di panci. Peluang pembulatan pecahan XP
+dihitung terpisah untuk setiap resep. Simpanan lama mempertahankan saldo
+XP tanpa membuka resep baru karena identitas resep tidak tersimpan.
+
 Saat panci dipanen, makanan yang masih berada di slot 6 ikut terbawa
 bersama jenis wadah saji. Bahan, wadah yang belum dipakai dan sajian di
 slot keluaran jatuh terpisah jika aturan dunia mengizinkan. Gabungkan
@@ -225,6 +234,14 @@ agar jenis tali bisa dikembalikan saat penyangga hilang. Pemrosesan
 Immersive Engineering masih membutuhkan mesin pendamping yang sesuai.
 
 ### Cakupan dan batas pengujian
+
+Uji Rust untuk panci mencakup dua kali memasak nasi dan sekali membuat saus
+tomat, pengambilan melalui hopper dan wadah di tangan, muat ulang, dua
+pengundian pecahan XP, serta pencegahan klaim ganda. Uji terpisah memeriksa
+saldo XP dunia lama. Pratinjau HTML lulus 56 simulasi pada 28 resep. Paket
+`FarmersDelight-1.3.4-20261226-pot.hmod` memiliki SHA-256
+`8d91f8cc7b3746d6b038ba3e67ab5a34288151c422ad99ca3713fecfec69a944`.
+Pemeriksaan geometri membandingkan 8.174 bidang Java tanpa selisih.
 
 Uji logika mencakup semua 28 resep panci, buku resep, pengembalian wadah,
 penyimpanan, tanaman, waktu dan balikan wajan, serta validasi data jarak
