@@ -113,6 +113,17 @@ pub fn morph_air_flow(kind: Kind, roll: &mut dyn FnMut() -> f32) -> Morph {
                 (Particle::LargeSmoke, 1.0 / 32.0, 0.125),
             ],
         ),
+        // Channeling shares the water particles supported by the host. The
+        // extra enchant and nautilus particles require separate host support.
+        Kind::Channeling => (
+            0x1F96B1,
+            0x0055FF,
+            1.0,
+            [
+                (Particle::Bubble, 1.0 / 64.0, 0.125),
+                (Particle::BubblePop, 1.0 / 64.0, 0.125),
+            ],
+        ),
         Kind::Splashing => (
             0x4499FF,
             0x2277FF,
@@ -182,7 +193,7 @@ pub fn processing_particles(kind: Kind, at: [f64; 3], roll: &mut dyn FnMut() -> 
             }
             out
         }
-        Kind::Splashing => {
+        Kind::Channeling | Kind::Splashing => {
             let mut spot = |particle| Emit {
                 particle,
                 at: [
@@ -192,7 +203,12 @@ pub fn processing_particles(kind: Kind, at: [f64; 3], roll: &mut dyn FnMut() -> 
                 ],
                 velocity: up(1.0 / 8.0),
             };
-            vec![spot(Particle::Dust(0x0055FF, 1.0)), spot(Particle::Spit)]
+            let dust = spot(Particle::Dust(0x0055FF, 1.0));
+            if kind == Kind::Channeling {
+                vec![dust]
+            } else {
+                vec![dust, spot(Particle::Spit)]
+            }
         }
     }
 }

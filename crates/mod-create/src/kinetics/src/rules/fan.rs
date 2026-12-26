@@ -195,9 +195,13 @@ pub fn bounds(fan: [i32; 3], direction: Dir, reach: f32) -> Option<([f64; 3], [f
 
 // --- what is in the air (`FanProcessingType`) -------------------------------------------------
 
-/// `AllFanProcessingTypes`.
+/// The optional Create Aquatic Ambitions recipe and processing type.
+pub const CHANNELING: &str = "create_aquatic_ambitions:channeling";
+
+/// `AllFanProcessingTypes` plus Aquatic Ambitions when installed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
+    Channeling,
     Splashing,
     Haunting,
     Smoking,
@@ -206,8 +210,9 @@ pub enum Kind {
 
 impl Kind {
     /// Highest priority first: the order `FanProcessingType.getAt` asks them in
-    /// (`getPriority`: splashing 400, haunting 300, smoking 200, blasting 100).
-    pub const BY_PRIORITY: [Kind; 4] = [
+    /// (`getPriority`: channeling 1200, splashing 400, haunting 300, smoking 200, blasting 100).
+    pub const BY_PRIORITY: [Kind; 5] = [
+        Kind::Channeling,
         Kind::Splashing,
         Kind::Haunting,
         Kind::Smoking,
@@ -217,6 +222,7 @@ impl Kind {
     /// The id Create registers it under (`Create.asResource(name)`).
     pub const fn id(self) -> &'static str {
         match self {
+            Kind::Channeling => CHANNELING,
             Kind::Splashing => "create:splashing",
             Kind::Haunting => "create:haunting",
             Kind::Smoking => "create:smoking",
@@ -228,7 +234,10 @@ impl Kind {
     pub fn parse(text: &str) -> Option<Kind> {
         Kind::BY_PRIORITY.into_iter().find(|k| {
             k.id() == text
-                || (k.id()[7..].eq_ignore_ascii_case(text)
+                || (k
+                    .id()
+                    .strip_prefix("create:")
+                    .is_some_and(|path| path.eq_ignore_ascii_case(text))
                     && text.chars().all(|c| c.is_ascii_uppercase()))
         })
     }
@@ -236,6 +245,7 @@ impl Kind {
     /// The block tag of this type's catalysts (`AllBlockTags.FAN_PROCESSING_CATALYSTS_*`).
     pub const fn catalyst_tag(self) -> &'static str {
         match self {
+            Kind::Channeling => "create_aquatic_ambitions:fan_processing_catalysts/channeling",
             Kind::Splashing => "create:fan_processing_catalysts/splashing",
             Kind::Haunting => "create:fan_processing_catalysts/haunting",
             Kind::Smoking => "create:fan_processing_catalysts/smoking",
@@ -247,6 +257,7 @@ impl Kind {
     /// Smoking and blasting read vanilla's cooking recipes instead (`LevelRef::recipe_for`).
     pub const fn recipe_type(self) -> Option<&'static str> {
         match self {
+            Kind::Channeling => Some(CHANNELING),
             Kind::Splashing => Some("create:splashing"),
             Kind::Haunting => Some("create:haunting"),
             Kind::Smoking | Kind::Blasting => None,
@@ -376,6 +387,8 @@ impl Flame {
 pub struct Cell {
     /// `FAN_PROCESSING_CATALYSTS_SPLASHING` fluid tag: water, flowing or not.
     pub water: bool,
+    /// A water cell inside the active conduit's 3×3×3 volume.
+    pub channeling: bool,
     /// `FAN_PROCESSING_CATALYSTS_BLASTING` fluid tag: lava.
     pub lava: bool,
     /// The block is in the block tag of each type's catalysts.
@@ -434,6 +447,7 @@ impl Cell {
                 }
                 self.heat.is_none_or(|heat| heat == Heat::Smouldering)
             }
+            Kind::Channeling => self.water && self.channeling,
             // `SplashingType`.
             Kind::Splashing => self.water || self.in_splashing,
         }
@@ -1156,6 +1170,7 @@ mod tests {
 
     #[test]
     fn legacy_names_parse() {
+        assert_eq!(Kind::parse(CHANNELING), Some(Kind::Channeling));
         assert_eq!(Kind::parse("create:splashing"), Some(Kind::Splashing));
         assert_eq!(Kind::parse("BLASTING"), Some(Kind::Blasting));
         assert_eq!(Kind::parse("blasting"), None);

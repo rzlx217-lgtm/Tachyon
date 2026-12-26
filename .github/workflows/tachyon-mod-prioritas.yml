@@ -12,9 +12,10 @@ concurrency:
 jobs:
   rules:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 90
     env:
       CARGO_INCREMENTAL: '0'
+      CARGO_BUILD_JOBS: '2'
       RUSTFLAGS: '-C debuginfo=0'
     steps:
       - uses: actions/checkout@v4
@@ -28,6 +29,10 @@ jobs:
         with:
           cache-on-failure: true
           key: mod-prioritas
+      - name: Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libasound2-dev libudev-dev
       - name: Native rules and portable Android library
         run: |
           cargo test --locked -p tachyon-mod-support
@@ -41,11 +46,14 @@ jobs:
           cargo test --locked -p mod-create --lib -- fan --test-threads=1
       - name: Check tracked content
         run: python3 tools/check_public_tree.py
+      - name: Native package selection in the client
+        run: cargo test --locked -j 1 -p horizon-client --lib -- tachyon_native_mods::tests
   windows:
     runs-on: windows-2022
     timeout-minutes: 35
     env:
       CARGO_INCREMENTAL: '0'
+      CARGO_BUILD_JOBS: '2'
       RUSTFLAGS: '-C debuginfo=0'
     steps:
       - uses: actions/checkout@v4

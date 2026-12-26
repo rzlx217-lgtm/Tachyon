@@ -28,8 +28,14 @@ const BUILTIN_WITH_CREATE: &[mod_api::__private::native::BuiltMod] = &[
     mod_create::BUILT,
 ];
 
-/// Statically linked `horizon-mod-api` mods known to Tachyon.
-pub const BUILTIN_MODS: &[mod_api::__private::native::BuiltMod] = BUILTIN_WITH_CREATE;
+/// Full inventory, with the optional Aquatic Ambitions package after Create.
+pub const BUILTIN_MODS: &[mod_api::__private::native::BuiltMod] = &[
+    horizon_quests::BUILT,
+    mod_aeronautics::BUILT,
+    jei_horizon::BUILT,
+    mod_create::BUILT,
+    mod_create::AQUATIC_BUILT,
+];
 
 static CREATE_ACTIVE: AtomicBool = AtomicBool::new(false);
 
@@ -89,6 +95,28 @@ fn create_ready() -> Option<packages::AdjacentManifest> {
     }
 }
 
+/// A Java import produces a content folder, never an external code package.
+/// Require an explicit opt-in and match its identity before installing hooks.
+fn aquatic_ready(home: &std::path::Path) -> Option<packages::AdjacentManifest> {
+    let expected = mod_create::AQUATIC_BUILT;
+    let list = horizon_client::mod_list::ModList::load(home);
+    if !list.enabled.contains(expected.id) || list.disabled.contains(expected.id) {
+        return None;
+    }
+    let dir = home.join(horizon_client::mod_list::DIR).join(expected.id);
+    if !dir.join("horizon-mod.toml").is_file() {
+        return None;
+    }
+    let pkg = packages::read_bundled_native(&dir).ok()?;
+    let m = &pkg.manifest;
+    (m.id == expected.id
+        && m.version == expected.version
+        && m.side == expected.side
+        && m.native.is_none()
+        && m.wasm.is_none())
+    .then_some(pkg)
+}
+
 /// Initializes the `horizon-mod-api` platform slots, registers Tachyon's statically linked
 /// native mods, and reads their bundled asset/data manifests from `brand::content()` and
 /// (when staged) `<home>/horizon-mods/create`.
@@ -99,6 +127,16 @@ pub fn install() -> Runtime {
     static INIT: Once = Once::new();
     let staged_create = create_ready();
     let has_create = staged_create.is_some();
+    let staged_aquatic = staged_create
+        .as_ref()
+        .and_then(|_| aquatic_ready(&horizon_client::logging::game_home()));
+    let builtin = if staged_aquatic.is_some() {
+        BUILTIN_MODS
+    } else if has_create {
+        BUILTIN_WITH_CREATE
+    } else {
+        BUILTIN_BASE
+    };
     INIT.call_once(|| {
         if let Err(error) = horizon_engine_slots::install_seal(mod_points::__private::seal) {
             log::warn!("Tachyon: engine seal already installed: {error}");
@@ -125,14 +163,14 @@ pub fn install() -> Runtime {
             mod_api::ModEntry::new(mod_aeronautics::ID, mod_aeronautics::hooks()),
             mod_api::ModEntry::new(jei_horizon::BUILT.id, jei_horizon::hooks()),
         ];
-        let builtin = if has_create {
+        if has_create {
             mod_create::set_map_colours(&horizon_items::blocks::MAP_COLORS);
             mods.push(mod_api::ModEntry::new("create", mod_create::hooks()));
             CREATE_ACTIVE.store(true, Ordering::Relaxed);
-            BUILTIN_WITH_CREATE
-        } else {
-            BUILTIN_BASE
-        };
+            if staged_aquatic.is_some() {
+                mods.push(mod_create::aquatic_entry());
+            }
+        }
         mod_api::__private::install(mods.into());
         horizon_client::save::level_mods::set_loaded(Some(
             builtin
@@ -144,13 +182,6 @@ pub fn install() -> Runtime {
                 .collect(),
         ));
     });
-
-    let active_create = create_active();
-    let expected_slice = if active_create {
-        BUILTIN_WITH_CREATE
-    } else {
-        BUILTIN_BASE
-    };
 
     let mut bundled = Vec::new();
     if let Some(root) = horizon_client::brand::content() {
@@ -184,12 +215,11 @@ pub fn install() -> Runtime {
         log::warn!("Tachyon: brand::content() not set when loading bundled native mods");
     }
 
-    if active_create && let Some(pkg) = staged_create {
-        bundled.push(pkg);
-    }
+    bundled.extend(staged_create);
+    bundled.extend(staged_aquatic);
 
-    if bundled.len() == expected_slice.len() {
-        Runtime::from_bundled(expected_slice, bundled)
+    if bundled.len() == builtin.len() {
+        Runtime::from_bundled(builtin, bundled)
     } else {
         Runtime::default()
     }
@@ -222,6 +252,39 @@ mod tests {
             }
         }
         Ok(())
+    }
+
+    #[test]
+    fn aquatic_requires_enabled_matching_content() {
+        let id = mod_create::AQUATIC_BUILT.id;
+        let tmp = TempDir(
+            std::env::temp_dir().join(format!(
+                "tachyon-aquatic-test-{}-{}",
+                std::process::id(),
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap()
+                    .as_nanos()
+            )),
+        );
+        let dir = tmp.0.join(horizon_client::mod_list::DIR).join(id);
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("horizon-mod.toml");
+        let manifest = format!(
+            "id='{id}'\nname='Aquatic'\nversion='2.0.4'\napi='0.2'\nside='both'\ncapabilities=['registries']\n"
+        );
+        fs::write(&file, &manifest).unwrap();
+        assert!(aquatic_ready(&tmp.0).is_none());
+        let switches = tmp.0.join("horizon-mods.txt");
+        fs::write(&switches, format!("mod.{id}:true\n")).unwrap();
+        assert_eq!(aquatic_ready(&tmp.0).unwrap().manifest.id, id);
+        fs::write(&file, manifest.replace("2.0.4", "2.0.5")).unwrap();
+        assert!(aquatic_ready(&tmp.0).is_none());
+        fs::write(&file, manifest.replace(id, "other")).unwrap();
+        assert!(aquatic_ready(&tmp.0).is_none());
+        fs::write(&file, &manifest).unwrap();
+        fs::write(&switches, format!("mod.{id}:false\n")).unwrap();
+        assert!(aquatic_ready(&tmp.0).is_none());
     }
 
     #[test]

@@ -63,6 +63,8 @@ const SMOKING: &str = "minecraft:smoking";
 const SMELTING: &str = "minecraft:smelting";
 const BLASTING: &str = "minecraft:blasting";
 
+mod channeling;
+
 struct Fan;
 
 pub fn hooks() -> Box<dyn Hooks> {
@@ -401,8 +403,10 @@ fn cell_at(host: &dyn Host, at: Pos) -> Cell {
     }
     let in_tag = |tag: &str| host.block_name_in_tag(&name, tag).unwrap_or(false);
     let property = |key: &str| host.block_property(at, key);
+    let water = fan::holds_water(&name, property("waterlogged").as_deref() == Some("true"));
     Cell {
-        water: fan::holds_water(&name, property("waterlogged").as_deref() == Some("true")),
+        water,
+        channeling: water && channeling::active_at(host, at),
         lava: name == "minecraft:lava",
         in_splashing: in_tag(Kind::Splashing.catalyst_tag()),
         in_haunting: in_tag(Kind::Haunting.catalyst_tag()),
@@ -709,6 +713,7 @@ fn type_can_process(
             };
             fan::blasting_can_process_if_known(smelting, blasting, resistant)
         }
+        Kind::Channeling => Some(channeling::recipe(host, stack).is_some()),
         Kind::Splashing | Kind::Haunting => Some(kind.recipe_type().is_some_and(|recipe_type| {
             crate::recipes::for_stack(host, recipe_type, stack).is_some()
         })),
@@ -758,9 +763,12 @@ fn type_process(
                 fan::Blast::Destroy => Some(Vec::new()),
             }
         }
-        Kind::Splashing | Kind::Haunting => {
-            let recipe_type = kind.recipe_type()?;
-            let recipe = crate::recipes::for_stack(host, recipe_type, stack)?;
+        Kind::Channeling | Kind::Splashing | Kind::Haunting => {
+            let recipe = if kind == Kind::Channeling {
+                channeling::recipe(host, stack)?
+            } else {
+                crate::recipes::for_stack(host, kind.recipe_type()?, stack)?
+            };
             // `RecipeApplier.applyRecipeOn` (a roll of the results per item, equal stacks merged).
             let mut stacks = Vec::new();
             for _ in 0..stack.count {
@@ -847,6 +855,20 @@ fn process_item(host: &mut dyn Host, dimension: &str, kind: Kind, body: &Body, v
 
 fn affect_entity(host: &mut dyn Host, dimension: &str, kind: Kind, body: &Body) {
     match kind {
+        Kind::Channeling => {
+            if let Some(player) = &body.player {
+                host.add_effect(
+                    player.uuid,
+                    &NativeEffect {
+                        id: "minecraft:conduit_power".to_owned(),
+                        amplifier: 0,
+                        duration: 260,
+                        ambient: true,
+                        particles: true,
+                    },
+                );
+            }
+        }
         Kind::Splashing => {
             if fan::splashing_hurts(&body.kind) {
                 host.hurt_entity(dimension, body.id, 2.0, "minecraft:drown", None);

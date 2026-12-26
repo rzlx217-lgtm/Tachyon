@@ -960,6 +960,37 @@ const CREATE_RECIPE_TYPES: &[&str] = &[
     "create:splashing",
 ];
 
+/// The package version supported by the native fan and importer.
+pub const AQUATIC_BUILT: mod_api::__private::native::BuiltMod =
+    mod_api::__private::native::BuiltMod {
+        id: "create_aquatic_ambitions",
+        version: "2.0.4",
+        side: mod_api::Side::Both,
+    };
+
+/// Aquatic Ambitions owns a separate recipe namespace. Tachyon installs this
+/// native entry alongside Create only when the optional addon is staged.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn aquatic_entry() -> mod_api::ModEntry {
+    mod_api::ModEntry::new(AQUATIC_BUILT.id, aquatic::hooks())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+mod aquatic {
+    use create_kinetics::rules::fan::CHANNELING;
+
+    #[derive(Default)]
+    struct Aquatic;
+
+    #[mod_api::horizon_mod]
+    impl mod_api::Hooks for Aquatic {
+        fn register(&self, r: &mut dyn mod_api::Registrar, _: &mod_api::RegistrationContext) {
+            r.register_recipe_type(CHANNELING);
+            r.register_raw_recipe_serializer(CHANNELING, CHANNELING);
+        }
+    }
+}
+
 /// The mod's id up to 0.1.5 (beta1, beta2). It became `create_rs`: the registry keeps `create` for an archived port.
 const OLD_ID: &str = "create";
 
