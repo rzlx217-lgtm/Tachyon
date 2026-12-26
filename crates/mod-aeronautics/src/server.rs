@@ -3540,7 +3540,7 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
         let mut geometry = None;
         let mut instruments = None;
         let mut cargo_updates = Vec::new();
-        let (hull, pose_snap, rotor_angles) = {
+        let (hull, pose_snap, rotor_angles, gyro_axes) = {
             let mut s = lock();
             let watching: Vec<_> = s
                 .viewers
@@ -3642,7 +3642,7 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
             } else {
                 Vec::new()
             };
-            (hull, snap, angles)
+            (hull, snap, angles, active.body.gyro_axes.clone())
         };
         if mining {
             borehead::tick(host, level, id, &build_height, &air_states);
@@ -3654,6 +3654,7 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
             &pose_snap,
             v.previous,
             &rotor_angles,
+            &gyro_axes,
         );
         if let Some(snap) = geometry {
             broadcast_msg(host, &ServerMsg::Snapshot(snap));

@@ -4,11 +4,7 @@ use crate::solid::{to_local, to_world};
 use aeronautics_physics::math::{
     Quat, Vec3, quat_rotate, quat_rotate_inv, v_add, v_dot, v_len, v_scale, v_sub,
 };
-use aeronautics_physics::{
-    Pos,
-    aero::{rotor_rotation, sail_rotors, swept_rotor_bounds},
-    math::quat_mul,
-};
+use aeronautics_physics::{Pos, aero::sail_rotors, gyro, math::quat_mul};
 use create_kinetics::rules::collider::{
     EntityBody, StructurePose, can_collide_with, save_client_player_from_clipping,
 };
@@ -94,11 +90,12 @@ impl Hull {
         );
         for rotor in &rotors {
             let pivot = rotor.socket.map(|n| f64::from(n) + 0.5);
-            let (lo, hi) = swept_rotor_bounds(
+            let (lo, hi) = gyro::bounds(
                 pivot,
                 rotor.axis,
                 rotor.hull.bounds.min,
                 rotor.hull.bounds.max,
+                snap.blocks[rotor.index].block_id == gyro::BEARING,
             );
             for i in 0..3 {
                 result.bounds.min[i] = result.bounds.min[i].min(lo[i]);
@@ -297,7 +294,7 @@ pub(crate) fn collide(
 pub(crate) fn collide_rotors(
     hull: &Hull,
     snap: &VesselSnapshot,
-    angle: impl Fn(usize, Pos) -> f32,
+    rotation: impl Fn(usize, Pos) -> (f32, Option<Vec3>),
     actor: &mut EntityBody,
     allowed: &mut dyn FnMut(Vec3, &Aabb) -> Vec3,
 ) -> bool {
@@ -305,7 +302,8 @@ pub(crate) fn collide_rotors(
     for rotor in &hull.rotors {
         let pivot = rotor.socket.map(|n| f64::from(n) + 0.5);
         let center = to_world(snap.position, snap.orientation, snap.center_of_mass, pivot);
-        let q = rotor_rotation(rotor.axis, angle(rotor.index, rotor.socket));
+        let (angle, axis) = rotation(rotor.index, rotor.socket);
+        let q = gyro::rotation(rotor.axis, angle, axis);
         let pose = (v_sub(center, pivot), quat_mul(snap.orientation, q));
         contacted |= collide_at(&rotor.hull, pose, pivot, pose, actor, allowed).is_some();
     }
@@ -426,7 +424,7 @@ pub(crate) fn server_pass(
     previous: (Vec3, Quat),
 ) {
     let hull = Hull::new(snap);
-    server_pass_with_hull(host, level, &hull, snap, previous, &[]);
+    server_pass_with_hull(host, level, &hull, snap, previous, &[], &[]);
 }
 
 pub(crate) fn server_pass_with_hull(
@@ -436,6 +434,7 @@ pub(crate) fn server_pass_with_hull(
     snap: &VesselSnapshot,
     previous: (Vec3, Quat),
     rotor_angles: &[(Pos, f32)],
+    gyro_axes: &[(Pos, Vec3)],
 ) {
     if hull.list.is_empty() && !hull.has_rotors() {
         return;
@@ -494,9 +493,10 @@ pub(crate) fn server_pass_with_hull(
             hull,
             snap,
             |_, pos| {
-                rotor_angles
+                let angle = rotor_angles
                     .binary_search_by_key(&pos, |(p, _)| *p)
-                    .map_or(snap.propeller_angle, |i| rotor_angles[i].1)
+                    .map_or(snap.propeller_angle, |i| rotor_angles[i].1);
+                (angle, gyro::lookup(gyro_axes, pos))
             },
             &mut actor,
             &mut clip,
@@ -568,7 +568,13 @@ mod tests {
         let test = |point, angle| {
             let mut actor = EntityBody::new(point, 0.25, 0.25);
             actor.motion = [0., -0.2, 0.];
-            collide_rotors(&hull, &snap, |_, _| angle, &mut actor, &mut |m, _| m)
+            collide_rotors(
+                &hull,
+                &snap,
+                |_, _| (angle, None),
+                &mut actor,
+                &mut |m, _| m,
+            )
         };
         let tip = [2.5, 41.58, 0.5];
         let quarter = std::f32::consts::FRAC_PI_2;

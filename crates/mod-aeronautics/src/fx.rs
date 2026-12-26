@@ -260,7 +260,9 @@ fn wash_origin(body: &RigidContraption, cell: &aeronautics_physics::BlockCell) -
         return None;
     }
     let up = quat_rotate_inv(body.orientation, [0., 1., 0.]);
-    let axis = aeronautics_physics::aero::propeller_axis(cell, up);
+    let axis = body
+        .gyro_axis(cell.local)
+        .unwrap_or_else(|| aeronautics_physics::aero::propeller_axis(cell, up));
     let wash = v_scale(axis, -0.85 * f64::from(rpm.signum()));
     Some(body.local_to_world([0, 1, 2].map(|i| f64::from(cell.local[i]) + 0.5 + wash[i])))
 }

@@ -2545,6 +2545,9 @@ impl Game<'_> {
                                     out,
                                 );
                                 pivot * lift(10. / 16.)
+                            } else if let Some([w, x, y, z]) = drive.and_then(|r| r.gyro_tilt(b)) {
+                                let tilt = glam::DQuat::from_xyzw(x, y, z, w).as_quat();
+                                block_mat * around(glam::Mat4::from_quat(tilt) * rotation)
                             } else {
                                 pose
                             };

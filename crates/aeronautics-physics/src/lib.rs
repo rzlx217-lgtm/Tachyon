@@ -8,6 +8,7 @@ pub mod buoyancy;
 pub mod catalog;
 pub mod contact;
 pub mod docking;
+pub mod gyro;
 pub mod mass;
 pub mod math;
 pub mod onboard;

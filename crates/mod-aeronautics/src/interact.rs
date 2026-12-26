@@ -200,10 +200,11 @@ pub(crate) fn body_rotors(
             .rotor_angles
             .binary_search_by_key(&bearing.local, |(p, _)| *p)
             .map_or(body.propeller_angle, |j| body.rotor_angles[j].1);
-        let transform = (
-            bearing.local.map(|x| x as f32 + 0.5),
-            bearing.facing.unit().map(|x| x as f32),
+        let transform = crate::solid::rotor_transform(
+            bearing.local,
+            bearing.facing.unit(),
             angle,
+            body.gyro_axis(bearing.local),
         );
         result.extend(members.into_iter().map(|m| (m, transform)));
     }

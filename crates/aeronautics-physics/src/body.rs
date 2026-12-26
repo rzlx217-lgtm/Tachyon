@@ -64,6 +64,9 @@ pub struct RigidContraption {
     /// Signed blade speeds, separate from instantaneous shaft speeds. Sorted by socket.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub blade_rpms: Vec<(Pos, f32)>,
+    /// Hull-local gyro normals, ordered by socket. Old saves start centred.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub gyro_axes: Vec<(Pos, Vec3)>,
     /// Per-wheel visual telemetry (compression, steer, spin, grounded).
     #[serde(skip)]
     pub wheel_visuals: Vec<WheelVisualState>,
@@ -166,7 +169,7 @@ impl RotorColliders {
             .rotor_angles
             .binary_search_by_key(&self.socket, |(p, _)| *p)
             .map_or(body.propeller_angle, |i| body.rotor_angles[i].1);
-        let orientation = crate::aero::rotor_rotation(self.axis, angle);
+        let orientation = crate::gyro::rotation(self.axis, angle, body.gyro_axis(self.socket));
         let pivot = v_sub(self.pivot, body.mass.center_of_mass);
         for &(relative, half) in &self.boxes {
             visit(
@@ -215,7 +218,13 @@ fn compute_cached_colliders(
             }
         }
         if !boxes.is_empty() {
-            let bounds = crate::aero::swept_rotor_bounds(pivot, axis, lo, hi);
+            let bounds = crate::gyro::bounds(
+                pivot,
+                axis,
+                lo,
+                hi,
+                blocks[index].id == crate::gyro::BEARING,
+            );
             rotors.push(RotorColliders {
                 socket,
                 pivot,
@@ -341,9 +350,14 @@ impl RigidContraption {
             onboard: Default::default(),
             rotor_angles: Vec::new(),
             blade_rpms: Vec::new(),
+            gyro_axes: Vec::new(),
             wheel_visuals: Vec::new(),
             has_onboard_sources,
         }
+    }
+
+    pub fn gyro_axis(&self, pos: Pos) -> Option<Vec3> {
+        crate::gyro::lookup(&self.gyro_axes, pos)
     }
 
     pub fn blade_rpm(&self, pos: Pos) -> Option<f32> {
@@ -392,6 +406,20 @@ impl RigidContraption {
             }
         }
         self.balloons = pockets;
+        if !self.gyro_axes.is_empty() {
+            let grid = self
+                .blocks
+                .iter()
+                .enumerate()
+                .map(|(i, b)| (i, b.local, b.id.as_str(), b.facing));
+            let sockets: HashSet<_> = crate::aero::sail_rotors(grid)
+                .into_iter()
+                .filter_map(|(i, _)| {
+                    (self.blocks[i].id == crate::gyro::BEARING).then_some(self.blocks[i].local)
+                })
+                .collect();
+            self.gyro_axes.retain(|(pos, _)| sockets.contains(pos));
+        }
         self.surface_indices = compute_surface_indices(&self.blocks);
         (self.cached_colliders, self.rotor_colliders) =
             compute_cached_colliders(&self.blocks, self.mass.center_of_mass);

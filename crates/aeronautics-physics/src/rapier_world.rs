@@ -889,6 +889,7 @@ pub fn step_prepared<S: AsRef<[[f64; 6]]>>(
             input,
             net,
             Some((&mut body.blade_rpms, dt)),
+            Some(&mut body.gyro_axes),
         );
 
         let wheel_res = wheels::step_with_raycast(

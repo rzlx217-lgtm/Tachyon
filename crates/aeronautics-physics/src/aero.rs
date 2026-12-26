@@ -323,6 +323,7 @@ pub fn step_aero(
         input.with_onboard_controls(&net),
         &net,
         None,
+        None,
     )
 }
 
@@ -338,6 +339,7 @@ pub(crate) fn step_driven(
     // A stateless evaluation reports steady thrust. The simulation carries
     // blade speed between steps without changing the transmission solution.
     blades: Option<(&mut Vec<(Pos, f32)>, f64)>,
+    gyro_axes: Option<&mut Vec<(Pos, Vec3)>>,
 ) -> AeroResult {
     let input = input.clamped();
     let rho = air_density(world_y);
@@ -353,7 +355,7 @@ pub(crate) fn step_driven(
 
     let mut engines = 0_usize;
     let mut propellers = 0_usize;
-    let mut gyros = 0_usize;
+    let mut next_gyros = Vec::new();
     let mut helms = 0_usize;
     let mut drag_area_total = 0.0_f64;
 
@@ -366,12 +368,6 @@ pub(crate) fn step_driven(
         drag_area_total += info.drag_area;
         match info.role {
             BlockRole::Engine => engines += 1,
-            BlockRole::GyroPropeller
-                if net.drives.get(&cell.local) != Some(&0.0)
-                    && net.rotor_sails.contains_key(&cell.local) =>
-            {
-                gyros += 1
-            }
             BlockRole::Helm => helms += 1,
             _ => {}
         }
@@ -412,6 +408,21 @@ pub(crate) fn step_driven(
                 );
                 let count = net.rotor_sails.get(&cell.local).copied().unwrap_or(0);
                 let bearing = propeller_bearing(&cell.id);
+                // A gyro follows gravity only with assembled canvas. Redstone
+                // recentres the joint without disconnecting its kinetic shaft.
+                let axis = if role == BlockRole::GyroPropeller && count > 0 {
+                    let normal = cell.facing.unit();
+                    let prior = gyro_axes
+                        .as_ref()
+                        .map(|axes| (crate::gyro::lookup(axes, cell.local).unwrap_or(normal), dt));
+                    let powered =
+                        cell.powered || net.signals.get(&cell.local).copied().unwrap_or(0) > 0;
+                    let axis = crate::gyro::advance(normal, up_local, drive * 64., powered, prior);
+                    next_gyros.push((cell.local, axis));
+                    axis
+                } else {
+                    propeller_axis(cell, up_local)
+                };
                 let response = if bearing && count > 0 {
                     // Match a 0.4 / sqrt(totalSailPower) blend at 20 TPS.
                     (1. - (1. - 0.4 / (count as f64).sqrt()).powf(dt * 20.)) as f32
@@ -455,8 +466,7 @@ pub(crate) fn step_driven(
                 // relative to the centre of mass when the craft banks.
                 let mag = 5_200.0 * drive * air_density(world_y + v_dot(up_local, r));
                 total_thrust_n += mag.abs();
-                let dir = propeller_axis(cell, up_local);
-                let f = v_scale(dir, mag);
+                let f = v_scale(axis, mag);
                 force_local = v_add(force_local, f);
                 // Dampen off-center propeller torque by 75% so slightly asymmetric airships remain flyable.
                 torque_local = v_add(torque_local, v_scale(v_cross(r, f), 0.25));
@@ -501,6 +511,10 @@ pub(crate) fn step_driven(
         }
     }
 
+    if let Some(axes) = gyro_axes {
+        next_gyros.sort_unstable_by_key(|(pos, _)| *pos);
+        *axes = next_gyros;
+    }
     if let Some((speeds, _)) = blades {
         next_blades.sort_unstable_by_key(|(pos, _)| *pos);
         *speeds = next_blades;
@@ -536,7 +550,7 @@ pub(crate) fn step_driven(
     }
 
     // Sail control torque already depends on speed, area and arm above.
-    let authority = 1.0 + (gyros as f64) * 0.7 + (helms as f64) * 0.35;
+    let authority = 1.0 + (helms as f64) * 0.35;
     let mut target = [
         f64::from(input.pitch) * 1.4 * authority,
         f64::from(input.yaw) * 1.6 * authority,
@@ -547,7 +561,7 @@ pub(crate) fn step_driven(
     let righting = v_cross([0.0, 1.0, 0.0], up_local);
     // Align body +Y back toward world +Y when pitch/roll aren't actively held.
     let righting_strength = if input.pitch.abs() < 0.05 && input.roll.abs() < 0.05 {
-        2.6 + (gyros as f64) * 1.2
+        2.6
     } else {
         0.7
     };
@@ -618,6 +632,51 @@ mod tests {
     }
 
     #[test]
+    fn a_gyro_turns_its_thrust_towards_world_up_until_locked_or_detached() {
+        let mut blocks = vec![
+            BlockCell::new([0; 3], crate::gyro::BEARING, Facing::East),
+            BlockCell::new([1, 0, 0], "simulated:white_symmetric_sail", Facing::East),
+        ];
+        let mut axes = Vec::new();
+        let run = |blocks: &[BlockCell], powered: bool, axes: &mut Vec<_>| {
+            let mass = crate::mass::compute_mass_properties(blocks);
+            let mut net = crate::onboard::evaluate_onboard(blocks, 64., 0.);
+            net.drives.insert([0; 3], 64.);
+            if powered {
+                net.signals.insert([0; 3], 1);
+            }
+            step_driven(
+                64.,
+                [0.; 3],
+                crate::IDENTITY_QUAT,
+                [0.; 3],
+                &mass,
+                blocks,
+                PilotInput::default(),
+                &net,
+                None,
+                Some(axes),
+            )
+        };
+        let first = run(&blocks, false, &mut axes);
+        assert!(
+            first.vertical_thrust_n > 0. && first.vertical_thrust_n < 0.051 * first.total_thrust_n
+        );
+        for _ in 0..5 {
+            run(&blocks, false, &mut axes);
+        }
+        let lift = run(&blocks, false, &mut axes);
+        assert!((lift.vertical_thrust_n / lift.total_thrust_n - 0.206924).abs() < 1e-5);
+        for _ in 0..5 {
+            run(&blocks, true, &mut axes);
+        }
+        assert_eq!(run(&blocks, true, &mut axes).vertical_thrust_n, 0.);
+        blocks.pop();
+        assert_eq!(run(&blocks, false, &mut axes).active_propellers, 0);
+        assert!(axes.is_empty());
+    }
+
+    #[test]
     fn rotor_push_and_spin_up_depend_on_canvas_but_an_empty_plate_only_spins() {
         for n in [0, 1, 4] {
             let mut blocks = vec![BlockCell::new(
@@ -647,6 +706,7 @@ mod tests {
                 PilotInput::default(),
                 &net,
                 Some((&mut speeds, 0.05)),
+                None,
             );
             let blend = if n == 0 {
                 1.
@@ -759,6 +819,7 @@ mod tests {
                     ..Default::default()
                 },
                 &net,
+                None,
                 None,
             )
             .force_world[0]

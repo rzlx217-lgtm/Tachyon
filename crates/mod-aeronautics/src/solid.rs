@@ -71,6 +71,29 @@ pub struct RenderVessel {
 /// apply this secondary rotation before transforming the complete vessel.
 pub type RotorTransform = ([f32; 3], [f32; 3], f32);
 
+/// Keep the same axis-angle representation for server ray tests and the
+/// game renderer, including a tilted socket with zero spin.
+pub(crate) fn rotor_transform(
+    pos: [i32; 3],
+    normal: Vec3,
+    angle: f32,
+    tilt: Option<Vec3>,
+) -> RotorTransform {
+    let pivot = pos.map(|n| n as f32 + 0.5);
+    if tilt.is_some() {
+        let [w, x, y, z] = quat_canonical(aeronautics_physics::gyro::rotation(normal, angle, tilt));
+        let len = v_len([x, y, z]);
+        if len > 1e-9 {
+            return (
+                pivot,
+                [x, y, z].map(|n| (n / len) as f32),
+                (2. * len.atan2(w)) as f32,
+            );
+        }
+    }
+    (pivot, normal.map(|n| n as f32), angle)
+}
+
 pub fn rotor_transforms(vessel: &RenderVessel, partial: f32) -> HashMap<usize, RotorTransform> {
     let mut result = HashMap::new();
     let blocks = vessel
@@ -80,16 +103,16 @@ pub fn rotor_transforms(vessel: &RenderVessel, partial: f32) -> HashMap<usize, R
         .map(|(i, b)| (i, b.local, b.block_id.as_str(), b.facing));
     for (i, members) in aeronautics_physics::aero::sail_rotors(blocks) {
         let bearing = &vessel.blocks[i];
-        let angle = vessel
+        let drive = vessel
             .drives
             .binary_search_by_key(&(i as u16), |r| r.index)
-            .map_or(vessel.propeller_angle, |j| {
-                vessel.drives[j].rotation(partial)
-            });
-        let transform = (
-            bearing.local.map(|x| x as f32 + 0.5),
-            bearing.facing.unit().map(|x| x as f32),
-            angle,
+            .ok()
+            .map(|j| vessel.drives[j]);
+        let transform = rotor_transform(
+            bearing.local,
+            bearing.facing.unit(),
+            drive.map_or(vessel.propeller_angle, |r| r.rotation(partial)),
+            drive.and_then(|r| r.gyro).map(|v| v.map(f64::from)),
         );
         result.extend(members.into_iter().map(|m| (m, transform)));
     }
@@ -272,9 +295,11 @@ pub(crate) fn set_drives(id: u64, sequence: u64, readings: Vec<crate::net::Drive
     let mut map = vessels();
     if let Some(v) = map.get_mut(&id)
         && (sequence > v.drive_sequence || (sequence == 0 && v.drive_sequence == 0))
-        && readings
-            .iter()
-            .all(|r| usize::from(r.index) < v.blocks.len())
+        && readings.iter().all(|r| {
+            v.blocks
+                .get(usize::from(r.index))
+                .is_some_and(|block| r.gyro.is_none() || r.gyro_tilt(block).is_some())
+        })
     {
         v.drive_sequence = sequence;
         v.drives = Arc::new(readings);
@@ -940,7 +965,10 @@ fn player_pass(
                 vessel
                     .drives
                     .binary_search_by_key(&(index as u16), |r| r.index)
-                    .map_or(snap.propeller_angle, |i| vessel.drives[i].angle)
+                    .map_or((snap.propeller_angle, None), |i| {
+                        let d = vessel.drives[i];
+                        (d.angle, d.gyro.map(|axis| axis.map(f64::from)))
+                    })
             },
             &mut body,
             &mut clip,
@@ -1132,6 +1160,22 @@ mod tests {
         assert_eq!(instruments(10, dim).unwrap().drive, Some(stalled));
         remove_vessel(10);
         assert!(instruments(10, dim).is_none());
+    }
+
+    #[test]
+    fn canvas_and_pick_ray_use_the_same_tilted_rotor_frame() {
+        let tip = [2.5, 1.5, 0.5];
+        let axis = [0.1, 0.99_f64.sqrt(), 0.];
+        let (p, n, a) = rotor_transform(
+            [0; 3],
+            [0., 1., 0.],
+            std::f32::consts::FRAC_PI_2,
+            Some(axis),
+        );
+        let point = rotor_point(Some((p, n, a)), tip);
+        assert!(v_len(v_sub(point, [0.6, 0.5 + axis[1], -1.5])) < 1e-6);
+        assert!(v_len(v_sub(rotor_point(Some((p, n, -a)), point), tip)) < 1e-6);
+        assert!(v_len(v_sub(rotor_look(Some((p, n, a)), axis), [0., 1., 0.])) < 1e-6);
     }
 
     #[test]

@@ -483,6 +483,7 @@ pub(super) fn instruments(body: &RigidContraption) -> super::ServerMsg {
             let stroke = cell.machine.as_ref().and_then(|m| m.stroke);
             Some(crate::net::DriveReading {
                 index: i as u16,
+                gyro: body.gyro_axis(*pos).map(|v| v.map(|n| n as f32)),
                 rpm,
                 angle,
                 stroke,

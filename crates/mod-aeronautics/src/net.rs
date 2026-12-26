@@ -425,6 +425,8 @@ pub struct VesselPoseUpdate {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct DriveReading {
     pub index: u16,
+    /// Hull-local direction after the gyro's rate-limited correction.
+    pub gyro: Option<[f32; 3]>,
     pub stroke: Option<(u16, u8)>,
     pub rpm: f32,
     pub angle: f32,
@@ -434,6 +436,14 @@ pub struct DriveReading {
 }
 
 impl DriveReading {
+    pub fn gyro_tilt(self, block: &RenderBlock) -> Option<Quat> {
+        let axis = self.gyro?.map(f64::from);
+        let normal = block.facing.unit();
+        (block.block_id == aeronautics_physics::gyro::BEARING
+            && aeronautics_physics::gyro::valid(normal, axis))
+        .then(|| aeronautics_physics::gyro::rotation(normal, 0., Some(axis)))
+    }
+
     pub fn rotation(self, partial: f32) -> f32 {
         self.angle + self.rpm * partial * std::f32::consts::TAU / 1200.0
     }
@@ -1037,7 +1047,13 @@ impl ServerMsg {
                 sequence,
                 readings,
             } => {
-                out.push(16);
+                // Preserve the fixed-size tag for vessels without a gyro. On
+                // tag 22 bit 1 adds one direction after this drive's stroke.
+                out.push(if readings.iter().any(|r| r.gyro.is_some()) {
+                    22
+                } else {
+                    16
+                });
                 out.extend_from_slice(&vessel_id.to_le_bytes());
                 out.extend_from_slice(&sequence.to_le_bytes());
                 for r in readings {
@@ -1045,11 +1061,16 @@ impl ServerMsg {
                     for value in [r.rpm, r.angle, r.stress, r.capacity] {
                         out.extend_from_slice(&value.to_le_bytes());
                     }
-                    out.push(u8::from(r.stalled));
+                    out.push(u8::from(r.stalled) | (u8::from(r.gyro.is_some()) << 1));
                     let stroke = r
                         .stroke
                         .map_or(0, |(ticks, mode)| (ticks + 1) | (u16::from(mode) << 12));
                     out.extend_from_slice(&stroke.to_le_bytes());
+                    if let Some(axis) = r.gyro {
+                        for value in axis {
+                            out.extend_from_slice(&value.to_le_bytes());
+                        }
+                    }
                 }
             }
             ServerMsg::CargoUpdate {
@@ -1368,15 +1389,16 @@ impl ServerMsg {
                 let update: crate::spring::Update = serde_json::from_slice(r.0).ok()?;
                 update.valid().then_some(Self::Spring(update))
             }
-            tag @ (14 | 16) => {
+            tag @ (14 | 16 | 22) => {
                 let vessel_id = r.u64()?;
                 // Tag 14 predates machine strokes. Never infer the layout from
                 // a length divisible by both record sizes.
                 let (sequence, record) = if tag == 14 { (0, 19) } else { (r.u64()?, 21) };
-                if r.0.len() > 2048 * record || !r.0.len().is_multiple_of(record) {
+                let limit = if tag == 22 { 33 } else { record };
+                if r.0.len() > 2048 * limit || (tag != 22 && !r.0.len().is_multiple_of(record)) {
                     return None;
                 }
-                let mut readings = Vec::with_capacity(r.0.len() / record);
+                let mut readings = Vec::with_capacity((r.0.len() / record).min(2048));
                 let mut prev = None;
                 while !r.0.is_empty() {
                     let index = u16::from_le_bytes(r.take(2)?.try_into().ok()?);
@@ -1395,9 +1417,19 @@ impl ServerMsg {
                         (ticks @ 1..=301, mode @ 0..=2) => Some((ticks - 1, mode as u8)),
                         _ => return None,
                     };
+                    let gyro = if tag == 22 && flag & 2 != 0 {
+                        let axis = [r.f32()?, r.f32()?, r.f32()?];
+                        let len_sq = axis.iter().map(|n| n * n).sum::<f32>();
+                        if !(0.99999..=1.00001).contains(&len_sq) {
+                            return None;
+                        }
+                        Some(axis)
+                    } else {
+                        None
+                    };
                     if index >= 2048
                         || prev.is_some_and(|p| p >= index)
-                        || flag > 1
+                        || flag > (if tag == 22 { 3 } else { 1 })
                         || !(-256.01..=256.01).contains(&rpm)
                         || !(0.0..=std::f32::consts::TAU).contains(&angle)
                         || !stress.is_finite()
@@ -1415,7 +1447,8 @@ impl ServerMsg {
                         stroke,
                         stress,
                         capacity,
-                        stalled: flag != 0,
+                        gyro,
+                        stalled: flag & 1 != 0,
                     });
                 }
                 Some(Self::Drives {
@@ -1769,6 +1802,37 @@ fn valid_altitude_thresholds(min_y: i32, max_y: i32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mixed_gyro_and_ordinary_drives_validate_direction_and_keep_strokes_aligned() {
+        let message = |axis| ServerMsg::Drives {
+            vessel_id: 7,
+            sequence: 23,
+            readings: vec![
+                DriveReading {
+                    gyro: axis,
+                    rpm: -32.,
+                    ..Default::default()
+                },
+                DriveReading {
+                    index: 1,
+                    stroke: Some((17, 1)),
+                    stalled: true,
+                    ..Default::default()
+                },
+            ],
+        };
+        for axis in [None, Some([0.1, 0.99_f32.sqrt(), 0.])] {
+            let msg = message(axis);
+            let bytes = msg.encode();
+            assert_eq!(bytes[0], if axis.is_some() { 22 } else { 16 });
+            assert_eq!(ServerMsg::decode(&bytes), Some(msg));
+            assert!(ServerMsg::decode(&bytes[..bytes.len() - 1]).is_none());
+        }
+        for bad in [[0.; 3], [f32::NAN, 1., 0.], [0., 2., 0.]] {
+            assert!(ServerMsg::decode(&message(Some(bad)).encode()).is_none());
+        }
+    }
 
     #[test]
     fn nameplate_packets_preserve_unicode_and_reject_invalid_lines() {
