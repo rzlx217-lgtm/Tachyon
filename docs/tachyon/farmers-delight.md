@@ -33,7 +33,7 @@ Gunakan klien yang dibangun dari `port/farmers-delight-1.3.4` dan satu
 paket hasil konversi dari revisi yang sama. Untuk menguji dunia kreatif
 Pantry, salin `lab/saves/Pantry` ke profil sementara lalu jalankan EXE
 dengan `--world Pantry` dan `--dev-mod` yang menunjuk ke
-`FarmersDelight-1.3.4-20261226-water.hmod`. Dapur berada di sekitar `0 106 0`.
+`FarmersDelight-1.3.4-20261226-automation.hmod`. Dapur berada di sekitar `0 106 0`.
 Simpan cadangan jika memindahkan dunia ke profil lain. Hindari memuat JAR dan paket yang sama
 secara bersamaan.
 
@@ -100,7 +100,9 @@ keausan. Pemotongan otomatis tidak memberi statistik atau advancement
 pemain. Ini mengikuti setelan bawaan `enableCuttingBoardDispenserBehavior`
 pada JAR 1.3.4. Sakelar konfigurasi NeoForge belum tersedia di Tachyon.
 
-Hopper di atas talenan memasukkan bahan dari slotnya. Hopper di bawahnya mengambil satu bahan per transfer. Dropper yang menghadap talenan memasukkan satu bahan per pulsa. Hopper yang menerima bahan hasil potong hanya memindahkan bahan mentah dari slot talenan.
+Hopper di atas talenan memasukkan satu bahan per transfer. Hopper di bawah
+mengambil bahan dari slot talenan. Hasil potongan keluar ke samping sebagai
+item di dunia. Dropper yang menghadap talenan memasukkan satu bahan per pulsa.
 
 Letakkan talenan di atas permukaan yang menopang pinggiran atau bagian
 tengahnya, misalnya batu atau pagar. Pelat bawah tidak cukup tinggi.
@@ -270,18 +272,29 @@ Uji lokal dua proses belum mencakup latensi
 jaringan nyata atau semua kondisi putus sambungan. Pratinjau HTML di folder
 uji membedakan simulasi dari tangkapan layar game.
 
+Pada [build Windows 51871119867](https://github.com/rzlx217-lgtm/Tachyon/actions/runs/51871119867)
+untuk `70eb0f8b`, impor JAR dan pemuatan dunia lulus (183 frame). Tiga
+skenario talenan lulus masing-masing pada satu pemain dan LAN dua proses.
+Delapan pulsa dropper memasukkan delapan daging (sinyal 2). Hopper bawah
+mengosongkan talenan (sinyal 0), lalu hopper atas memasukkan delapan telur
+(sinyal 8). Pisau dengan kerusakan 3 tetap pada nilai 3 saat talenan kosong.
+Pada talenan berisi 32 daging, satu pulsa dengan pisau baru menghasilkan dua
+daging cincang, menurunkan sinyal dari 8 ke 7 dan membuat kerusakan pisau 1.
+
 Untuk menguji talenan pada EXE Windows, gunakan perintah berikut dengan
 paket baru. Jalankan satu per satu. Mode LAN membaca kabel redstone dan
 keadaan talenan dari klien tamu. Skrip juga memeriksa pagar, pelat bawah,
 penempatan di sumber air dan hilangnya penyangga. Dengan `--dispenser`,
 skrip memeriksa pisau saat talenan kosong, telur yang seharusnya tetap di
-slot, lalu satu potongan daging dan keausan pisau. Tambahkan `--lan` untuk
+slot, lalu satu potongan daging dan keausan pisau. Opsi `--automation`
+menguji dropper serta hopper bawah dan atas. Tambahkan `--lan` untuk
 mengamati hasil dan kabel dari klien kedua.
 
 ```powershell
 python tools/farmersdelight/board_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD
 python tools/farmersdelight/board_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --lan
 python tools/farmersdelight/board_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --dispenser
+python tools/farmersdelight/board_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --automation
 ```
 
 Untuk menguji perbedaan sumber panas pada EXE Windows, jalankan dari root
@@ -305,7 +318,7 @@ hasil konversi ke repo.
 
 ```powershell
 $env:FD_JAR = (Resolve-Path ../fd.jar).Path
-$env:FD_HMOD = Join-Path (Resolve-Path ..).Path 'FarmersDelight-1.3.4-20261226-water.hmod'
+$env:FD_HMOD = Join-Path (Resolve-Path ..).Path 'FarmersDelight-1.3.4-20261226-automation.hmod'
 $env:FD_RESOURCES = (Resolve-Path ../runtime/Tachyon/resources).Path
 python tools/farmersdelight/build.py $env:FD_JAR $env:FD_HMOD
 cargo test -j 1 --locked -p mod-farmers-delight -- --include-ignored --test-threads=1 --nocapture

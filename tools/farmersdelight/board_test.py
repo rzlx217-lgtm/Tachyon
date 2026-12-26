@@ -132,9 +132,11 @@ def check_dispenser(host, observer, home):
         return sum(s["count"] for s in stacks if s["item"] == "farmersdelight:minced_beef")
 
     load = "command item replace block 0 105 1 container.0 with "
-    host(load + knife)
+    # Undamaged tools omit the default damage component in stored NBT.
+    worn = knife + "[minecraft:damage=3]"
+    host(load + worn)
     pulse()
-    slot(knife + "[minecraft:damage=0]")
+    slot(worn)
     assert minced() == 0
     print("PASS empty board keeps dispenser knife", flush=True)
     equip(host, "minecraft:beef", 32)
@@ -197,9 +199,11 @@ def check_automation(host, observer):
     host("setblock 0 104 0 minecraft:stone")
     host("setblock 0 106 0 minecraft:hopper[facing=down]")
     host("command item replace block 0 106 0 container.0 with minecraft:egg 8")
-    expect(observer, 2, "power=2")
+    # Eggs stack to 16, so eight eggs must produce a half-full signal.
+    expect(observer, 2, "power=8")
     has_item((0, 106, 0), None)
     print("PASS hopper inserts a stack into the board", flush=True)
+
 
 @contextmanager
 def observe(args, host):
