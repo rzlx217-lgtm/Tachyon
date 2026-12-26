@@ -18,6 +18,17 @@ pub fn powered(signal: i32) -> bool {
     signal > 0
 }
 
+/// Simulated selects the far half's ratio with two independent terminals.
+/// The near half remains coupled to its source in all four modes.
+pub fn directional(face: Dir, first: bool, inputs: (bool, bool)) -> crate::Kind {
+    let axis = super::gauges::rotation_axis(face, first);
+    match inputs {
+        (true, false) => crate::Kind::Shaft(axis),
+        (false, true) => crate::Kind::gearshift(axis),
+        _ => crate::Kind::clutch(axis),
+    }
+}
+
 /// The two kinds of split shaft.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Split {

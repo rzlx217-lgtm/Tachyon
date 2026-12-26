@@ -58,6 +58,8 @@ pub struct OnboardNetworkState {
     pub connected_propellers: usize,
     pub redstone_burner_heat: u8,
     pub powered_steam_vents: Vec<usize>,
+    /// Directional gearshift terminals after wire and diode propagation.
+    pub gearshift_inputs: std::collections::BTreeMap<Pos, (bool, bool)>,
     /// Per-mount redstone inputs, (clockwise minus counterclockwise, top).
     pub wheel_inputs: std::collections::BTreeMap<Pos, (i8, u8)>,
     pub redstone_brake: bool,
@@ -280,9 +282,23 @@ pub(crate) fn evaluate_with_bearing(
         }
         signal[j].min(15)
     };
+    let mut gearshift_inputs = std::collections::BTreeMap::new();
     let mut wheel_inputs = std::collections::BTreeMap::new();
     let mut redstone_brake = false;
     for (sparse_idx, &orig_idx) in active_indices.iter().enumerate() {
+        let cell = &blocks[orig_idx];
+        if cell.id == "simulated:directional_gearshift"
+            && let Some(face) = Dir::from_name(cell.facing.as_str())
+        {
+            gearshift_inputs.insert(
+                cell.local,
+                (
+                    read(cell.local, face) > 0,
+                    read(cell.local, face.opposite()) > 0,
+                ),
+            );
+            continue;
+        }
         let sig = signal[sparse_idx];
         if sig == 0 {
             continue;
@@ -328,6 +344,7 @@ pub(crate) fn evaluate_with_bearing(
         redstone_burner_heat,
         powered_steam_vents,
         signals,
+        gearshift_inputs,
         wheel_inputs,
         redstone_brake,
         analog_throttle_trim,

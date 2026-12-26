@@ -552,6 +552,7 @@ impl Hooks for Mod {
             engine_dye::register(r);
             server::torsion::register(r);
             server::inductor::register(r);
+            server::gearshift::register(r);
         }
         if cx.mods().get("offroad").is_some() {
             server::tires::register(r);

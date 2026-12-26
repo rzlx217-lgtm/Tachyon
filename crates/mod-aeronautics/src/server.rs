@@ -6,6 +6,7 @@ pub(crate) mod dock;
 mod dye;
 pub(crate) mod gust;
 mod honey;
+pub(crate) mod gearshift;
 pub(crate) mod inductor;
 pub(crate) mod items;
 pub(crate) mod tires;

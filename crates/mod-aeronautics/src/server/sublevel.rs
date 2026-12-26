@@ -212,7 +212,11 @@ pub(super) fn restore(body: &mut RigidContraption, cargo: &mut [CargoBlock]) -> 
         // Upgrade vessels carrying these as plain blocks before their first landing.
         if matches!(
             cell.id.as_str(),
-            super::cannon::BLOCK | super::torsion::BLOCK | super::inductor::BLOCK | super::inductor::ACCUMULATOR
+            super::cannon::BLOCK
+                | super::torsion::BLOCK
+                | super::inductor::BLOCK
+                | super::inductor::ACCUMULATOR
+                | super::gearshift::BLOCK
         ) && saved.data()?.is_none()
         {
             saved.replace_data(&Compound::new())?;
@@ -274,7 +278,11 @@ impl Batch {
                 (cell.id.starts_with("create:")
                     || matches!(
                         cell.id.as_str(),
-                        super::cannon::BLOCK | super::torsion::BLOCK | super::inductor::BLOCK | super::inductor::ACCUMULATOR
+                        super::cannon::BLOCK
+                            | super::torsion::BLOCK
+                            | super::inductor::BLOCK
+                            | super::inductor::ACCUMULATOR
+                            | super::gearshift::BLOCK
                     ))
                 .then(|| (i, v.cargo[i].clone()))
             })
@@ -353,6 +361,18 @@ impl Batch {
             if cell.id == super::torsion::BLOCK {
                 if let Some(cargo) = super::torsion::tick(body, index, cargo)? {
                     updates.push((index, cargo));
+                }
+                continue;
+            }
+            if cell.id == super::gearshift::BLOCK {
+                let inputs = body
+                    .onboard
+                    .gearshift_inputs
+                    .get(&cell.local)
+                    .copied()
+                    .unwrap_or_default();
+                if let Some(update) = super::gearshift::tick(cargo, inputs) {
+                    updates.push((index, update));
                 }
                 continue;
             }

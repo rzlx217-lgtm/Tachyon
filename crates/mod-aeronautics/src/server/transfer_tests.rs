@@ -6,7 +6,7 @@ use mod_api::{self as api, Compound, ConfigFileError, ConfigFiles, ConfigPath, L
 use std::cell::RefCell;
 
 const DIM: &str = "minecraft:overworld";
-const STATES: [&str; 107] = [
+const STATES: [&str; 111] = [
     "minecraft:air",
     "minecraft:stone",
     "minecraft:oak_planks",
@@ -114,6 +114,10 @@ const STATES: [&str; 107] = [
     "simulated:redstone_accumulator[facing=north,inverted=false,powered=false,powering=false,side_powered=true]",
     "simulated:redstone_accumulator[facing=north,inverted=true,powered=false,powering=true,side_powered=true]",
     "offroad:wheel_mount[facing=east]",
+    "simulated:directional_gearshift[axis_along_first=true,facing=north,left_powered=false,right_powered=false]",
+    "simulated:directional_gearshift[axis_along_first=true,facing=north,left_powered=true,right_powered=false]",
+    "simulated:directional_gearshift[axis_along_first=true,facing=north,left_powered=false,right_powered=true]",
+    "simulated:directional_gearshift[axis_along_first=true,facing=north,left_powered=true,right_powered=true]",
 ];
 
 fn state(i: u32) -> BlockState {
@@ -506,7 +510,7 @@ impl BlockStatesBackend for World {
                 .chain(77..=80)
                 .chain(83..=84)
                 .chain(90..=93)
-                .chain(99..=106)
+                .chain(99..=110)
                 .any(|i| s == state(i)),
         )
     }
@@ -1552,6 +1556,8 @@ mod plunger_tests;
 #[path = "rope_tests.rs"]
 mod rope_tests;
 
+#[path = "gearshift_tests.rs"]
+mod gearshift_tests;
 #[path = "inductor_tests.rs"]
 mod inductor_tests;
 

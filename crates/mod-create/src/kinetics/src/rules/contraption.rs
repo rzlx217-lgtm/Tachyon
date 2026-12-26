@@ -1168,6 +1168,7 @@ pub fn rotate_state(state: &State, axis: Axis, quarters: i32) -> State {
     if matches!(
         state.name.as_str(),
         "simulated:rope_winch"
+            | "simulated:directional_gearshift"
             | "simulated:rope_connector"
             | "offroad:borehead_bearing"
             | "offroad:rockcutting_wheel"
@@ -1764,6 +1765,16 @@ mod tests {
         assert_eq!(pitched.get("facing"), Some("down"));
         assert_eq!(pitched.get("axis_along_first"), Some("true"));
         assert_eq!(rotate_state(&pitched, Axis::X, -1), cannon);
+    }
+
+    #[test]
+    fn directional_gearshift_turns_both_axes_and_keeps_its_terminals_on_landing() {
+        let state = State::parse("simulated:directional_gearshift[axis_along_first=true,facing=east,left_powered=true,right_powered=false]");
+        let turned = rotate_state(&state, Axis::X, 1);
+        assert_eq!(turned.dir("facing"), Some(Dir::East));
+        assert!(!turned.flag("axis_along_first"));
+        assert!(turned.flag("left_powered") && !turned.flag("right_powered"));
+        assert_eq!(rotate_state(&turned, Axis::X, 3).text(), state.text());
     }
 
     #[test]

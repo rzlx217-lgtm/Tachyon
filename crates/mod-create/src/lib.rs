@@ -98,6 +98,18 @@ pub fn rope_winch_rpm(dimension: &'static str, pos: [i32; 3], axis: Axis) -> f32
     report_shaft(&mut networks(), dimension, pos, axis, 0.)
 }
 
+/// A stationary Simulated gearshift reports the same split shaft as a moving one.
+pub fn report_directional_gearshift(
+    dimension: &'static str,
+    pos: [i32; 3],
+    facing: Dir,
+    first: bool,
+    terminals: (bool, bool),
+) {
+    let kind = create_kinetics::rules::gearshift::directional(facing, first, terminals);
+    networks().report(dimension, pos, Node::passive(kind));
+}
+
 pub use machines::sequenced_gearshift::{read_turn_angle, write_turn_angle};
 
 /// Advance a machine with independent input and output on the world network.

@@ -14,7 +14,7 @@ const MOUNTED_POTATO_CANNON_LOAD: f32 = 2.0;
 const TORSION_SPRING_INPUT_LOAD: f32 = 16.0;
 const TORSION_SPRING_OUTPUT_CAPACITY: f32 = 8.0;
 
-fn node(cell: &BlockCell, signal: u8, machine: &Machine) -> Option<Node> {
+fn node(cell: &BlockCell, signal: u8, machine: &Machine, terminals: (bool, bool)) -> Option<Node> {
     let id = cell.id.as_str();
     let facing = Dir::from_name(cell.facing.as_str())?;
     let axis = machine
@@ -110,8 +110,10 @@ fn node(cell: &BlockCell, signal: u8, machine: &Machine) -> Option<Node> {
             Kind::Shaft(rules::gauges::rotation_axis(facing, along))
         }
         rules::backtank::COPPER | rules::backtank::NETHERITE => Kind::shafts(&[Dir::Up]),
-        "simulated:directional_gearshift" if powered => Kind::gearshift(axis),
-        "simulated:directional_gearshift" | "simulated:analog_transmission" => Kind::Shaft(axis),
+        "simulated:directional_gearshift" => {
+            rules::gearshift::directional(facing, along, terminals)
+        }
+        "simulated:analog_transmission" => Kind::Shaft(axis),
         _ if id.ends_with("_encased_shaft") => Kind::Shaft(axis),
         _ => state::kind(id, prop, &entity)?,
     };
@@ -160,7 +162,12 @@ pub(super) fn solve(
             }
             continue;
         }
-        let Some(mut part) = node(cell, power, m) else {
+        let terminals = net
+            .gearshift_inputs
+            .get(&cell.local)
+            .copied()
+            .unwrap_or_default();
+        let Some(mut part) = node(cell, power, m, terminals) else {
             continue;
         };
         let pos = cell.local;
@@ -595,5 +602,79 @@ mod tests {
         assert_eq!(evaluate_onboard(&blocks, 64., 0.).drives[&[2, 0, 0]], -32.);
         blocks[1].facing = Up;
         assert_eq!(evaluate_onboard(&blocks, 64., 0.).drives[&[2, 0, 0]], 0.);
+    }
+}
+
+#[cfg(test)]
+mod directional_tests {
+    use super::super::evaluate_onboard;
+    use super::*;
+    use crate::Facing;
+
+    fn block(at: Dir, id: &str, face: Dir) -> BlockCell {
+        BlockCell::new(at.normal(), id, Facing::from_name(face.name()).unwrap())
+    }
+
+    #[test]
+    fn gearing_and_neutral_work_from_both_ends_of_every_axle() {
+        for face in Dir::ALL {
+            for first in [false, true] {
+                let axis = rules::gauges::rotation_axis(face, first);
+                for out in rules::gearshift::ends(axis) {
+                    let mut shift = block(face, "simulated:directional_gearshift", face);
+                    shift.local = [0; 3];
+                    shift.machine = Some(Box::new(Machine {
+                        properties: vec![("axis_along_first".into(), first.to_string())],
+                        ..Default::default()
+                    }));
+                    let motor = block(out.opposite(), "create:creative_motor", out);
+                    let shaft = block(out, "create:shaft", out);
+                    for (left, right, ratio) in [
+                        (true, false, 1.),
+                        (false, true, -1.),
+                        (true, true, 0.),
+                        (false, false, 0.),
+                    ] {
+                        let mut cells = vec![shift.clone(), motor.clone(), shaft.clone()];
+                        for (on, side) in [(left, face), (right, face.opposite())] {
+                            if on {
+                                cells.push(block(side, "minecraft:redstone_block", side));
+                            }
+                        }
+                        let net = evaluate_onboard(&cells, 64., 0.);
+                        assert_eq!(net.gearshift_inputs[&[0; 3]], (left, right));
+                        let rpm = |dir: Dir| {
+                            net.solution
+                                .speeds
+                                .get(&dir.normal())
+                                .copied()
+                                .unwrap_or(0.)
+                        };
+                        assert_eq!(rpm(out.opposite()), 16. * out.sign() as f32);
+                        assert_eq!(
+                            rpm(out),
+                            ratio * rpm(out.opposite()),
+                            "{face:?} {out:?} {left} {right}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_side_source_and_a_diode_facing_away_cannot_engage_a_gearshift() {
+        let shift = BlockCell::new([0; 3], "simulated:directional_gearshift", Facing::North);
+        let mut diode = block(Dir::North, "simulated:redstone_inductor", Dir::South);
+        diode.machine = Some(Box::new(Machine {
+            signal: 1,
+            ..Default::default()
+        }));
+        let side = block(Dir::West, "minecraft:redstone_block", Dir::West);
+        let mut blocks = [shift, diode, side];
+        let inputs = |grid: &[BlockCell]| evaluate_onboard(grid, 64., 0.).gearshift_inputs[&[0; 3]];
+        assert_eq!(inputs(&blocks), (false, false));
+        blocks[1].facing = Facing::North;
+        assert_eq!(inputs(&blocks), (true, false));
     }
 }

@@ -651,6 +651,50 @@ pub(crate) fn draw(host: &dyn ClientHost, event: &mut SubmitCustomGeometryEvent<
     }
 }
 
+// Simulated first tries to connect the axle to a neighbouring shaft. Without
+// a preference the player looks along the shaft and the left port is on the left.
+fn gearshift_placement(
+    look: Dir,
+    horizontal: Dir,
+    sneak: bool,
+    preferred: Option<Axis>,
+) -> (Dir, bool) {
+    if !sneak && let Some(axis) = preferred.filter(|a| *a != look.axis()) {
+        return (
+            look,
+            create_kinetics::rules::gauges::rotation_axis(look, true) == axis,
+        );
+    }
+    let front = if look.axis() == Axis::Y {
+        horizontal
+    } else {
+        look
+    };
+    let left = front.clockwise_about(Axis::Y).opposite();
+    let first = create_kinetics::rules::gauges::rotation_axis(left, true) == look.axis();
+    (if sneak { left.opposite() } else { left }, first)
+}
+
+fn nearby_axle(level: &dyn LevelHost, pos: [i32; 3]) -> Option<Axis> {
+    use create_kinetics::{generators, rules::contraption::State, state};
+    generators::preferred_shaft(|side| {
+        let at = [0, 1, 2].map(|i| pos[i] + side.normal()[i]);
+        let block = State::parse(&level.state_string(level.block_state(at)?)?);
+        if block.name.starts_with("minecraft:") {
+            return None;
+        }
+        if block.name == crate::server::gearshift::BLOCK {
+            return Some(create_kinetics::rules::gearshift::directional(
+                block.dir("facing")?,
+                block.flag("axis_along_first"),
+                (block.flag("left_powered"), block.flag("right_powered")),
+            ));
+        }
+        state::kind(&block.name, |key| block.get(key), &state::Entity::default())
+    })
+    .map(Dir::axis)
+}
+
 impl Mount {
     fn properties(
         self,
@@ -753,6 +797,23 @@ impl BlockPart for Mount {
         let face = Dir::from_normal(ctx.face.normal())?;
         let id = level.state_block(event.state)?;
         let mut state = event.state;
+        if id == crate::server::gearshift::BLOCK {
+            let preferred = (!ctx.sneaking)
+                .then(|| nearby_axle(level, [ctx.pos.x, ctx.pos.y, ctx.pos.z]))
+                .flatten();
+            let (dir, first) = gearshift_placement(
+                funnel::nearest_looking(ctx.yaw, ctx.pitch)[0],
+                deployer::horizontal_direction(ctx.yaw),
+                ctx.sneaking,
+                preferred,
+            );
+            state = level.state_with_property(state, "facing", dir.name())?;
+            return Some(level.state_with_property(
+                state,
+                "axis_along_first",
+                if first { "true" } else { "false" },
+            ));
+        }
         if matches!(self, Self::Sail)
             && let Some(clicked) = level.block_state([ctx.hit_pos.x, ctx.hit_pos.y, ctx.hit_pos.z])
             && let Some(clicked_id) = level.state_block(clicked)
@@ -786,6 +847,27 @@ impl BlockPart for Mount {
 mod tests {
     use super::*;
     use std::collections::BTreeMap;
+
+    #[test]
+    fn gearshift_aligns_to_a_perpendicular_shaft_unless_sneaking() {
+        use create_kinetics::rules::gauges::rotation_axis;
+        for horizontal in [Dir::North, Dir::West, Dir::South, Dir::East] {
+            for look in [horizontal, Dir::Up, Dir::Down] {
+                let (face, first) = gearshift_placement(look, horizontal, false, None);
+                assert_eq!(face.clockwise_about(Axis::Y), horizontal);
+                assert_eq!(rotation_axis(face, first), look.axis());
+                for axle in Axis::ALL {
+                    let preferred = gearshift_placement(look, horizontal, false, Some(axle));
+                    assert_eq!(rotation_axis(preferred.0, preferred.1), axle);
+                    assert_eq!(preferred.0, if axle == look.axis() { face } else { look });
+                    assert_eq!(
+                        gearshift_placement(look, horizontal, true, Some(axle)),
+                        (face.opposite(), first)
+                    );
+                }
+            }
+        }
+    }
 
     #[test]
     fn docking_connector_faces_the_player_unless_sneaking() {
