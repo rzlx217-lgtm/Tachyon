@@ -120,7 +120,15 @@ fn aim(
     if held == "create:wrench" || !crate::assembler::can_pull(&held, false) {
         return None;
     }
-    let (eye, look) = interact::player_eye_and_look(host, player)?;
+    let latest;
+    let vessels = match frame {
+        Some(v) => v,
+        None => {
+            latest = solid::render_vessels(dimension, 1.);
+            &latest
+        }
+    };
+    let (eye, look) = interact::client_eye_and_look(host, player, vessels)?;
     let reach: f64 = if player.is_creative(host) == Some(true) {
         5.
     } else {
@@ -130,14 +138,6 @@ fn aim(
         Some(CrosshairTarget::Block { hit, .. }) => v_len(v_sub(hit.point, eye)),
         Some(CrosshairTarget::Entity { point, .. }) => v_len(v_sub(point, eye)),
         _ => f64::INFINITY,
-    };
-    let latest;
-    let vessels = match frame {
-        Some(v) => v,
-        None => {
-            latest = solid::render_vessels(dimension, 1.);
-            &latest
-        }
     };
     if let Some(hit) = guide::aboard(vessels, eye, look, reach.min(distance)) {
         draw_moving(vessels, &hit);

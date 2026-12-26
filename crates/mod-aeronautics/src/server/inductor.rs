@@ -206,7 +206,7 @@ pub(super) fn use_panel(
     let Some(level) = host.level(&dim) else {
         return;
     };
-    let Some((eye, look)) = crate::interact::player_eye_and_look(host, player) else {
+    let Some((eye, look)) = super::pilot::eye_and_look(host, player) else {
         return;
     };
     let reach = if player.game_mode(host).is_some_and(|mode| mode as i32 == 1) {

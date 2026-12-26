@@ -261,6 +261,10 @@ pub(crate) fn local_pilot_vessel_id() -> Option<u64> {
     (id != 0).then_some(id)
 }
 
+pub fn local_riding() -> bool {
+    local_pilot_vessel_id().is_some() || local_passenger_vessel_id().is_some()
+}
+
 pub fn local_passenger_vessel_id() -> Option<u64> {
     let id = LOCAL_PASSENGER_VESSEL.load(Ordering::Relaxed);
     (id != 0).then_some(id)
@@ -813,12 +817,12 @@ pub fn rider_render_pose(dimension: &str, partial: f64, player: u128) -> Option<
     map.values()
         .filter(|v| v.snapshot.dimension == dimension)
         .find_map(|v| {
-            let point = if v.snapshot.pilot_uuid == Some(player) {
-                helm_local_pos(&v.snapshot)?
+            let seat = if v.snapshot.pilot_uuid == Some(player) {
+                v.snapshot.pilot_seat?
             } else {
-                let seat = v.passengers.iter().find(|(uuid, _)| *uuid == player)?.1;
-                seat_point(&v.snapshot, seat)?
+                v.passengers.iter().find(|(uuid, _)| *uuid == player)?.1
             };
+            let point = rider_feet(&v.snapshot, seat)?;
             let (position, orientation) = interpolated_pose(v, partial);
             let feet = to_world(
                 render_origin(v.snapshot.id, position),
@@ -830,12 +834,37 @@ pub fn rider_render_pose(dimension: &str, partial: f64, player: u128) -> Option<
         })
 }
 
-fn local_rider(v: &ClientVessel) -> Option<Vec3> {
+fn local_seat(v: &ClientVessel) -> Option<[i32; 3]> {
     if local_pilot_vessel_id() == Some(v.snapshot.id) {
-        helm_local_pos(&v.snapshot)
+        v.snapshot.pilot_uuid?;
+        v.snapshot.pilot_seat
     } else {
-        seat_point(&v.snapshot, v.local_passenger?)
+        v.local_passenger
     }
+}
+
+fn rider_feet(snap: &VesselSnapshot, seat: [i32; 3]) -> Option<Vec3> {
+    let block = snap.blocks.iter().find(|b| b.local == seat)?;
+    crate::interact::rider_feet(seat, &block.block_id)
+}
+
+/// Position the eye on the very same frame used for the client preview ray.
+pub(crate) fn local_rider_eye(frame: &[RenderVessel], height: f64) -> Option<Vec3> {
+    let id = local_pilot_vessel_id().or_else(local_passenger_vessel_id)?;
+    let pose = frame.iter().find(|v| v.id == id)?;
+    let map = vessels();
+    let v = map
+        .get(&id)
+        .filter(|v| Arc::ptr_eq(&pose.blocks, &v.blocks))?;
+    let mut local = rider_feet(&v.snapshot, local_seat(v)?)?;
+    local[1] += height;
+    let eye = to_world(
+        render_origin(id, pose.position),
+        pose.orientation,
+        pose.center_of_mass,
+        local,
+    );
+    vec_finite_safe(&eye).then_some(eye)
 }
 
 /// Use the same frame and rotation about the centre of mass as the hull. The
@@ -844,7 +873,7 @@ pub fn pilot_render_position(dimension: &str, partial: f64) -> Option<Vec3> {
     let id = local_pilot_vessel_id().or_else(local_passenger_vessel_id)?;
     let map = vessels();
     let v = map.get(&id).filter(|v| v.snapshot.dimension == dimension)?;
-    let local = local_rider(v)?;
+    let local = rider_feet(&v.snapshot, local_seat(v)?)?;
     let (position, orientation) = interpolated_pose(v, partial);
     let seat = to_world(
         render_origin(id, position),
@@ -940,7 +969,8 @@ fn player_pass(
     if let Some(pilot_id) = local_pilot_vessel_id().or_else(local_passenger_vessel_id)
         && let Some(v) = map.get(&pilot_id)
         && dimension.is_none_or(|dim| dim == v.snapshot.dimension)
-        && let Some(local) = local_rider(v)
+        && let Some(seat) = local_seat(v)
+        && let Some(local) = seat_point(&v.snapshot, seat)
     {
         let seat = to_world(
             v.snapshot.position,
@@ -1054,6 +1084,11 @@ mod tests {
         assert_eq!(local_passenger_vessel_id(), Some(11));
         let (feet, q) = rider_render_pose(dim, 0.5, 6).unwrap();
         assert_eq!(pilot_render_position(dim, 0.5), Some(feet));
+        let frame = render_vessels(dim, 0.5);
+        let eye = local_rider_eye(&frame, 1.62).unwrap();
+        let expected = v_add(feet, quat_rotate(q, [0., 1.62, 0.]));
+        assert!(v_len(v_sub(eye, expected)) < 1e-8);
+        assert!(local_rider_eye(&[], 1.62).is_none());
         let (pilot, orientation) = rider_render_pose(dim, 0.5, 5).unwrap();
         assert_eq!(orientation, q);
         assert!(v_len(v_sub(v_sub(feet, pilot), quat_rotate(q, [2., 0., 0.]))) < 1e-8);
@@ -1129,7 +1164,11 @@ mod tests {
                 render_origin(9, frame.position),
                 frame.orientation,
                 frame.center_of_mass,
-                [0.5, 1.56, 0.5],
+                [
+                    0.5,
+                    1. + create_kinetics::rules::seat::MARKER_HEIGHT - 0.6,
+                    0.5,
+                ],
             );
             assert_eq!(pilot_render_position(dim, 0.5), Some(expected));
             assert_ne!(expected, player.position);

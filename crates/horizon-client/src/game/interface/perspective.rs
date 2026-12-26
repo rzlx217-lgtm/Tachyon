@@ -316,13 +316,7 @@ impl Game<'_> {
         let (feet, [w, x, y, z]) =
             mod_aeronautics::solid::rider_render_pose(dim, self.frame_world_partial_tick(), uuid)?;
         let rotation = glam::DQuat::from_xyzw(x, y, z, w).normalize();
-        let mut feet = glam::DVec3::from_array(feet);
-        if mod_aeronautics::solid::rider_on_create_seat(dim, uuid) {
-            // The collision anchor stays above the seat. Match Create's SeatEntity
-            // passenger attachment beneath the cushion, along the tilted local Y.
-            feet += rotation * glam::DVec3::Y * (0.35 + 1. / 16. - 0.6 - 0.56);
-        }
-        Some((feet, rotation))
+        Some((glam::DVec3::from_array(feet), rotation))
     }
 
     /// Vertices already contain skin, armour and held item poses, relative to the camera.

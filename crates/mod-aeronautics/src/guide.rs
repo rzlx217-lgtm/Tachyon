@@ -94,7 +94,7 @@ pub(crate) fn aim(host: &dyn ClientHost, vessels: &[RenderVessel]) -> Option<Aim
         spring::BLOCK | "create:wrench" => false,
         _ => return None,
     };
-    let (eye, look) = interact::player_eye_and_look(host, player)?;
+    let (eye, look) = interact::client_eye_and_look(host, player, vessels)?;
     let mut reach: f64 = if player.is_creative(host) == Some(true) {
         5.
     } else {

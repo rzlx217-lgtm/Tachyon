@@ -420,6 +420,34 @@ pub(crate) fn classify_hit(
     None
 }
 
+/// Visual feet and the base for interaction rays. Keep the collision anchor
+/// above the cushion, but seat the player at the same height as a ground rider.
+pub(crate) fn rider_feet(pos: Pos, id: &str) -> Option<Vec3> {
+    if !crate::pilot_station(id) {
+        return None;
+    }
+    let mut feet = create_kinetics::rules::seat::marker_position(pos);
+    if id.starts_with("create:") {
+        feet[1] -= 0.6;
+    } else {
+        feet[1] = f64::from(pos[1]) + 0.56;
+    }
+    Some(feet)
+}
+
+pub(crate) fn client_eye_and_look(
+    host: &dyn Host,
+    player: PlayerRef,
+    frame: &[crate::solid::RenderVessel],
+) -> Option<(Vec3, Vec3)> {
+    let (eye, look) = player_eye_and_look(host, player)?;
+    let height = player.entity().eye_height(host).unwrap_or(1.62);
+    Some((
+        crate::solid::local_rider_eye(frame, height).unwrap_or(eye),
+        look,
+    ))
+}
+
 pub(crate) fn player_eye_and_look(host: &dyn Host, player: PlayerRef) -> Option<(Vec3, Vec3)> {
     let entity = player.entity();
     let pos = entity.position(host)?;

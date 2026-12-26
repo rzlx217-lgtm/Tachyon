@@ -221,7 +221,8 @@ fn vessel_aim(host: &dyn ClientHost, partial: f64) -> Option<VesselAim> {
     if !directional_sail(&item) && sail_color(&item).is_none() {
         return None;
     }
-    let (eye, look) = interact::player_eye_and_look(host, player)?;
+    let vessels = solid::render_vessels(host.dimension(), partial);
+    let (eye, look) = interact::client_eye_and_look(host, player, &vessels)?;
     let reach: f64 = if player.is_creative(host) == Some(true) {
         5.
     } else {
@@ -232,7 +233,6 @@ fn vessel_aim(host: &dyn ClientHost, partial: f64) -> Option<VesselAim> {
         Some(CrosshairTarget::Entity { point, .. }) => reach.min(v_len(v_sub(point, eye))),
         _ => reach,
     };
-    let vessels = solid::render_vessels(host.dimension(), partial);
     let (hit, rotor) = guide::aboard_at(&vessels, eye, look, reach, partial as f32)?;
     let vessel = vessels.into_iter().find(|v| v.id == hit.vessel_id)?;
     let look = quat_rotate_inv(vessel.orientation, look);

@@ -36,7 +36,7 @@ pub(super) fn set(
     let Some(dim) = player.dimension(&*host) else {
         return;
     };
-    let Some((eye, _)) = crate::interact::player_eye_and_look(&*host, player) else {
+    let Some((eye, _)) = super::pilot::eye_and_look(&*host, player) else {
         return;
     };
     match rename(

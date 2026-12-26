@@ -2815,6 +2815,17 @@ impl Game<'_> {
             let eye = [x, y + f64::from(e.eye_height), z];
             return Some((eye, pick_view_vector(e.y_rot, e.x_rot)));
         }
+        // Start block, entity and assembler picks at the same tilted eye as
+        // the rendered camera. Touch still supplies its own screen direction.
+        let eye = if self.remote.is_some()
+            && mod_aeronautics::solid::local_riding()
+            && let Some((feet, rotation)) = self.vessel_rider(self.own_uuid())
+        {
+            let height = f64::from(self.player.as_ref()?.dimensions.eye_height);
+            (feet + rotation * glam::DVec3::Y * height).to_array()
+        } else {
+            self.eye_position()?
+        };
         let forward = pick_view_vector(self.yaw, self.pitch);
         if let Some(point) = self.touch_aim
             && self.camera_type == horizon_client::camera::CameraType::FirstPerson
@@ -2828,9 +2839,9 @@ impl Game<'_> {
             let aspect = f64::from(size[0]) / f64::from(size[1].max(1));
             let dir =
                 horizon_client::tachyon_touch::screen_direction(forward, up, point, aspect, fov);
-            return Some((self.eye_position()?, dir));
+            return Some((eye, dir));
         }
-        Some((self.eye_position()?, forward))
+        Some((eye, forward))
     }
     /// `Player.blockInteractionRange`: the block pick's and mining's reach.
     fn reach(&self) -> f64 {

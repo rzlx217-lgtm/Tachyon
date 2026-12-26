@@ -1951,7 +1951,7 @@ fn on_staff_throw(host: &mut dyn ServerHost, player_uuid: u128) -> bool {
         return false;
     };
     let dim = player_dim(host, player);
-    let Some((eye, look)) = crate::interact::player_eye_and_look(&*host, player) else {
+    let Some((eye, look)) = pilot::eye_and_look(&*host, player) else {
         return false;
     };
     let held_id = held_item_id(&*host, player);
@@ -2123,7 +2123,7 @@ fn pull_assembler(host: &mut dyn ServerHost, uuid: u128, vessel_id: u64, pos: Po
     let Some(level) = host.level(&dim) else {
         return;
     };
-    let Some((eye, _)) = crate::interact::player_eye_and_look(host, player) else {
+    let Some((eye, _)) = pilot::eye_and_look(host, player) else {
         return;
     };
     let reach = if player.game_mode(host).is_some_and(|mode| mode as i32 == 1) {
@@ -2299,7 +2299,7 @@ pub(crate) fn right_click_block(
     }
 
     if held_id != "simulated:honey_glue" {
-        let block_dist = crate::interact::player_eye_and_look(&*host, player)
+        let block_dist = pilot::eye_and_look(&*host, player)
             .map(|(eye, _)| v_len(v_sub(event.click.hit.point, eye)));
         if try_interact_vessel(host, player_uuid, block_dist, &held_id) {
             *event.cancellation_result = InteractionResult::Consume;
@@ -2655,7 +2655,7 @@ fn try_interact_vessel(
         return false;
     };
     let dim = player_dim(host, player);
-    let Some((eye, look)) = crate::interact::player_eye_and_look(&*host, player) else {
+    let Some((eye, look)) = pilot::eye_and_look(&*host, player) else {
         return false;
     };
     let default_reach = if held_id == "simulated:creative_physics_staff" {
@@ -3893,7 +3893,7 @@ fn on_glue_resize(host: &mut dyn ServerHost, player_uuid: u128, scroll_dir: f32)
         return;
     }
     let dim = player_dim(host, player);
-    let Some((eye, look)) = crate::interact::player_eye_and_look(&*host, player) else {
+    let Some((eye, look)) = pilot::eye_and_look(&*host, player) else {
         return;
     };
     let mut axis = 0_usize;

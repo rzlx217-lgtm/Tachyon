@@ -23,7 +23,34 @@ impl ActiveVessel {
     }
 }
 
+/// Server-side interactions use the authoritative hull pose. Query before
+/// entering a state transaction, since this takes the vessel lock.
+pub(super) fn eye_and_look(host: &dyn ServerHost, player: PlayerRef) -> Option<(Vec3, Vec3)> {
+    let (eye, look) = crate::interact::player_eye_and_look(host, player)?;
+    let height = player.entity().eye_height(host).unwrap_or(1.62);
+    let dim = player_dim(host, player);
+    let seated = lock().rider_eye(&dim, player.uuid(), height);
+    Some((seated.unwrap_or(eye), look))
+}
+
 impl State {
+    pub(super) fn rider_eye(&self, dim: &str, uuid: u128, height: f64) -> Option<Vec3> {
+        let (vessel, seat) = if let Some(id) = self.pilots.get(&uuid) {
+            let v = self.vessels.get(id).filter(|v| v.pilot == Some(uuid))?;
+            (v, v.pilot_seat?)
+        } else {
+            let &(id, seat) = self.passengers.get(&uuid)?;
+            (self.vessels.get(&id)?, seat)
+        };
+        if vessel.dimension != dim {
+            return None;
+        }
+        let block = vessel.body.blocks.iter().find(|b| b.local == seat)?;
+        let mut eye = crate::interact::rider_feet(seat, &block.id)?;
+        eye[1] += height;
+        Some(vessel.body.local_to_world(eye))
+    }
+
     pub(super) fn nearest_station(
         &self,
         dimension: &str,

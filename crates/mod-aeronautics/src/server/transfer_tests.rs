@@ -374,6 +374,9 @@ api::impl_backend_areas!(
     )
 );
 impl EntitiesBackend for World {
+    fn entity_vehicle(&self, _: api::EntityRef) -> Option<api::EntityRef> {
+        None
+    }
     fn entity_eye_height(&self, _: api::EntityRef) -> Option<f64> {
         Some(1.62)
     }
@@ -391,6 +394,9 @@ impl PlayersClientBackend for World {}
 impl PlayersClientBackendMut for World {}
 impl LivingClientBackend for World {}
 impl LivingBackend for World {
+    fn living_health(&self, _: api::LivingRef) -> Option<f32> {
+        Some(20.)
+    }
     fn living_equipment(&self, _: api::LivingRef, slot: EquipmentSlot) -> Option<ItemStack> {
         (slot == EquipmentSlot::MainHand)
             .then(|| self.held.clone())
@@ -1432,6 +1438,39 @@ fn mounting_canvas_on_a_spinning_plate_is_atomic_and_restores_its_axis() {
 }
 
 #[test]
+fn ground_seat_reservations_survive_failed_lift_and_immediate_reassembly() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let cell = [37, 65, 4];
+    let player =
+        api::__private::game::player_ref(api::EntityRef::new(api::WorldEpoch::new(1), 73), 73);
+    let mut world = World {
+        online: vec![player],
+        feet: Some([37.5, 65.5, 4.5]),
+        refuse_save: true,
+        ..Default::default()
+    };
+    world.blocks.insert(cell, state(14));
+    load(&world);
+    assert!(mod_create::queue_ground_seat(DIM, cell, 73));
+    assert!(assemble_at(&mut world, DIM, cell, None).is_err());
+    assert!(!mod_create::queue_ground_seat(DIM, cell, 74));
+    world.refuse_save = false;
+    let (first, _) = assemble_at(&mut world, DIM, cell, None).unwrap();
+    assert_eq!(lock().passengers[&73], (first, [0; 3]));
+    disassemble_vessel(&mut world, first, None).unwrap();
+    assert!(!mod_create::queue_ground_seat(DIM, cell, 74));
+    // No Create marker tick ran between the landing and the next assembly.
+    let (second, _) = assemble_at(&mut world, DIM, cell, None).unwrap();
+    assert_eq!(lock().passengers[&73], (second, [0; 3]));
+    assert!(lock().pilots.is_empty());
+    disassemble_vessel(&mut world, second, None).unwrap();
+    world.sneaking = true;
+    assemble_at(&mut world, DIM, cell, None).unwrap();
+    assert!(lock().passengers.is_empty());
+    clear();
+}
+
+#[test]
 fn passengers_cannot_drive_or_take_an_occupied_chair_and_survive_failed_landing() {
     let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
     let mut world = World::default();
@@ -1464,6 +1503,20 @@ fn passengers_cannot_drive_or_take_an_occupied_chair_and_survive_failed_landing(
         );
         assert_eq!(s.vessels[&id].last_input, PilotInput::default());
         assert!(s.expire_passengers(DIM, |_| true).is_empty());
+        let rotation = aeronautics_physics::quat_from_euler(0.3, -0.7, 0.5);
+        s.vessels.get_mut(&id).unwrap().body.orientation = rotation;
+        for (uuid, x) in [(1, 0.5), (2, 1.5)] {
+            let local = [
+                x,
+                create_kinetics::rules::seat::MARKER_HEIGHT - 0.6 + 1.62,
+                0.5,
+            ];
+            let expected = s.vessels[&id].body.local_to_world(local);
+            assert_eq!(s.rider_eye(DIM, uuid, 1.62), Some(expected));
+            assert_eq!(s.rider_eye("other", uuid, 1.62), None);
+        }
+        assert_eq!(s.rider_eye(DIM, 3, 1.62), None);
+        s.vessels.get_mut(&id).unwrap().body.orientation = aeronautics_physics::IDENTITY_QUAT;
     }
     world.refuse_save = true;
     assert!(disassemble_vessel(&mut world, id, None).is_err());

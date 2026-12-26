@@ -117,6 +117,16 @@ static BOOK: Mutex<Book> = Mutex::new(Book {
 });
 
 impl Book {
+    /// A click or a landing may reserve the cushion in the same tick as a lift.
+    /// Never consume a train's request at the same coordinates.
+    fn take_request(&mut self, dimension: &str, pos: Pos) -> Option<Request> {
+        let i = self
+            .pending
+            .iter()
+            .position(|r| r.moving.is_none() && r.dimension == dimension && r.pos == pos)?;
+        Some(self.pending.remove(i))
+    }
+
     fn queue_ground(&mut self, dimension: &str, pos: Pos, player: u128, mob: Option<u32>) -> bool {
         // Reserve both the rider and the cushion until the level tick executes /ride.
         if self.pending.iter().any(|r| {
@@ -151,20 +161,23 @@ pub fn take_ground_seat(
     pos: Pos,
 ) -> Option<u128> {
     let mut host = crate::compat::Adapter::Server(server);
-    BOOK.lock()
-        .ok()?
-        .pending
-        .retain(|r| r.moving.is_some() || r.dimension != dimension || r.pos != pos);
-    let seat = seats_at(dimension, pos)
-        .into_iter()
-        .find(|s| s.carry == Carry::No && s.mob.is_none() && rider(&host, s) == Rider::Riding)?;
-    let entity = rider_entity(&host, &seat)?;
-    if !host.dismount(entity) {
-        return None;
+    let pending = BOOK.lock().ok()?.take_request(dimension, pos);
+    let seats = seats_at(dimension, pos);
+    if let Some(seat) = seats
+        .iter()
+        .find(|s| s.carry == Carry::No && rider(&host, s) == Rider::Riding)
+    {
+        // The current rider has priority over every queued click. In particular
+        // never let a player replace a seated mob just because the block lifted.
+        if seat.mob.is_some() || !host.dismount(rider_entity(&host, seat)?) {
+            return None;
+        }
+        host.remove_entity(dimension, seat.id);
+        BOOK.lock().ok()?.seats.retain(|s| s.id != seat.id);
+        return Some(seat.player);
     }
-    host.remove_entity(dimension, seat.id);
-    BOOK.lock().ok()?.seats.retain(|s| s.id != seat.id);
-    Some(seat.player)
+    let request = pending?;
+    (request.mob.is_none() && can_sit_ground(&host, &request)).then_some(request.player)
 }
 
 /// Landing places the block first. The normal level tick rechecks that the
@@ -306,7 +319,7 @@ impl Hooks for Seats {
         // Only a marker with somebody confirmed on it makes the seat taken.
         let occupied = seats_at(dimension, pos)
             .iter()
-            .any(|s| rider(host, s) == Rider::Riding);
+            .any(|s| s.carry == Carry::No && rider(host, s) == Rider::Riding);
         match rules::click(player.sneaking, held.as_deref(), colour, occupied) {
             Click::Pass | Click::Occupied => Flow::Continue,
             Click::Recolour(new) => {
@@ -395,6 +408,36 @@ impl Hooks for Seats {
     }
 }
 
+/// Apply identical checks whether the next tick creates a marker or an
+/// earlier successful assembly takes the reservation straight onto a vessel.
+fn can_sit_ground(host: &dyn Host, request: &Request) -> bool {
+    // A reservation concerns one real player. Avoid snapshotting every online
+    // player's profile, equipment and abilities for each seat in the lift.
+    let host = host.new_host();
+    let Some(player) = host.player(request.player) else {
+        return false;
+    };
+    let entity = player.entity();
+    player
+        .dimension(host)
+        .is_some_and(|dim| dim.to_string() == request.dimension)
+        && player.game_mode(host) != Some(mod_api::GameMode::Spectator)
+        && host
+            .living(entity)
+            .and_then(|l| l.health(host))
+            .is_some_and(|hp| hp > 0.)
+        && !player.is_secondary_use_active(host).unwrap_or(false)
+        && entity.vehicle(host).is_none()
+        && entity.position(host).is_some_and(|position| {
+            position
+                .into_iter()
+                .zip(rules::marker_position(request.pos))
+                .map(|(a, b)| (a - b).powi(2))
+                .sum::<f64>()
+                <= 36.0
+        })
+}
+
 /// Makes the seat entity and puts the player on it, replacing one already on that block.
 fn sit(host: &mut dyn Host, dimension: &str, request: &Request, now: i64) {
     if request.moving.is_none() && rules::colour_of_block(&host.block(request.pos)).is_none() {
@@ -415,22 +458,7 @@ fn sit(host: &mut dyn Host, dimension: &str, request: &Request, now: i64) {
             })
             .unwrap_or_default(),
         None => {
-            if request.mob.is_none()
-                && !host.server_players().iter().any(|p| {
-                    p.uuid == request.player
-                        && p.dimension == dimension
-                        && p.game_mode != util::SPECTATOR
-                        && p.health > 0.0
-                        && !p.sneaking
-                        && p.position
-                            .into_iter()
-                            .zip(rules::marker_position(request.pos))
-                            .map(|(a, b)| (a - b).powi(2))
-                            .sum::<f64>()
-                            <= 36.0
-                        && u32::try_from(p.entity_id).is_ok_and(|id| host.vehicle_of(id).is_none())
-                })
-            {
+            if request.mob.is_none() && !can_sit_ground(host, request) {
                 return;
             }
             let old: Vec<_> = seats_at(dimension, request.pos)
@@ -863,6 +891,27 @@ fn sit_mob_inner(
 #[cfg(test)]
 mod ground_tests {
     use super::*;
+
+    #[test]
+    fn lift_claims_the_pending_ground_reservation_once_without_stealing_a_moving_seat() {
+        let mut book = Book::default();
+        let cell = [3, 65, 4];
+        book.pending.push(Request {
+            dimension: "world".into(),
+            pos: cell,
+            player: 12,
+            mob: None,
+            moving: Some(([0; 3], [1; 3], [0.; 3])),
+        });
+        assert!(book.queue_ground("world", cell, 10, None));
+        assert!(book.queue_ground("other", cell, 11, None));
+        assert!(book.take_request("world", [0; 3]).is_none());
+        assert_eq!(book.take_request("world", cell).unwrap().player, 10);
+        assert!(book.take_request("world", cell).is_none());
+        assert_eq!(book.take_request("other", cell).unwrap().player, 11);
+        assert_eq!(book.pending.len(), 1);
+        assert_eq!(book.pending[0].player, 12);
+    }
 
     #[test]
     fn first_request_reserves_only_its_rider_and_dimension_specific_seat() {

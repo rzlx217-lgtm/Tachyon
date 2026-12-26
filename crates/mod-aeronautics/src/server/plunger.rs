@@ -313,7 +313,7 @@ pub(super) fn click(host: &mut dyn ServerHost, uuid: u128) {
         );
         return;
     }
-    let Some((eye, look)) = crate::interact::player_eye_and_look(host, player) else {
+    let Some((eye, look)) = super::pilot::eye_and_look(host, player) else {
         return;
     };
     fire(host, player, eye, look);

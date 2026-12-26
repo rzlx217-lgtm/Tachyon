@@ -20,6 +20,16 @@ Milestone 5 (`68f336cbc6`, `45aaa6a33f`) passed 23/23 local importer and geometr
 
 Milestone 6 (`89a7703c75`) adds six crystal tests, two blade contact tests, two clearance tests and a server placement test. The next patch (`2c73035c81`) adds directional Gearshift tests for axle selection, terminal inputs, transmission and landing. These are test inventories. The M5 workflow ran on an earlier revision.
 
+Milestone 7 (`fae944f0d1`, `224c9af87f`) adds tests for crystal particles, item motion in fluids, converter overrides and the saved Borehead drive. As of `d6cad6a13f`, disabling `native` skips ARM64 packaging while retaining the Android check.
+
+Milestone 8 fixed Gearshift compilation in `21ffca42ec`. The four local library suites passed 149 physics, 2,644 kinetics, 306 Aeronautics and 198 Create tests, with two ignored. On `61a0e47e1e` the two mod suites passed 310 and 201 tests respectively, with one ignored. The local importer and geometry fixture passed 25/25, including all 16 sail colours and the assembler sheet.
+
+Milestone 9 passed 311 Aeronautics and 202 Create library tests locally, with one ignored. A simulated server exercises a failed lift, immediate reassembly without a marker tick, and sneaking to cancel. The tilted camera and passenger ray tests use known seat offsets. The laptop and two-client checks remain separate.
+
+### Android 13 device check
+
+On 26 December 2026, an Android 13 Z2352N running the ARM64 build from `7c69daab59` imported the Aeronautics 1.3.3 bundle and Create from the local SHA-512 cache. In a separate Creative world, the player obtained a Levitite Blend Bucket with `/give`, used it and saw the fluid flow. The player also dyed a white Symmetric Sail red. The placement preview arrow obscured the block on the phone. Repeat the placement test at several distances with the Cogwheel, Large Cogwheel, Create Sail and Symmetric Sail. Check that the small arrow sits beside the central crosshair and leaves the block visible. This is the requested fix and still needs verification. Audio was off. This session did not cover refilling, machine recipes, crystallisation, the jukebox or LAN. It predates the Milestone 6 and 7 changes.
+
 ### Manual checks
 
 Run these checks on a clean world and a copy of an existing save. Use matching builds on the host and a second client. Record platform, input mode, GUI scale, language, pack version and whether a second player joined late. Capture the screen and sound for each failure. These are manual checks. Passing a Rust test does not confirm a phone gesture, an audible effect or a live LAN session.
@@ -56,8 +66,27 @@ Run these checks on a clean world and a copy of an existing save. Use matching b
 | Movement in Blend | Walk a player and a mob through flowing Blend and a deep source. Test the jump threshold, sprinting, crouching, jumping against an edge and touching water at the same time. | Compare vertical velocity and exit behaviour. At one block of immersion the gravity term reaches zero unless crouching. Check shallow vertical drag separately from deep damping and repeat on a remote client. |
 | Aviator’s Goggles | Craft from leather and Create goggles. Hold them, wear them, then remove them while looking at a working machine. Walk into powder snow. | Inspect the head layer from both clients and compare the machine overlay while worn and held. Check freezing separately from the equipment tag. |
 | Cloud Skipper | Drop eligible discs at Y 192 and 196, just outside each boundary and in another dimension. Pick up a converting disc, save, reload and drop it outside the band. Test Cloud Skipper itself as a control. | A qualifying Overworld drop slows once and starts a 60-tick counter. Inventory time pauses it. Check for one transform sound and white smoke on conversion, preserved count and no repeated conversion. |
-| Jukebox | Refresh the local bundle with importer v22. Insert the converted disc, check a comparator, listen through the end and eject. Repeat after stopping it early and have a second player join mid-song. | Check the 225-second metadata, comparator level 12, audible playback, stopping and item return. Check event resolution on both clients. The local importer restores only the Cloud Skipper recording from the music directory. A valid header alone does not demonstrate playback. |
+| Jukebox | Refresh the local bundle with importer v22 or later. Insert the converted disc, check a comparator, listen through the end and eject. Repeat after stopping it early and have a second player join mid-song. | Check the 225-second metadata, comparator level 12, audible playback, stopping and item return. Check event resolution on both clients. The local importer restores only the Cloud Skipper recording from the music directory. A valid header alone does not demonstrate playback. |
 | Portable Engine | Run both sequenced assemblies through all machines. Dye a machine with saved data, reversing slot order, then try its current colour, two dyes, an unrelated item and a third-party dye. | Check intermediate items, progress, random results and ingredients consumed. A valid grid returns one engine with its own data intact. Record third-party dye behaviour separately. Only the 16 vanilla dyes are currently mapped. |
+
+### Linked receivers
+
+The local Milestone 8 changes read each active transmitter on a matching Create frequency pair. The new code still needs a successful build. Run the following scenarios on a verified build.
+
+| Area | Steps | What to check |
+| --- | --- | --- |
+| Frequency slots | Mount both receivers on a wall, floor and ceiling. Configure each slot with a stack of dyed items. Swap the pair, change one dye and use an empty hand to clear a slot. Repeat after landing. | No items leave the hand. Check that the pair is ordered, dye colours matter and a spectator cannot edit either slot. Verify both item icons after a late join. |
+| Directional output | Use a strength-15 transmitter ahead, at 45°, to the side and behind. Try 256 and 257 blocks directly ahead. Rotate a vessel across the same line. | Expect 15, 8, 0 and 0 at the four angles and 15 then 0 at the boundary. A transmitter of strength 9 straight ahead should beat one of strength 15 at 45°. |
+| Distance and redstone | With default limits, try a strength-15 source at 8, 36, 63 and 64 blocks. Place a second source of strength 2 at 3 blocks. Connect a comparator through the support and apply a separate strength-15 signal to a side. | For the first source alone expect 15, 8, 1 and 0. At 36 blocks adding the closer source leaves the output at 8. Check that the support alone receives direct power. The separate signal must leave receiver output unchanged. Remove the support and check for a single drop. |
+
+### Levitite and Borehead checks
+
+| Area | Steps | What to check |
+| --- | --- | --- |
+| Crystal particles | Refresh the local bundle with importer v23 or later. Drop stacks of 1, 15, 16 and 64 of each crystal in a dark room. Compare with powder. Record a moving drop and one at rest. | Compare colour and full brightness on each client. Moving stacks of 1–15 roll 5/64 per movement and stacks of 64 roll 54/64. A sparkle remains near its point of emission and lasts 16 ticks. It changes frames at ages 5, 9 and 13. |
+| Shared cutter face | Fit two bearings facing the same way. Connect a row of wheels across both front sockets. Add spare, diagonal and reversed wheels. Try without storage, then add a barrel, chest or trapped chest. | Each connected wheel belongs to its nearest socket. Confirm stress, pick selection, collision and block breaking for active and spare wheels. Inspect the shared centre and record any duplicate loot. |
+| Cutter rendering | Inspect all six facings and both axle alignments. Reverse a working head and let a second head stall in shadow. Keep one spare wheel nearby. | Check plate orientation, local lighting and each wheel’s direction. The spare stays still. Active wheels ease to a stop after a stall. Compare both viewers after a late join. |
+| Drive and recovery | Run both shaft directions. Fill the ship’s storage, let it recover, cut power and reload midway through a turn. Remove a wheel, reassemble and have a second client join. | Check the head angle and signed speed independently of the shaft. The normal target is one quarter of shaft speed and the recovery target is one sixteenth. Check whether the moving face clears terrain. Compare the saved drive with the per-block mining progress that restarts on reload. |
 
 ### Crystals, rotors and Gearshift
 
@@ -398,4 +427,4 @@ Implement in this order:
 - Run `git diff --check` and `python tools/check_public_tree.py`.
 - For client/render/importer changes, run the 1.3.3 model regression and CPU-only geometry checks before packaging.
 - Test an ordinary Create world, small and large vessels, seat, steering wheel, propeller directions, gearbox plus Creative Motor, all three sail axes, the four missing model cases, smart glue, landing, save/load, and two-client LAN.
-- Use the [optional Aeronautics job](aeronautics-port.md#pemeriksaan-aeronautics-opsional-di-github-actions) on the feature branch for checks without game assets. Its ARM64 library and checksum still require a matching app for a device test. Record local bundle tests, rendered visuals, physical Android and LAN results separately.
+- Use the [optional Aeronautics job](aeronautics-port.md#pemeriksaan-aeronautics-opsional-di-github-actions) on the feature branch for checks without game assets. Enable `native` to get the ARM64 library and checksum for use with a matching app. Record local bundle tests, rendered visuals, physical Android and LAN results separately.

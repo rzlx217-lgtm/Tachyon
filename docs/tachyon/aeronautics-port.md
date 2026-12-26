@@ -2,6 +2,29 @@
 
 **26 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 9 — Kursi dan bidikan kapal
+
+Create Seat mempertahankan reservasi pemain ketika kapal diangkat sebelum tick kursi berikutnya. Jika penyimpanan gagal, reservasi tetap berlaku. Duduk, mendarat lalu langsung merakit ulang tidak memberikan kendali kemudi kepada penumpang. Kamera, gambar penumpang dan asal sinar interaksi memakai tinggi duduk yang sama dalam koordinat kapal. Tabrakan tetap memakai titik di atas bantalan.
+
+Uji pustaka lokal mencatat 311 lulus di Aeronautics dan 202 lulus di Create, dengan satu diabaikan. Periksa kursi di darat, perpindahan, posisi mata saat miring dan penumpang kedua melalui [skenario perangkat](aeronautics-playtest-followup.md#playtest-on-26-december-2026).
+
+## Milestone 8 — Receiver dan interaksi
+
+`21ffca42ec` memperbaiki kompilasi Gearshift dan melengkapi dua receiver serta renderer Borehead. Pada `61a0e47e1e`, pengujian lokal mencatat 310 uji Aeronautics dan 201 uji Create lulus, satu diabaikan. Seluruh 25 uji importer dan geometri memakai bundle 1.3.3 lokal dan lulus.
+
+- **Linked Receiver.** Dua blok menyimpan salinan satu item per slot frekuensi dan membaca warna item. Versi arah memakai sudut terhadap bidang muka. Versi modulasi memakai batas awal 8–64 blok dan mencatat pemancar aktif terdekat. Keduanya memilih nilai tertinggi setelah pembulatan ke atas dan hanya menyalurkan daya langsung ke penyangga. `mod_create::link_transmitters` menyediakan nilai masing-masing pemancar untuk [uji receiver](aeronautics-playtest-followup.md#linked-receivers). Editor jarak 1–256, Clipboard, interpolasi jarak dan tampilan slot di kapal masih terbuka.
+- **Borehead.** Renderer menampilkan pelat dan putaran roda pemotong di kapal. Uji mencakup 12 orientasi, arah putaran, cahaya dan pemulihan sesudah macet. Bandingkan dengan [playtest dua klien](aeronautics-playtest-followup.md#levitite-and-borehead-checks).
+- **Panduan pemasangan.** Pada [uji Android](aeronautics-playtest-followup.md#android-13-device-check) panah menutupi blok. `61a0e47e1e` menghapus garis pada blok dan memakai satu panah kecil di sekitar bidikan untuk Cogwheel, Large Cogwheel, Sail Create dan Symmetric Sail. Importer v24 memperbaiki tag pemasangan 16 warna Symmetric Sail.
+- **Antarmuka dan lem.** Perubahan mencakup bingkai ValueBox, area seret penggeser dan penyatuan seleksi Honey Glue yang bersentuhan. Uji langsung di layar kecil, termasuk membatalkan tarikan dan memuat ulang dunia dengan dua bidang lem bersinggungan.
+
+## Milestone 7 — Item melayang dan kepala bor kapal
+
+- **Levitite (`fae944f0d1`).** Importer v23 menyiapkan animasi kilau jika delapan tekstur tersedia di bundle lokal. Hanya klien yang mengundi efek ini saat item bergerak. Untuk tumpukan 1–15 item peluangnya 5/64 per gerakan, untuk 64 item 54/64. Kilau tetap di sekitar posisi asal, bercahaya selama 16 tick dan berganti gambar pada usia 5, 9 dan 13 tick.
+- **Konversi item.** Komponen pada tumpukan dapat mengganti atau menghapus pengaturan bawaan. Tujuan kosong atau tidak dikenal menghentikan hitung mundur. Hasilnya memakai jumlah asal dan komponen tujuan, lalu menonaktifkan konverter tujuan agar tidak berulang setelah muat ulang.
+- **Borehead (`224c9af87f`).** Roda pemotong harus searah dan tersambung melalui sisi pada bidang di depan bearing. Jika dua kepala bor berbagi bidang, dudukan terdekat mendapat roda tersebut. Kapal memerlukan peti, peti jebakan atau tong. Sudut, laju bertanda dan waktu pemulihan mengikuti posisi dudukan saat indeks blok berubah. Progres pemotongan per target tidak ikut disimpan. Laju sasaran kepala bor seperempat kecepatan poros saat normal dan seperenam belas saat pemulihan. Bidikan dan tabrakan mengikuti bagian yang berputar.
+
+[Uji item dan kepala bor](aeronautics-playtest-followup.md#levitite-and-borehead-checks) masih perlu membandingkan gambar bergerak, benturan, hasil tambang dan dua klien. Penggerak mandiri di darat, rakitan dengan lem dan inventaris lain masih terbuka. [Pemeriksaan cabang](#pemeriksaan-aeronautics-opsional-di-github-actions) sejak `d6cad6a13f` mencakup uji tambahan gerak item.
+
 ## Milestone 6 — Kristalisasi dan kontak rotor (`89a7703c75`)
 
 - **Kristalisasi.** Server memeriksa sumber Levitite Blend setelah pembaruan cairan. Katalis biasa memulai Levitite, sedangkan api jiwa memulai Pearlescent Levitite. Hitung mundur awal dan jeda antarpercobaan masing-masing 10–39 tick. Peluang berawal dari nol dan naik 10 poin persentase per kegagalan pada sumber awal atau 20 pada sumber yang tertular. Hilangnya jenis panas yang sesuai selama hitung mundur awal membatalkan proses.
@@ -19,6 +42,7 @@ Cakupan di atas berasal dari kode dan skenario uji pada kedua commit. [Skenario 
 
 Uji lokal importer dan geometri lulus **23/23**. `aeronautics-physics` mencatat **143 lulus dan 1 diabaikan**. [Tachyon check 51899969320](https://github.com/rzlx217-lgtm/Tachyon/actions/runs/51899969320) lulus pada `7c69daab59`. Empat pustaka di CI mencatat **3.255 lulus dan 2 diabaikan** (143 fisika, 2.642 kinetik, 272 Aeronautics dan 198 Create). Secara terpisah, `swivel_world` lulus 1/1, uji terpilih `horizon-world` 4/4 dan `horizon-client` 3/3. Pemeriksaan desktop dan Android ARM64 serta build pustaka native ARM64 lulus. Angka fisika lokal dan CI mencakup uji yang sama.
 
+- **Perangkat Android 13.** Pada [Z2352N](aeronautics-playtest-followup.md#android-13-device-check), build ARM64 `7c69daab59` berhasil mengimpor bundle 1.3.3 dan Create dari cache lokal. Di dunia Creative terpisah, pemain memperoleh ember Levitite Blend melalui `/give`, menuangnya dan melihat aliran. Pemain juga berhasil mewarnai Symmetric Sail putih menjadi merah. Panah pratinjau menutupi blok saat penempatan. Audio dimatikan. Pengisian kembali, mesin, kristalisasi dan LAN belum diuji dalam sesi itu.
 - **Levitite Blend (`68f336cbc6`).** Pemain dan mob memakai kedalaman terbesar dari sumber dan aliran yang bersentuhan. Gravitasi berkurang sesuai kedalaman hingga nol pada satu blok. Berjongkok mempertahankan gravitasi. Redaman menyisakan setengah kecepatan tiap sumbu di cairan dalam. Pada atau di bawah ambang lompatan, sumbu vertikal memakai faktor 0,7 dan penyesuaian saat jatuh. Periksa gerak di tepi cairan, saat berlari, terbang dan menyentuh air atau lava sekaligus.
 - **Cloud Skipper (`68f336cbc6`).** Importer v22 memulihkan rekaman jukebox ini dari bundle lokal pemain. Uji memeriksa event streaming, ukuran berkas, header Ogg, berkas hilang dan pengecualian lagu lain. Rekaman ini dihitung terpisah dari 102 sampel efek. Pemutaran, penghentian, komparator dan pengeluaran cakram perlu diuji di dalam game. Tidak ada rekaman dalam repo atau artefak CI.
 - **Wheel Mount (`45aaa6a33f`).** Pemain memasang atau menukar satu item dari muka depan atau bawah, lalu melepasnya dengan tangan kosong. Slot tidak dibuka untuk hopper. Uji server memakai dunia simulasi, ban biasa serta Flywheel. Pengujian mencakup izin, komponen item, perakitan, muat ulang, pendaratan, mode Creative dan pembatalan saat penulisan gagal. Pemindahan slot ini belum membuktikan transfer umum lewat Docking Connector, pengembalian saat inventaris penuh, pecah blok atau dua pemain yang memakai dudukan bersamaan.
@@ -259,6 +283,7 @@ Empat pustaka mencatat **3.247 lulus dan 2 diabaikan**. Uji terpisah importer da
 | `engine_dye.rs` | Pewarnaan Portable Engine | Pertahankan komponen mesin dan keluarkan satu item |
 | `server/inductor.rs`, `server/inductor_tests.rs` | Inductor dan Accumulator di darat serta pada kapal | Keduanya memakai bidang simpan yang sama dengan aturan perubahan daya masing-masing |
 | `server/tires.rs`, `server/tires_tests.rs` | Slot tunggal Wheel Mount, pertukaran dengan pemain dan migrasi data lama | Di kapal, simpan kargo sebelum menyiarkan pose terbaru |
+| `aero/borehead.rs`, `server/borehead.rs` | Keanggotaan roda pemotong, gerak, sasaran tambang dan inventaris | Klien menerima laju dan sudut tiap dudukan. Hanya roda terhubung yang memotong |
 | `server/items/crystals.rs` | Antrean pembaruan cairan, pemilihan katalis, peluang pertumbuhan dan efek | `State::blend_crystals` menyimpan proses aktif dan pemeriksaan tertunda per dimensi |
 | `entity_collision/rotor.rs`, `server/sails/clearance.rs` | Kontak bilah dan pemeriksaan ruang untuk layar baru | Kontak memakai beberapa sudut, pemasangan hanya sudut saat itu |
 | `server/gearshift.rs`, `server/gearshift_tests.rs` | Dua terminal Gearshift di darat dan kapal | `rules/gearshift.rs` menentukan penerusan, pembalikan atau pemutusan putaran |
@@ -404,7 +429,9 @@ Persentase dalam tabel ini merupakan perkiraan lama. Gunakan [inventaris 1.3.3](
 
 Di Actions, pilih [Tachyon check](../../.github/workflows/tachyon-check.yml), jalankan manual pada cabang `tachyon-aeronautics-kinetics` dan aktifkan opsi `aeronautics`. Sejak `7c69daab59`, opsi ini memilih job khusus Linux. Nilai bawaan tetap `false`. Push ke cabang fitur tidak memicunya otomatis.
 
-Job memakai satu proses build dan satu utas uji. Setelah pemeriksaan pohon publik dan pengambilan dependensi terkunci, job menjalankan empat pustaka dan `swivel_world`, lalu memfilter uji `levitite_blend`, `dropped_powder_damps_motion` dan `cloud_skipper_`. Pemeriksaan desktop serta Android ARM64 diikuti build native. Jika berhasil, artefak `aeronautics-arm64-<sha>` berisi `libtachyon.so` dan `libtachyon.so.sha256` selama dua hari. Untuk memainkan game masih diperlukan APK dan sumber daya lokal. Uji geometri serta audio dengan JAR lokal, playtest perangkat dan LAN tetap terpisah.
+Job memakai satu proses build dan satu utas uji. Setelah pemeriksaan pohon publik dan pengambilan dependensi terkunci, job menjalankan empat pustaka dan `swivel_world`. Sejak `d6cad6a13f` filter uji tambahan mencakup `levitite_blend` di dunia serta `dropped_powder_damps_motion`, `item_converter::` dan `levitite_sparkle_` di klien. Pemeriksaan desktop dan Android ARM64 tetap berjalan jika opsi `native` dimatikan.
+
+Opsi `native` aktif secara bawaan. Jika seluruh pemeriksaan dan build berhasil, artefak `aeronautics-arm64-<sha>` berisi `libtachyon.so` dan `libtachyon.so.sha256` selama dua hari. Untuk memainkan game masih diperlukan APK dan sumber daya lokal. Uji geometri dan audio dengan JAR lokal, playtest perangkat dan LAN tetap terpisah.
 
 ### Aturan Repo, Lisensi & Push
 - **DILARANG keras menyalin kode `ryanhcode/sable` / `sable_rapier`** (PolyForm Shield 1.0.0) atau **menaruh/commit aset Mojang / ARR mod** (Create / Create Aeronautics textures, models, sounds, JAR) ke dalam repo. Verifikasi selalu dengan `python tools/check_public_tree.py` sebelum commit.
