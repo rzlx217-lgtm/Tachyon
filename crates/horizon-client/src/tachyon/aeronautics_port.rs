@@ -21,7 +21,7 @@ use std::io::Read;
 use std::path::Path;
 use zip::ZipArchive;
 
-pub const VERSION: &str = "22";
+pub const VERSION: &str = "23";
 const RESOURCE_STAMP: &str = ".tachyon-aero-resources";
 const STAMP: &str = ".tachyon-aero-fix";
 
@@ -173,7 +173,18 @@ fn build_block_decl(mod_id: &str, spec: &BlockSpec<'_>) -> Value {
         obj.insert("default_state".to_owned(), Value::Object(default_state));
     }
     if mod_id == "aeronautics" && matches!(spec.name, "levitite" | "pearlescent_levitite") {
-        obj.insert("components".into(), json!({"aeronautics:levitating":{"drag_fraction":0.93}}));
+        let color = if spec.name == "levitite" {
+            9_424_022
+        } else {
+            15_521_489
+        };
+        obj.insert(
+            "components".into(),
+            json!({"aeronautics:levitating":{
+                "drag_fraction":0.93,
+                "particle":{"type":"aeronautics:levitite_sparkle","color":color}
+            }}),
+        );
     }
     if spec.name == "adjustable_burner" {
         // As in HotAirBurnerBlock, a player can touch the hot upper surface.

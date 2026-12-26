@@ -949,6 +949,12 @@ impl Game<'_> {
         let (step, landed) = self
             .item_tables()
             .move_item(item, escape_speed, entity_boxes, splash);
+        if client
+            && self.options.execution_role.is_client()
+            && horizon_protocol::item::custom::id("aeronautics:levitating").is_some()
+        {
+            step.levitite_sparkle(item, self.res.items(), &mut self.particles);
+        }
         let landed = landed.filter(|_| !client);
         if !client && let Some((on, distance)) = step.landed() {
             self.item_fall_on(item.id, on, distance);

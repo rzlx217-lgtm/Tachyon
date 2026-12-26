@@ -4,20 +4,27 @@
 use super::*;
 use horizon_core::nbt::Tag;
 
+#[cfg(test)]
+mod motion_tests;
+mod sparkle;
+
 /// Resolve the dropped stack's component patch over the imported item prototype.
-/// A missing drag fraction uses Levitating.DEFAULT, including on the music disc.
-fn levitating(stack: &ItemStack, prototype: impl FnOnce() -> Option<f32>) -> Option<f32> {
+fn levitation_component<'a>(
+    stack: &'a ItemStack,
+    prototype: impl FnOnce() -> Option<&'a Tag>,
+) -> Option<&'a Tag> {
     if let Some(data) = stack.data() {
         if data.other("!aeronautics:levitating").is_some() {
             return None;
         }
         if let Some(tag) = data.other("aeronautics:levitating") {
-            return drag_fraction(tag);
+            return Some(tag);
         }
     }
     prototype()
 }
 
+/// A missing drag fraction uses Levitating.DEFAULT, including on the music disc.
 fn drag_fraction(component: &Tag) -> Option<f32> {
     if !matches!(component, Tag::Compound(_)) {
         return None;
@@ -107,10 +114,11 @@ impl ItemEntity {
             self.fall_distance = 0.0;
         }
         let levitation = item_types.and_then(|types| {
-            levitating(&self.stack, || {
+            levitation_component(&self.stack, || {
                 let info = types.get(&self.stack.item)?;
-                drag_fraction(info.custom_components.get("aeronautics:levitating")?)
+                info.custom_components.get("aeronautics:levitating")
             })
+            .and_then(drag_fraction)
         });
         let in_water = water_height > f64::from(0.1f32);
         if in_water {
@@ -354,7 +362,9 @@ mod levitating_tests {
         let mut item = falling_item(0., 40., 0., 0.5, 0.25, -0.75);
         item.stack = ItemStack::new("aeronautics:end_stone_powder", 32);
         let powder = Tag::compound([("drag_fraction", Tag::Double(0.85_f64.to_bits()))]);
-        let drag = |item: &ItemEntity| levitating(&item.stack, || drag_fraction(&powder));
+        let drag = |item: &ItemEntity| {
+            levitation_component(&item.stack, || Some(&powder)).and_then(drag_fraction)
+        };
         let initial = item.velocity;
         assert_eq!(item.move_velocity(drag(&item)), initial);
         assert_eq!(item.velocity, initial.scale(f64::from(0.85_f32)));

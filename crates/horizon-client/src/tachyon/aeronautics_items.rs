@@ -91,16 +91,25 @@ pub(super) fn stage_fluid_sprites(textures: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// The original armour uses 1.21's texture layout. Restore only this head layer
-/// and the liquid sprites when carry omitted them on the first import.
+/// Restore the 1.21 head layer, liquid sprites and crystal sparkle frames
+/// from the user's local archive when carry omitted them on the first import.
 pub(super) fn restore<R: Read + Seek>(dir: &Path, zip: &mut ZipArchive<R>) -> Result<(), String> {
     let textures = dir.join("assets/aeronautics/textures");
+    let mut frames = Vec::new();
     for src in [
         "models/armor/aviators_goggles_layer_1.png",
         "fluid/levitite_blend_still.png",
         "fluid/levitite_blend_still.png.mcmeta",
         "fluid/levitite_blend_flow.png",
         "fluid/levitite_blend_flow.png.mcmeta",
+        "particle/levitite1.png",
+        "particle/levitite2.png",
+        "particle/levitite3.png",
+        "particle/levitite4.png",
+        "particle/levitite5.png",
+        "particle/levitite6.png",
+        "particle/levitite7.png",
+        "particle/levitite8.png",
     ] {
         let name = format!("assets/aeronautics/textures/{src}");
         let entry = match zip.by_name(&name) {
@@ -126,6 +135,18 @@ pub(super) fn restore<R: Read + Seek>(dir: &Path, zip: &mut ZipArchive<R>) -> Re
         });
         fs::create_dir_all(dst.parent().unwrap()).map_err(|e| e.to_string())?;
         fs::write(&dst, data).map_err(|e| format!("{}: {e}", dst.display()))?;
+        if let Some(frame) = src
+            .strip_prefix("particle/")
+            .and_then(|s| s.strip_suffix(".png"))
+        {
+            frames.push(format!("aeronautics:{frame}"));
+        }
+    }
+    if frames.len() == 8 {
+        write_json(
+            &dir.join("assets/aeronautics/particles/levitite_sparkle.json"),
+            &json!({"textures":frames}),
+        )?;
     }
     stage_fluid_sprites(&textures)
 }
@@ -135,6 +156,42 @@ mod tests {
     use super::super::{fix, read_json, tests::scratch};
     use super::*;
     use horizon_mod_package::{Content, content::Rarity, manifest::Manifest};
+
+    #[test]
+    fn levitite_sparkle_restores_only_complete_sprite_sets_from_the_local_archive() {
+        use std::io::{Cursor, Write};
+        let dir = scratch("crystal-sprites");
+        let path = dir.join("assets/aeronautics/particles/levitite_sparkle.json");
+        for count in [7, 8] {
+            let mut archive = zip::ZipWriter::new(Cursor::new(Vec::new()));
+            for i in 1..=count {
+                archive
+                    .start_file(
+                        format!("assets/aeronautics/textures/particle/levitite{i}.png"),
+                        zip::write::SimpleFileOptions::default(),
+                    )
+                    .unwrap();
+                archive.write_all(b"\x89PNG\r\n\x1a\n").unwrap();
+            }
+            let mut zip = ZipArchive::new(archive.finish().unwrap()).unwrap();
+            restore(&dir, &mut zip).unwrap();
+            assert_eq!(path.exists(), count == 8);
+        }
+        let sprite_set = read_json(&path).unwrap();
+        for i in 1usize..=8 {
+            assert_eq!(
+                sprite_set["textures"][i - 1],
+                format!("aeronautics:levitite{i}")
+            );
+            assert!(
+                dir.join(format!(
+                    "assets/aeronautics/textures/particle/levitite{i}.png"
+                ))
+                .is_file()
+            );
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn upgrade_replaces_the_solid_with_one_world_fluid_and_one_reusable_bucket() {
@@ -181,8 +238,15 @@ mod tests {
             powder.components["aeronautics:levitating"]["drag_fraction"],
             0.85
         );
-        for name in ["aeronautics:levitite", "aeronautics:pearlescent_levitite"] {
+        for (name, color) in [
+            ("aeronautics:levitite", 9_424_022),
+            ("aeronautics:pearlescent_levitite", 15_521_489),
+        ] {
             let crystal = content.blocks.iter().find(|b| b.id == name).unwrap();
+            assert_eq!(
+                crystal.components["aeronautics:levitating"]["particle"],
+                json!({"type":"aeronautics:levitite_sparkle","color":color})
+            );
             assert_eq!(
                 crystal.components["aeronautics:levitating"]["drag_fraction"],
                 0.93
