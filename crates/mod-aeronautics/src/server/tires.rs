@@ -1,0 +1,464 @@
+//! Wheel Mount has one player-operated slot. Store it in the native container
+//! so a normal removal scatters it once and a transfer carries it as cargo.
+use super::*;
+use aeronautics_physics::BlockCell;
+use mod_api::{BlockEntityPart, BlockPart, Compound, LevelRef, ModContainer, RandomSource, Tag};
+
+pub(crate) const BLOCK: &str = "offroad:wheel_mount";
+struct Mount;
+
+pub(crate) fn register(r: &mut dyn mod_api::Registrar) {
+    let kind = r.block_entity_type("wheel_mount").blocks(&[BLOCK]).build();
+    let key = r.block_key(BLOCK);
+    // No faces exposed to hoppers. An arbitrary stack must not enter this slot.
+    r.block_container(
+        &key,
+        ModContainer {
+            slots: 1,
+            ..Default::default()
+        },
+    );
+    r.block_entity_part(&kind, Mount)
+        .expect("native wheel mount");
+}
+
+#[mod_api::horizon_part]
+impl BlockPart for Mount {}
+
+#[mod_api::horizon_part]
+impl BlockEntityPart for Mount {
+    fn block_entity(
+        &self,
+        _: mod_api::LevelSide<'_>,
+        _: &mut mod_api::BlockEntityEvent<'_>,
+    ) -> Option<Compound> {
+        Some(Compound::new())
+    }
+
+    fn block_entity_update_tag(
+        &self,
+        event: &mut mod_api::BlockEntityUpdateTagEvent<'_>,
+    ) -> Option<Compound> {
+        // Client BE copies have no inventory slots. Only the mounted model id
+        // has to cross the network, not private components of the returned item.
+        let id = event
+            .entity
+            .nbt
+            .get(&"MountedTire".into())
+            .cloned()
+            .unwrap_or_else(|| Tag::String("".into()));
+        Some(Compound::from([("MountedTire".into(), id)]))
+    }
+
+    fn block_entity_render_bounding_box(
+        &self,
+        _: &dyn mod_api::ClientHost,
+        event: &mut mod_api::BlockEntityRenderBoundingBoxEvent<'_>,
+    ) {
+        *event.bounds = [-3., -3., -3., 4., 4., 4.];
+    }
+
+    fn block_entity_submit(
+        &self,
+        host: &dyn mod_api::ClientHost,
+        event: &mut mod_api::BlockEntitySubmitEvent<'_>,
+    ) {
+        let Some(Tag::String(id)) = event.entity.nbt.get(&"MountedTire".into()) else {
+            return;
+        };
+        let Some(tire) = TireKind::from_item_id(&id.to_string_lossy()) else {
+            return;
+        };
+        let Ok(id) = mod_api::Identifier::parse(tire.item_id()) else {
+            return;
+        };
+        let Some(key) = host.item_key(&id) else {
+            return;
+        };
+        let Some(text) = host.block_state_string(event.state) else {
+            return;
+        };
+        let (_, facing, _, _) = parse_state_props(&text);
+        let yaw = match facing {
+            Facing::East => -90.,
+            Facing::West => 90.,
+            Facing::South => 180.,
+            Facing::North => 0.,
+            _ => return,
+        };
+        let u = facing.unit();
+        event.draw.push();
+        event.draw.translate([
+            0.5 + 1.375 * u[0] as f32,
+            0.5 - tire.suspension_extension(0.),
+            0.5 + 1.375 * u[2] as f32,
+        ]);
+        event.draw.rotate_about([0., 1., 0.], yaw, [0.; 3]);
+        event.draw.rotate_about([1., 0., 0.], 90., [0.; 3]);
+        let _ = event.draw.item(
+            &ItemStack::of(key),
+            mod_api::ItemDisplayContext::None,
+            None,
+            0,
+        );
+        event.draw.pop();
+    }
+}
+
+fn kind(item: &Compound) -> Result<TireKind, Text> {
+    let Some(Tag::String(id)) = item.get(&"id".into()) else {
+        return Err(error("cargo"));
+    };
+    TireKind::from_item_id(&id.to_string_lossy()).ok_or_else(|| error("cargo"))
+}
+
+fn read(data: &Compound) -> Result<Option<&Compound>, Text> {
+    let items = match data.get(&"Items".into()) {
+        None => return Ok(None),
+        Some(Tag::List(items)) => items,
+        _ => return Err(error("cargo")),
+    };
+    match items.as_slice() {
+        [] => Ok(None),
+        [Tag::Compound(item)]
+            if matches!(item.get(&"Slot".into()), Some(Tag::Byte(0) | Tag::Int(0)))
+                && matches!(
+                    item.get(&"count".into()),
+                    None | Some(Tag::Int(1) | Tag::Byte(1))
+                ) =>
+        {
+            kind(item)?;
+            Ok(Some(item))
+        }
+        _ => Err(error("cargo")),
+    }
+}
+
+fn store(data: &mut Compound, item: Option<Compound>) {
+    if let Some(mut item) = item {
+        if let Some(id) = item.get(&"id".into()) {
+            data.insert("MountedTire".into(), id.clone());
+        }
+        item.insert("Slot".into(), Tag::Byte(0));
+        item.insert("count".into(), Tag::Int(1));
+        data.insert("Items".into(), Tag::List(vec![Tag::Compound(item)]));
+    } else {
+        data.remove(&"Items".into());
+        data.remove(&"MountedTire".into());
+    }
+}
+
+fn legacy(tire: TireKind) -> Compound {
+    Compound::from([("id".into(), Tag::String(tire.item_id().into()))])
+}
+
+/// Before the one-slot container, landed wheels lived in a position map and
+/// airborne wheels only in the body. Never overwrite an existing cargo item.
+pub(super) fn restore(cell: &mut BlockCell, cargo: &mut CargoBlock) -> Result<(), Text> {
+    if cell.id != BLOCK {
+        return Ok(());
+    }
+    let mut data = cargo.data()?.unwrap_or_default();
+    if let Some(item) = read(&data)? {
+        cell.tire = Some(kind(item)?);
+    } else {
+        store(&mut data, cell.tire.map(legacy));
+        cargo.replace_data(&data)?;
+    }
+    Ok(())
+}
+
+fn accessible(facing: Facing, side: Dir) -> bool {
+    side == Dir::Down || side.name() == facing.as_str()
+}
+
+struct Swap {
+    data: Compound,
+    tire: Option<TireKind>,
+    returned: Option<ItemStack>,
+    held: Option<ItemStack>,
+    selected: u32,
+    creative: bool,
+}
+
+impl Swap {
+    fn plan(
+        host: &dyn ServerHost,
+        player: PlayerRef,
+        mut data: Compound,
+        old: Option<TireKind>,
+    ) -> Result<Option<Self>, Text> {
+        let selected = player.selected_slot(host).ok_or_else(|| error("write"))? as u32;
+        let held = player
+            .inventory_slots(host)
+            .ok_or_else(|| error("write"))?
+            .into_iter()
+            .find_map(|(slot, stack)| (slot == selected).then_some(stack));
+        let tire = if let Some(stack) = &held {
+            let Some(tire) = TireKind::from_item_id(&stack.item().id(host)) else {
+                return Ok(None);
+            };
+            Some(tire)
+        } else {
+            None
+        };
+        let previous = read(&data)?.cloned().or_else(|| old.map(legacy));
+        if previous.is_none() && tire.is_none() {
+            return Ok(None);
+        }
+        if player.may_build(host) != Some(true) {
+            return Err(error("write"));
+        }
+        let creative = player
+            .has_infinite_materials(host)
+            .ok_or_else(|| error("write"))?;
+        let returned = previous
+            .as_ref()
+            .map(|it| ItemStack::from_nbt(host, it).ok_or_else(|| error("cargo")))
+            .transpose()?;
+        let item = held
+            .as_ref()
+            .map(|it| it.to_nbt(host).ok_or_else(|| error("cargo")))
+            .transpose()?;
+        store(&mut data, item);
+        Ok(Some(Self {
+            data,
+            tire,
+            returned,
+            held,
+            selected,
+            creative,
+        }))
+    }
+
+    fn exchange(&self, host: &mut dyn ServerHost, player: PlayerRef) -> Result<(), Text> {
+        if let Some(held) = &self.held
+            && !self.creative
+        {
+            player
+                .set_inventory_slot(host, self.selected, held.clone().shrink(1))
+                .map_err(|_| error("write"))?;
+        }
+        if let Some(stack) = self.returned.clone() {
+            player.give_stack(host, stack).map_err(|_| error("write"))?;
+        }
+        Ok(())
+    }
+
+    fn sound(&self, host: &mut dyn ServerHost, level: LevelRef, at: Vec3) {
+        let sound = if self.tire.is_some() {
+            "minecraft:entity.item_frame.add_item"
+        } else {
+            "minecraft:entity.item.pickup"
+        };
+        let pitch = level.random(host).map_or(1., |mut random| {
+            let pitch = 0.8 + random.next_float() * 0.4;
+            level.set_random(host, random);
+            pitch
+        });
+        let _ = level.play_sound(host, sound, at, SoundSource::Players, 0.75, pitch);
+    }
+}
+
+fn finish(host: &mut dyn ServerHost, player: PlayerRef, result: Result<bool, Text>) -> bool {
+    match result {
+        Ok(consumed) => consumed,
+        Err(message) => {
+            tell_error(host, player.uuid(), message);
+            true
+        }
+    }
+}
+
+pub(super) fn ground(
+    host: &mut dyn ServerHost,
+    player: PlayerRef,
+    level: LevelRef,
+    pos: Pos,
+    face: Pos,
+) -> bool {
+    let result = (|| {
+        let Some(text) = level
+            .block_state(host, pos)
+            .and_then(|s| host.block_state_string(s))
+        else {
+            return Ok(false);
+        };
+        let (name, facing, _, _) = parse_state_props(&text);
+        if name != BLOCK || !Dir::from_normal(face).is_some_and(|side| accessible(facing, side)) {
+            return Ok(false);
+        }
+        let dim = player_dim(host, player);
+        if host.level(&dim) != Some(level) || !level.is_loaded(host, pos) {
+            return Err(error("unloaded"));
+        }
+        let key = (dim, pos);
+        let old = lock().mounted_tires.get(&key).copied();
+        let entity = host
+            .block_entity(level, pos)
+            .ok_or_else(|| error("cargo"))?;
+        let data = entity.data(host).ok_or_else(|| error("cargo"))?;
+        let Some(swap) = Swap::plan(host, player, data.clone(), old)? else {
+            return Ok(false);
+        };
+        let next = old.map(|_| {
+            let mut next = lock().clone();
+            next.mounted_tires.remove(&key);
+            next
+        });
+        host.transaction(|host, _| {
+            swap.exchange(host, player)?;
+            if data != swap.data && entity.replace_data(host, swap.data.clone()) != Ok(true) {
+                return Err(error("write"));
+            }
+            if let Some(next) = &next {
+                persist(host, next)?;
+            }
+            Ok(())
+        })?;
+        if let Some(next) = next {
+            *lock() = next;
+        }
+        host.block_entity_sync(pos);
+        swap.sound(host, level, pos.map(|v| f64::from(v) + 0.5));
+        Ok(true)
+    })();
+    finish(host, player, result)
+}
+
+pub(super) fn onboard(
+    host: &mut dyn ServerHost,
+    player: PlayerRef,
+    dim: &str,
+    hit: &crate::interact::VesselHit,
+) -> bool {
+    if hit.block_id != BLOCK {
+        return false;
+    }
+    let result = (|| {
+        let id = hit.vessel_id;
+        let mut next = lock().clone();
+        let v = next
+            .vessels
+            .get_mut(&id)
+            .filter(|v| v.dimension == dim)
+            .ok_or_else(|| error("missing"))?;
+        let cell = v
+            .body
+            .blocks
+            .get_mut(hit.block_index)
+            .filter(|c| c.id == BLOCK && c.local == hit.local)
+            .ok_or_else(|| error("missing"))?;
+        if !hit
+            .hit_face
+            .or_else(|| hit.cube_face())
+            .is_some_and(|side| accessible(cell.facing, side))
+        {
+            return Ok(false);
+        }
+        if player_dim(host, player) != dim {
+            return Err(error("write"));
+        }
+        let cargo = v
+            .cargo
+            .get_mut(hit.block_index)
+            .ok_or_else(|| error("cargo"))?;
+        let Some(swap) = Swap::plan(host, player, cargo.data()?.unwrap_or_default(), cell.tire)?
+        else {
+            return Ok(false);
+        };
+        cargo.replace_data(&swap.data)?;
+        cargo.revision += 1;
+        cell.tire = swap.tire;
+        v.body.wheel_visuals.retain(|w| w.local != hit.local);
+        v.body.refresh_structure();
+        v.hull = None;
+        let at = v.body.local_to_world(hit.local.map(|v| f64::from(v) + 0.5));
+        let snap = v.snapshot(grabber_of(&next.grabs, id));
+        host.transaction(|host, _| {
+            swap.exchange(host, player)?;
+            persist(host, &next)
+        })?;
+        *lock() = next;
+        broadcast_msg(host, &ServerMsg::Snapshot(snap));
+        if let Some(level) = host.level(dim) {
+            swap.sound(host, level, at);
+        }
+        Ok(true)
+    })();
+    finish(host, player, result)
+}
+
+/// Upgrade loaded entries from worlds that predate the block entity. A stale
+/// position must never attach a tire to the next block placed there. The map
+/// is normally empty and unloaded chunks are never requested by this pass.
+pub(super) fn migrate_landed(host: &mut dyn ServerHost, level: LevelRef, dimension: &str) {
+    // Cycle pages even when every candidate in a page is in an unloaded
+    // chunk. No level callback runs while the server state lock is held.
+    const PAGE: usize = 64;
+    let tick = level.game_time(host).unwrap_or_default() as usize;
+    let mut loaded = {
+        let state = lock();
+        if !state.loaded || state.mounted_tires.is_empty() {
+            return;
+        }
+        let page = tick % state.mounted_tires.len().div_ceil(PAGE);
+        state
+            .mounted_tires
+            .iter()
+            .skip(page * PAGE)
+            .take(PAGE)
+            .filter_map(|((dim, pos), tire)| (dim == dimension).then_some((*pos, *tire)))
+            .collect::<Vec<_>>()
+    };
+    loaded.retain(|(pos, _)| level.is_loaded(host, *pos));
+    if loaded.is_empty() {
+        return;
+    }
+    let mut next = lock().clone();
+    let mut updates = Vec::new();
+    for (pos, tire) in loaded {
+        let Some(text) = level
+            .block_state(host, pos)
+            .and_then(|s| host.block_state_string(s))
+        else {
+            continue;
+        };
+        if text.split('[').next() == Some(BLOCK) {
+            let Some(entity) = host.block_entity(level, pos) else {
+                continue;
+            };
+            let Some(mut data) = entity.data(host) else {
+                continue;
+            };
+            match read(&data) {
+                Ok(None) => {
+                    store(&mut data, Some(legacy(tire)));
+                    updates.push((pos, entity, data));
+                }
+                Ok(Some(_)) => {}
+                Err(_) => continue,
+            }
+        }
+        next.mounted_tires.remove(&(dimension.to_owned(), pos));
+    }
+    if next.mounted_tires.len() == lock().mounted_tires.len() {
+        return;
+    }
+    if host
+        .transaction(|host, _| {
+            for (_, entity, data) in &updates {
+                if entity.replace_data(host, data.clone()) != Ok(true) {
+                    return Err(error("write"));
+                }
+            }
+            persist(host, &next)
+        })
+        .is_ok()
+    {
+        *lock() = next;
+        for (pos, _, _) in updates {
+            host.block_entity_sync(pos);
+        }
+    }
+}

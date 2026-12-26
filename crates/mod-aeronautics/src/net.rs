@@ -609,23 +609,33 @@ fn facing_from_byte(b: u8) -> Facing {
 }
 
 fn tire_to_byte(t: Option<TireKind>) -> u8 {
-    match t {
-        None => 0,
-        Some(TireKind::Small) => 1,
-        Some(TireKind::Standard) => 2,
-        Some(TireKind::Large) => 3,
-        Some(TireKind::Monstrous) => 4,
-    }
+    t.map_or(0, |t| {
+        TireKind::ALL
+            .iter()
+            .position(|&v| t == v)
+            .expect("known tire") as u8
+            + 1
+    })
 }
 
 fn tire_from_byte(b: u8) -> Option<TireKind> {
-    match b {
-        1 => Some(TireKind::Small),
-        2 => Some(TireKind::Standard),
-        3 => Some(TireKind::Large),
-        4 => Some(TireKind::Monstrous),
-        _ => None,
+    TireKind::ALL.get(usize::from(b.checked_sub(1)?)).copied()
+}
+
+#[test]
+fn tire_ids_preserve_old_packets_and_all_compatible_wheels() {
+    assert_eq!(tire_to_byte(None), 0);
+    assert_eq!(tire_from_byte(0), None);
+    assert_eq!(tire_from_byte(255), None);
+    for (i, tire) in TireKind::ALL.into_iter().enumerate() {
+        assert_eq!(tire_from_byte(i as u8 + 1), Some(tire));
+        assert_eq!(tire_to_byte(Some(tire)), i as u8 + 1);
+        assert_eq!(TireKind::from_item_id(tire.item_id()), Some(tire));
     }
+    assert_eq!(tire_from_byte(1), Some(TireKind::Small));
+    assert_eq!(tire_from_byte(2), Some(TireKind::Standard));
+    assert_eq!(tire_from_byte(3), Some(TireKind::Large));
+    assert_eq!(tire_from_byte(4), Some(TireKind::Monstrous));
 }
 
 fn dye_color(id: &str) -> Option<u32> {

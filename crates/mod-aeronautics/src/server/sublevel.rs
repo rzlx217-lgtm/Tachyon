@@ -217,6 +217,7 @@ pub(super) fn restore(body: &mut RigidContraption, cargo: &mut [CargoBlock]) -> 
         {
             saved.replace_data(&Compound::new())?;
         }
+        super::tires::restore(cell, saved)?;
         project(cell, saved)?;
     }
     super::borehead::connect(body);

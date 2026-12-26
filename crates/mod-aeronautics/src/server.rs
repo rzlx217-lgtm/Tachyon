@@ -8,6 +8,7 @@ pub(crate) mod gust;
 mod honey;
 pub(crate) mod inductor;
 pub(crate) mod items;
+pub(crate) mod tires;
 pub(crate) mod nameplate;
 mod pilot;
 mod plunger;
@@ -716,7 +717,10 @@ fn assemble(
             return None;
         }
         let key = (dimension.to_owned(), pos);
-        let tire = next.mounted_tires.get(&key).copied();
+        // Older worlds kept the tire outside the block entity.
+        let tire = (block_id == tires::BLOCK)
+            .then(|| next.mounted_tires.get(&key).copied())
+            .flatten();
         let heat = next.burner_heat.get(&key).copied().unwrap_or_else(|| {
             if block_id == "aeronautics:adjustable_burner" {
                 if !powered {
@@ -1078,10 +1082,6 @@ pub(crate) fn disassemble_vessel(
         if cell.id == "aeronautics:adjustable_burner" {
             next.burner_heat
                 .insert((vessel.dimension.clone(), pos), cell.heat);
-        }
-        if let Some(tire) = cell.tire {
-            next.mounted_tires
-                .insert((vessel.dimension.clone(), pos), tire);
         }
     }
 
@@ -2236,6 +2236,10 @@ pub(crate) fn right_click_block(
     }
 
     let sneaking = player.is_secondary_use_active(&*host).unwrap_or(false);
+    if block_id == tires::BLOCK && tires::ground(host, player, level, pos, event.click.hit.face) {
+        *event.cancellation_result = InteractionResult::Consume;
+        return Flow::Cancel;
+    }
     if block_id == cannon::BLOCK && cannon::interact_world(host, player_uuid, level, pos) {
         *event.cancellation_result = InteractionResult::Consume;
         return Flow::Cancel;
@@ -2437,19 +2441,6 @@ pub(crate) fn right_click_block(
                     Text::literal(zones.to_string()),
                 ],
             ),
-        );
-        *event.cancellation_result = InteractionResult::Consume;
-        return Flow::Cancel;
-    }
-
-    if block_id == "offroad:wheel_mount"
-        && let Some(tire) = TireKind::from_item_id(&held_id)
-    {
-        lock().mounted_tires.insert((dimension, pos), tire);
-        tell(
-            host,
-            player_uuid,
-            &format!("Memasang {held_id} pada Wheel Mount."),
         );
         *event.cancellation_result = InteractionResult::Consume;
         return Flow::Cancel;
@@ -2686,6 +2677,9 @@ fn try_interact_vessel(
         if let Err(message) = sails::place(host, player, &dim, &hit, held_id, look, sneaking) {
             tell_error(host, player_uuid, message);
         }
+        return true;
+    }
+    if tires::onboard(host, player, &dim, &hit) {
         return true;
     }
     if cannon::interact_vessel(host, player_uuid, &hit) {
@@ -2948,54 +2942,6 @@ fn try_interact_vessel(
                     host,
                     player_uuid,
                     &format!("Burner kapal #{vessel_id}: {heat_out}/15 ({variant})."),
-                );
-                true
-            } else {
-                false
-            }
-        }
-        crate::interact::VesselInteraction::MountTire {
-            vessel_id,
-            block_index,
-            tire,
-        } => {
-            let mut snap_out = None;
-            let mut world_pt = [0.0; 3];
-            {
-                let mut s = lock();
-                let grabber = grabber_of(&s.grabs, vessel_id);
-                if let Some(v) = s.vessels.get_mut(&vessel_id)
-                    && let Some(local) = v.body.blocks.get_mut(block_index).map(|cell| {
-                        cell.tire = Some(tire);
-                        cell.local
-                    })
-                {
-                    world_pt = v.body.local_to_world([
-                        f64::from(local[0]) + 0.5,
-                        f64::from(local[1]) + 0.5,
-                        f64::from(local[2]) + 0.5,
-                    ]);
-                    v.body.refresh_structure();
-                    v.hull = None;
-                    snap_out = Some(v.snapshot(grabber));
-                }
-            }
-            if let Some(snap) = snap_out {
-                if let Some(level) = host.level(&dim) {
-                    let _ = level.play_sound(
-                        host,
-                        "minecraft:block.anvil.place",
-                        world_pt,
-                        SoundSource::Blocks,
-                        0.4,
-                        1.3,
-                    );
-                }
-                broadcast_msg(host, &ServerMsg::Snapshot(snap));
-                tell(
-                    host,
-                    player_uuid,
-                    &format!("Memasang {held_id} pada Wheel Mount kapal #{vessel_id}."),
                 );
                 true
             } else {
@@ -3308,6 +3254,7 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
     };
     let build_height = bottom..bottom.saturating_add(height);
     gust::tick(host, level, dimension);
+    tires::migrate_landed(host, level, dimension);
     swivel::tick(host, level, dimension);
     let springs = spring::tick(host, level, dimension, bottom, height);
     plunger::tick(host, level, dimension, bottom, height);

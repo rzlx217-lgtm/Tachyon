@@ -6,7 +6,7 @@ use mod_api::{self as api, Compound, ConfigFileError, ConfigFiles, ConfigPath, L
 use std::cell::RefCell;
 
 const DIM: &str = "minecraft:overworld";
-const STATES: [&str; 106] = [
+const STATES: [&str; 107] = [
     "minecraft:air",
     "minecraft:stone",
     "minecraft:oak_planks",
@@ -113,6 +113,7 @@ const STATES: [&str; 106] = [
     "simulated:redstone_accumulator[facing=north,inverted=false,powered=false,powering=true,side_powered=true]",
     "simulated:redstone_accumulator[facing=north,inverted=false,powered=false,powering=false,side_powered=true]",
     "simulated:redstone_accumulator[facing=north,inverted=true,powered=false,powering=true,side_powered=true]",
+    "offroad:wheel_mount[facing=east]",
 ];
 
 fn state(i: u32) -> BlockState {
@@ -138,6 +139,7 @@ struct World {
     shots: Vec<(Vec3, Compound)>,
     refuse_shot: Option<usize>,
     refuse_ammo: bool,
+    refuse_tire: bool,
     clip: Option<Pos>,
     damage: Vec<(u32, String, f32)>,
     discarded: Vec<u32>,
@@ -198,6 +200,12 @@ api::impl_host_areas!(
 );
 impl KeysBackend for World {
     fn item_key_id(&self, key: api::ItemKey) -> String {
+        if key == api::__private::parts_installation::item_key(9) {
+            return "create:flywheel".into();
+        }
+        if key == api::__private::parts_installation::item_key(8) {
+            return "offroad:tire".into();
+        }
         if key == api::__private::parts_installation::item_key(7) {
             return "simulated:white_symmetric_sail".into();
         }
@@ -222,6 +230,8 @@ impl ItemsHost for World {
     }
     fn item_key(&self, id: &api::Identifier) -> Option<api::ItemKey> {
         match id.to_string().as_str() {
+            "offroad:tire" => Some(api::__private::parts_installation::item_key(8)),
+            "create:flywheel" => Some(api::__private::parts_installation::item_key(9)),
             "simulated:white_symmetric_sail" => {
                 Some(api::__private::parts_installation::item_key(7))
             }
@@ -496,7 +506,7 @@ impl BlockStatesBackend for World {
                 .chain(77..=80)
                 .chain(83..=84)
                 .chain(90..=93)
-                .chain(99..=105)
+                .chain(99..=106)
                 .any(|i| s == state(i)),
         )
     }
@@ -561,7 +571,9 @@ impl PlayersBackendMut for World {
             assert!(s.is_stackable_with(&stack));
             s.count()
         });
-        self.held = ItemStack::new(stack.item(), count + stack.count());
+        let mut merged = stack;
+        merged.grow(count).unwrap();
+        self.held = Some(merged);
         Ok(())
     }
 
@@ -738,6 +750,9 @@ impl BlockEntitiesBackendMut for World {
         be: api::BlockEntityRef,
         data: Compound,
     ) -> Result<bool, api::BlockEntityError> {
+        if self.refuse_tire && data.contains_key(&"MountedTire".into()) {
+            return Ok(false);
+        }
         if self.refuse_ammo && data.contains_key(&"inventory".into()) {
             return Ok(false);
         }
@@ -1469,6 +1484,9 @@ fn only_a_seated_owner_drives_and_switching_is_transactional() {
 
 #[path = "smart_tests.rs"]
 mod smart_tests;
+
+#[path = "tires_tests.rs"]
+mod tires_tests;
 
 #[path = "borehead_tests.rs"]
 mod borehead_tests;

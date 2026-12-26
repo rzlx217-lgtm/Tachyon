@@ -545,6 +545,9 @@ impl Hooks for Mod {
             server::torsion::register(r);
             server::inductor::register(r);
         }
+        if cx.mods().get("offroad").is_some() {
+            server::tires::register(r);
+        }
         r.block_part_tag("simulated:nameplate_blocks", server::nameplate::Plate);
         r.block_part_tag("simulated:swivel_bearings", server::swivel::Bearing);
         r.block_part_tag("simulated:docking_connectors", server::dock::Connector);

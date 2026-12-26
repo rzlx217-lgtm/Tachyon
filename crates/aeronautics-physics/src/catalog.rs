@@ -1,69 +1,99 @@
 //! Physical classification of `aeronautics:*`, `simulated:*`, `offroad:*`, `create:*` and vanilla blocks.
 
-/// Wheel tire sizes available on `offroad:wheel_mount`.
+/// Built-in 1.3.3 TireLike components. The first four network IDs are
+/// unchanged. The last six items supply a tire without consuming a separate rim.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum TireKind {
     Small,
     Standard,
     Large,
     Monstrous,
+    CrushingWheel,
+    WaterWheel,
+    Flywheel,
+    LargeWaterWheel,
+    RockcuttingWheel,
+    MechanicalRoller,
 }
 
 impl TireKind {
-    /// Parses an offroad tire item ID (`offroad:small_tire`, etc.).
+    pub const ALL: [Self; 10] = [
+        Self::Small,
+        Self::Standard,
+        Self::Large,
+        Self::Monstrous,
+        Self::CrushingWheel,
+        Self::WaterWheel,
+        Self::Flywheel,
+        Self::LargeWaterWheel,
+        Self::RockcuttingWheel,
+        Self::MechanicalRoller,
+    ];
+
     pub fn from_item_id(id: &str) -> Option<Self> {
-        match id {
-            "offroad:small_tire" => Some(Self::Small),
-            "offroad:tire" => Some(Self::Standard),
-            "offroad:large_tire" => Some(Self::Large),
-            "offroad:monstrous_tire" => Some(Self::Monstrous),
-            _ => None,
+        Self::ALL.into_iter().find(|t| t.item_id() == id)
+    }
+
+    pub fn item_id(self) -> &'static str {
+        match self {
+            Self::Small => "offroad:small_tire",
+            Self::Standard => "offroad:tire",
+            Self::Large => "offroad:large_tire",
+            Self::Monstrous => "offroad:monstrous_tire",
+            Self::CrushingWheel => "create:crushing_wheel",
+            Self::WaterWheel => "create:water_wheel",
+            Self::Flywheel => "create:flywheel",
+            Self::LargeWaterWheel => "create:large_water_wheel",
+            Self::RockcuttingWheel => "offroad:rockcutting_wheel",
+            Self::MechanicalRoller => "create:mechanical_roller",
         }
     }
 
-    /// Wheel contact radius in blocks.
+    /// Radius of the contact patch in blocks, separate from suspension travel.
     pub fn radius(self) -> f64 {
         match self {
-            Self::Small => 0.55,
-            Self::Standard => 0.85,
+            Self::Small => 0.75,
+            Self::Standard => 0.96875,
             Self::Large => 1.25,
-            Self::Monstrous => 1.85,
+            Self::Monstrous => 2.,
+            Self::CrushingWheel | Self::WaterWheel => 1.,
+            Self::Flywheel => 1.375,
+            Self::LargeWaterWheel => 2.4375,
+            Self::RockcuttingWheel => 0.8,
+            Self::MechanicalRoller => 0.7,
         }
     }
 
-    /// Unloaded raycast suspension length below the mount center.
+    /// Distance to the ground at full droop, measured from the hub at rest.
     pub fn rest_length(self) -> f64 {
-        self.radius() + 0.45
+        self.radius() + 0.65
     }
 
-    /// Vertical spring stiffness (N/m per compression meter).
+    /// Visual hub position relative to the mount's centre.
+    pub fn suspension_extension(self, compression: f32) -> f32 {
+        (self.rest_length() as f32 - self.radius() as f32 - compression).clamp(-0.45, 0.65)
+    }
+
+    // Horizon's suspension tuning by nearest tire size. Keep the same
+    // coefficients when the wheel is supplied by an alternate item.
+    fn spring_rates(self) -> (f64, f64, f64) {
+        match self {
+            Self::Small | Self::RockcuttingWheel | Self::MechanicalRoller => {
+                (9_000., 1_800., 5_500.)
+            }
+            Self::Standard | Self::WaterWheel | Self::CrushingWheel => (14_000., 2_600., 9_500.),
+            Self::Large | Self::Flywheel => (22_000., 4_000., 16_000.),
+            Self::Monstrous | Self::LargeWaterWheel => (36_000., 6_200., 28_000.),
+        }
+    }
     pub fn stiffness(self) -> f64 {
-        match self {
-            Self::Small => 9_000.0,
-            Self::Standard => 14_000.0,
-            Self::Large => 22_000.0,
-            Self::Monstrous => 36_000.0,
-        }
+        self.spring_rates().0
     }
-
-    /// Vertical shock damper coefficient.
     pub fn damping(self) -> f64 {
-        match self {
-            Self::Small => 1_800.0,
-            Self::Standard => 2_600.0,
-            Self::Large => 4_000.0,
-            Self::Monstrous => 6_200.0,
-        }
+        self.spring_rates().1
     }
-
-    /// Maximum longitudinal tractive force per wheel (Newtons).
     pub fn max_drive_force(self) -> f64 {
-        match self {
-            Self::Small => 5_500.0,
-            Self::Standard => 9_500.0,
-            Self::Large => 16_000.0,
-            Self::Monstrous => 28_000.0,
-        }
+        self.spring_rates().2
     }
 }
 

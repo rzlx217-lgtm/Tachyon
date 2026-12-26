@@ -58,6 +58,8 @@ pub struct OnboardNetworkState {
     pub connected_propellers: usize,
     pub redstone_burner_heat: u8,
     pub powered_steam_vents: Vec<usize>,
+    /// Per-mount redstone inputs, (clockwise minus counterclockwise, top).
+    pub wheel_inputs: std::collections::BTreeMap<Pos, (i8, u8)>,
     pub redstone_brake: bool,
     pub analog_throttle_trim: f32,
 }
@@ -263,6 +265,22 @@ pub(crate) fn evaluate_with_bearing(
     let mut redstone_burner_heat = 0_u8;
     let mut powered_steam_vents = Vec::new();
     let mut signals = std::collections::BTreeMap::new();
+    let read = |local: Pos, dir: Dir| {
+        let pos = [0, 1, 2].map(|k| local[k] + dir.normal()[k]);
+        let Some(&j) = index_by_pos.get(&pos) else {
+            return 0;
+        };
+        let source = &blocks[active_indices[j]];
+        if let Some(&input) = diodes.get(&j) {
+            if dir != input {
+                return 0;
+            }
+        } else if !is_redstone_wire(&source.id) && !is_potential_redstone_source(&source.id) {
+            return 0;
+        }
+        signal[j].min(15)
+    };
+    let mut wheel_inputs = std::collections::BTreeMap::new();
     let mut redstone_brake = false;
     for (sparse_idx, &orig_idx) in active_indices.iter().enumerate() {
         let sig = signal[sparse_idx];
@@ -278,7 +296,18 @@ pub(crate) fn evaluate_with_bearing(
                 signals.insert(blocks[orig_idx].local, sig.min(15));
             }
             BlockRole::WheelMount => {
-                redstone_brake = true;
+                let cell = &blocks[orig_idx];
+                let Some(face) =
+                    Dir::from_name(cell.facing.as_str()).filter(|f| f.axis() != Axis::Y)
+                else {
+                    continue;
+                };
+                let cw = face.clockwise_about(Axis::Y);
+                let steer = read(cell.local, cw) as i8 - read(cell.local, cw.opposite()) as i8;
+                let brake = read(cell.local, Dir::Up);
+                wheel_inputs.insert(cell.local, (steer, brake));
+                // A legacy empty mount can act as the global emergency stop.
+                redstone_brake |= cell.tire.is_none() && brake == 15;
             }
             _ => {}
         }
@@ -299,6 +328,7 @@ pub(crate) fn evaluate_with_bearing(
         redstone_burner_heat,
         powered_steam_vents,
         signals,
+        wheel_inputs,
         redstone_brake,
         analog_throttle_trim,
         ..Default::default()
@@ -310,25 +340,12 @@ pub(crate) fn evaluate_with_bearing(
         if !diodes::timed(cell) {
             continue;
         }
-        let read = |dir: Dir| {
-            let pos = [0, 1, 2].map(|k| cell.local[k] + dir.normal()[k]);
-            let Some(&j) = index_by_pos.get(&pos) else {
-                return 0;
-            };
-            let source = &blocks[active_indices[j]];
-            if let Some(&input) = diodes.get(&j) {
-                if dir != input {
-                    return 0;
-                }
-            } else if !is_redstone_wire(&source.id) && !is_potential_redstone_source(&source.id) {
-                return 0;
-            }
-            signal[j].min(15)
-        };
-        result.redstone_inputs.insert(cell.local, read(back));
+        result
+            .redstone_inputs
+            .insert(cell.local, read(cell.local, back));
         if cell.id == "simulated:redstone_accumulator" {
             let side = back.clockwise_about(Axis::Y);
-            if read(side) != 0 || read(side.opposite()) != 0 {
+            if read(cell.local, side) != 0 || read(cell.local, side.opposite()) != 0 {
                 result.discharging.insert(cell.local);
             }
         }

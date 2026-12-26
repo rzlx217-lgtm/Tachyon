@@ -2692,27 +2692,22 @@ impl Game<'_> {
                     }
                 }
                 if let Some(tire) = b.tire {
-                    let tire_id = match tire {
-                        mod_aeronautics::solid::TireKind::Small => "offroad:small_tire",
-                        mod_aeronautics::solid::TireKind::Standard => "offroad:tire",
-                        mod_aeronautics::solid::TireKind::Large => "offroad:large_tire",
-                        mod_aeronautics::solid::TireKind::Monstrous => "offroad:monstrous_tire",
-                    };
+                    let tire_id = tire.item_id();
                     let u = b.facing.unit();
                     let wv = vessel
                         .wheel_visuals
                         .iter()
                         .find(|w| w.local == b.local)
                         .copied();
-                    let drop_y = wv.map_or(0.0, |w| {
-                        -(w.rest_length - w.compression - 0.5).clamp(-0.35, 1.1)
-                    });
+                    let drop_y = -tire.suspension_extension(wv.map_or(0., |w| w.compression));
                     let steer = wv.map_or(0.0, |w| w.steer_rad);
-                    let spin = wv.map_or(0.0, |w| w.spin_rad);
-                    let tire_center = glam::Vec3::new(
-                        0.5 + u[0] as f32 * 0.55,
-                        0.5 + u[1] as f32 * 0.55 + drop_y,
-                        0.5 + u[2] as f32 * 0.55,
+                    let spin = wv.map_or(0.0, |w| w.spin_rad) * (u[0] - u[2]) as f32;
+                    // The pivot sits 12/16 from the mount centre. The rim is
+                    // offset another 10/16 along the steered axle.
+                    let pivot = glam::Vec3::new(
+                        0.5 + u[0] as f32 * 0.75,
+                        0.5 + drop_y,
+                        0.5 + u[2] as f32 * 0.75,
                     );
                     let rot = match b.facing {
                         mod_aeronautics::solid::Facing::South => {
@@ -2733,14 +2728,16 @@ impl Game<'_> {
                         mod_aeronautics::solid::Facing::North => glam::Mat4::IDENTITY,
                     };
                     let tire_mat = block_mat
-                        * glam::Mat4::from_translation(tire_center)
+                        * glam::Mat4::from_translation(pivot)
                         * glam::Mat4::from_rotation_y(steer)
                         * rot
-                        * glam::Mat4::from_rotation_z(spin);
+                        * glam::Mat4::from_translation(glam::Vec3::new(0., 0., -0.625))
+                        * glam::Mat4::from_rotation_z(spin)
+                        * glam::Mat4::from_rotation_x(std::f32::consts::FRAC_PI_2);
                     let stack = horizon_client::items::ItemStack::new(tire_id, 1);
                     let item_state = self.resolve_item(
                         &stack,
-                        horizon_assets::item_model::DisplayContext::Fixed,
+                        horizon_assets::item_model::DisplayContext::None,
                         None,
                         vessel.id as i32,
                     );

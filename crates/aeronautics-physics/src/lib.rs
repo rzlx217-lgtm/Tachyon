@@ -120,7 +120,8 @@ mod tests {
             Facing::North,
         ));
         for (wx, wz) in [(-2, -2), (2, -2), (-2, 2), (2, 2)] {
-            let mut wheel = BlockCell::new([wx, 0, wz], "offroad:wheel_mount", Facing::East);
+            let face = if wx < 0 { Facing::West } else { Facing::East };
+            let mut wheel = BlockCell::new([wx, 0, wz], "offroad:wheel_mount", face);
             wheel.tire = Some(TireKind::Standard);
             blocks.push(wheel);
         }
@@ -374,7 +375,7 @@ mod tests {
         );
         for degrees in [45.0_f64, 90., 180.] {
             rover.orientation = quat_from_euler(degrees.to_radians(), 0., 0.);
-            let hub = rover.local_to_world([4.5, 0.5, 2.5]);
+            let hub = rover.local_to_world([5.5, 0.5, 2.5]);
             let support =
                 |p: Vec3| p[1] < 64. && (p[0] - hub[0]).abs() < 0.1 && (p[2] - hub[2]).abs() < 0.1;
             let contact = step_wheels(
@@ -396,7 +397,7 @@ mod tests {
         let mut mount = BlockCell::new([0; 3], "offroad:wheel_mount", Facing::North);
         mount.tire = Some(TireKind::Standard);
         for (x, supported) in [(0.0, true), (0.4, false)] {
-            let mut rover = RigidContraption::from_blocks(1, [x, 2.1, 0.0], vec![mount.clone()]);
+            let mut rover = RigidContraption::from_blocks(1, [x, 2.1, 1.0], vec![mount.clone()]);
             let tick = rover.step_with_shapes(0.05, PilotInput::default(), |pos| -> &[[f64; 6]] {
                 if pos == [0; 3] {
                     &[[0.375, 0., 0.375, 0.625, 1.5, 0.625]]

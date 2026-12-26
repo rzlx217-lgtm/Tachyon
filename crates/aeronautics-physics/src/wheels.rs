@@ -98,11 +98,9 @@ pub(crate) fn step_with_raycast(
     let tau = std::f32::consts::TAU;
 
     for (cell, tire) in wheels {
-        let local_center = [
-            f64::from(cell.local[0]) + 0.5,
-            f64::from(cell.local[1]) + 0.5,
-            f64::from(cell.local[2]) + 0.5,
-        ];
+        // WheelMountBlockEntity applies both suspension and tire forces at
+        // the centre of the cell in front of the mount, in the vessel frame.
+        let local_center = v_add(cell.local.map(|n| f64::from(n) + 0.5), cell.facing.unit());
         let r_local = [
             local_center[0] - mass.center_of_mass[0],
             local_center[1] - mass.center_of_mass[1],
@@ -113,31 +111,46 @@ pub(crate) fn step_with_raycast(
         let rest_len = tire.rest_length();
 
         let is_front = !has_front_back_split || r_local[2] < -0.05;
-        let steer_rad = if is_front {
+        let prev = prev_visuals.iter().find(|w| w.local == cell.local);
+        let prev_spin = prev.map_or(0., |w| w.spin_rad);
+        let prev_yaw = prev.map_or(0., |w| w.steer_rad);
+        let (signal, brake) = net
+            .wheel_inputs
+            .get(&cell.local)
+            .copied()
+            .unwrap_or_default();
+        let target = if signal != 0 {
+            -f32::from(signal) / 15. * std::f32::consts::FRAC_PI_6
+        } else if is_front {
             input.yaw * max_steer_rad
         } else {
-            0.0
+            0.
         };
-        let prev_spin = prev_visuals
-            .iter()
-            .find(|w| w.local == cell.local)
-            .map_or(0.0, |w| w.spin_rad);
+        // A 40% interpolation at 20 TPS, independent of physics substeps.
+        let steer_rad = target + (prev_yaw - target) * 0.6_f32.powf((20. * dt) as f32);
+        let brake = if input.brake || net.redstone_brake {
+            1.
+        } else {
+            f32::from(brake) / 15.
+        };
+        let (s, c) = f64::from(steer_rad).sin_cos();
+        let forward = if cell.facing.unit()[0] != 0. {
+            [-s, 0., -c]
+        } else {
+            [c, 0., -s]
+        };
+        let across = [-forward[2], 0., forward[0]];
 
         // Velocity at wheel contact patch = v_cm + R * (omega x r)
         let patch_vel = v_add(body_vel, v_cross(omega_world, r_world));
         let vel_local = quat_rotate_inv(orientation, patch_vel);
 
         let rpm = net.drives.get(&cell.local).copied();
-        let driven_spin = rpm.map(|r| {
-            if input.brake || net.redstone_brake {
-                0.0
-            } else {
-                r * tau / 60.0
-            }
-        });
+        let rolling_speed = v_dot(vel_local, forward);
+        let free_spin = (rolling_speed / tire.radius()) as f32;
+        let driven_spin = rpm.map(|r| r * tau / 60.);
         let Some(hit_dist) = cast(hub_world, down_world, rest_len) else {
-            let air_spin_rate =
-                driven_spin.unwrap_or((-vel_local[2] / tire.radius()) as f32 * 0.25);
+            let air_spin_rate = driven_spin.unwrap_or(free_spin * 0.25) * (1. - brake);
             let spin_rad = (prev_spin + air_spin_rate * dt as f32).rem_euclid(tau);
             wheel_states.push(WheelVisualState {
                 local: cell.local,
@@ -152,7 +165,7 @@ pub(crate) fn step_with_raycast(
 
         grounded_wheels += 1;
         let compression = (rest_len - hit_dist).clamp(0.0, rest_len);
-        let spin_rate = driven_spin.unwrap_or((-vel_local[2] / tire.radius()) as f32);
+        let spin_rate = driven_spin.unwrap_or(free_spin) * (1. - brake);
         let spin_rad = (prev_spin + spin_rate * dt as f32).rem_euclid(tau);
         wheel_states.push(WheelVisualState {
             local: cell.local,
@@ -174,21 +187,17 @@ pub(crate) fn step_with_raycast(
             - up_vel * tire.damping() * stiffness_mult.sqrt())
         .max(0.0);
 
-        // Longitudinal traction along contraption facing (`-Z` forward or cell's horizontal forward).
-        let braking = input.brake || net.redstone_brake;
-        let drive = if braking {
-            0.0
-        } else {
-            rpm.map_or(input.throttle, |r| r / 64.0)
-        };
+        // The redstone level above the mount scales shaft speed and traction
+        // continuously. Side power only steers this particular tire.
+        let drive = rpm.map_or(input.throttle, |r| r / 64.) * (1. - brake);
         let drive_force = f64::from(drive) * tire.max_drive_force() * drive_scale;
-        let rolling_drag = -vel_local[2] * if braking { 2_400.0 } else { 140.0 };
-        let forward_f = -drive_force + rolling_drag;
-
-        // Lateral tire grip eliminates unrealistic ice-skating sideways drift.
-        let lateral_f = -vel_local[0] * 1_650.0;
-
-        let wheel_force_local = [lateral_f, spring_f, forward_f];
+        let rolling_drag = -rolling_speed * (140. + 2_260. * f64::from(brake));
+        let lateral_f = -v_dot(vel_local, across) * 1_650.;
+        let mut wheel_force_local = v_add(
+            v_scale(across, lateral_f),
+            v_scale(forward, drive_force + rolling_drag),
+        );
+        wheel_force_local[1] = spring_f;
         let wheel_force_world = quat_rotate(orientation, wheel_force_local);
         force_world = v_add(force_world, wheel_force_world);
 
@@ -293,6 +302,62 @@ fn raycast_ground(
 mod tests {
     use super::*;
     use crate::math::Facing;
+
+    #[test]
+    fn tire_like_radii_and_extension_are_independent() {
+        let radii = [0.75, 0.96875, 1.25, 2., 1., 1., 1.375, 2.4375, 0.8, 0.7];
+        for (tire, radius) in TireKind::ALL.into_iter().zip(radii) {
+            assert_eq!(tire.radius(), radius);
+            assert_eq!(tire.rest_length(), radius + 0.65);
+            assert!((tire.suspension_extension(0.) - 0.65).abs() < 1e-6);
+            assert_eq!(tire.suspension_extension(3.), -0.45);
+        }
+        assert_eq!(TireKind::from_item_id("create:cogwheel"), None);
+    }
+
+    #[test]
+    fn wheel_signal_steers_on_the_sides_and_brakes_on_top() {
+        let mut wheel = BlockCell::new([0; 3], "offroad:wheel_mount", Facing::East);
+        wheel.tire = Some(TireKind::Small);
+        let signal = |p| BlockCell::new(p, "minecraft:redstone_block", Facing::North);
+        let run = |blocks: &[BlockCell], dt, prev: &[WheelVisualState]| {
+            let net = crate::onboard::evaluate_onboard(blocks, 64., 0.);
+            step_with_raycast(
+                [0.; 3],
+                [0.; 3],
+                crate::IDENTITY_QUAT,
+                [0.; 3],
+                &crate::mass::compute_mass_properties(blocks),
+                blocks,
+                PilotInput {
+                    throttle: 1.,
+                    ..Default::default()
+                },
+                dt,
+                prev,
+                &net,
+                |_, _, _| Some(0.75),
+            )
+        };
+        let mut blocks = vec![wheel, signal([0, 0, 1])];
+        let right = run(&blocks, 0.05, &[]);
+        assert!((right.wheel_states[0].steer_rad.to_degrees() + 12.).abs() < 1e-4);
+        assert!(right.force_world[0] > 0. && right.force_world[2] < 0.);
+        let half = run(&blocks, 0.025, &[]);
+        let both = run(&blocks, 0.025, &half.wheel_states);
+        assert!((both.wheel_states[0].steer_rad - right.wheel_states[0].steer_rad).abs() < 1e-6);
+        blocks.push(signal([0, 0, -1]));
+        assert_eq!(run(&blocks, 0.05, &[]).wheel_states[0].steer_rad, 0.);
+        blocks.remove(1);
+        let left = run(&blocks, 0.05, &[]);
+        assert_eq!(
+            left.wheel_states[0].steer_rad,
+            -right.wheel_states[0].steer_rad
+        );
+        assert!(left.force_world[0] < 0.);
+        blocks.push(signal([0, 1, 0]));
+        assert_eq!(run(&blocks, 0.05, &[]).force_world[2], 0.);
+    }
 
     #[test]
     fn wheel_suspension_stiffness_multiplier_increases_support_force() {

@@ -1,7 +1,7 @@
 //! Raycast and direct right-click interaction with blocks on active 6-DOF vessels.
 
 use aeronautics_physics::math::{Pos, Vec3, v_add, v_scale, v_sub};
-use aeronautics_physics::{RigidContraption, TireKind, is_seat};
+use aeronautics_physics::{RigidContraption, is_seat};
 use create_kinetics::rules::nixie_tube::look_vector;
 use mod_api::{Host, PlayerRef};
 
@@ -68,11 +68,6 @@ pub(crate) enum VesselInteraction {
     },
     CycleBurner {
         vessel_id: u64,
-    },
-    MountTire {
-        vessel_id: u64,
-        block_index: usize,
-        tire: TireKind,
     },
     GrabToggle {
         vessel_id: u64,
@@ -331,15 +326,6 @@ pub(crate) fn classify_hit(
             });
         }
         _ => {}
-    }
-    if hit.block_id == "offroad:wheel_mount"
-        && let Some(tire) = TireKind::from_item_id(held_id)
-    {
-        return Some(VesselInteraction::MountTire {
-            vessel_id: hit.vessel_id,
-            block_index: hit.block_index,
-            tire,
-        });
     }
     if hit.block_id == "aeronautics:adjustable_burner" {
         return Some(VesselInteraction::CycleBurner {
