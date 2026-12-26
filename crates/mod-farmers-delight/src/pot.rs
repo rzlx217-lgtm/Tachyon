@@ -2,6 +2,7 @@
 //! six ingredients, the inaccessible meal, serving containers, then output.
 use super::{Change, Meal, RECIPES, Stack, meal};
 use serde::{Deserialize, Deserializer, Serialize};
+use std::collections::BTreeMap;
 
 pub const MENU: &str = "farmersdelight:cooking_pot";
 pub const MEAL_COMPONENT: &str = "farmersdelight:meal";
@@ -13,6 +14,10 @@ pub struct Pot {
     #[serde(deserialize_with = "read_inputs")]
     #[serde(alias = "ingredients")]
     inputs: [Option<Stack>; 6],
+    // Opaque, single-unit snapshots for ingredients and serving containers.
+    // A missing entry means a default stack, including in older saves.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    components: BTreeMap<usize, String>,
     progress: u32,
     /// The custom text component encoded as SNBT by the game adapter.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -154,6 +159,8 @@ impl Pot {
 
     pub(super) fn empty(&self) -> bool {
         self.custom_name.is_none()
+            && self.experience == 0.0
+            && self.served_xp == 0.0
             && self.inputs.iter().all(Option::is_none)
             && self.container.is_none()
             && self.output.is_none()
@@ -163,6 +170,101 @@ impl Pot {
     fn recipe(&self) -> Option<&'static Meal> {
         let ids: Vec<_> = self.inputs.iter().flatten().map(|s| s.0.clone()).collect();
         meal(&ids)
+    }
+
+    pub fn components(&self, slot: usize) -> Option<&str> {
+        self.components.get(&slot).map(String::as_str)
+    }
+
+    /// MathUtils.calcRedstoneFromItemHandler counts all nine slots, including
+    /// the meal. Its storage limit may be higher than the item's stack limit.
+    pub fn signal(&self, mut limit: impl FnMut(&str, Option<&str>) -> u32) -> i32 {
+        let mut fullness = 0.0_f32;
+        for (i, slot) in self.slots().into_iter().enumerate() {
+            if let Some(Stack(id, n)) = slot {
+                fullness += n as f32 / limit(&id, self.components(i)).clamp(1, 64) as f32;
+            }
+        }
+        (fullness / 9.0 * 14.0).floor() as i32 + i32::from(fullness > 0.0)
+    }
+
+    /// CookingPotItemHandler exposes the ingredient slots only from above.
+    /// The underlying ItemStackHandler accepts non-recipe items as well.
+    pub fn insert(
+        &mut self,
+        top: bool,
+        stack: &Stack,
+        limit: u32,
+        data: Option<String>,
+        mut same_components: impl FnMut(Option<&str>) -> bool,
+    ) -> u32 {
+        if stack.0.is_empty() || stack.1 == 0 {
+            return 0;
+        }
+        let mut left = stack.1;
+        for i in if top { 0..6 } else { 7..8 } {
+            let slot = if top {
+                &mut self.inputs[i]
+            } else {
+                &mut self.container
+            };
+            if let Some(old) = slot
+                && (old.0 != stack.0
+                    || !same_components(self.components.get(&i).map(String::as_str)))
+            {
+                continue;
+            }
+            let count = slot.as_ref().map_or(0, |s| s.1);
+            let n = left.min(limit.min(64).saturating_sub(count));
+            if n == 0 {
+                continue;
+            }
+            *slot = Some(Stack(stack.0.clone(), count + n));
+            if let Some(snapshot) = &data {
+                self.components.insert(i, snapshot.clone());
+            } else {
+                self.components.remove(&i);
+            }
+            left -= n;
+            if left == 0 {
+                break;
+            }
+        }
+        stack.1 - left
+    }
+
+    /// Only a player taking the result claims recipe experience. A hopper
+    /// leaves it in the pot until a player takes another meal or breaks it.
+    pub fn extract(
+        &mut self,
+        top: bool,
+        most: u32,
+        filter: Option<&str>,
+    ) -> Option<(Stack, Option<String>)> {
+        if most == 0 {
+            return None;
+        }
+        for i in if top { 0..6 } else { 8..9 } {
+            let slot = if top {
+                &mut self.inputs[i]
+            } else {
+                &mut self.output
+            };
+            let Some(current) = slot.as_ref() else {
+                continue;
+            };
+            if filter.is_some_and(|id| id != current.0) {
+                continue;
+            }
+            let stack = Stack(current.0.clone(), most.min(current.1));
+            let data = self.components.get(&i).cloned();
+            take(slot, stack.1);
+            if slot.is_none() {
+                self.components.remove(&i);
+            }
+            return Some((stack, data));
+        }
+        None
     }
 
     pub fn can_prepare(&self, index: usize, inventory: &[Option<Stack>]) -> bool {
@@ -280,15 +382,37 @@ impl Pot {
         Some((&r.1, self.progress.saturating_mul(100) / r.3.max(1), None))
     }
 
-    /// Apply an inventory transaction only if the stove has not advanced
+    /// Apply an inventory transaction only if the pot has not advanced
     /// since the click. No mutation on refusal, including XP or timer changes.
-    pub fn apply(&mut self, before: &Slots, mut after: Slots) -> Option<f32> {
-        if &self.slots() != before || before[6] != after[6] {
+    pub fn apply(&mut self, before: &Slots, after: Slots) -> Option<f32> {
+        let data = self
+            .components
+            .iter()
+            .filter_map(|(&i, value)| {
+                let item = after.get(i)?.as_ref()?;
+                (before[i].as_ref()?.0 == item.0).then(|| (i, value.clone()))
+            })
+            .collect();
+        self.apply_inventory(before, after, data)
+    }
+
+    pub fn apply_inventory(
+        &mut self,
+        before: &Slots,
+        mut after: Slots,
+        data: BTreeMap<usize, String>,
+    ) -> Option<f32> {
+        if &self.slots() != before
+            || before[6] != after[6]
+            || data
+                .keys()
+                .any(|&i| !matches!(i, 0..=5 | 7) || after[i].is_none())
+        {
             return None;
         }
         for (i, cell) in after.iter().enumerate() {
             if let Some(Stack(id, n)) = cell {
-                if *n == 0 || *n > 64 {
+                if id.is_empty() || *n == 0 || *n > 64 {
                     return None;
                 }
                 match i {
@@ -299,15 +423,13 @@ impl Pot {
                     {
                         ()
                     }
-                    _ if accepts(i, id) => (),
+                    0..=5 | 7 => (),
                     _ => return None,
                 }
             }
         }
+        self.components = data;
         for (i, input) in self.inputs.iter_mut().enumerate() {
-            if input.as_ref().map(|s| &s.0) != after[i].as_ref().map(|s| &s.0) {
-                self.progress = 0;
-            }
             *input = after[i].take();
         }
         self.container = after[7].take();
@@ -341,9 +463,9 @@ impl Pot {
             change.experience = std::mem::take(&mut self.served_xp);
             take(&mut self.output, 1);
         } else {
-            change
-                .output
-                .push(self.inputs.iter_mut().rev().find_map(Option::take)?);
+            let i = self.inputs.iter().rposition(Option::is_some)?;
+            self.components.remove(&i);
+            change.output.push(self.inputs[i].take()?);
             self.progress = 0;
         }
         Some(())
@@ -372,6 +494,9 @@ impl Pot {
         self.output = Some(Stack(s.0.clone(), count + n));
         if r.4.is_some() {
             take(&mut self.container, n);
+            if self.container.is_none() {
+                self.components.remove(&7);
+            }
         }
         self.take_meal(n);
         self.served_xp += std::mem::take(&mut self.experience);
@@ -394,13 +519,16 @@ impl Pot {
         if self.progress < r.3 {
             return self.serve(&max).then_some(change);
         }
-        for cell in &mut self.inputs {
+        for (i, cell) in self.inputs.iter_mut().enumerate() {
             if let Some(s) = cell
                 && let Some(id) = RECIPES.remainders.get(&s.0)
             {
                 change.output.push(Stack(id.clone(), 1));
             }
             take(cell, 1);
+            if cell.is_none() {
+                self.components.remove(&i);
+            }
         }
         self.progress = 0;
         self.ready = Some(Stack(r.1.clone(), count + r.2));

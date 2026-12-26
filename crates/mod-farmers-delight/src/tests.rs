@@ -435,7 +435,7 @@ fn legacy_pot_and_locked_slots() {
     for (i, bad) in [
         (6, None),
         (8, meal[6].clone()),
-        (7, stack("minecraft:stone", 1)),
+        (7, stack("minecraft:stone", 65)),
         (0, stack("farmersdelight:rice", 65)),
     ] {
         let mut after = meal.clone();
@@ -443,6 +443,73 @@ fn legacy_pot_and_locked_slots() {
         assert_eq!(p.apply(&meal, after), None);
         assert_eq!(p.slots(), meal);
     }
+}
+
+#[test]
+fn pot_automation_respects_faces_and_component_snapshots() {
+    let mut pot = Pot::default();
+    let rice = Stack("farmersdelight:rice".into(), 2);
+    let bowl = Stack("minecraft:bowl".into(), 1);
+    assert_eq!(pot.insert(true, &rice, 64, Some("A".into()), |_| false), 2);
+    assert_eq!(pot.insert(true, &rice, 64, None, |v| v.is_none()), 2);
+    assert_eq!(pot.insert(false, &bowl, 64, None, |_| true), 1);
+    assert_eq!(pot.insert(false, &rice, 64, None, |_| true), 0);
+    assert_eq!(pot.extract(false, 1, None), None);
+    assert_eq!(pot.extract(true, 1, Some("minecraft:bowl")), None);
+    let mut pot: Pot = serde_json::from_slice(&serde_json::to_vec(&pot).unwrap()).unwrap();
+    assert_eq!(pot.extract(true, 64, None), Some((rice, Some("A".into()))));
+    assert_eq!(
+        pot.extract(true, 64, None),
+        Some((Stack("farmersdelight:rice".into(), 2), None))
+    );
+    assert_eq!(pot.slots()[7], stack("minecraft:bowl", 1));
+}
+
+#[test]
+fn hopper_serving_does_not_claim_pot_experience() {
+    let mut pot = Pot::default();
+    assert_eq!(
+        pot.insert(
+            true,
+            &Stack("farmersdelight:rice".into(), 1),
+            64,
+            None,
+            |_| true
+        ),
+        1
+    );
+    assert_eq!(
+        pot.insert(false, &Stack("minecraft:bowl".into(), 1), 64, None, |_| {
+            true
+        }),
+        1
+    );
+    for _ in 0..100 {
+        pot.tick(true, |_| 64);
+    }
+    assert_eq!(pot.slots()[6], None);
+    assert_eq!(pot.slots()[8], stack("farmersdelight:cooked_rice", 1));
+    assert_eq!(
+        pot.extract(false, 1, Some("farmersdelight:cooked_rice")),
+        Some((Stack("farmersdelight:cooked_rice".into(), 1), None))
+    );
+    assert_eq!(pot.dismantle().2, 0.35);
+}
+
+#[test]
+fn pot_signal_uses_all_nine_slots_and_the_stored_meal_limit() {
+    let mut pot = Pot::default();
+    assert_eq!(pot.signal(|_, _| 64), 0);
+    let eggs = Stack("minecraft:egg".into(), 24);
+    assert_eq!(pot.insert(true, &eggs, 16, None, |_| true), 24);
+    assert_eq!(pot.signal(|_, _| 16), 3);
+    assert_eq!(
+        pot.extract(true, 16, None),
+        Some((Stack("minecraft:egg".into(), 16), None))
+    );
+    assert_eq!(pot.signal(|_, _| 16), 1);
+    let meal = Pot::from_meal(Stack("farmersdelight:cooked_rice".into(), 32)).unwrap();
+    assert_eq!(meal.signal(|_, _| 16), 4);
 }
 
 #[test]

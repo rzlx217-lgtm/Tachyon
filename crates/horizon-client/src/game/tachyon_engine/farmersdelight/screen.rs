@@ -10,15 +10,16 @@ use horizon_client::{
 use horizon_protocol::packets::play::{self, Clientbound as C};
 use mod_farmers_delight::{Pot, known_meals, pot::MENU};
 
-fn items(pot: &Pot) -> Vec<Option<ItemStack>> {
+pub(super) fn items(pot: &Pot) -> Vec<Option<ItemStack>> {
     pot.slots()
         .into_iter()
-        .map(|slot| slot.map(|Stack(id, n)| ItemStack::new(&id, n)))
+        .enumerate()
+        .map(|(i, slot)| slot.map(|Stack(id, n)| restore(&id, n, pot.components(i))))
         .collect()
 }
 
-// Named and component-bearing stacks stay out of recipe transfers. The pot
-// would lose that data. Charge only the chosen units and keep slot order.
+// Recipe book transfers use simple stacks, like fillCraftSlotsStackedContents.
+// Manual transfers and automation retain the full component patch.
 fn fill(pot: &mut Pot, index: usize, inventory: &mut [Option<ItemStack>]) -> bool {
     let available: Vec<_> = inventory
         .iter()
@@ -124,12 +125,7 @@ impl Game<'_> {
         pot: &mut Pot,
         after: &[Option<ItemStack>],
     ) -> Option<f32> {
-        if after.len() != 9
-            || after
-                .iter()
-                .flatten()
-                .any(|s| s.extra.is_some() || s.damage != 0)
-        {
+        if after.len() != 9 {
             return None;
         }
         let slots = std::array::from_fn(|i| {
@@ -137,7 +133,12 @@ impl Game<'_> {
                 .as_ref()
                 .map(|s| Stack(s.item.to_string(), s.count))
         });
-        pot.apply(&pot.slots(), slots)
+        let data = after
+            .iter()
+            .enumerate()
+            .filter_map(|(i, slot)| Some((i, snapshot(slot.as_ref()?)?)))
+            .collect();
+        pot.apply_inventory(&pot.slots(), slots, data)
     }
 
     pub(in crate::game) fn fd_store_pot(&mut self, pos: Pos, pot: Pot, xp: f32) {
@@ -152,6 +153,7 @@ impl Game<'_> {
             }
             owner.save(&self.save.root, dim);
         });
+        self.container_changed(pos.into());
         if xp > 0.0 {
             let amount = xp.floor() as u32 + u32::from(self.world.random.next_float() < xp.fract());
             if amount > 0 {
@@ -161,7 +163,10 @@ impl Game<'_> {
     }
 
     pub(in crate::game) fn fd_remove_pot(&mut self, pos: Pos, pot: Pot) {
-        let (_, loose, xp) = pot.dismantle();
+        let mut loose = items(&pot);
+        // The meal travels on the harvested pot itself.
+        loose[6] = None;
+        let (_, _, xp) = pot.dismantle();
         let drops = self
             .ui
             .rules
@@ -169,8 +174,8 @@ impl Game<'_> {
         self.fd_store_pot(pos, Pot::default(), if drops { xp } else { 0. });
         if drops {
             let at = pos.map(|v| f64::from(v) + 0.5);
-            for Stack(id, count) in loose {
-                self.spawn_item_own(ItemStack::new(&id, count), at, 10);
+            for stack in loose.into_iter().flatten() {
+                self.spawn_item_own(stack, at, 10);
             }
         }
     }

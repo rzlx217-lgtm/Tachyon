@@ -1619,9 +1619,7 @@ impl Menu {
 
     fn may_place(&self, env: &Env, s: usize, stack: &ItemStack) -> bool {
         if matches!(self.state.kind, Kind::Mod(t) if t.id == mod_farmers_delight::pot::MENU && s < t.slots)
-            && (stack.extra.is_some()
-                || stack.damage != 0
-                || !mod_farmers_delight::pot::accepts(s, &stack.item))
+            && !matches!(s, 0..=5 | 7)
         {
             return false;
         }
@@ -2363,16 +2361,27 @@ impl Menu {
                 check_count = false;
                 let n = t.slots;
                 if index < n {
-                    if !self.move_to(env, &mut stack, n, total, true) {
+                    // CookingPotMenu returns ingredients to the main inventory
+                    // first. Only its output starts at the end of the hotbar.
+                    let reverse = t.id != mod_farmers_delight::pot::MENU || index == 8;
+                    if !self.move_to(env, &mut stack, n, total, reverse) {
                         return None;
                     }
                 } else if t.id == mod_farmers_delight::pot::MENU {
                     // Merge only into the input region, never the read-only meal or output.
-                    let (start, end) = if mod_farmers_delight::pot::accepts(7, &stack.item) {
-                        (7, 8)
-                    } else {
-                        (0, 6)
-                    };
+                    let serving = env
+                        .items
+                        .item_in_tag("farmersdelight:serving_containers", &stack.item)
+                        || matches!(
+                            &*stack.item,
+                            "minecraft:bowl" | "minecraft:glass_bottle" | "minecraft:bucket"
+                        )
+                        || self.slot(6).is_some_and(|meal| {
+                            mod_farmers_delight::cooking_recipes()
+                                .iter()
+                                .any(|r| r.1 == &*meal.item && r.4.as_deref() == Some(&*stack.item))
+                        });
+                    let (start, end) = if serving { (7, 8) } else { (0, 6) };
                     if !self.may_place(env, start, &stack)
                         || !self.move_to(env, &mut stack, start, end, false)
                     {
@@ -5022,8 +5031,15 @@ pub(crate) mod tests {
             assert_eq!(menu.quick_move_landing(env, 44), [0]);
             menu.set_slot(env, 44, stack("bowl", 1));
             assert_eq!(menu.quick_move_landing(env, 44), [7]);
+            // SlotItemHandler does not filter by recipe. Keep the carrot in
+            // slot 0 and the bowl in slot 7 from the two moves above.
             menu.set_slot(env, 44, stack("dirt", 1));
-            assert!(menu.quick_move_landing(env, 44).is_empty());
+            assert_eq!(menu.quick_move_landing(env, 44), [1]);
+            menu.click(env, 1, 0, Input::QuickMove).unwrap();
+            assert_eq!(menu.slot(9).map(|s| &*s.item), Some("minecraft:dirt"));
+            menu.set_slot(env, 7, None);
+            menu.set_slot(env, 44, stack("bucket", 1));
+            assert_eq!(menu.quick_move_landing(env, 44), [7]);
 
             // Exercise the actual clicks, including a partial merge and a full pot.
             let mut menu = Menu::new(kind);

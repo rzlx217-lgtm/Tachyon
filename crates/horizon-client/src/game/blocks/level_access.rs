@@ -533,7 +533,7 @@ impl LevelAccess for GameLevel<'_> {
     fn adjust_has_analog_output(&self, state: BlockStateId, vanilla: bool) -> bool {
         let mut output = vanilla;
         if self.native_authoritative {
-            output |= self.fd_is_board(state);
+            output |= self.fd_is_board(state) || self.fd_is_pot(state);
             self.native_has_analog_output(state, &mut output);
         }
         output
@@ -796,6 +796,9 @@ impl LevelAccess for GameLevel<'_> {
         }
         if self.native_authoritative && self.fd_is_board(state) {
             return self.fd_board_signal(pos);
+        }
+        if self.native_authoritative && self.fd_is_pot(state) {
+            return self.fd_pot_signal(pos);
         }
         if let Some(signal) = command_blocks::analog_signal(self.world, (pos.x, pos.y, pos.z)) {
             return signal;

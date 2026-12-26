@@ -11,6 +11,7 @@ use mod_farmers_delight::{
 use horizon_client::crafting::delight::skillet::{restore, snapshot};
 use mod_farmers_delight::stove::{self, Action};
 
+mod automation;
 mod board;
 mod screen;
 mod skillet;
@@ -21,6 +22,8 @@ pub(super) enum KitchenDrop {
     Loose(ItemStack),
     Skillet(ItemStack),
     Stove(ItemStack),
+    PotChanged,
+    Remainder(ItemStack),
     Spill(Vec<ItemStack>, bool),
 }
 
@@ -106,6 +109,15 @@ impl Game<'_> {
             return false;
         };
         self.fd_property(source, "lit") != Some("false")
+    }
+
+    fn fd_counterclockwise(&self, pos: Pos) -> [f64; 2] {
+        match self.fd_property(pos, "facing") {
+            Some("east") => [0., -1.],
+            Some("south") => [1., 0.],
+            Some("west") => [0., 1.],
+            _ => [-1., 0.],
+        }
     }
 
     fn fd_eject_from_skillet(&mut self, [x, y, z]: Pos, stack: ItemStack) {
@@ -218,6 +230,17 @@ impl Game<'_> {
     pub(super) fn fd_drop(&mut self, p: Pos, kind: KitchenDrop) {
         match kind {
             KitchenDrop::Loose(stack) => self.pop_resource(p, stack),
+            KitchenDrop::PotChanged => self.container_changed(p.into()),
+            KitchenDrop::Remainder(stack) => {
+                let [dx, dz] = self.fd_counterclockwise(p);
+                let [x, y, z] = p.map(f64::from);
+                let speed = f64::from(0.08_f32);
+                self.spawn_item_thrown(
+                    stack,
+                    [x + 0.5 + dx * 0.25, y + 0.7, z + 0.5 + dz * 0.25],
+                    [dx * speed, 0.25, dz * speed],
+                );
+            }
             KitchenDrop::Skillet(stack) => self.fd_eject_from_skillet(p, stack),
             KitchenDrop::Spill(stacks, covered) => {
                 for stack in stacks {
@@ -263,7 +286,7 @@ impl Game<'_> {
         }
         let mut changed = false;
         owner.kitchens.retain(|&p, station| {
-            let [x, y, z] = p;
+            let [x, _, z] = p;
             if !self.world.loaded(x, z) {
                 return true;
             }
@@ -313,8 +336,13 @@ impl Game<'_> {
                 return !removed;
             }
             if removed {
-                for (id, count) in station.display() {
-                    drops.push((p, KitchenDrop::Loose(ItemStack::new(&id, count))));
+                if let Station::Pot(pot) = station {
+                    let mut stacks = screen::items(pot);
+                    stacks[6] = None;
+                    drops.push((
+                        p,
+                        KitchenDrop::Spill(stacks.into_iter().flatten().collect(), false),
+                    ));
                 }
                 changed = true;
                 return false;
@@ -323,12 +351,16 @@ impl Game<'_> {
             if let Some(change) =
                 station.tick_with_limit(heated, |id| self.stack_max_size(&ItemStack::new(id, 1)))
             {
+                if matches!(station, Station::Pot(_)) {
+                    // Notify comparators only after releasing the kitchen map.
+                    drops.push((p, KitchenDrop::PotChanged));
+                }
                 for Stack(id, n) in change.output {
                     let stack = ItemStack::new(&id, n);
                     if matches!(station, Station::Skillet(_)) {
                         drops.push((p, KitchenDrop::Skillet(stack)));
                     } else {
-                        drops.push(([x, y + 1, z], KitchenDrop::Loose(stack)));
+                        drops.push((p, KitchenDrop::Remainder(stack)));
                     }
                 }
                 changed = true;

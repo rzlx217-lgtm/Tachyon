@@ -3112,6 +3112,9 @@ impl Game<'_> {
         if self.fd_is_board(pos) {
             return self.fd_board_take(pos, most, Some(filter));
         }
+        if self.fd_is_pot(pos) {
+            return self.fd_pot_take(pos, face, most, Some(filter));
+        }
         if self.tachyon_machine(pos) {
             return self.tachyon_machine_take_filtered(pos, most, filter);
         }

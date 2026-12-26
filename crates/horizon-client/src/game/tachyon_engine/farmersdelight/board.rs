@@ -228,12 +228,7 @@ impl Game<'_> {
         let left = board.count();
         self.fd_store_board(pos, board);
         // CuttingBoardBlockEntity uses FACING.getCounterClockWise().
-        let [dx, dz] = match self.fd_property(pos, "facing") {
-            Some("east") => [0., -1.],
-            Some("south") => [1., 0.],
-            Some("west") => [0., 1.],
-            _ => [-1., 0.],
-        };
+        let [dx, dz] = self.fd_counterclockwise(pos);
         let [x, y, z] = pos.map(f64::from);
         for Stack(id, n) in change.output {
             self.spawn_item_thrown(
