@@ -42,6 +42,8 @@ pub enum Particle {
     LavaBlock,
     Bubble,
     BubblePop,
+    Enchant,
+    Nautilus,
     Smoke,
     LargeSmoke,
     SoulFireFlame,
@@ -85,12 +87,12 @@ pub struct Morph {
 /// `FanProcessingType.morphAirFlow`, its rolls from `roll` (`nextFloat`) in Create's order.
 pub fn morph_air_flow(kind: Kind, roll: &mut dyn FnMut() -> f32) -> Morph {
     // (the two colours mixed, alpha, [(extra, chance, speed share)])
-    let (from, to, alpha, extras): (u32, u32, f32, [(Particle, f32, f32); 2]) = match kind {
+    let (from, to, alpha, extras): (u32, u32, f32, &[(Particle, f32, f32)]) = match kind {
         Kind::Blasting => (
             0xFF4400,
             0xFF8855,
             0.5,
-            [
+            &[
                 (Particle::Flame, 1.0 / 32.0, 0.25),
                 (Particle::LavaBlock, 1.0 / 16.0, 0.25),
             ],
@@ -99,7 +101,7 @@ pub fn morph_air_flow(kind: Kind, roll: &mut dyn FnMut() -> f32) -> Morph {
             0x0,
             0x126568,
             1.0,
-            [
+            &[
                 (Particle::SoulFireFlame, 1.0 / 128.0, 0.125),
                 (Particle::Smoke, 1.0 / 32.0, 0.125),
             ],
@@ -108,18 +110,18 @@ pub fn morph_air_flow(kind: Kind, roll: &mut dyn FnMut() -> f32) -> Morph {
             0x0,
             0x555555,
             1.0,
-            [
+            &[
                 (Particle::Smoke, 1.0 / 32.0, 0.125),
                 (Particle::LargeSmoke, 1.0 / 32.0, 0.125),
             ],
         ),
-        // Channeling shares the water particles supported by the host. The
-        // extra enchant and nautilus particles require separate host support.
         Kind::Channeling => (
             0x1F96B1,
             0x0055FF,
             1.0,
-            [
+            &[
+                (Particle::Enchant, 1.0 / 256.0, 0.125),
+                (Particle::Nautilus, 1.0 / 1024.0, 0.075),
                 (Particle::Bubble, 1.0 / 64.0, 0.125),
                 (Particle::BubblePop, 1.0 / 64.0, 0.125),
             ],
@@ -128,7 +130,7 @@ pub fn morph_air_flow(kind: Kind, roll: &mut dyn FnMut() -> f32) -> Morph {
             0x4499FF,
             0x2277FF,
             1.0,
-            [
+            &[
                 (Particle::Bubble, 1.0 / 32.0, 0.125),
                 (Particle::BubblePop, 1.0 / 32.0, 0.125),
             ],
@@ -136,7 +138,7 @@ pub fn morph_air_flow(kind: Kind, roll: &mut dyn FnMut() -> f32) -> Morph {
     };
     let colour = mix_colours(from, to, roll());
     let mut thrown = Vec::new();
-    for (particle, chance, share) in extras {
+    for &(particle, chance, share) in extras {
         if roll() < chance {
             thrown.push((particle, share));
         }
@@ -194,7 +196,7 @@ pub fn processing_particles(kind: Kind, at: [f64; 3], roll: &mut dyn FnMut() -> 
             out
         }
         Kind::Channeling | Kind::Splashing => {
-            let mut spot = |particle| Emit {
+            let spot = |particle, roll: &mut dyn FnMut() -> f32| Emit {
                 particle,
                 at: [
                     x + f64::from((roll() - 0.5) * 0.5),
@@ -203,12 +205,19 @@ pub fn processing_particles(kind: Kind, at: [f64; 3], roll: &mut dyn FnMut() -> 
                 ],
                 velocity: up(1.0 / 8.0),
             };
-            let dust = spot(Particle::Dust(0x0055FF, 1.0));
-            if kind == Kind::Channeling {
-                vec![dust]
-            } else {
-                vec![dust, spot(Particle::Spit)]
+            let dust = spot(Particle::Dust(0x0055FF, 1.0), roll);
+            if kind == Kind::Splashing {
+                return vec![dust, spot(Particle::Spit, roll)];
             }
+            let mut out = vec![dust];
+            for (particle, chance) in [(Particle::Nautilus, 0.25), (Particle::Enchant, 0.5)] {
+                if roll() < chance {
+                    let mut extra = spot(particle, roll);
+                    extra.velocity = std::array::from_fn(|_| f64::from(roll() - 0.5));
+                    out.push(extra);
+                }
+            }
+            out
         }
     }
 }
@@ -453,6 +462,33 @@ mod tests {
             m.extras,
             vec![(Particle::Bubble, 0.125), (Particle::BubblePop, 0.125)]
         );
+    }
+
+    #[test]
+    fn channeling_has_distinct_air_and_independent_magic_sparks() {
+        let air = morph_air_flow(Kind::Channeling, &mut rolls(&[0.0]));
+        assert_eq!(air.colour, 0x1F96B1);
+        assert_eq!(
+            air.extras,
+            vec![
+                (Particle::Enchant, 0.125),
+                (Particle::Nautilus, 0.075),
+                (Particle::Bubble, 0.125),
+                (Particle::BubblePop, 0.125)
+            ]
+        );
+        let sparks = processing_particles(Kind::Channeling, [0.0; 3], &mut rolls(&[0.0]));
+        assert_eq!(sparks.len(), 3);
+        assert_eq!(sparks[0].particle, Particle::Dust(0x0055FF, 1.0));
+        assert_eq!(sparks[1].particle, Particle::Nautilus);
+        assert_eq!(sparks[1].velocity, [-0.5; 3]);
+        assert_eq!(sparks[2].particle, Particle::Enchant);
+        let sparks = processing_particles(
+            Kind::Channeling,
+            [0.0; 3],
+            &mut rolls(&[0.0, 0.5, 0.5, 0.25, 0.5]),
+        );
+        assert_eq!(sparks.len(), 1);
     }
 
     #[test]

@@ -5,10 +5,14 @@
 use super::{Host, ItemStack, Pos, fan};
 use crate::recipes::{self, Processing};
 
-/// Water in the 3Ã—3Ã—3 volume around an active conduit, including corners.
+/// Water in the 3×3×3 volume around an active conduit, including corners.
 /// The next layer of ordinary water becomes washing again through `fan::segments`.
 pub(super) fn active_at(host: &dyn Host, at: Pos) -> bool {
-    if host.recipes_of_type(fan::CHANNELING).is_empty() {
+    if !host
+        .recipes_of_type(fan::CHANNELING)
+        .iter()
+        .any(|raw| raw.json.get("neoforge:conditions").is_none())
+    {
         return false;
     }
     neighbourhood(at)
@@ -143,7 +147,7 @@ mod tests {
                 id: "test:channeling/ocean".into(),
                 json: std::sync::Arc::new(json!({
                     "type":fan::CHANNELING,
-                    "ingredients":["minecraft:ender_eye"],
+                    "ingredients":[{"item":"minecraft:ender_eye"}],
                     "results":[{"id":"minecraft:heart_of_the_sea"}]
                 })),
             }],
@@ -167,6 +171,34 @@ mod tests {
     }
 
     #[test]
+    fn unresolved_recipes_neither_activate_channeling_nor_consume_items() {
+        let mut host = world();
+        std::sync::Arc::make_mut(&mut host.recipes[0].json)["neoforge:conditions"] = json!([{
+            "type":"neoforge:mod_loaded", "modid":"upgrade_aquatic"
+        }]);
+        assert_eq!(cell_at(&host, [1, 1, 1]).kind(), Some(Kind::Splashing));
+        let eyes = ItemStack::new("minecraft:ender_eye", 1);
+        assert_eq!(
+            type_process(&mut host, "minecraft:overworld", Kind::Channeling, &eyes),
+            None
+        );
+    }
+
+    #[test]
+    fn flowing_through_plain_water_replaces_channeling_and_restarts_the_timer() {
+        let host = world();
+        let flow = fan::segments(3.0, true, |i| cell_at(&host, [i, 1, 1]).kind());
+        let first = fan::kind_at_offset(&flow, 3.0, true, 0.5).unwrap();
+        let last = fan::kind_at_offset(&flow, 3.0, true, 2.5).unwrap();
+        assert_eq!((first, last), (Kind::Channeling, Kind::Splashing));
+        let mut progress = fan::Progress::default();
+        assert_eq!(fan::decrement(&mut progress, first, 1), 150);
+        assert_eq!(progress.kind.as_deref(), Some(fan::CHANNELING));
+        assert_eq!(fan::decrement(&mut progress, first, 1), 149);
+        assert_eq!(fan::decrement(&mut progress, last, 1), 150);
+    }
+
+    #[test]
     fn native_fan_processes_the_whole_stack_and_preserves_unknown_inputs() {
         let mut host = world();
         let kind = cell_at(&host, [1, 1, 1]).kind().unwrap();
@@ -177,6 +209,11 @@ mod tests {
             type_process(&mut host, dimension, kind, &eyes),
             Some(vec![ItemStack::new("minecraft:heart_of_the_sea", 3)])
         );
+        // The importer emits an item object. Rewritten packs may use the
+        // equivalent modern string ingredient as well.
+        std::sync::Arc::make_mut(&mut host.recipes[0].json)["ingredients"] =
+            json!(["minecraft:ender_eye"]);
+        assert_eq!(type_can_process(&host, dimension, kind, &eyes), Some(true));
         let other = ItemStack::new("minecraft:ender_pearl", 1);
         assert_eq!(type_process(&mut host, dimension, kind, &other), None);
         let json = std::sync::Arc::make_mut(&mut host.recipes[0].json);

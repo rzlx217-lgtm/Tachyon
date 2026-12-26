@@ -617,6 +617,8 @@ fn send_particle(host: &mut dyn Host, particle: Particle, at: [f64; 3], velocity
         ),
         Particle::Bubble => simple(ParticleType::Bubble),
         Particle::BubblePop => simple(ParticleType::BubblePop),
+        Particle::Enchant => simple(ParticleType::Enchant),
+        Particle::Nautilus => simple(ParticleType::Nautilus),
         Particle::Smoke => simple(ParticleType::Smoke),
         Particle::LargeSmoke => simple(ParticleType::LargeSmoke),
         Particle::SoulFireFlame => simple(ParticleType::SoulFireFlame),
