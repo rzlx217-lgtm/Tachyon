@@ -47,7 +47,7 @@ jobs:
       - name: Check tracked content
         run: python3 tools/check_public_tree.py
       - name: Native package selection in the client
-        run: cargo test --locked -j 1 -p horizon-client --lib -- tachyon_native_mods::tests
+        run: cargo test --locked -j 1 -p horizon-client --lib -- tachyon_native_mods::tests tachyon_reroll
   windows:
     runs-on: windows-2022
     timeout-minutes: 35

@@ -133,9 +133,12 @@ pub fn check(jar_path: &Path, out: &Path) -> Result<Check, String> {
         return done(check);
     }
     let alone = |m: &str| m == info.mod_id || m == "minecraft";
+    // The standalone importer has no pack inventory. An addon's compatibility
+    // files must never take ownership of the native Create namespace.
+    let aquatic = info.mod_id == "create_aquatic_ambitions";
     let pack = carry::Pack {
         loaded: &alone,
-        mods: &alone,
+        mods: &|m| alone(m) || (aquatic && m == "create"),
     };
     let report = match carry::carry(
         jar_path,
@@ -162,8 +165,40 @@ pub fn check(jar_path: &Path, out: &Path) -> Result<Check, String> {
         .recipes_upgraded
         .saturating_sub(report.recipes_unregistered.len());
     let loot = c.loot_tables + report.loot_tables_added;
-    let content =
-        report.blocks.len() + report.items + recipes + loot + report.worldgen + c.structures;
+    // Easy Magic registers no item or block of its own. Its carried tag is
+    // the input to Tachyon's native enchanting table adapter.
+    let magic = info.mod_id == "easymagic"
+        && info.version == "21.1.4"
+        && out
+            .join("carry/data/easymagic/tags/item/enchanting_catalysts.json")
+            .is_file();
+    if magic {
+        check
+            .ports
+            .push("Easy Magic catalyst tag for local table rerolls".into());
+    }
+    let channeling = if aquatic && info.version == "2.0.4" {
+        report
+            .recipes_kept
+            .iter()
+            .filter(|file| file.starts_with("channeling/"))
+            .count()
+    } else {
+        0
+    };
+    if channeling > 0 {
+        check
+            .ports
+            .push(format!("{channeling} channeling recipes for native Create"));
+    }
+    let content = report.blocks.len()
+        + report.items
+        + recipes
+        + loot
+        + report.worldgen
+        + c.structures
+        + usize::from(magic)
+        + channeling;
     for (n, one, many) in [
         (report.blocks.len(), "block", "blocks"),
         (report.items, "item", "items"),
@@ -196,9 +231,9 @@ pub fn check(jar_path: &Path, out: &Path) -> Result<Check, String> {
             "recipes for left-out blocks",
         ));
     }
-    if !report.recipes_kept.is_empty() {
+    if report.recipes_kept.len() > channeling {
         skipped.push(plural(
-            report.recipes_kept.len(),
+            report.recipes_kept.len() - channeling,
             "recipe of a type Horizon doesn't have",
             "recipes of types Horizon doesn't have",
         ));
@@ -306,6 +341,40 @@ displayName = "Ruby"
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn tachyon_magic_accepts_only_supported_tagged_imports() {
+        let dir = temp("magic");
+        let meta = b"[[mods]]\nmodId='easymagic'\nversion='21.1.4'\n";
+        let metadata = ("META-INF/neoforge.mods.toml", meta.as_slice());
+        let out = dir.join("out");
+        assert_eq!(
+            check(&jar(&dir, &[metadata]), &out).unwrap().verdict,
+            Verdict::No
+        );
+        let tag = (
+            "data/easymagic/tags/item/enchanting_catalysts.json",
+            br#"{"values":["minecraft:lapis_lazuli"]}"#.as_slice(),
+        );
+        let active = check(&jar(&dir, &[metadata, tag]), &out).unwrap();
+        assert_ne!(active.verdict, Verdict::No);
+        assert!(active.ports[0].contains("catalyst"));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn tachyon_aquatic_never_claims_the_create_namespace() {
+        let dir = temp("aquatic");
+        let files: &[(&str,&[u8])] = &[
+            ("META-INF/neoforge.mods.toml", b"[[mods]]\nmodId='create_aquatic_ambitions'\nversion='2.0.4'\n"),
+            ("data/create/recipe/extra.json", b"{}"),
+            ("data/create_aquatic_ambitions/recipe/channeling/item.json", br#"{"type":"create_aquatic_ambitions:channeling","ingredients":[{"item":"create:andesite_alloy"}],"results":[{"id":"minecraft:stone"}]}"#),
+        ];
+        let result = check(&jar(&dir, files), &dir.join("out")).unwrap();
+        assert_eq!(result.namespaces, ["create_aquatic_ambitions"]);
+        assert!(result.ports.iter().any(|p| p.starts_with("1 channeling")));
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

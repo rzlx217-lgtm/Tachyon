@@ -189,6 +189,10 @@ impl Game<'_> {
                             oy + 47.0,
                         );
                     }
+                    let [x, y, w, h] = easy_magic::BOOK;
+                    if inside(local, x, y, w, h) {
+                        tooltip = s.reroll_tip(self.creative);
+                    }
                     let mut names = LegacyRandom::new(i64::from(self.level.xp_seed));
                     let gold = s.inputs[1].as_ref().map_or(0, |l| l.count as i32);
                     let level = self.experience.level;

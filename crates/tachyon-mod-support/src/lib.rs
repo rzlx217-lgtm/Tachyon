@@ -5,6 +5,7 @@
 pub mod aquatic;
 pub mod backpacked;
 pub mod curios;
+pub mod easy_magic;
 pub mod gecko;
 pub mod idas;
 pub mod industry;
