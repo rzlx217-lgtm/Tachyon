@@ -3109,6 +3109,9 @@ impl Game<'_> {
                 .then(|| self.tachyon_chute_take(pos, most))
                 .flatten();
         }
+        if self.fd_is_board(pos) {
+            return self.fd_board_take(pos, most, Some(filter));
+        }
         if self.tachyon_machine(pos) {
             return self.tachyon_machine_take_filtered(pos, most, filter);
         }

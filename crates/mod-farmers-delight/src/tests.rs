@@ -82,6 +82,24 @@ fn cutting_board_keeps_the_remainder_and_rolls_each_unit_with_fortune() {
 }
 
 #[test]
+fn cutting_board_automation_preserves_partial_stacks_and_empties_the_slot() {
+    let mut board = board::Board::default();
+    let raw = "minecraft:egg";
+    board.insert(raw, 16, Some("named".into()), 16, false);
+    assert_eq!(board.extract(0), 0);
+    assert_eq!(board.extract(1), 1);
+    assert_eq!(board.stored(), Some((raw, 15, Some("named"))));
+    assert_eq!(board.signal(16), 14);
+    assert_eq!(board.extract(64), 15);
+    assert_eq!(board.stored(), None);
+    assert_eq!(board.extract(1), 0);
+    assert_eq!(board.insert("minecraft:iron_axe", 1, None, 1, true), 1);
+    assert_eq!(board.extract(1), 1);
+    assert_eq!(board.insert(raw, 2, None, 16, false), 2);
+    assert_eq!(board.stored(), Some((raw, 2, None)));
+}
+
+#[test]
 fn cutting_board_comparator_tracks_cuts_and_stack_limits() {
     let mut board = board::Board::default();
     assert_eq!(board.signal(64), 0);

@@ -1543,14 +1543,20 @@ impl Game<'_> {
     fn tachyon_hopper_in(&mut self, hopper: &View, front: Pos) -> Option<bool> {
         let at = [front.0, front.1, front.2];
         let chute = self.tachyon_chute(at).is_some();
-        if !chute && !self.tachyon_machine(at) {
+        let board = self.fd_is_board(at);
+        if !chute && !board && !self.tachyon_machine(at) {
             return None;
         }
         for slot in 0..hopper.len() {
             let Some(one) = self.take_one(hopper, slot) else {
                 continue;
             };
-            if chute {
+            if board {
+                match self.fd_board_put(at, one) {
+                    None => return Some(true),
+                    Some(rest) => self.put_back(hopper, slot, rest),
+                }
+            } else if chute {
                 match self.tachyon_chute_put(at, one) {
                     None => return Some(true),
                     Some(rest) => self.put_back(hopper, slot, rest),
@@ -1602,6 +1608,7 @@ impl Game<'_> {
     pub(super) fn tachyon_container_present(&self, at: Pos) -> bool {
         let pos = [at.0, at.1, at.2];
         self.tachyon_chute(pos).is_some()
+            || self.fd_is_board(pos)
             || self.tachyon_machine(pos)
             || self.containers().view(at, false).is_some()
     }
@@ -1643,6 +1650,9 @@ impl Game<'_> {
         if self.tachyon_chute(pos).is_some() {
             return self.tachyon_chute_preview(pos, stack);
         }
+        if self.fd_is_board(pos) {
+            return self.fd_board_preview(pos, stack);
+        }
         if self.tachyon_machine(pos) {
             return self.tachyon_machine_preview(pos, stack);
         }
@@ -1663,6 +1673,9 @@ impl Game<'_> {
         let machine = [at.0, at.1, at.2];
         if self.tachyon_chute(machine).is_some() {
             return self.tachyon_chute_put(machine, stack);
+        }
+        if self.fd_is_board(machine) {
+            return self.fd_board_put(machine, stack);
         }
         if self.tachyon_machine(machine) {
             return tachyon_funnel_put(stack, |one| self.tachyon_machine_put(machine, one));
@@ -1687,6 +1700,9 @@ impl Game<'_> {
         let machine = [at.0, at.1, at.2];
         if self.tachyon_chute(machine).is_some() {
             return self.tachyon_chute_take(machine, most);
+        }
+        if self.fd_is_board(machine) {
+            return self.fd_board_take(machine, most, None);
         }
         if self.tachyon_machine(machine) {
             return tachyon_funnel_take(
@@ -1954,6 +1970,22 @@ impl Game<'_> {
             let above = [above.0, above.1, above.2];
             self.native_hopper_inventory_search([x, y, z], Some(above), None);
             return Some(self.suck_from_part(&part, above, hopper));
+        }
+        let board = [above.0, above.1, above.2];
+        if self.fd_is_board(board) {
+            self.native_hopper_inventory_search([x, y, z], Some(board), None);
+            let Some((remaining, one)) = self.fd_board_split(board, 1, None) else {
+                return Some(false);
+            };
+            // Delay notifications until both slots agree, including for a cart.
+            for slot in 0..hopper.len() {
+                if self.move_in_item(None, hopper, one.clone(), slot).1 {
+                    self.fd_store_board(board, remaining);
+                    self.view_changed(hopper);
+                    return Some(true);
+                }
+            }
+            return Some(false);
         }
         let c = self.containers();
         let Some(source) = c.hopper_insertion_view(above) else {
@@ -2375,6 +2407,16 @@ impl Game<'_> {
             return Ok(());
         };
         let target = offset(key, facing);
+        let at = [target.0, target.1, target.2];
+        if dropper && self.fd_is_board(at) {
+            if let Some(one) = self.take_one(&view, slot)
+                && let Some(rest) = self.fd_board_put(at, one)
+            {
+                self.put_back(&view, slot, rest);
+            }
+            self.container_changed(key);
+            return Ok(());
+        }
         let remaining = if dropper {
             let side = facing.opposite();
             let inserted = self.with_container_at(target, side, |game, into| match into {

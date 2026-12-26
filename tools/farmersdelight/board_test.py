@@ -17,8 +17,12 @@ def state(send, x=0):
 
 
 def expect(send, x, *properties):
+    def matches():
+        current = state(send, x)
+        return all(p in current for p in properties)
+
     try:
-        wait_for(lambda: all(p in state(send, x) for p in properties), 12)
+        wait_for(matches, 12)
     except TimeoutError as exc:
         raise AssertionError((x, properties, state(send, x))) from exc
 
@@ -33,7 +37,7 @@ def equip(send, item, amount=1):
         wait_for(lambda: (send("inventory").get("held") or {}).get("item") == item)
 
 
-def check_board(host, observer, home):
+def setup_board(host):
     host("command tp @s 0.5 105 -2.5 0 27")
     host("look 0 27")
     host("hotbar 1")
@@ -42,6 +46,10 @@ def check_board(host, observer, home):
     host("setblock 1 105 0 minecraft:comparator[facing=west]")
     host("setblock 2 105 0 minecraft:redstone_wire")
     wait_for(lambda: (host("status").get("target") or {}).get("pos") == [0, 105, 0])
+
+
+def check_board(host, observer, home):
+    setup_board(host)
 
     def signal(n):
         def power():
@@ -61,19 +69,22 @@ def check_board(host, observer, home):
                                 ("minecraft:air", 1, 0), ("minecraft:egg", 8, 8),
                                 ("minecraft:air", 1, 0), ("minecraft:iron_axe", 1, 15)):
         equip(host, item, amount)
-        # Leave four game ticks between separate use clicks.
+        # Wait out the four-tick use delay between clicks.
         host("wait 6")
         host("mouse right click")
         signal(power)
         if item == "minecraft:beef":
             host(f"screenshot {home / 'board-stack.png'}")
     host("setblock 0 104 0 minecraft:oak_fence")
-    wait_for(lambda: host("block 0 104 0")["block"] == "minecraft:oak_fence")
+    wait_for(lambda: observer("block 0 104 0")["block"] == "minecraft:oak_fence")
+    host("wait 6")
     expect(observer, 0, BOARD)
     signal(15)
     host("setblock 0 104 0 minecraft:oak_slab[type=bottom]")
     expect(observer, 0, "minecraft:air")
     signal(0)
+    wait_for(lambda: sum(v["item"]["count"] for v in observer("entities 12 minecraft:item")["entities"]
+                         if v["item"]["item"] == "minecraft:iron_axe") == 1)
     print("PASS center support and removal", flush=True)
     host("setblock 0 104 0 minecraft:stone")
     for x, z in ((-1, 0), (1, 0), (0, 1), (0, -1)):
@@ -95,15 +106,8 @@ def check_board(host, observer, home):
 
 def check_dispenser(host, observer, home):
     # Keep both the power source and test markers away from the comparator.
-    host("command tp @s 0.5 105 -2.5 0 27")
-    host("look 0 27")
-    host("hotbar 1")
-    equip(host, "minecraft:air")
-    host("setblock 0 105 0 " + BOARD)
-    host("setblock 1 105 0 minecraft:comparator[facing=west]")
-    host("setblock 2 105 0 minecraft:redstone_wire")
+    setup_board(host)
     host("setblock 0 105 1 minecraft:dispenser[facing=north]")
-    wait_for(lambda: (host("status").get("target") or {}).get("pos") == [0, 105, 0])
     knife = "farmersdelight:iron_knife"
 
     def pulse():
@@ -115,6 +119,7 @@ def check_dispenser(host, observer, home):
 
     def slot(predicate):
         host("setblock 4 105 4 minecraft:stone")
+        wait_for(lambda: host("block 4 105 4")["block"] == "minecraft:stone")
         host("command execute if items block 0 105 1 container.0 " + predicate
              + " run setblock 4 105 4 minecraft:gold_block")
         try:

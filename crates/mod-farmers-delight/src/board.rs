@@ -88,6 +88,17 @@ impl Board {
         accepted
     }
 
+    /// Remove up to the requested number of units, keeping the original
+    /// component snapshot on a partial extraction.
+    pub fn extract(&mut self, most: u32) -> u32 {
+        let taken = self.count.min(most);
+        self.count -= taken;
+        if self.count == 0 {
+            *self = Self::default();
+        }
+        taken
+    }
+
     /// ChanceResult.rollOutput draws for each unit, including certain outputs.
     /// The base chance is a float, the configured Fortune bonus a double.
     pub fn cut(
@@ -118,10 +129,7 @@ impl Board {
                 change.output.push(Stack(item.clone(), kept));
             }
         }
-        self.count -= 1;
-        if self.count == 0 {
-            *self = Self::default();
-        }
+        self.extract(1);
         Some(change)
     }
 }

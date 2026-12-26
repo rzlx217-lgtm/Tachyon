@@ -69,6 +69,76 @@ impl Game<'_> {
         })
     }
 
+    pub(in crate::game) fn fd_is_board(&self, pos: Pos) -> bool {
+        self.fd_block(pos) == "farmersdelight:cutting_board"
+    }
+
+    // All faces expose the same slot. Simulate on a copy so a failed transfer
+    // never dirties the world or briefly changes the comparator output.
+    fn fd_board_insert(&self, pos: Pos, stack: &ItemStack) -> Option<(Board, u32)> {
+        let mut board = self.fd_board_at(pos)?;
+        if stored(&board).is_some_and(|old| !old.same_item_same_components(stack)) {
+            return None;
+        }
+        let accepted = board.insert(
+            &stack.item,
+            stack.count,
+            snapshot(stack),
+            self.stack_max_size(stack),
+            false,
+        );
+        (accepted > 0).then_some((board, accepted))
+    }
+
+    pub(in crate::game) fn fd_board_preview(
+        &self,
+        pos: Pos,
+        mut stack: ItemStack,
+    ) -> Option<ItemStack> {
+        if let Some((_, n)) = self.fd_board_insert(pos, &stack) {
+            stack.count -= n;
+        }
+        (stack.count > 0).then_some(stack)
+    }
+
+    pub(in crate::game) fn fd_board_put(
+        &mut self,
+        pos: Pos,
+        mut stack: ItemStack,
+    ) -> Option<ItemStack> {
+        if let Some((board, n)) = self.fd_board_insert(pos, &stack) {
+            stack.count -= n;
+            self.fd_store_board(pos, board);
+        }
+        (stack.count > 0).then_some(stack)
+    }
+
+    pub(in crate::game) fn fd_board_split(
+        &self,
+        pos: Pos,
+        most: u32,
+        filter: Option<&str>,
+    ) -> Option<(Board, ItemStack)> {
+        let mut board = self.fd_board_at(pos)?;
+        let mut stack = stored(&board)?;
+        if most == 0 || filter.is_some_and(|id| id != stack.item.as_ref()) {
+            return None;
+        }
+        stack.count = board.extract(most);
+        Some((board, stack))
+    }
+
+    pub(in crate::game) fn fd_board_take(
+        &mut self,
+        pos: Pos,
+        most: u32,
+        filter: Option<&str>,
+    ) -> Option<ItemStack> {
+        let (board, stack) = self.fd_board_split(pos, most, filter)?;
+        self.fd_store_board(pos, board);
+        Some(stack)
+    }
+
     /// CuttingBoardDispenserMixin tries the selected stack as a tool, even
     /// when that stack would normally be launched or placed by a dispenser.
     pub(in crate::game) fn fd_dispense_board(&mut self, pos: Pos, stack: &ItemStack) -> bool {
@@ -225,7 +295,7 @@ impl Game<'_> {
         true
     }
 
-    fn fd_store_board(&mut self, pos: Pos, board: Board) {
+    pub(in crate::game) fn fd_store_board(&mut self, pos: Pos, board: Board) {
         let dim = self.dim.id();
         OWNERS.with_borrow_mut(|owners| {
             let owner = owners.entry(dim).or_default();
