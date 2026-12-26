@@ -99,6 +99,7 @@ pub struct Fluids {
     pub boat: Option<(u32, crate::motion::RiddenBoat)>,
     pub water: f64,
     pub lava: f64,
+    pub levitite_blend: f64,
     pub in_water: bool,
     pub in_lava: bool,
     pub eye_in_water: bool,
@@ -1560,7 +1561,10 @@ impl Mob {
             self.position.z.floor() as i32,
         );
         let stands_on_fluid = self.kind.flags.lava_walker && w.fluid(x, y, z) == Fluid::Lava;
-        if self.is_in_liquid() && self.affected_by_fluids() && !stands_on_fluid {
+        if (self.is_in_liquid() || self.fluids.levitite_blend > 0.0)
+            && self.affected_by_fluids()
+            && !stands_on_fluid
+        {
             self.travel_in_fluid(w, level, input, events);
         } else if self.extra.fall_flying {
             self.travel_fall_flying(w, level, input, events);
@@ -1838,6 +1842,20 @@ impl Mob {
                 m.z * f64::from(slow),
             );
             self.velocity = fluid_falling(gravity, falling, self.extra.sprinting, m);
+        } else if !self.fluids.in_lava && self.fluids.levitite_blend > 0.0 {
+            let travel = horizon_world::living_fluid::LevititeBlendTravel::new(
+                self.fluids.levitite_blend,
+                gravity,
+                self.extra.crouching,
+                self.velocity.y,
+            );
+            self.move_relative(0.02, input);
+            self.do_move(w, level, events, &mut MoveGate::new());
+            self.velocity = travel.after_move(
+                self.velocity,
+                self.fluid_jump_threshold(),
+                self.extra.sprinting,
+            );
         } else {
             self.move_relative(0.02, input);
             self.do_move(w, level, events, &mut MoveGate::new());

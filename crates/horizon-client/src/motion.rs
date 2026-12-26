@@ -1399,10 +1399,18 @@ impl MotionWorld<'_, '_, '_> {
             }
         }
         let flying_y = self.player.flying.then_some(self.player.velocity.y);
+        let blend = horizon_world::living_fluid::levitite_blend_height(
+            self.player.fluids.interaction.trackers(),
+        );
         if !self.player.flying
             && (self.player.fluids.was_touching_water || self.player.is_in_lava())
         {
             horizon_world::living_fluid::travel_in_fluid(self, &mut gate, input)?;
+        } else if !self.player.flying && blend > 0.0 {
+            let crouching = self.player.pose == crate::pose::Pose::Crouching;
+            horizon_world::living_fluid::travel_in_levitite_blend(
+                self, &mut gate, input, blend, crouching,
+            )?;
         } else if self.player.fall_flying {
             // LivingEntity.travelFallFlying: on a climbable the glide ends and
             // the player moves like in the air.

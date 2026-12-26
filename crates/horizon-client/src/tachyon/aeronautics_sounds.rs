@@ -7,6 +7,10 @@ use std::fs;
 use std::io::{Read, Seek};
 use std::path::Path;
 
+// Only this song from the user's own local Aeronautics bundle belongs in
+// the jukebox registry. Other music entries remain outside this importer.
+const CLOUD_SKIPPER: &str = "music/cloud_skipper";
+
 /// Simulated ships five effects outside its event table. Keep the original event names and
 /// weights intact, including the intentional aliases to Create and vanilla sounds.
 const EXTRA: [(&str, &str); 5] = [
@@ -77,7 +81,7 @@ pub(super) fn restore<R: Read + Seek>(
         if let Some(path) = name
             .strip_prefix(&prefix)
             .and_then(|name| name.strip_suffix(".ogg"))
-            && !path.starts_with("music/")
+            && (!path.starts_with("music/") || (ns == "aeronautics" && path == CLOUD_SKIPPER))
         {
             if !valid_path(path) || samples.len() >= 256 {
                 return Err(format!("invalid Aeronautics sound entry {name}"));
@@ -100,7 +104,9 @@ pub(super) fn restore<R: Read + Seek>(
     let map = events
         .as_object_mut()
         .ok_or_else(|| format!("invalid {table}"))?;
-    for (key, event) in map.iter().filter(|(k, _)| !k.starts_with("music")) {
+    for (key, event) in map.iter().filter(|(k, _)| {
+        !k.starts_with("music") || (ns == "aeronautics" && k.as_str() == "music_disc.cloud_skipper")
+    }) {
         let choices = event["sounds"]
             .as_array()
             .ok_or_else(|| format!("invalid event {ns}:{key}"))?;
@@ -131,7 +137,8 @@ pub(super) fn restore<R: Read + Seek>(
     let mut remaining = 32 * 1024 * 1024;
     for sample in samples {
         let name = format!("{prefix}{sample}.ogg");
-        let bytes = read(zip, &name, remaining.min(4 * 1024 * 1024))?;
+        let max_mib = if sample == CLOUD_SKIPPER { 8 } else { 4 };
+        let bytes = read(zip, &name, remaining.min(max_mib * 1024 * 1024))?;
         if !bytes.starts_with(b"OggS") {
             return Err(format!("invalid Ogg header: {name}"));
         }
@@ -200,6 +207,25 @@ mod tests {
     }
 
     #[test]
+    fn cloud_skipper_is_the_only_local_jukebox_sample_and_must_have_an_ogg_header() {
+        let root = scratch("jukebox");
+        let table = "assets/aeronautics/sounds.json";
+        let song = "assets/aeronautics/sounds/music/cloud_skipper.ogg";
+        let other = "assets/aeronautics/sounds/music/unrelated.ogg";
+        let events = br#"{"music_disc.cloud_skipper":{"sounds":[{"name":"aeronautics:music/cloud_skipper","stream":true}]}}"#;
+        let mut zip = archive(&[(table, events), (song, b"OggStest"), (other, b"OggSskip")]);
+        restore("aeronautics", &root, &mut zip).unwrap();
+        assert_eq!(fs::read(root.join(song)).unwrap(), b"OggStest");
+        assert!(!root.join(other).exists());
+        let mut missing = archive(&[(table, events)]);
+        assert!(restore("aeronautics", &root, &mut missing).is_err());
+        let mut invalid = archive(&[(table, events), (song, b"invalid")]);
+        assert!(restore("aeronautics", &root, &mut invalid).is_err());
+        assert_eq!(fs::read(root.join(song)).unwrap(), b"OggStest");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     #[ignore = "requires local Aeronautics 1.3.3 bundle"]
     fn local_bundle_effects_and_assembler_sheet_are_complete() {
         let root = scratch("bundle");
@@ -217,6 +243,13 @@ mod tests {
                 &fs::read(root.join(format!("assets/{ns}/sounds.json"))).unwrap(),
             )
             .unwrap();
+            if ns == "aeronautics" {
+                let event = &data["music_disc.cloud_skipper"]["sounds"][0];
+                assert_eq!(event["name"], "aeronautics:music/cloud_skipper");
+                assert_eq!(event["stream"], true);
+                let song = root.join(format!("assets/{ns}/sounds/{CLOUD_SKIPPER}.ogg"));
+                assert_eq!(fs::metadata(song).unwrap().len(), 6_824_849);
+            }
             let effects = data
                 .as_object()
                 .unwrap()

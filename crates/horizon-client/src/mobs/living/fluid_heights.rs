@@ -13,6 +13,16 @@ impl MobWorld<'_> {
             return (Fluid::None, 0.0);
         }
         let above = self.facts.get(self.world.block(x, y + 1, z));
+        // A different mod fluid above the Blend is not part of its column.
+        // Match the player's FluidState.getOwnHeight (float widened to double).
+        if f.fluid == Fluid::Modded && &*f.name == "aeronautics:levitite_blend" {
+            let height = if above.name == f.name {
+                1.0
+            } else {
+                f64::from(f32::from(f.fluid_level) / 9.0)
+            };
+            return (f.fluid, height);
+        }
         if above.fluid == f.fluid {
             return (f.fluid, 1.0);
         }
@@ -75,7 +85,11 @@ impl MobWorld<'_> {
                                 out.lava = out.lava.max(depth);
                                 out.in_lava = true;
                             }
-                            // A mod's fluid is in neither tag: no entity swims in it.
+                            Fluid::Modded
+                                if self.block_name(x, y, z) == "aeronautics:levitite_blend" =>
+                            {
+                                out.levitite_blend = out.levitite_blend.max(depth);
+                            }
                             Fluid::None | Fluid::Modded => {}
                         }
                     }
