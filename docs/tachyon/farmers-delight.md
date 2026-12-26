@@ -33,7 +33,7 @@ Gunakan klien yang dibangun dari `port/farmers-delight-1.3.4` dan satu
 paket hasil konversi dari revisi yang sama. Untuk menguji dunia kreatif
 Pantry, salin `lab/saves/Pantry` ke profil sementara lalu jalankan EXE
 dengan `--world Pantry` dan `--dev-mod` yang menunjuk ke
-`FarmersDelight-1.3.4-20261226-pot.hmod`. Dapur berada di sekitar `0 106 0`.
+`FarmersDelight-1.3.4-20261226-water-kitchen.hmod`. Dapur berada di sekitar `0 106 0`.
 Simpan cadangan jika memindahkan dunia ke profil lain. Hindari memuat JAR dan paket yang sama
 secara bersamaan.
 
@@ -137,6 +137,16 @@ Jika penyangga hilang, talenan terlepas dan isinya keluar. Talenan yang
 dipasang di sumber air menampung air itu. Aliran air tidak mengisinya
 saat dipasang. Buat ulang paket dari JAR untuk mendapatkan properti
 `waterlogged`. Paket lama hanya menyediakan arah hadap.
+
+### Air pada peralatan dan tali
+
+Panci, wajan, talenan, dan tali menampung air saat dipasang di blok sumber.
+Aliran air saja tidak cukup. Jongkok dan klik kanan dengan ember kosong
+untuk menguras air atau ember air untuk mengisinya. Panci dan wajan
+menyesuaikan dudukan saat api unggun di bawahnya diganti. Panci yang
+digantung tetap memakai gagangnya. Buat ulang paket dari JAR agar ember
+bisa digunakan pada panci, wajan, dan tali. Gunakan EXE yang sesuai agar
+penempatan di aliran tidak menciptakan sumber air.
 
 ### Kompor
 
@@ -324,12 +334,36 @@ turun dari 1 ke 0 setelah satu slot hopper dikosongkan. Uji LAN diulang
 setelah skrip diperbaiki agar menunggu berkas kontrol selesai ditulis di
 Windows. Build ini mendahului perubahan XP per resep.
 
-Uji XP panci pada build Windows `943f72b9` lulus untuk solo dan LAN dua proses. Hopper mengambil sajian pertama tanpa memberi XP. Pemain yang mengambil sajian kedua menerima dua poin. Dalam LAN, tamu menerima XP dan host tetap nol. Membongkar panci setelah pengambilan tidak memberi XP lagi.
+[Build Windows 51904074991](https://github.com/rzlx217-lgtm/Tachyon/actions/runs/51904074991)
+untuk `943f72b9` lulus uji otomatisasi dan XP panci pada solo dan LAN dua
+proses. Hopper mengambil sajian pertama tanpa memberi XP. Pemain yang
+mengambil sajian kedua menerima dua poin. Dalam LAN, tamu menerima XP dan
+host tetap nol. Membongkar panci setelah pengambilan tidak memberi XP lagi.
+Uji otomatisasi juga memeriksa hopper penuh dan penurunan sinyal dari 1 ke 0.
 
 ```powershell
 python tools/farmersdelight/pot_rewards_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD
 python tools/farmersdelight/pot_rewards_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --lan
 ```
+
+Paket `FarmersDelight-1.3.4-20261226-water-kitchen.hmod` memiliki SHA-256
+`3a6366628f05dc38ed9b96fbaf5511ab286aabb161d68534be1019d046ab882e`.
+Importer Rust dan generator Python menghasilkan isi yang sama. Uji model
+mencakup 2.578 keadaan blok termasuk 32 kombinasi tambahan tali berair.
+Semua 8.174 bidang cocok dengan referensi Java. Pratinjau HTML dari paket
+ini lulus 56 simulasi untuk 28 resep.
+
+Uji air memeriksa pemasangan di sumber dan aliran, ember, perubahan
+penyangga, gagang panci, dan bahan wajan. Jalankan bergantian pada EXE
+baru. Build `943f72b9` dengan paket lama keliru mengubah aliran menjadi
+sumber. Dengan paket baru, build lama dapat menguras panci tetapi masih
+menuang air ke blok sebelah saat pemain jongkok.
+
+```powershell
+python tools/farmersdelight/water_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD
+python tools/farmersdelight/water_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --lan
+```
+
 Untuk menguji talenan pada EXE Windows, gunakan perintah berikut dengan
 paket baru. Jalankan satu per satu. Mode LAN membaca kabel redstone dan
 keadaan talenan dari klien tamu. Skrip juga memeriksa pagar, pelat bawah,
@@ -374,7 +408,7 @@ hasil konversi ke repo.
 
 ```powershell
 $env:FD_JAR = (Resolve-Path ../fd.jar).Path
-$env:FD_HMOD = Join-Path (Resolve-Path ..).Path 'FarmersDelight-1.3.4-20261226-pot.hmod'
+$env:FD_HMOD = Join-Path (Resolve-Path ..).Path 'FarmersDelight-1.3.4-20261226-water-kitchen.hmod'
 $env:FD_RESOURCES = (Resolve-Path ../runtime/Tachyon/resources).Path
 python tools/farmersdelight/build.py $env:FD_JAR $env:FD_HMOD
 cargo test -j 1 --locked -p mod-farmers-delight -- --include-ignored --test-threads=1 --nocapture

@@ -8401,11 +8401,10 @@ impl Game<'_> {
         let Some(hit) = self.pick() else {
             return (false, None, Vec::new());
         };
-        let target = self.bucket_target(content, &hit);
+        let (target, sneaking) = self.bucket_target(content, &hit, self.remote_shift_down());
         let pos = horizon_core::position::BlockPos::new(target[0], target[1], target[2]);
         let [x, y, z] = hit.beside();
         let beside = Some(horizon_core::position::BlockPos::new(x, y, z));
-        let sneaking = self.remote_shift_down();
         let creative = self.creative;
         self.with_level(|b, level, ticks| {
             let mut level = DryLevel::new(level);

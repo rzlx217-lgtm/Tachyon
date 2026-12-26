@@ -201,8 +201,6 @@ def declare_block(name, state):
     props = {}
     if auto and "stack" in ITEMS[name]:
         block["components"] = {MC+"max_stack_size": ITEMS[name]["stack"]}
-    if name in ("skillet", "cooking_pot"):
-        props["waterlogged"] = ["false", "true"]
     if name == "skillet":
         components = block.setdefault("components", {})
         components[MC+"max_damage"] = 250
@@ -279,7 +277,6 @@ def declare_block(name, state):
         template = name.replace("rope_", "oak_")
         inherit.update(["facing", "open", "in_wall"])
     elif name == "rope":
-        template = "iron_chain"
         props.update({k: ["false", "true"] for k in ("north", "east", "south", "west", "tied_to_bell")})
     elif name == "canvas_rug" or name.endswith("_mat"):
         template = "white_carpet"
@@ -298,9 +295,9 @@ def declare_block(name, state):
             support = "true" if name == "skillet" else "tray"
             block["collision_shapes"] = dict(property="support", default=shape["default"],
                                    values={support: shape["default"] + [box(0, -1, 0, 16, 0, 16)]})
-    if name == "cutting_board":
-        # Inherit SimpleWaterloggedBlock for buckets and water ticks. The JAR
-        # supplies the facing variants and the board's own shape above.
+    if name in boxes:
+        # Inherit SimpleWaterloggedBlock for buckets and water ticks without
+        # adding the chain axis or replacing the custom shapes above.
         template = "waxed_copper_grate"
         inherit.add("waterlogged")
     if name == "rope":
@@ -320,7 +317,7 @@ def declare_block(name, state):
             block["state_properties"][k] = dict(type="boolean") if boolean else dict(type="enum", values=vs)
             block["default_state"][k] = ("false" if boolean else
                                          max(vs) if k == "servings" else defaults.get(k, vs[0]))
-    if name == "cutting_board":
+    if "waterlogged" in inherit:
         block["default_state"]["waterlogged"] = "false"
     return block
 

@@ -43,12 +43,18 @@ impl Game<'_> {
     /// seagrass); every other bucket empties into the block the clicked face
     /// leads to. `SolidBucketItem` places like a block item, into a
     /// replaceable clicked block.
-    pub(super) fn bucket_target(&self, content: BucketContent, hit: &Hit) -> [i32; 3] {
+    /// Return the target and whether Shift redirects the pour to its neighbour.
+    pub(super) fn bucket_target(
+        &self,
+        content: BucketContent,
+        hit: &Hit,
+        sneaking: bool,
+    ) -> ([i32; 3], bool) {
         let clicked = self.world.block(hit.pos[0], hit.pos[1], hit.pos[2]);
         let behaviours = self.res.behaviours();
         if content == BucketContent::Powder {
             if self.res.facts().get(clicked).replaceable {
-                return hit.pos;
+                return (hit.pos, sneaking);
             }
         } else if content.is_water()
             && behaviours.is_liquid_container(clicked)
@@ -58,9 +64,12 @@ impl Game<'_> {
                 self.creative,
             )
         {
-            return hit.pos;
+            // Farmer's Delight 1.21.1 needs Shift to bypass block interactions
+            // (e.g. the pot menu). In 26.3 Shift would also bypass waterlogging.
+            let redirect = sneaking && !self.fd_can_waterlog(hit.pos);
+            return (hit.pos, redirect);
         }
-        hit.beside()
+        (hit.beside(), sneaking)
     }
 
     /// `BucketItem.use`'s guard before it touches the world: `level.mayInteract`,

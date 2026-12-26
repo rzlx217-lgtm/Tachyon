@@ -47,6 +47,16 @@ impl Game<'_> {
             .map(String::as_str)
     }
 
+    pub(in crate::game) fn fd_can_waterlog(&self, pos: Pos) -> bool {
+        matches!(
+            self.fd_block(pos),
+            "farmersdelight:cutting_board"
+                | "farmersdelight:cooking_pot"
+                | "farmersdelight:skillet"
+                | ROPE
+        ) && self.fd_property(pos, "waterlogged") == Some("false")
+    }
+
     fn fd_set(&mut self, p: Pos, key: &str, value: &str) -> bool {
         let registry = self.pack.assets.registry;
         let old = self.world.block(p[0], p[1], p[2]);
@@ -1016,19 +1026,27 @@ impl super::super::GameLevel<'_> {
             *answer = Some((source && fertile).then_some(state));
             return;
         }
+        // These blocks check Fluids.WATER, not the broader irrigation rule
+        // that also accepts flowing water. Keep a flow from becoming a source.
+        let mut state = state;
+        if matches!(name, "cutting_board" | "cooking_pot" | "skillet" | "rope")
+            && self
+                .behaviours
+                .fluid(self.world.block(p.x, p.y, p.z))
+                .kind()
+                == horizon_world::fluid::FluidKind::Water
+        {
+            state = self
+                .native_state_with_property(state, "waterlogged", "true")
+                .unwrap_or(state);
+        }
         if name == "rope" {
-            let mut placed = state;
             for d in Direction::ALL {
                 let [x, y, z] = d.normal();
                 let neighbour = self.world.block(p.x + x, p.y + y, p.z + z);
-                placed = self.fd_rope(placed, d, neighbour).unwrap_or(placed);
+                state = self.fd_rope(state, d, neighbour).unwrap_or(state);
             }
-            if self.fd_water(p.x, p.y, p.z) {
-                placed = self
-                    .native_state_with_property(placed, "waterlogged", "true")
-                    .unwrap_or(placed);
-            }
-            *answer = Some(Some(placed));
+            *answer = Some(Some(state));
             return;
         }
         if matches!(name, "rice_bale" | "tatami") {
@@ -1072,24 +1090,8 @@ impl super::super::GameLevel<'_> {
                 .native_state_with_property(placed, "lit", "true")
                 .unwrap_or(placed);
         }
-        if name == "cutting_board"
-            && self
-                .behaviours
-                .fluid(self.world.block(p.x, p.y, p.z))
-                .kind()
-                == horizon_world::fluid::FluidKind::Water
-        {
-            placed = self
-                .native_state_with_property(placed, "waterlogged", "true")
-                .unwrap_or(placed);
-        }
         if matches!(name, "cooking_pot" | "skillet") {
             let below = self.world.block(p.x, p.y - 1, p.z);
-            if self.fd_water(p.x, p.y, p.z) {
-                placed = self
-                    .native_state_with_property(placed, "waterlogged", "true")
-                    .unwrap_or(placed);
-            }
             placed = self
                 .fd_support(placed, below, context.face == Direction::Down)
                 .unwrap_or(placed);
@@ -1444,21 +1446,19 @@ impl super::super::GameLevel<'_> {
                 if !signals.can_support_rigid_block(floor)
                     && !signals.can_support_center(floor, Direction::Up)
                 {
-                    // Returning air bypasses the template's normal water tick.
-                    if s.properties.get("waterlogged").is_some_and(|v| v == "true") {
-                        self.native_schedule_fluid_tick(
-                            ticks,
-                            [pos.x, pos.y, pos.z],
-                            "minecraft:water",
-                            5,
-                        );
-                    }
                     *new = self.registry.default_state("minecraft:air");
                 }
             }
-            "farmersdelight:skillet" | "farmersdelight:cooking_pot" if d == Direction::Down => {
+            "farmersdelight:skillet" | "farmersdelight:cooking_pot"
+                if matches!(d, Direction::Down | Direction::Up) =>
+            {
+                let below = if d == Direction::Down {
+                    neighbour
+                } else {
+                    self.world.block(pos.x, pos.y - 1, pos.z)
+                };
                 let hanging = s.properties.get("support").is_some_and(|v| v == "handle");
-                *new = self.fd_support(state, neighbour, hanging);
+                *new = self.fd_support(state, below, hanging);
             }
             "farmersdelight:rice" if d == Direction::Up => {
                 let flag =
@@ -1514,6 +1514,10 @@ impl super::super::GameLevel<'_> {
                 }
             }
             _ => {}
+        }
+        // A shape returned by this hook skips the template's water tick.
+        if new.is_some() && s.properties.get("waterlogged").is_some_and(|v| v == "true") {
+            self.native_schedule_fluid_tick(ticks, [pos.x, pos.y, pos.z], "minecraft:water", 5);
         }
     }
 }

@@ -7192,7 +7192,8 @@ impl Game<'_> {
             if self.bucket_use_refused(hit.pos) {
                 return Ok(UseResult::Fail);
             }
-            let target = self.bucket_target(content, &hit);
+            let (target, sneaking) =
+                self.bucket_target(content, &hit, self.keys.held(Mapping::Sneak));
             let mut canceled = false;
             self.native_fill_bucket(stack, target, &mut canceled);
             // `mayUseItemAt(blockPos2)`: a block that refuses the fluid passes
@@ -7214,10 +7215,6 @@ impl Game<'_> {
             let pos = BlockPos::new(target[0], target[1], target[2]);
             let [x, y, z] = hit.beside();
             let beside = Some(BlockPos::new(x, y, z));
-            // `Player.isShiftKeyDown`: a block that refuses the fluid (any
-            // non-air block under Shift) passes it to the block beside, where
-            // Shift no longer counts.
-            let sneaking = self.keys.held(Mapping::Sneak);
             let creative = self.creative;
             let emptied = self.with_level(|b, level, ticks| {
                 b.bucket_empty(
