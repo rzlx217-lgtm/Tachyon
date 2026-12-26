@@ -33,7 +33,7 @@ Gunakan klien yang dibangun dari `port/farmers-delight-1.3.4` dan satu
 paket hasil konversi dari revisi yang sama. Untuk menguji dunia kreatif
 Pantry, salin `lab/saves/Pantry` ke profil sementara lalu jalankan EXE
 dengan `--world Pantry` dan `--dev-mod` yang menunjuk ke
-`FarmersDelight-1.3.4-20261227-create.hmod`. Dapur berada di sekitar `0 106 0`.
+`FarmersDelight-1.3.4-20261227-feast-v2.hmod`. Dapur berada di sekitar `0 106 0`.
 Simpan cadangan jika memindahkan dunia ke profil lain. Hindari memuat JAR dan paket yang sama
 secara bersamaan.
 
@@ -133,8 +133,14 @@ Paket `FarmersDelight-1.3.4-20261227-feast-v2.hmod` memiliki SHA-256
 Sebanyak 48 uji logika dan satu uji impor lulus. Uji impor memeriksa
 bentuk mangkuk salad, sumbu nampan sushi, cahaya per porsi dan 8.174
 bidang model. Simulasi HTML mencakup 44 porsi dan sepuluh kondisi kosong.
-Uji EXE berikut memeriksa interaksi, sinyal komparator dan cahaya.
-Dengan `--lan`, tamu membaca sinyal dan cahaya.
+
+[Build Windows 52004487071](https://github.com/rzlx217-lgtm/Tachyon/actions/runs/52004487071)
+untuk `06b374c2` lulus uji solo dan LAN dua proses dengan paket ini.
+Uji memeriksa potongan pisau, gigitan kreatif, hilangnya penyangga pie,
+pesan saat mangkuk tidak tersedia, konsumsi mangkuk, porsi terakhir labu,
+pembersihan nampan dan kelima tingkat cahaya salad. Dalam mode LAN, tamu
+mengambil delapan porsi sushi sesuai urutan di atas. Sinyal turun dari 8
+ke 0 dan inventaris host tidak menerima salinan hasil.
 
 ```powershell
 python tools/farmersdelight/feast_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD

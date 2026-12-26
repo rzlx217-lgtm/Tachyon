@@ -45,9 +45,12 @@ def block_light(send, x):
     return int(sample["block"], 16)
 
 
-def click(send, x=0):
+def click(send, x=0, *, host=None):
     # Aim at the tray floor, including an empty tray, from outside pickup range.
-    send(f"command tp @s {x + 0.5} 105 -2.5 0 10.5")
+    if host is None:
+        send(f"command tp @s {x + 0.5} 105 -2.5 0 10.5")
+    else:
+        host(f"command tp PantryGuest {x + 0.5} 105 -2.5 0 10.5")
     send("look 0 10.5")
     send("wait 6")
     try:
@@ -112,7 +115,7 @@ def main():
             host("command title @s clear")
             click(host)
             expect_property(host, 0, "servings=4")
-            wait_for(lambda: bool(host("status").get("actionbar")))
+            wait_for(lambda: host("messages").get("actionbar") == "You need a Bowl to eat this.")
             assert count(host, "minecraft:stick") == 1
             print("PASS feast asks for its bowl without changing servings", flush=True)
             equip(host, "minecraft:bowl", 2)
@@ -128,12 +131,20 @@ def main():
             host("setblock 4 106 0 minecraft:comparator[facing=west]")
             host("setblock 5 106 0 minecraft:redstone_wire")
             comparator(host, observer, 3, 8)
-            equip(host, "minecraft:stick")
-            click(host, 3)
-            expect_property(host, 3, "servings=7")
-            comparator(host, observer, 3, 7)
-            wait_for(lambda: count(host, "farmersdelight:kelp_roll_slice") == 1)
-            print("PASS rice-roll servings need no bowl", flush=True)
+            # The loopback guest stands in front of the medley. Have that player
+            # take the rolls so the host stays out of the guest's line of sight.
+            host("command clear PantryGuest" if args.lan else "command clear @s")
+            remaining = 8
+            for roll, amount in (("kelp_roll_slice", 3), ("salmon_roll", 3), ("cod_roll", 2)):
+                for taken in range(1, amount + 1):
+                    click(observer, 3, host=host if args.lan else None)
+                    remaining -= 1
+                    expect_property(host, 3, f"servings={remaining}")
+                    comparator(host, observer, 3, remaining)
+                    wait_for(lambda: count(observer, f"farmersdelight:{roll}") == taken)
+                if args.lan:
+                    assert count(host, f"farmersdelight:{roll}") == 0
+                print("PASS rice-roll servings", roll, amount, flush=True)
 
             host("setblock 0 106 0 farmersdelight:stuffed_pumpkin_block[facing=north,servings=1]")
             comparator(host, observer, 0, 1)
