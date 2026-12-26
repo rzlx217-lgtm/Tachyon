@@ -18,6 +18,10 @@ on:
         description: "Run Aeronautics checks and build only the ARM64 native library (no game resources)"
         type: boolean
         default: false
+      native:
+        description: "Build the ARM64 library after Aeronautics checks"
+        type: boolean
+        default: true
 
 concurrency:
   group: tachyon-check-${{ github.ref }}
@@ -126,7 +130,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           cargo test --locked --offline -j 1 --lib -p horizon-world levitite_blend
-          cargo test --locked --offline -j 1 --lib -p horizon-client-lib -- dropped_powder_damps_motion cloud_skipper_
+          cargo test --locked --offline -j 1 --lib -p horizon-client-lib -- dropped_powder_damps_motion item_converter:: levitite_sparkle_
       - name: Desktop gameplay and launcher
         if: ${{ !cancelled() }}
         run: cargo check --locked --offline -j 1 -p horizon-client --bin tachyon-desktop
@@ -142,12 +146,14 @@ jobs:
         if: ${{ !cancelled() }}
         run: cargo check --locked --offline -j 1 -p tachyon-android --target aarch64-linux-android
       - name: Build native code only
+        if: ${{ success() && inputs.native }}
         run: |
           export TACHYON_BUILD="aero-${GITHUB_SHA:0:10}"
           cargo build --locked --offline -j 1 -p tachyon-android --target aarch64-linux-android --profile android
           "$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" --strip-debug -o libtachyon.so target/aarch64-linux-android/android/libtachyon.so
           sha256sum libtachyon.so > libtachyon.so.sha256
       - uses: actions/upload-artifact@v4
+        if: ${{ success() && inputs.native }}
         with:
           name: aeronautics-arm64-${{ github.sha }}
           path: |
