@@ -33,7 +33,7 @@ Gunakan klien yang dibangun dari `port/farmers-delight-1.3.4` dan satu
 paket hasil konversi dari revisi yang sama. Untuk menguji dunia kreatif
 Pantry, salin `lab/saves/Pantry` ke profil sementara lalu jalankan EXE
 dengan `--world Pantry` dan `--dev-mod` yang menunjuk ke
-`FarmersDelight-1.3.4-20261226-automation.hmod`. Dapur berada di sekitar `0 106 0`.
+`FarmersDelight-1.3.4-20261226-pot.hmod`. Dapur berada di sekitar `0 106 0`.
 Simpan cadangan jika memindahkan dunia ke profil lain. Hindari memuat JAR dan paket yang sama
 secara bersamaan.
 
@@ -73,7 +73,25 @@ Shift+klik memindahkan tumpukan bahan ke enam slot kiri dan wadah ke slot
 wadah. Dua bawang dalam satu tumpukan tetap perlu dipisah untuk sup bawang.
 Slot pratinjau tidak dapat diambil. Slot keluaran hanya untuk mengambil sajian.
 Panci memerlukan panas dari bawah. Resep dapat berlanjut setelah layar
-ditutup. Gunakan paket terbaru agar menu panci terdaftar.
+ditutup. Gunakan paket terbaru agar menu panci terdaftar. Hopper di atas
+memasukkan bahan lewat sisi atas ke enam slot bahan. Dari sisi lain, item masuk ke slot 7. Hanya wadah
+yang cocok yang dipakai untuk menyajikan makanan. Ekstraksi dari atas membaca bahan, sedangkan sisi lain
+hanya mengeluarkan sajian di slot 8. Slot 6 yang menyimpan hidangan di dalam
+panci tidak dapat diakses otomatis. Jalur funnel dan chute Create memakai aturan
+yang sama dan masih perlu diuji di dalam game. Komparator menghitung kepenuhan sembilan slot termasuk hidangan di slot 6.
+
+Skrip `pot_test.py` memeriksa transfer dari hopper atas dan samping, satu pulsa
+dropper, penolakan pengambilan bahan oleh hopper bawah, hasil masak yang
+tertahan saat hopper penuh, transfer setelah satu slot kosong, dan sinyal
+komparator yang dibaca klien LAN kedua.
+
+Pratinjau offline `../Pratinjau-Panci-FarmersDelight.html` memakai seluruh
+28 resep dan waktu masak dalam indeks port. Untuk membuat ulang setelah
+menyiapkan `$env:FD_HMOD`, jalankan dari root repo.
+
+```powershell
+python tools/farmersdelight/pot_preview.py $env:FD_HMOD ../Pratinjau-Panci-FarmersDelight.html
+```
 
 Saat panci dipanen, makanan yang masih berada di slot 6 ikut terbawa
 bersama jenis wadah saji. Bahan, wadah yang belum dipakai dan sajian di
@@ -297,6 +315,13 @@ python tools/farmersdelight/board_test.py .\Tachyon.exe $env:FD_RESOURCES $env:F
 python tools/farmersdelight/board_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --automation
 ```
 
+Uji panci secara bergantian dengan satu pemain dan dua proses lokal.
+
+```powershell
+python tools/farmersdelight/pot_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD
+python tools/farmersdelight/pot_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --lan
+```
+
 Untuk menguji perbedaan sumber panas pada EXE Windows, jalankan dari root
 repo setelah menyiapkan `FD_HMOD` dan `FD_RESOURCES` seperti di bawah.
 
@@ -318,7 +343,7 @@ hasil konversi ke repo.
 
 ```powershell
 $env:FD_JAR = (Resolve-Path ../fd.jar).Path
-$env:FD_HMOD = Join-Path (Resolve-Path ..).Path 'FarmersDelight-1.3.4-20261226-automation.hmod'
+$env:FD_HMOD = Join-Path (Resolve-Path ..).Path 'FarmersDelight-1.3.4-20261226-pot.hmod'
 $env:FD_RESOURCES = (Resolve-Path ../runtime/Tachyon/resources).Path
 python tools/farmersdelight/build.py $env:FD_JAR $env:FD_HMOD
 cargo test -j 1 --locked -p mod-farmers-delight -- --include-ignored --test-threads=1 --nocapture
