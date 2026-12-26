@@ -194,10 +194,8 @@ berisiko, jadi dikerjakan setelah contraption terbukti jalan.
 
 **Laptop:** i3-1115G4 (2 core/4 thread), Intel UHD, RAM 7,8 GB.
 - Cukup untuk *menjalankan* dan menguji Tachyon.
-- Terlalu lambat untuk sering mengompilasi seluruh game. Kompilasi tetap di CI; di laptop hanya
-  `cargo check` crate kita.
-- **Ruang disk perlu dikosongkan:** E: sekarang 3,2 GB dan C: 2 GB. Butuh **minimal 15 GB kosong
-  di E:** untuk resource game (~1 GB), build, dunia uji, dan screenshot.
+- Di laptop 8 GB, jalankan uji pustaka dan pemeriksaan secara bergiliran dengan `-j 1`. Simpan uji geometri dan aset pada instalasi lokal. Gunakan [mode Aeronautics di Tachyon check](aeronautics-port.md#pemeriksaan-aeronautics-opsional-di-github-actions) untuk pemeriksaan cabang dan build native ARM64 tanpa aset.
+- Periksa sisa ruang sebelum menyiapkan sumber daya game, build, dunia uji dan tangkapan layar. Angka ruang kosong pada catatan Oktober berlaku saat pengukuran itu.
 - Saat tes berjalan, game memakai CPU dan GPU di latar belakang (tanpa mengambil alih layar).
   Sebaiknya Anda tidak sedang main game berat saat itu.
 
@@ -330,7 +328,9 @@ berisiko, jadi dikerjakan setelah contraption terbukti jalan.
 - **Cakupan** [Inventaris 1.3.3](aeronautics-registry-1.3.3.md) mencatat 141 blok, 139 item, 42 tipe entitas blok dan 6 tipe entitas. Audit efek suara mencatat 102 sampel di arsip lokal. Jumlah tersebut mengukur isi referensi. Setiap perilaku masih memerlukan bukti tersendiri.
 - **Milestone 2 (`da0b7e4fb5`).** Pewarnaan Symmetric Sail berjalan di darat dan kapal. Importer v19 memulihkan loot putih untuk semua warna. Empat pustaka mencatat 3.232 lulus dan dua diabaikan. Dua puluh uji importer, geometri dan bentuk lulus terpisah. Uji pemain masih mencakup hasil penambangan, Pick Block dan inventaris lama.
 - **Milestone 3.** Akumulator menyimpan muatan dan fase saat kapal dimuat ulang lalu mendarat. Bearing giroskop mengoreksi arah di kapal dan dapat dikunci dengan redstone. Empat pustaka mencatat 3.240 lulus dan dua diabaikan.
-- **Milestone 4.** Importer v21 memulihkan 124 berkas resep, termasuk 26 resep Create dan pewarnaan Portable Engine. Levitite Blend dan embernya, kacamata, item melayang, konversi cakram serta kebocoran balon sudah memiliki jalur Rust. Empat pustaka mencatat 3.247 lulus dan dua diabaikan. Uji importer dan geometri lokal lulus 22/22. Metadata jukebox tersedia. Musik perlu disediakan dari aset lokal milik pemain.
+- **Milestone 4.** Importer v21 memulihkan 124 berkas resep, termasuk 26 resep Create dan pewarnaan Portable Engine. Levitite Blend dan embernya, kacamata, item melayang, konversi cakram serta kebocoran balon sudah memiliki jalur Rust. Empat pustaka mencatat 3.247 lulus dan dua diabaikan. Uji importer dan geometri lokal lulus 22/22. Pada revisi ini, importer baru menyiapkan metadata jukebox.
+- **Milestone 5 (`68f336cbc6`, `45aaa6a33f`).** Importer v22 memulihkan Cloud Skipper dari bundle lokal. Levitite Blend memengaruhi gerak pemain dan mob. Wheel Mount menerima empat jenis ban dan enam roda pengganti, menyimpan satu item dan membaca kemudi serta rem per roda. Uji lokal importer dan geometri lulus 23/23, fisika 143 lulus dan satu diabaikan. [Pemeriksaan cabang](https://github.com/rzlx217-lgtm/Tachyon/actions/runs/51899969320) mencakup mod, dunia, klien, desktop dan Android. Hasilnya terpisah dari angka lokal.
+- **Kendaraan di W2.** Uji satu slot Wheel Mount saat dirakit, dimuat ulang, didaratkan dan dihancurkan. Periksa inventaris penuh dan dua pemain bersamaan. Transfer item, cairan dan energi melalui Docking Connector memerlukan rangkaian uji tersendiri.
 - **Fokus playtest** Periksa bingkai dan slider Create, panduan pemasangan, kursi di darat dan di kapal, bentuk tabrakan, layar pada rotor, penyatuan Honey Glue, efek suara dan tuas perakitan Android. [Daftar uji](aeronautics-playtest-followup.md#playtest-on-26-december-2026) memisahkan observasi perangkat serta LAN dari hasil uji kode.
 - **Kelanjutan W2.** Ikuti [urutan kerja per registrasi](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk cairan dan perlengkapan, rotor dan gaya, jaringan sinyal, mesin, sambungan serta kendaraan darat. Uji simpanan lama, perakitan serta klien yang baru bergabung. Sebelum memasukkan resep ke quest atau addon W3, buat satu ember dari dua proses mixing berpemanas dan selesaikan kedua resep perakitan bertahap di mesin. Periksa bahan terpakai, hasil acak dan kelanjutan progres setelah muat ulang.
 
