@@ -13,6 +13,11 @@ on:
       - "Cargo.lock"
       - ".github/workflows/tachyon-check.yml"
   workflow_dispatch:
+    inputs:
+      aeronautics:
+        description: "Run Aeronautics checks and build only the ARM64 native library (no game resources)"
+        type: boolean
+        default: false
 
 concurrency:
   group: tachyon-check-${{ github.ref }}
@@ -20,6 +25,7 @@ concurrency:
 
 jobs:
   check:
+    if: ${{ !inputs.aeronautics }}
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     env:
@@ -80,3 +86,72 @@ jobs:
           export CXX_aarch64_linux_android="$llvm/aarch64-linux-android29-clang++"
           export AR_aarch64_linux_android="$llvm/llvm-ar"
           cargo check -p tachyon-android --target aarch64-linux-android
+
+  aeronautics:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.aeronautics }}
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      CARGO_BUILD_JOBS: "1"
+      CARGO_INCREMENTAL: "0"
+      RUSTFLAGS: -C debuginfo=0
+      RUST_TEST_THREADS: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: bash .github/tachyon/free-disk.sh
+      - name: System libraries
+        run: |
+          sudo apt-get update --fix-missing || (sleep 5 && sudo apt-get update)
+          sudo apt-get install -y --no-install-recommends libasound2-dev libudev-dev
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: tachyon-aeronautics-arm64
+          cache-on-failure: true
+      - name: Check the public tree and fetch locked dependencies
+        run: |
+          python3 tools/check_public_tree.py
+          cargo fetch --locked --target x86_64-unknown-linux-gnu --target aarch64-linux-android
+      - name: Physics, kinetics and mod libraries
+        run: |
+          cargo test --locked --offline -j 1 --lib --no-fail-fast -p aeronautics-physics -p create-kinetics -p mod-aeronautics -p mod-create
+          cargo test --locked --offline -j 1 -p mod-create --test swivel_world
+      - name: World fluids and dropped items
+        if: ${{ !cancelled() }}
+        run: |
+          cargo test --locked --offline -j 1 --lib -p horizon-world levitite_blend
+          cargo test --locked --offline -j 1 --lib -p horizon-client-lib -- dropped_powder_damps_motion cloud_skipper_
+      - name: Desktop gameplay and launcher
+        if: ${{ !cancelled() }}
+        run: cargo check --locked --offline -j 1 -p horizon-client --bin tachyon-desktop
+      - name: Android ARM64 gameplay and launcher
+        if: ${{ !cancelled() }}
+        run: |
+          llvm="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          echo "CC_aarch64_linux_android=$llvm/aarch64-linux-android29-clang" >> "$GITHUB_ENV"
+          echo "CXX_aarch64_linux_android=$llvm/aarch64-linux-android29-clang++" >> "$GITHUB_ENV"
+          echo "AR_aarch64_linux_android=$llvm/llvm-ar" >> "$GITHUB_ENV"
+          echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$llvm/aarch64-linux-android29-clang" >> "$GITHUB_ENV"
+      - name: Android ARM64 check
+        if: ${{ !cancelled() }}
+        run: cargo check --locked --offline -j 1 -p tachyon-android --target aarch64-linux-android
+      - name: Build native code only
+        run: |
+          export TACHYON_BUILD="aero-${GITHUB_SHA:0:10}"
+          cargo build --locked --offline -j 1 -p tachyon-android --target aarch64-linux-android --profile android
+          "$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" --strip-debug -o libtachyon.so target/aarch64-linux-android/android/libtachyon.so
+          sha256sum libtachyon.so > libtachyon.so.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aeronautics-arm64-${{ github.sha }}
+          path: |
+            libtachyon.so
+            libtachyon.so.sha256
+          if-no-files-found: error
+          retention-days: 2
