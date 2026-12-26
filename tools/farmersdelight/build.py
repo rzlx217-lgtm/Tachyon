@@ -167,8 +167,12 @@ def rotated(boxes, turns):
 def food_shapes(name):
     """Match the plate, remaining servings and rotation instead of a full-block hitbox."""
     directions = ["north", "east", "south", "west"]
+    if name == "gleaming_salad_block":
+        # The bowl stays the same size, even when empty.
+        return {"default": [box(3, 0, 3, 13, 2, 13), box(2, 2, 2, 14, 6, 14)]}
     if name == "rice_roll_medley_block":
-        base = [(2, 1, 1, 14, 3, 15), (2, 0, 3, 14, 2, 5), (2, 0, 11, 14, 2, 13)]
+        # RiceRollMedleyBlock uses SHAPE_EAST_WEST when facing north or south.
+        base = [(1, 1, 2, 15, 3, 14), (3, 0, 2, 5, 2, 14), (11, 0, 2, 13, 2, 14)]
         return dict(property="facing", values={d: rotated(base, i) for i, d in enumerate(directions)})
     key = "servings"
     tray = [(1, 0, 1, 15, 1, 15), (1, 1, 1, 15, 2, 2), (1, 1, 14, 15, 2, 15),
@@ -270,6 +274,12 @@ def declare_block(name, state):
     elif name == "stove":
         template = "bricks"
         block["state_light"] = dict(properties=["lit"], values={"true": 13}, default=0)
+    elif name == "gleaming_salad_block":
+        block["state_light"] = dict(
+            properties=["servings"],
+            values={str(servings): servings * 3 for servings in range(1, 5)},
+            default=0,
+        )
     elif name == "straw_bale":
         template = "hay_block"
         inherit.add("axis")

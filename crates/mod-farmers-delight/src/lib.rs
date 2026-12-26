@@ -559,6 +559,35 @@ impl Station {
     }
 }
 
+/// Comparator output of a placed feast or pie. Pie bites count upward while
+/// feast servings count downward, as in the JAR's block implementations.
+pub fn portion_signal(block: &str, bites: Option<&str>, servings: Option<&str>) -> Option<i32> {
+    if !block.starts_with("farmersdelight:") {
+        return None;
+    }
+    if matches!(
+        block,
+        "farmersdelight:apple_pie"
+            | "farmersdelight:chocolate_pie"
+            | "farmersdelight:pumpkin_pie"
+            | "farmersdelight:sweet_berry_cheesecake"
+    ) {
+        return Some(4 - bites?.parse::<i32>().ok()?);
+    }
+    if matches!(
+        block,
+        "farmersdelight:roast_chicken_block"
+            | "farmersdelight:stuffed_pumpkin_block"
+            | "farmersdelight:honey_glazed_ham_block"
+            | "farmersdelight:shepherds_pie_block"
+            | "farmersdelight:gleaming_salad_block"
+            | "farmersdelight:rice_roll_medley_block"
+    ) {
+        return servings?.parse().ok();
+    }
+    None
+}
+
 pub fn feast(block: &str, servings: u8) -> Option<(&'static str, bool)> {
     if servings == 0 {
         return None;

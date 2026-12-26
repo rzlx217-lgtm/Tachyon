@@ -86,11 +86,14 @@ tertahan saat hopper penuh, transfer setelah satu slot kosong, dan sinyal
 komparator yang dibaca klien LAN kedua.
 
 Pratinjau offline `../Pratinjau-Panci-FarmersDelight.html` memakai seluruh
-28 resep dan waktu masak dalam indeks port. Untuk membuat ulang setelah
+28 resep dan waktu masak dalam indeks port. `../Pratinjau-Hidangan-FarmersDelight.html`
+memperagakan empat pie, lima hidangan berwadah, medley sushi, komparator,
+dan cahaya salad dari paket yang sama. Untuk membuat ulang keduanya setelah
 menyiapkan `$env:FD_HMOD`, jalankan dari root repo.
 
 ```powershell
 python tools/farmersdelight/pot_preview.py $env:FD_HMOD ../Pratinjau-Panci-FarmersDelight.html
+python tools/farmersdelight/feast_preview.py $env:FD_HMOD ../Pratinjau-Hidangan-FarmersDelight.html
 ```
 
 Setiap masakan matang menambah hitungan resep pada panci, termasuk yang
@@ -112,6 +115,31 @@ dan nama panci meskipun tanpa Ctrl. Panci di dunia tetap utuh. Nama dari
 landasan tempa tampil sebagai judul menu dan tetap terbawa saat panci dipanen,
 termasuk panci kosong. Format lama yang menyimpan makanan di `minecraft:container` tetap
 dapat dibaca. Panci kosong tidak menghasilkan wadah tambahan.
+
+### Pie dan hidangan besar
+
+Makan pie saat lapar atau potong dengan pisau. Setiap gigitan atau potongan
+menurunkan sinyal komparator satu tingkat dari nilai awal 4. Setelah gigitan
+keempat, pie hilang. Medley sushi memberi tiga potong gulungan rumput laut,
+tiga gulungan salmon, lalu dua gulungan kod tanpa perlu mangkuk.
+
+Lima hidangan besar lainnya memerlukan mangkuk. Setelah porsi terakhir,
+labu isi langsung hilang. Klik lagi untuk membongkar wadah kosong hidangan
+lainnya. Pie dan nampan terlepas saat kehilangan penyangga. Cahaya salad
+berkurang dari 12 ke 9, 6, 3, lalu 0 seiring berkurangnya porsi.
+
+Paket `FarmersDelight-1.3.4-20261227-feast-v2.hmod` memiliki SHA-256
+`c59abbbce47a9e6741b85fd62828e84f76f64b1f876ff680dc4d38f8d2e3f5e3`.
+Sebanyak 48 uji logika dan satu uji impor lulus. Uji impor memeriksa
+bentuk mangkuk salad, sumbu nampan sushi, cahaya per porsi dan 8.174
+bidang model. Simulasi HTML mencakup 44 porsi dan sepuluh kondisi kosong.
+Uji EXE berikut memeriksa interaksi, sinyal komparator dan cahaya.
+Dengan `--lan`, tamu membaca sinyal dan cahaya.
+
+```powershell
+python tools/farmersdelight/feast_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD
+python tools/farmersdelight/feast_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --lan
+```
 
 ### Talenan
 
@@ -422,7 +450,7 @@ hasil konversi ke repo.
 
 ```powershell
 $env:FD_JAR = (Resolve-Path ../fd.jar).Path
-$env:FD_HMOD = Join-Path (Resolve-Path ..).Path 'FarmersDelight-1.3.4-20261227-create.hmod'
+$env:FD_HMOD = Join-Path (Resolve-Path ..).Path 'FarmersDelight-1.3.4-20261227-feast-v2.hmod'
 $env:FD_RESOURCES = (Resolve-Path ../runtime/Tachyon/resources).Path
 python tools/farmersdelight/build.py $env:FD_JAR $env:FD_HMOD
 cargo test -j 1 --locked -p mod-farmers-delight -- --include-ignored --test-threads=1 --nocapture

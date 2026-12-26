@@ -300,6 +300,46 @@ fn verify_tachyon_models() {
         .unwrap();
     assert_eq!(stove.default_state["lit"], "false");
     assert_eq!(stove.default_state["facing"], "north");
+    let salad = content
+        .blocks
+        .iter()
+        .find(|b| b.id == "farmersdelight:gleaming_salad_block")
+        .unwrap();
+    let pixels = |coords: [f64; 6]| coords.map(|v| v / 16.);
+    assert_eq!(salad.shapes, salad.collision_shapes);
+    assert_eq!(
+        salad.shapes.as_ref().unwrap().default.as_deref().unwrap(),
+        [
+            pixels([3., 0., 3., 13., 2., 13.]),
+            pixels([2., 2., 2., 14., 6., 14.])
+        ]
+    );
+    let rolls = content
+        .blocks
+        .iter()
+        .find(|b| b.id == "farmersdelight:rice_roll_medley_block")
+        .unwrap();
+    assert_eq!(rolls.shapes, rolls.collision_shapes);
+    let tray = rolls.shapes.as_ref().unwrap();
+    for facing in ["north", "south"] {
+        assert!(tray.values[facing].contains(&pixels([1., 1., 2., 15., 3., 14.])));
+    }
+    for facing in ["east", "west"] {
+        assert!(tray.values[facing].contains(&pixels([2., 1., 1., 14., 3., 15.])));
+    }
+    let emission = salad.state_light.as_ref().expect("serving-based glow");
+    assert_eq!(emission.properties, ["servings"]);
+    assert_eq!(
+        emission.values,
+        [
+            ("1".into(), 3),
+            ("2".into(), 6),
+            ("3".into(), 9),
+            ("4".into(), 12)
+        ]
+        .into()
+    );
+    assert_eq!(emission.default, Some(0));
     for b in &content.blocks {
         let mut states = templates
             .get(&b.template)

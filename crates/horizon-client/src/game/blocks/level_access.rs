@@ -533,7 +533,9 @@ impl LevelAccess for GameLevel<'_> {
     fn adjust_has_analog_output(&self, state: BlockStateId, vanilla: bool) -> bool {
         let mut output = vanilla;
         if self.native_authoritative {
-            output |= self.fd_is_board(state) || self.fd_is_pot(state);
+            output |= self.fd_is_board(state)
+                || self.fd_is_pot(state)
+                || self.fd_portions(state).is_some();
             self.native_has_analog_output(state, &mut output);
         }
         output
@@ -547,6 +549,7 @@ impl LevelAccess for GameLevel<'_> {
     ) -> i32 {
         let mut output = vanilla;
         if self.native_authoritative {
+            output = self.fd_portions(state).unwrap_or(output);
             self.native_analog_output(self.dimension, pos, state, direction, &mut output);
         }
         output.clamp(0, 15)
@@ -639,6 +642,9 @@ impl LevelAccess for GameLevel<'_> {
     fn before_can_survive(&self, pos: BlockPos, state: BlockStateId, survives: &mut Option<bool>) {
         if self.fd_is_board(state) {
             *survives = Some(self.fd_board_supported(pos));
+        } else if self.fd_portions(state).is_some() {
+            let below = self.world.block(pos.x, pos.y - 1, pos.z);
+            *survives = Some(self.behaviours.is_face_sturdy_rigid(below, Direction::Up));
         }
         if self.native_authoritative {
             self.native_can_survive(self.dimension, pos, state, survives);

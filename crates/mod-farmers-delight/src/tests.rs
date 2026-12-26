@@ -6,6 +6,80 @@ fn put(station: &mut Station, item: &str) {
 }
 
 #[test]
+fn placed_feasts_and_pies_report_their_remaining_portions() {
+    for pie in [
+        "apple_pie",
+        "chocolate_pie",
+        "pumpkin_pie",
+        "sweet_berry_cheesecake",
+    ] {
+        for (bites, signal) in [("0", 4), ("1", 3), ("3", 1)] {
+            assert_eq!(
+                super::portion_signal(&format!("farmersdelight:{pie}"), Some(bites), None),
+                Some(signal)
+            );
+        }
+    }
+    for feast in [
+        "roast_chicken_block",
+        "stuffed_pumpkin_block",
+        "honey_glazed_ham_block",
+        "shepherds_pie_block",
+        "gleaming_salad_block",
+        "rice_roll_medley_block",
+    ] {
+        for (servings, signal) in [("4", 4), ("1", 1), ("0", 0)] {
+            assert_eq!(
+                super::portion_signal(&format!("farmersdelight:{feast}"), None, Some(servings)),
+                Some(signal)
+            );
+        }
+    }
+    assert_eq!(
+        super::portion_signal("farmersdelight:rice_roll_medley_block", None, Some("8")),
+        Some(8)
+    );
+    assert_eq!(
+        super::portion_signal("minecraft:cake", Some("0"), None),
+        None
+    );
+    assert_eq!(
+        super::portion_signal("farmersdelight:pie", Some("0"), None),
+        None
+    );
+}
+
+#[test]
+fn feast_servings_follow_the_jar_order_and_container_rules() {
+    for (block, item) in [
+        ("roast_chicken_block", "farmersdelight:roast_chicken"),
+        ("stuffed_pumpkin_block", "farmersdelight:stuffed_pumpkin"),
+        ("honey_glazed_ham_block", "farmersdelight:honey_glazed_ham"),
+        ("shepherds_pie_block", "farmersdelight:shepherds_pie"),
+        ("gleaming_salad_block", "farmersdelight:gleaming_salad"),
+    ] {
+        assert_eq!(
+            super::feast(&format!("farmersdelight:{block}"), 4),
+            Some((item, true))
+        );
+    }
+    for (servings, item) in [
+        (1, "farmersdelight:cod_roll"),
+        (2, "farmersdelight:cod_roll"),
+        (3, "farmersdelight:salmon_roll"),
+        (5, "farmersdelight:salmon_roll"),
+        (6, "farmersdelight:kelp_roll_slice"),
+        (8, "farmersdelight:kelp_roll_slice"),
+    ] {
+        assert_eq!(
+            super::feast("farmersdelight:rice_roll_medley_block", servings),
+            Some((item, false))
+        );
+    }
+    assert_eq!(super::feast("farmersdelight:roast_chicken_block", 0), None);
+}
+
+#[test]
 fn all_recipes_have_reachable_inputs() {
     assert_eq!(RECIPES.cuts.len(), 106);
     assert_eq!(RECIPES.meals.len(), 28);

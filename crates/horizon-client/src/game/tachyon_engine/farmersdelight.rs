@@ -9,6 +9,8 @@ use mod_farmers_delight::{
 };
 
 use horizon_client::crafting::delight::skillet::{restore, snapshot};
+use horizon_client::particles::{ParticleOptions, ParticleType};
+use horizon_client::text::Text;
 use mod_farmers_delight::stove::{self, Action};
 
 mod automation;
@@ -390,8 +392,10 @@ impl Game<'_> {
         let Some(name) = self.fd_block(p).strip_prefix("farmersdelight:") else {
             return false;
         };
-        if self.tachyon_sneaking() {
-            return name == "cooking_pot" && held.is_none();
+        // A secondary-use click with an item skips block interactions. Empty-hand
+        // clicks still call useItemOn, including pie bites and feast servings.
+        if self.tachyon_sneaking() && held.is_some() {
+            return false;
         }
         let hand = held.map_or("", |s| &*s.item);
         match name {
@@ -417,7 +421,7 @@ impl Game<'_> {
             "apple_pie" | "chocolate_pie" | "sweet_berry_cheesecake" | "pumpkin_pie" => {
                 tool(hand) == Some("knife") || self.can_eat(None, false)
             }
-            _ => name.ends_with("_block") && (hand.is_empty() || hand == "minecraft:bowl"),
+            _ => self.fd_property(p, "servings").is_some(),
         }
     }
 
@@ -505,6 +509,39 @@ impl Game<'_> {
             self.tachyon_spend_held(1);
         }
         changed
+    }
+
+    fn fd_food_particles(
+        &mut self,
+        state: horizon_world::registry::BlockStateId,
+        pos: Pos,
+        height: f64,
+    ) {
+        if let Some(level) = self.native_level(self.native_dimension()) {
+            let [x, y, z] = pos.map(f64::from);
+            self.native_level_send_particles(
+                level,
+                &ParticleOptions::simple(ParticleType::Block),
+                Some(state),
+                [x + 0.5, y + height, z + 0.5],
+                [0.1; 3],
+                0.001,
+                3,
+            );
+        }
+    }
+
+    fn fd_food_sound(&mut self, pos: Pos, event: &str, source: u8, volume: f32, pitch: f32) {
+        if let Some(level) = self.native_level(self.native_dimension()) {
+            self.native_level_play_sound(
+                level,
+                event,
+                pos.map(|v| f64::from(v) + 0.5),
+                source,
+                volume,
+                pitch,
+            );
+        }
     }
 
     pub(super) fn fd_use(&mut self, pos: Pos) -> bool {
@@ -682,14 +719,21 @@ impl Game<'_> {
             .fd_property(pos, "bites")
             .and_then(|s| s.parse::<u8>().ok())
         {
+            let state = self.world.block(pos[0], pos[1], pos[2]);
             if (bites == 3 && self.fd_replace(pos, "minecraft:air"))
                 || (bites < 3 && self.fd_set(pos, "bites", &(bites + 1).to_string()))
             {
                 let slice = ItemStack::new(&format!("{block}_slice"), 1);
                 if let Some(knife) = hand.filter(|id| tool(id) == Some("knife")) {
-                    self.spawn_item_own(slice, pos.map(|v| f64::from(v) + 0.5), 10);
+                    let [x, y, z] = pos.map(f64::from);
+                    let [dx, _, dz] = super::hose::horizontal(self.yaw).opposite().offset();
+                    self.spawn_item_thrown(
+                        slice,
+                        [x + 0.5, y + 0.3, z + 0.5],
+                        [f64::from(dx) * 0.15, 0.05, f64::from(dz) * 0.15],
+                    );
                     self.award_stat("used", knife, 1);
-                    self.fd_sound(pos, "farmersdelight:block.food.slice");
+                    self.fd_food_sound(pos, "farmersdelight:block.food.slice", 7, 0.8, 0.8);
                 } else {
                     // PieBlock consumes the slice's food and effects without editing the hand.
                     if let Some(info) = self.res.items().get(&slice.item) {
@@ -708,8 +752,9 @@ impl Game<'_> {
                             }
                         }
                     }
-                    self.fd_sound(pos, "minecraft:entity.generic.eat");
+                    self.fd_food_sound(pos, "minecraft:entity.generic.eat", 7, 0.8, 0.8);
                 }
+                self.fd_food_particles(state, pos, 0.3);
             }
             return true;
         }
@@ -718,25 +763,36 @@ impl Game<'_> {
             .and_then(|s| s.parse::<u8>().ok())
         {
             if left == 0 {
-                return self.fd_replace(pos, "minecraft:air");
+                self.fd_food_sound(pos, "minecraft:block.wood.break", 7, 0.8, 0.8);
+                return self.destroy_block_dropping(pos).is_ok();
             }
             let Some((id, bowl)) = feast(&block, left) else {
                 return false;
             };
             if bowl && hand != Some("minecraft:bowl") {
+                self.send_overlay_message(Text::translate(
+                    "block.farmersdelight.feast.use_container",
+                    &[Text::translate("item.minecraft.bowl", &[])],
+                ));
                 return false;
             }
-            let changed = if left == 1 && block.ends_with(":stuffed_pumpkin_block") {
-                self.fd_replace(pos, "minecraft:air")
-            } else {
-                self.fd_set(pos, "servings", &(left - 1).to_string())
-            };
-            if changed {
+            let state = self.world.block(pos[0], pos[1], pos[2]);
+            if self.fd_set(pos, "servings", &(left - 1).to_string()) {
+                if let Some(item) = hand {
+                    self.award_stat("used", item, 1);
+                }
                 if bowl {
                     self.tachyon_spend_held(1);
                 }
                 self.give_or_drop(ItemStack::new(id, 1));
-                self.fd_sound(pos, "farmersdelight:block.food.take_portion");
+                if left == 1 && block == "farmersdelight:stuffed_pumpkin_block" {
+                    // Roll the empty state's loot, never a whole pumpkin.
+                    let _ = self.destroy_block_dropping(pos);
+                }
+                self.fd_food_sound(pos, "farmersdelight:block.food.take_portion", 4, 1., 1.);
+                if block != "farmersdelight:rice_roll_medley_block" {
+                    self.fd_food_particles(state, pos, 0.5);
+                }
             }
             return true;
         }
@@ -986,6 +1042,19 @@ impl Game<'_> {
 }
 
 impl super::super::GameLevel<'_> {
+    /// Pie bites count upward. Feast servings count down, including empty trays.
+    pub(in crate::game) fn fd_portions(
+        &self,
+        state: horizon_world::registry::BlockStateId,
+    ) -> Option<i32> {
+        let s = self.registry.state(state)?;
+        mod_farmers_delight::portion_signal(
+            &s.name,
+            s.properties.get("bites").map(String::as_str),
+            s.properties.get("servings").map(String::as_str),
+        )
+    }
+
     pub(in crate::game) fn fd_place(
         &self,
         state: horizon_world::registry::BlockStateId,
@@ -1440,6 +1509,16 @@ impl super::super::GameLevel<'_> {
             return;
         };
         match s.name.as_str() {
+            _ if d == Direction::Down && self.fd_portions(state).is_some() => {
+                let floor = BlockPos::new(pos.x, pos.y - 1, pos.z);
+                if !self
+                    .behaviours
+                    .signals(self, ticks)
+                    .can_support_rigid_block(floor)
+                {
+                    *new = self.registry.default_state("minecraft:air");
+                }
+            }
             "farmersdelight:cutting_board" if d == Direction::Down => {
                 let floor = BlockPos::new(pos.x, pos.y - 1, pos.z);
                 let signals = self.behaviours.signals(self, ticks);
