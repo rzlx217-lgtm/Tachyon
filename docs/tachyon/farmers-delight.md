@@ -324,6 +324,12 @@ turun dari 1 ke 0 setelah satu slot hopper dikosongkan. Uji LAN diulang
 setelah skrip diperbaiki agar menunggu berkas kontrol selesai ditulis di
 Windows. Build ini mendahului perubahan XP per resep.
 
+Uji XP panci pada build Windows `943f72b9` lulus untuk solo dan LAN dua proses. Hopper mengambil sajian pertama tanpa memberi XP. Pemain yang mengambil sajian kedua menerima dua poin. Dalam LAN, tamu menerima XP dan host tetap nol. Membongkar panci setelah pengambilan tidak memberi XP lagi.
+
+```powershell
+python tools/farmersdelight/pot_rewards_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD
+python tools/farmersdelight/pot_rewards_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --lan
+```
 Untuk menguji talenan pada EXE Windows, gunakan perintah berikut dengan
 paket baru. Jalankan satu per satu. Mode LAN membaca kabel redstone dan
 keadaan talenan dari klien tamu. Skrip juga memeriksa pagar, pelat bawah,

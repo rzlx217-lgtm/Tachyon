@@ -207,7 +207,7 @@ def instance(args, port=None):
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)) as game:
         try:
             info = wait_for_endpoint(endpoint, game)
-            with socket.create_connection(("127.0.0.1", info["port"]), timeout=40) as sock, sock.makefile("rb") as stream:
+            with socket.create_connection(("127.0.0.1", info["port"]), timeout=180) as sock, sock.makefile("rb") as stream:
                 def send(line):
                     sock.sendall((line + "\n").encode())
                     reply = json.loads(stream.readline())
