@@ -7,7 +7,7 @@
 use super::{
     Game,
     lan_crafting::input,
-    stations::{Kind as StationKind, Station},
+    stations::{Kind as StationKind, Station, easy_magic},
 };
 use horizon_client::{
     containers::BlockEntity,
@@ -25,6 +25,8 @@ pub(super) struct GuestStation {
     pub(super) kind: StationKind,
     pub(super) pos: [i32; 3],
     pub(super) menu: Box<Menu>,
+    // A snapshot of the integrated owner's table settings for this window.
+    magic: Option<tachyon_mod_support::easy_magic::Rules>,
     /// The data slots the client was last sent. `None` is not sent yet,
     /// which is not a cost: an anvil's signed cost may be `i32::MIN`.
     sent_data: Vec<Option<i32>>,
@@ -108,7 +110,13 @@ impl Game<'_> {
             menu.data = self.beacon_data(station.pos).to_vec();
         }
         if let Some(host) = self.lan.as_mut() {
+            let magic = station.magic.filter(|_| {
+                host.hub
+                    .guest(conn)
+                    .is_some_and(|g| host.hub.singleplayer_owner == Some(g.uuid))
+            });
             *host.menus.entry(conn).or_default().station = Some(GuestStation {
+                magic,
                 window,
                 state: 0,
                 kind: station.kind,
@@ -503,7 +511,7 @@ impl Game<'_> {
                 )
             })
             .unwrap_or((0, 0, 0, String::new()));
-        let bookcases = self.count_bookshelves(gs.pos);
+        let bookcases = self.table_power(gs.pos, gs.magic.as_ref());
         let offers = if mod_api::__private::mods().is_empty() {
             horizon_client::stations::enchant_offers(
                 &self.stations().enchantments,
@@ -584,6 +592,75 @@ impl Game<'_> {
             gs.menu.data[7 + i] = clue.map_or(-1, |(_, l)| *l as i32);
         }
         gs.menu.data[3] = seed;
+    }
+
+    /// The window and its owner are validated again at click time. A client
+    /// never sends balances, item counts or an enchantment seed.
+    fn lan_magic_button(&mut self, conn: u32, window: i32) {
+        let Some(gi) = self.guest_index(conn) else {
+            return;
+        };
+        let Some(host) = self.lan.as_ref() else {
+            return;
+        };
+        let guest = &host.hub.guests[gi];
+        let Some(gs) = host.menus.get(&conn).and_then(|m| m.station.as_ref()) else {
+            return;
+        };
+        let Some(rules) = gs.magic else { return };
+        if gs.window != window
+            || gs.kind != StationKind::Enchanting
+            || host.hub.singleplayer_owner != Some(guest.uuid)
+            || !host.hub.here(guest)
+            || guest.spectator()
+            || !self.lan_station_valid(guest, gs)
+            || gs.menu.slot(0).is_none()
+            || !gs.menu.data[..3].iter().any(|&cost| cost > 0)
+        {
+            return;
+        }
+        let mut slot = gs.menu.slot(1).cloned();
+        let valid = slot.as_ref().is_some_and(|stack| {
+            self.items()
+                .item_in_tag("easymagic:enchanting_catalysts", &stack.item)
+        });
+        let creative = guest.creative();
+        // As with lan_station_op, detach this menu for the player's turn.
+        let Some(mut gs) = self
+            .lan
+            .as_mut()
+            .and_then(|host| host.menus.get_mut(&conn))
+            .and_then(|m| m.station.take())
+        else {
+            return;
+        };
+        let paid = self.as_guest(conn, |game| {
+            let old_level = game.experience.level;
+            if !easy_magic::charge_reroll(&rules, creative, &mut slot, valid, &mut game.experience)
+            {
+                return false;
+            }
+            game.native_player_level_changed(old_level);
+            true
+        });
+        if paid == Some(true) {
+            let seed = self.world.random.next_int();
+            if let Some(host) = self.lan.as_mut() {
+                host.hub.guests.update(gi, |g| g.xp_seed = seed);
+            }
+            if !creative {
+                gs.menu.set_slot(&self.menu_env(), 1, slot);
+            }
+            gs.menu.enchant_changed = false;
+            self.lan_enchant_offers(gi, &mut gs);
+            let at = gs.pos.map(|v| f64::from(v) + 0.5);
+            self.audio
+                .play("minecraft:block.enchantment_table.use", Some(at), 1.0, 1.0);
+        }
+        if let Some(host) = self.lan.as_mut() {
+            *host.menus.entry(conn).or_default().station = Some(gs);
+        }
+        self.lan_send_station(conn);
     }
 
     /// `EnchantmentMenu.clickMenuButton`'s `access.execute`: the item gets
@@ -770,6 +847,10 @@ impl Game<'_> {
             .and_then(|p| p.station.as_ref())
             .filter(|s| s.window == window)
             .map(|s| s.kind);
+        if kind == Some(StationKind::Enchanting) && id == easy_magic::REROLL_BUTTON {
+            self.lan_magic_button(conn, window);
+            return;
+        }
         self.lan_station_op(conn, Some(window), |menu, env| {
             selected = menu.button(env, id);
         });

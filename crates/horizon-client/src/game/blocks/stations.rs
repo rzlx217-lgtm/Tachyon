@@ -9,7 +9,7 @@ mod anvil;
 #[path = "stations/draw.rs"]
 mod draw;
 #[path = "stations/easy_magic.rs"]
-mod easy_magic;
+pub(super) mod easy_magic;
 #[path = "stations/tooltip.rs"]
 mod tooltip;
 use super::smithing_icons::smithing_slot_icons;
@@ -290,7 +290,7 @@ pub(super) struct Station {
     pub(super) result: Option<ItemStack>,
     pub(super) offers: EnchantOffers,
     bookcases: i32,
-    reroll: Option<tachyon_mod_support::easy_magic::Rules>,
+    pub(super) magic: Option<tachyon_mod_support::easy_magic::Rules>,
     pub(super) anvil: AnvilResult,
     /// Anvil rename box text (`AnvilMenu.itemName`).
     pub(super) name: String,
@@ -335,7 +335,7 @@ impl Station {
             result: None,
             offers: EnchantOffers::default(),
             bookcases: 0,
-            reroll: None,
+            magic: None,
             anvil: AnvilResult::default(),
             name: String::new(),
             rename: anvil::rename_box(),
@@ -515,7 +515,7 @@ impl Game<'_> {
         }
         let mut station = Station::new(kind, pos);
         if kind == Kind::Enchanting {
-            station.reroll = self.local_reroll_rules();
+            station.magic = self.local_magic_rules();
         }
         self.station = Some(station);
         self.station_changed();
@@ -692,7 +692,7 @@ impl Game<'_> {
                 }
             }
             Kind::Enchanting => {
-                s.bookcases = self.count_bookshelves(s.pos);
+                s.bookcases = self.table_power(s.pos, s.magic.as_ref());
                 s.offers = stations::enchant_offers(
                     &enchantments,
                     items,
@@ -1104,7 +1104,7 @@ impl Game<'_> {
                     let (x, y, w, h) = enchant_button(i);
                     [x, y, w, h]
                 })
-                .chain(s.reroll.as_ref().map(|_| easy_magic::BOOK))
+                .chain(s.can_reroll().then_some(easy_magic::BOOK))
                 .collect(),
             Kind::Stonecutter if s.inputs[0].is_some() => (s.start
                 ..(s.start + 12).min(s.stone.recipes.len()))
@@ -1154,7 +1154,7 @@ impl Game<'_> {
             if kind == Kind::Enchanting && !right {
                 let [x, y, w, h] = easy_magic::BOOK;
                 if inside(local, x, y, w, h)
-                    && self.station.as_ref().is_some_and(|s| s.reroll.is_some())
+                    && self.station.as_ref().is_some_and(Station::can_reroll)
                 {
                     self.reroll_book();
                     return true;

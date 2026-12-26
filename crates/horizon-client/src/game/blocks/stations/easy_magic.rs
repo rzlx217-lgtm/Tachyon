@@ -1,15 +1,17 @@
 //! Optional local Easy Magic table. The visible book is also the reroll target.
-//! Remote tables are server owned and keep vanilla menu button ids.
+//! An integrated client sends a button press. Only its server can spend XP.
 use super::{Game, ItemStack, Station, Text, rgba};
 use horizon_client::entities::Experience as PlayerXp;
-use horizon_core::random::RandomSource;
 use tachyon_mod_support::easy_magic::{Experience, Rules};
 
 pub(super) const BOOK: [f32; 4] = [12.0, 14.0, 42.0, 29.0];
 
+/// The three normal enchanting offers have button ids 0 through 2.
+pub(in crate::game) const REROLL_BUTTON: i32 = 3;
+
 impl Game<'_> {
-    pub(super) fn local_reroll_rules(&self) -> Option<Rules> {
-        if self.remote.is_some()
+    pub(in crate::game) fn local_magic_rules(&self) -> Option<Rules> {
+        if !self.has_singleplayer_server()
             || !self.mods.selected.iter().any(|p| {
                 let m = &p.package.manifest;
                 m.id == "easymagic" && m.version == "21.1.4"
@@ -36,50 +38,46 @@ impl Game<'_> {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Rules::default(),
             Err(_) => return None,
         };
-        // A dedicated catalyst needs a third slot, absent from this menu.
-        (rules.enabled() && !rules.dedicated_catalyst()).then_some(rules)
+        Some(rules)
     }
 
-    pub(super) fn reroll_book(&mut self) {
-        if self.remote.is_some() {
-            return;
+    pub(super) fn reroll_book(&self) {
+        if self.integrated.is_some() && self.station.as_ref().is_some_and(Station::can_reroll) {
+            self.remote_station_button(REROLL_BUTTON);
         }
-        let Some(s) = self.station.as_ref() else {
-            return;
-        };
-        let Some(rules) = &s.reroll else { return };
-        if s.inputs[0].is_none() || !s.offers.costs.iter().any(|cost| *cost > 0) {
-            return;
-        }
-        let payment = if self.creative {
-            None
-        } else {
-            let slot = s.inputs[1].as_ref();
-            let valid = slot.is_some_and(|item| {
-                self.items()
-                    .item_in_tag("easymagic:enchanting_catalysts", &item.item)
-            });
-            let Some(payment) = debit(rules, slot, valid, self.experience) else {
-                return;
-            };
-            Some(payment)
-        };
-        let pos = s.pos;
-        let old_level = self.experience.level;
-        if let Some((count, xp)) = payment {
-            let s = self.station.as_mut().expect("open local table");
-            if count == 0 {
-                s.inputs[1] = None;
-            } else if let Some(item) = &mut s.inputs[1] {
-                item.count = count;
-            }
-            self.experience = xp;
-        }
-        self.level.xp_seed = self.world.random.next_int();
-        self.station_changed();
-        self.native_player_level_changed(old_level);
-        self.play_at("minecraft:block.enchantment_table.use", pos, 1.0, 1.0);
     }
+}
+
+// A dedicated catalyst needs a third slot, absent from this menu.
+pub(in crate::game) fn reroll_enabled(rules: &Rules) -> bool {
+    rules.enabled() && !rules.dedicated_catalyst()
+}
+
+/// Apply one request to the server's XP and a copy of its catalyst slot.
+/// Nothing changes unless both debits succeed.
+pub(in crate::game) fn charge_reroll(
+    rules: &Rules,
+    creative: bool,
+    slot: &mut Option<ItemStack>,
+    valid: bool,
+    player: &mut PlayerXp,
+) -> bool {
+    if !reroll_enabled(rules) {
+        return false;
+    }
+    if creative {
+        return true;
+    }
+    let Some((count, xp)) = debit(rules, slot.as_ref(), valid, *player) else {
+        return false;
+    };
+    if count == 0 {
+        *slot = None;
+    } else if let Some(stack) = slot {
+        stack.count = count;
+    }
+    *player = xp;
+    true
 }
 
 // The historical total does not fall when the player spends levels. Count
@@ -129,8 +127,12 @@ fn debit(
 }
 
 impl Station {
+    pub(super) fn can_reroll(&self) -> bool {
+        self.magic.as_ref().is_some_and(reroll_enabled)
+    }
+
     pub(super) fn reroll_tip(&self, creative: bool) -> Option<Vec<(Text, u32)>> {
-        let rules = self.reroll.as_ref()?;
+        let rules = self.magic.as_ref().filter(|r| reroll_enabled(r))?;
         let (lapis, cost) = rules.reroll_cost();
         let mut tip = vec![(Text::translate("container.enchant.reroll", &[]), u32::MAX)];
         let color = rgba(170, 170, 170, 255);
@@ -180,5 +182,53 @@ mod tests {
         let (_, after) = debit(&levels, Some(&lapis), true, xp).unwrap();
         assert_eq!((after.level, after.total), (0, 7));
         assert!(debit(&rules, Some(&lapis), true, after).is_none());
+    }
+
+    #[test]
+    fn tachyon_reroll_one_request_charges_once_and_retains_the_last_lapis_on_failure() {
+        let rules = Rules::default();
+        let mut slot = Some(ItemStack::new("minecraft:lapis_lazuli", 2));
+        let mut xp = PlayerXp {
+            level: 1,
+            total: 7,
+            ..Default::default()
+        };
+        assert!(charge_reroll(&rules, false, &mut slot, true, &mut xp));
+        assert_eq!(
+            (slot.as_ref().unwrap().count, xp.total, xp.level),
+            (1, 2, 0)
+        );
+        assert!(!charge_reroll(&rules, false, &mut slot, true, &mut xp));
+        assert_eq!(
+            (slot.as_ref().unwrap().count, xp.total, xp.level),
+            (1, 2, 0)
+        );
+        assert!(charge_reroll(&rules, true, &mut slot, true, &mut xp));
+        assert_eq!((slot.as_ref().unwrap().count, xp.total), (1, 2));
+    }
+
+    #[test]
+    fn tachyon_reroll_hidden_and_refused_when_disabled_or_using_a_third_slot() {
+        let mut table = Station::new(super::super::Kind::Enchanting, [0; 3]);
+        assert!(!table.can_reroll());
+        for text in [
+            "reroll_enchantments=false",
+            "dedicated_reroll_catalyst=true",
+        ] {
+            let rules = Rules::from_toml(text).unwrap();
+            table.magic = Some(rules);
+            assert!(!table.can_reroll());
+            assert!(table.reroll_tip(false).is_none());
+            assert!(!charge_reroll(
+                &rules,
+                true,
+                &mut None,
+                false,
+                &mut PlayerXp::default()
+            ));
+        }
+        table.magic = Some(Rules::default());
+        assert!(table.can_reroll());
+        assert!(table.reroll_tip(false).is_some());
     }
 }

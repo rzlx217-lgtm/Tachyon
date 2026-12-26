@@ -257,16 +257,14 @@ mod tests {
     #[test]
     fn aquatic_requires_enabled_matching_content() {
         let id = mod_create::AQUATIC_BUILT.id;
-        let tmp = TempDir(
-            std::env::temp_dir().join(format!(
-                "tachyon-aquatic-test-{}-{}",
-                std::process::id(),
-                std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap()
-                    .as_nanos()
-            )),
-        );
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let tmp = TempDir(std::env::temp_dir().join(format!(
+            "tachyon-aquatic-test-{}-{nonce}",
+            std::process::id()
+        )));
         let dir = tmp.0.join(horizon_client::mod_list::DIR).join(id);
         fs::create_dir_all(&dir).unwrap();
         let file = dir.join("horizon-mod.toml");

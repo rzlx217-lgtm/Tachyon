@@ -83,7 +83,7 @@ enum Chiseled {
     All,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Copy, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 struct Config {
     max_enchanting_power: u32,
@@ -113,7 +113,7 @@ impl Default for Config {
     }
 }
 
-#[derive(Default)]
+#[derive(Clone, Copy, Default)]
 pub struct Rules(Config);
 
 impl Rules {
