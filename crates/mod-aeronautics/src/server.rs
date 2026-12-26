@@ -1537,6 +1537,23 @@ fn set_typewriter_frequency(
     }
 }
 
+fn typewriter_transition(
+    cell: &mut aeronautics_physics::BlockCell,
+    key: u8,
+    pressed: bool,
+) -> Option<&'static str> {
+    if cell.typewriter_pressed.contains(&key) == pressed {
+        return None;
+    }
+    if pressed {
+        cell.typewriter_pressed.push(key);
+        Some("simulated:block.linked_typewriter.tap")
+    } else {
+        cell.typewriter_pressed.retain(|k| *k != key);
+        Some("simulated:block.linked_typewriter.untap")
+    }
+}
+
 fn set_typewriter_key(
     host: &mut dyn ServerHost,
     player_uuid: u128,
@@ -1559,61 +1576,38 @@ fn set_typewriter_key(
     else {
         return;
     };
-    let mut entry: Option<(u8, [String; 2], [i32; 3])> = None;
-    let mut world_pt = [0.0; 3];
-    {
+    let (at, event, pair) = {
         let mut s = lock();
-        if let Some(v) = s.vessels.get_mut(&vessel_id)
-            && v.dimension == dim
-            && let Some(local) = v.body.blocks.get(block_index).map(|c| c.local)
-            && v.body.blocks[block_index].id == "simulated:linked_typewriter"
-        {
-            let pt = v.body.local_to_world([
-                f64::from(local[0]) + 0.5,
-                f64::from(local[1]) + 0.5,
-                f64::from(local[2]) + 0.5,
-            ]);
-            if v_len(v_sub(eye, pt)) > 10.0 {
-                return;
-            }
-            world_pt = pt;
-            let Some(cell) = v.body.blocks.get_mut(block_index) else {
-                return;
-            };
-            if pressed {
-                if !cell.typewriter_pressed.contains(&key) {
-                    cell.typewriter_pressed.push(key);
-                }
-            } else {
-                cell.typewriter_pressed.retain(|k| *k != key);
-            }
-            let pair = typewriter_frequencies_of(cell)[usize::from(key)].clone();
-            if pair.iter().any(|id| !id.is_empty()) {
-                let pos = pt.map(|c| c.floor() as i32);
-                entry = Some((link_level_of(&dim), pair, pos));
-            }
+        let Some(v) = s.vessels.get_mut(&vessel_id).filter(|v| v.dimension == dim) else {
+            return;
+        };
+        let Some(block) = v.body.blocks.get(block_index) else {
+            return;
+        };
+        let at = v
+            .body
+            .local_to_world(block.local.map(|n| f64::from(n) + 0.5));
+        if block.id != "simulated:linked_typewriter" || v_len(v_sub(eye, at)) > 10.0 {
+            return;
         }
-    }
-    let has_entry = entry.is_some();
-    if let Some((level, pair, pos)) = entry {
+        let cell = &mut v.body.blocks[block_index];
+        let Some(event) = typewriter_transition(cell, key, pressed) else {
+            return;
+        };
+        let pair = cell.typewriter_frequencies.get(usize::from(key)).cloned();
+        (at, event, pair)
+    };
+    if let Some(pair) = pair.filter(|pair| pair.iter().any(|id| !id.is_empty())) {
+        let level = link_level_of(&dim);
+        let pos = at.map(|n| n.floor() as i32);
         if pressed {
             mod_create::manual_entry_add(level, &pair[0], &pair[1], pos);
         } else {
             mod_create::manual_entry_remove(level, &pair[0], &pair[1], pos);
         }
     }
-    if pressed
-        && has_entry
-        && let Some(level_ref) = host.level(&dim)
-    {
-        let _ = level_ref.play_sound(
-            host,
-            "minecraft:block.lever.click",
-            world_pt,
-            SoundSource::Blocks,
-            0.4,
-            1.4,
-        );
+    if let Some(level) = host.level(&dim) {
+        let _ = level.play_sound(host, event, at, SoundSource::Blocks, 1., 1.);
     }
 }
 
@@ -3510,6 +3504,7 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
         let mut geometry = None;
         let mut instruments = None;
         let mut cargo_updates = Vec::new();
+        let mut dock_sounds = Vec::new();
         let (hull, pose_snap, rotor_angles, gyro_axes) = {
             let mut s = lock();
             let watching: Vec<_> = s
@@ -3532,7 +3527,7 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
                     false
                 }
             };
-            changed |= dock::update_cargo(&mut active.cargo, &mut v.body, &docks);
+            changed |= dock::update_cargo(&mut active.cargo, &mut v.body, &docks, &mut dock_sounds);
             let rpm_changed = active.body.onboard.drives != v.body.onboard.drives
                 || active.body.blade_rpms != v.body.blade_rpms;
             let stroke_changed = active
@@ -3619,6 +3614,9 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
             };
             (hull, snap, angles, active.body.gyro_axes.clone())
         };
+        for (at, extended) in dock_sounds {
+            dock::extension_sound(host, level, at, extended);
+        }
         if mining {
             let changed = borehead::tick(host, level, id, &build_height, &air_states);
             if changed || instruments.is_some() {
@@ -4016,6 +4014,28 @@ mod tests {
         cell.altitude_max = 8.0;
         cell.altitude_max_set = true;
         assert_eq!(altitude_sensor_thresholds(&cell), (0, 8));
+    }
+
+    #[test]
+    fn unbound_typewriter_keys_click_only_on_press_and_release() {
+        let mut cell = aeronautics_physics::BlockCell::new(
+            [0; 3],
+            "simulated:linked_typewriter",
+            Facing::North,
+        );
+        assert_eq!(typewriter_transition(&mut cell, 3, false), None);
+        assert_eq!(
+            typewriter_transition(&mut cell, 3, true),
+            Some("simulated:block.linked_typewriter.tap")
+        );
+        assert_eq!(typewriter_transition(&mut cell, 3, true), None);
+        assert_eq!(cell.typewriter_pressed, [3]);
+        assert_eq!(
+            typewriter_transition(&mut cell, 3, false),
+            Some("simulated:block.linked_typewriter.untap")
+        );
+        assert_eq!(typewriter_transition(&mut cell, 3, false), None);
+        assert!(cell.typewriter_pressed.is_empty());
     }
 
     #[test]

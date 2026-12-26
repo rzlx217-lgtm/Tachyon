@@ -1,10 +1,10 @@
-//! Server-side particles and positional one-shots. Rotor loops follow each client's vessel poses.
+//! Server-side particles and positional one-shots. Rotor and burner loops follow each client's vessel poses.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU8, AtomicU32, Ordering};
 use std::sync::{LazyLock, Mutex, OnceLock, PoisonError};
 
-use aeronautics_physics::math::{quat_rotate_inv, v_len, v_scale, v_sub};
+use aeronautics_physics::math::{quat_rotate_inv, v_add, v_len, v_len_sq, v_scale, v_sub};
 use aeronautics_physics::{BlockRole, RigidContraption, catalog};
 use mod_api::{
     ClientHost, LevelRef, ParticleKey, ParticleOptions, Registrar, ServerHost, SoundPlay, SoundRef,
@@ -66,7 +66,11 @@ const LARGE: &str = "aeronautics:block.propeller_bearing.large_loop";
 const PERIOD: u8 = 4;
 const MAX_LOOPS: usize = 8;
 static NEXT: AtomicU8 = AtomicU8::new(0);
-type LoopKey = (u64, u16, bool);
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+enum LoopKey {
+    Burner,
+    Rotor(u64, u16, bool),
+}
 static LOOPS: LazyLock<Mutex<HashMap<LoopKey, (Voice, SoundRef)>>> = LazyLock::new(Mutex::default);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -130,9 +134,29 @@ fn bearing_radii(blocks: &[crate::net::RenderBlock]) -> HashMap<usize, f32> {
 
 fn audible(camera: [f64; 3], vessels: &[crate::solid::RenderVessel]) -> Vec<(LoopKey, Voice)> {
     let mut voices = Vec::new();
+    // BalloonBurnerSoundInstance mixes nearby heaters into one ambient loop.
+    let mut burner_sum = [0.; 3];
+    let mut burner_count = 0_u32;
+    let mut intensity = 0_f32;
     for vessel in vessels {
-        if vessel.drives.is_empty() {
-            continue;
+        if vessel.burner_heat > 0 {
+            for block in vessel
+                .blocks
+                .iter()
+                .filter(|b| b.block_id == "aeronautics:adjustable_burner")
+            {
+                let at = crate::solid::to_world(
+                    vessel.position,
+                    vessel.orientation,
+                    vessel.center_of_mass,
+                    block.local.map(|n| f64::from(n) + 0.5),
+                );
+                if v_len_sq(v_sub(at, camera)) < 100. {
+                    burner_sum = v_add(burner_sum, at);
+                    burner_count += 1;
+                    intensity += (4. * f32::from(vessel.burner_heat) / 15.).min(2.);
+                }
+            }
         }
         let mut radii = None;
         for reading in vessel.drives.iter() {
@@ -163,10 +187,24 @@ fn audible(camera: [f64; 3], vessels: &[crate::solid::RenderVessel]) -> Vec<(Loo
             };
             for large in [false, true] {
                 if let Some(voice) = Voice::rotor(&block.block_id, reading.rpm, at, radius, large) {
-                    voices.push(((vessel.id, reading.index, large), voice));
+                    voices.push((LoopKey::Rotor(vessel.id, reading.index, large), voice));
                 }
             }
         }
+    }
+    if burner_count > 0 {
+        let at = v_scale(burner_sum, 1. / f64::from(burner_count));
+        let falloff = (1. - v_len(v_sub(at, camera)) / 10.) as f32;
+        voices.push((
+            LoopKey::Burner,
+            Voice {
+                at,
+                // The event really is named `head` in the local 1.3.3 manifest.
+                event: "aeronautics:block.hot_air_burner.head",
+                volume: 0.325 * falloff * intensity / burner_count as f32,
+                pitch: 1.,
+            },
+        ));
     }
     voices.sort_unstable_by(|(ka, a), (kb, b)| {
         v_len(v_sub(a.at, camera))
@@ -305,6 +343,7 @@ pub(crate) fn tick_vessel_fx(
     }
 
     let mut burner_count = 0_usize;
+    let mut blaze_crackle = (tick + body.id) % 24 == 0;
     let mut prop_count = 0_usize;
     for cell in &body.blocks {
         let role = catalog::classify(&cell.id).role;
@@ -337,7 +376,8 @@ pub(crate) fn tick_vessel_fx(
                         1,
                     );
                 }
-                if burner_count == 1 && (tick + body.id) % 24 == 0 {
+                if blaze_crackle && cell.id == "create:blaze_burner" {
+                    blaze_crackle = false;
                     let _ = level.play_sound(
                         host,
                         "minecraft:block.campfire.crackle",
@@ -401,6 +441,47 @@ pub(crate) fn tick_vessel_fx(
             );
         }
     }
+}
+
+#[test]
+fn adjacent_burners_share_a_single_loop_on_unpowered_hulls() {
+    use crate::solid::RenderVessel;
+    use aeronautics_physics::{BlockCell, Facing};
+    use std::sync::Arc;
+    let burner = "aeronautics:adjustable_burner";
+    let blocks = crate::net::render_blocks_from(&[
+        BlockCell::new([0; 3], burner, Facing::Up),
+        BlockCell::new([2, 0, 0], burner, Facing::Up),
+        BlockCell::new([15, 0, 0], burner, Facing::Up),
+        BlockCell::new([4, 0, 0], "create:blaze_burner", Facing::Up),
+    ]);
+    let mut vessel = RenderVessel {
+        id: 1,
+        position: [4., 65., 8.],
+        orientation: [1., 0., 0., 0.],
+        center_of_mass: [0.5; 3],
+        drives: Default::default(),
+        name: Arc::from(""),
+        engine_rpm: 0.,
+        burner_heat: 15,
+        propeller_angle: 0.,
+        wheel_visuals: vec![],
+        cannons: Default::default(),
+        blocks: Arc::new(blocks),
+    };
+    let ears = [5.5, 65.5, 8.5];
+    let voices = audible(ears, std::slice::from_ref(&vessel));
+    assert_eq!(voices.len(), 1);
+    let voice = voices[0].1;
+    assert_eq!(voice.event, "aeronautics:block.hot_air_burner.head");
+    assert_eq!(voice.at, ears);
+    assert_eq!(voice.volume, 0.65);
+    vessel.burner_heat = 3;
+    let faded = audible(ears, std::slice::from_ref(&vessel))[0].1;
+    assert!(voice.can_reuse(faded) && faded.volume < voice.volume);
+    assert!(audible([5.5, 75.5, 8.5], std::slice::from_ref(&vessel)).is_empty());
+    vessel.burner_heat = 0;
+    assert!(audible(ears, &[vessel]).is_empty());
 }
 
 #[test]

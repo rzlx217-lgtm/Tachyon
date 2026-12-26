@@ -4,7 +4,7 @@ pub(super) use aeronautics_physics::docking::CONNECTOR as BASE;
 use aeronautics_physics::docking::Docks;
 use mod_api::{
     AnalogOutputEvent, BlockPart, HasAnalogOutputEvent, LevelHost, LevelRef, LevelSide,
-    NeighbourUpdate, OnBlockStateChangeEvent,
+    NeighbourUpdate, OnBlockStateChangeEvent, RandomSource,
 };
 
 pub(super) const HEAD: &str = "simulated:paired_docking_connector";
@@ -108,6 +108,24 @@ fn indexed(dimension: &str, part: Part) -> Vec<Pos> {
     positions
 }
 
+fn center(pos: Pos) -> Vec3 {
+    pos.map(|n| f64::from(n) + 0.5)
+}
+
+pub(super) fn extension_sound(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    at: Vec3,
+    extended: bool,
+) {
+    let event = if extended {
+        "simulated:block.docking_connector.extend"
+    } else {
+        "simulated:block.docking_connector.retract"
+    };
+    let _ = level.play_sound(host, event, at, SoundSource::Blocks, 0.75, 1.);
+}
+
 pub(super) fn prepare(host: &mut dyn ServerHost, level: LevelRef, dimension: &str) -> Docks {
     let mut docks = Docks::default();
     if let Some(locks) = lock().dock_locks.get(dimension) {
@@ -171,11 +189,17 @@ pub(super) fn prepare(host: &mut dyn ServerHost, level: LevelRef, dimension: &st
         if read(host, level, pos).is_none_or(|b| b.name != BASE || direction(&b) != Some(face)) {
             continue;
         }
-        if write(host, level, pos, &base(face, powered, extended))
-            && extended
-            && read(host, level, extension).is_some_and(|s| owned(&s, face))
-        {
+        if !write(host, level, pos, &base(face, powered, extended)) {
+            continue;
+        }
+        if extended {
+            if !read(host, level, extension).is_some_and(|s| owned(&s, face)) {
+                continue;
+            }
             docks.extend(pos, Facing::from_name(face.name()).expect("cardinal axis"));
+        }
+        if extended != state.flag("extended") {
+            extension_sound(host, level, center(pos), extended);
         }
     }
     docks
@@ -190,9 +214,42 @@ pub(super) fn publish(
     if docks.locks.is_empty() {
         lock().dock_locks.remove(dimension);
     } else {
-        lock()
+        let mut state = lock();
+        let previous = state.dock_locks.get(dimension);
+        let world = |(grid, pos)| {
+            if grid == 0 {
+                Some(center(pos))
+            } else {
+                Some(state.vessels.get(&grid)?.body.local_to_world(center(pos)))
+            }
+        };
+        // Both heads form a single lock. Emit one cue at the joint only on entry.
+        let mut joints = Vec::new();
+        for pair in &docks.locks {
+            if previous.is_some_and(|locks| locks.contains(pair)) {
+                continue;
+            }
+            if let [Some(a), Some(b)] = pair.map(world) {
+                joints.push(v_scale(v_add(a, b), 0.5));
+            }
+        }
+        state
             .dock_locks
             .insert(dimension.into(), std::mem::take(&mut docks.locks));
+        drop(state);
+        for at in joints {
+            let pitch = level
+                .with_random(host, |rng| 0.9 + rng.next_float() * 0.3)
+                .unwrap_or(1.);
+            let _ = level.play_sound(
+                host,
+                "simulated:block.docking_connector.dock",
+                at,
+                SoundSource::Blocks,
+                1.,
+                pitch,
+            );
+        }
     }
     for pos in indexed(dimension, Part::Base) {
         if !level.is_loaded(&*host, pos) {
@@ -274,6 +331,7 @@ pub(super) fn update_cargo(
     cargo: &mut [CargoBlock],
     body: &mut RigidContraption,
     docks: &Docks,
+    sounds: &mut Vec<(Vec3, bool)>,
 ) -> bool {
     let mut changed = false;
     for (block, item) in body.blocks.iter_mut().zip(cargo) {
@@ -287,6 +345,15 @@ pub(super) fn update_cargo(
         };
         let text = base(face, powered, extended);
         if text != item.state {
+            if CreateState::parse(&item.state).flag("extended") != extended {
+                let at = crate::solid::to_world(
+                    body.position,
+                    body.orientation,
+                    body.mass.center_of_mass,
+                    center(block.local),
+                );
+                sounds.push((at, extended));
+            }
             item.state = text;
             block.powered = powered;
             if let Some(m) = block.machine.as_mut() {

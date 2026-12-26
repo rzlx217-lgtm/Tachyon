@@ -21,7 +21,7 @@ use std::io::Read;
 use std::path::Path;
 use zip::ZipArchive;
 
-pub const VERSION: &str = "24";
+pub const VERSION: &str = "25";
 const RESOURCE_STAMP: &str = ".tachyon-aero-resources";
 const STAMP: &str = ".tachyon-aero-fix";
 
@@ -50,7 +50,9 @@ const AXIS_3: &[&str] = &["x", "y", "z"];
 const AXIS_XZ: &[&str] = &["x", "z"];
 const FACES_3: &[&str] = &["floor", "wall", "ceiling"];
 const NAMEPLATE_POS: &[&str] = &["single", "left", "middle", "right"];
-const AUGER_SECTION: &[&str] = &["single", "front", "end"];
+// The multipart file names only the sections with a cap. The uncapped
+// middle still has a distinct state and a narrower selection shape.
+const AUGER_SECTION: &[&str] = &["single", "front", "end", "middle"];
 
 enum PropDef {
     Bool(&'static str, &'static str),
@@ -2714,6 +2716,42 @@ mod tests {
             "neoforge:conditions":[{"type":"neoforge:false"}]})).is_none());
         let dye = normalize_recipe(json!({"type":"simulated:portable_engine_dyeing"})).unwrap();
         assert_eq!(dye["type"], "tachyon_aeronautics:portable_engine_dyeing");
+    }
+
+    #[test]
+    fn offline_refresh_adds_uncapped_middle_sections_to_both_auger_blocks() {
+        let home = scratch("auger-bounds");
+        let dir = home.join(horizon_client::mod_list::DIR).join("simulated");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("horizon-mod.toml"), "").unwrap();
+        fs::write(dir.join(STAMP), "24").unwrap();
+        refresh_all(&home, None);
+        for name in ["auger_shaft", "auger_cog"] {
+            let path = dir.join(format!("data/simulated/horizon/block/{name}.json"));
+            let decl = read_json(&path).unwrap();
+            let sections = &decl["state_properties"]["section"]["values"];
+            assert_eq!(sections, &json!(["single", "front", "end", "middle"]));
+            assert_eq!(decl["default_state"]["section"], "single");
+            let shape = &decl["shapes"];
+            assert_eq!(shape["properties"], json!(["axis", "section", "encased"]));
+            let variants = shape["values"].as_object().unwrap();
+            assert_eq!(variants.len(), 24);
+            assert_eq!(
+                variants["x,middle,false"],
+                json!([[0., 0.0625, 0.0625, 1., 0.9375, 0.9375]])
+            );
+            assert_eq!(variants["y,middle,true"], json!([[0., 0., 0., 1., 1., 1.]]));
+            assert_eq!(
+                variants["z,front,false"][1],
+                json!([0., 0., 0.875, 1., 1., 1.])
+            );
+            assert_eq!(
+                variants["z,end,false"][1],
+                json!([0., 0., 0., 1., 1., 0.125])
+            );
+        }
+        assert_eq!(fs::read_to_string(dir.join(STAMP)).unwrap(), VERSION);
+        let _ = fs::remove_dir_all(home);
     }
 
     #[test]

@@ -53,7 +53,7 @@ pub fn shape_properties(name: &str) -> Option<&'static [&'static str]> {
         "physics_assembler" | "altitude_sensor" | "throttle_lever" => &["facing", "face"],
         "mounted_potato_cannon" => &["facing", "blocked"],
         "velocity_sensor" => &["facing", "axis_along_first"],
-        "auger_shaft" => &["axis", "section", "encased"],
+        "auger_shaft" | "auger_cog" => &["axis", "section", "encased"],
         "adjustable_burner" | "steam_vent" | "redstone_accumulator" | "gimbal_sensor" => &[],
         "propeller_bearing"
         | "gyroscopic_propeller_bearing"
@@ -282,7 +282,9 @@ pub fn block_boxes(id: &str, state: &str, collision: bool) -> Option<Vec<Bounds>
             world,
             &[[0., 0., 0., 16., 2., 16.], [4., 2., 4., 12., 7., 12.]],
         ),
-        "auger_shaft" => {
+        // AugerCogBlock inherits AugerShaftBlock.getShape, including its
+        // full casing and the two-voxel rim at each exposed end.
+        "auger_shaft" | "auger_cog" => {
             let pole = [1., 0., 1., 15., 16., 15.];
             if get("encased") == Some("true") {
                 return boxes(world, &[CUBE]);
@@ -316,6 +318,45 @@ pub fn block_boxes(id: &str, state: &str, collision: bool) -> Option<Vec<Bounds>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn auger_corner_rays_clear_the_pole_and_hit_only_the_exposed_end_or_casing() {
+        use create_kinetics::rules::value_box::ray_boxes;
+        for id in ["simulated:auger_shaft", "simulated:auger_cog"] {
+            for axis in [Dir::East, Dir::Up, Dir::South] {
+                let i = axis.axis().index();
+                let look = axis.normal().map(f64::from);
+                let mut corner = [0.5 / 16.; 3];
+                corner[i] = -1.;
+                let mut centre = [0.5; 3];
+                centre[i] = -1.;
+                for section in ["single", "front", "middle", "end"] {
+                    for encased in [false, true] {
+                        let state = format!(
+                            "{id}[axis={},encased={encased},section={section}]",
+                            axis.axis().name()
+                        );
+                        let outline = block_boxes(id, &state, false).unwrap();
+                        assert_eq!(block_boxes(id, &state, true).unwrap(), outline);
+                        let boxes: Vec<_> = outline.into_iter().map(|b| b.map(f64::from)).collect();
+                        let hit = |origin| {
+                            ray_boxes(&boxes, origin, look, 3.).map(|(p, side)| {
+                                assert_eq!(side, axis.opposite());
+                                p[i]
+                            })
+                        };
+                        assert_eq!(hit(centre), Some(0.), "{state}");
+                        let expected = match (section, encased) {
+                            ("middle", false) => None,
+                            ("front", false) => Some(14. / 16.),
+                            _ => Some(0.),
+                        };
+                        assert_eq!(hit(corner), expected, "{state}");
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn cog_shaft_clearance_glue_and_docking_extension_match_ground_shapes() {

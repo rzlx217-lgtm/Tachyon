@@ -38,6 +38,38 @@ fn reading(w: &World) -> i32 {
     event.output
 }
 #[test]
+fn sounds_follow_verified_extensions_and_only_new_joints() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut w = setup();
+    const EXTEND: &str = "simulated:block.docking_connector.extend";
+    const RETRACT: &str = "simulated:block.docking_connector.retract";
+    const DOCK: &str = "simulated:block.docking_connector.dock";
+    place(&mut w, TIP, 1);
+    tick(&mut w);
+    tick(&mut w);
+    assert_eq!(w.sounds, [EXTEND]);
+    assert_eq!(
+        w.sound_params[0],
+        ([13.5, 65.5, 10.5], SoundSource::Blocks, 0.75, 1.)
+    );
+    place(&mut w, TIP, 0);
+    tick(&mut w);
+    tick(&mut w);
+    assert_eq!(w.sounds, [EXTEND, EXTEND, DOCK]);
+    let (at, source, volume, pitch) = w.sound_params[2];
+    assert_eq!(
+        (at, source, volume),
+        ([12., 65.5, 10.5], SoundSource::Blocks, 1.)
+    );
+    assert!((0.9..=1.2).contains(&pitch));
+    w.signal = 0;
+    tick(&mut w);
+    tick(&mut w);
+    assert_eq!(w.sounds[3..], [RETRACT, RETRACT]);
+    clear();
+}
+
+#[test]
 fn blocked_extension_retries_locks_and_cleans_only_its_own_tip() {
     let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
     let mut w = setup();
@@ -104,8 +136,23 @@ fn ship_relocks_after_reload_shows_the_tip_to_a_late_joiner_and_falls_when_relea
     lock().glued_boxes.insert(DIM.into(), vec![[OTHER, power]]);
     let (id, n) = assemble(&mut w, DIM, OTHER, None, None).unwrap();
     assert_eq!(n, 2);
+    w.sounds.clear();
     tick(&mut w);
     assert_eq!(reading(&w), 15);
+    assert_eq!(
+        w.sounds
+            .iter()
+            .filter(|s| *s == "simulated:block.docking_connector.extend")
+            .count(),
+        2
+    );
+    assert_eq!(
+        w.sounds
+            .iter()
+            .filter(|s| *s == "simulated:block.docking_connector.dock")
+            .count(),
+        1
+    );
     save(&w);
     load(&w);
     tick(&mut w);

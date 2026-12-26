@@ -2,6 +2,10 @@
 
 **26 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 10 — Efek suara dan bentuk auger
+
+Importer v25 menambahkan bagian tengah tanpa tutup pada Auger Shaft dan Auger Cog. Bentuk di darat dan kapal memakai 24 kombinasi per blok. Sembilan pemicu [efek suara](aeronautics-registry-1.3.3.md) mencakup Plunger Launcher, Docking Connector, Linked Typewriter dan burner kapal. Uji lokal mencatat 316 tes Aeronautics dan 27 tes importer serta geometri lulus. Periksa penyambungan auger dan dengarkan perpindahan suara di dua klien.
+
 ## Milestone 9 — Kursi dan bidikan kapal
 
 Create Seat mempertahankan reservasi pemain ketika kapal diangkat sebelum tick kursi berikutnya. Jika penyimpanan gagal, reservasi tetap berlaku. Duduk, mendarat lalu langsung merakit ulang tidak memberikan kendali kemudi kepada penumpang. Kamera, gambar penumpang dan asal sinar interaksi memakai tinggi duduk yang sama dalam koordinat kapal. Tabrakan tetap memakai titik di atas bantalan.

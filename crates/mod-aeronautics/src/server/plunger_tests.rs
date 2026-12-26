@@ -52,6 +52,37 @@ fn packets(w: &mut World) -> Vec<Update> {
 }
 
 #[test]
+fn launcher_plays_each_action_once_and_projects_moving_hits_to_world_space() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut w = world();
+    fire(&mut w, 10, 1.);
+    fire(&mut w, 10, 1.);
+    fire(&mut w, 13, -1.);
+    assert_eq!(w.sounds, ["simulated:item.plunger_launcher.fwoomp"]);
+    assert_eq!(w.sound_params[0], (EYE, SoundSource::Players, 1., 1.));
+    tick(&mut w, 5);
+    assert_eq!(w.sounds[1..], ["simulated:block.plunger.place"]);
+    let tip = current().first.tip();
+    assert_eq!(w.sound_params[1].0, tip);
+    w.blocks.remove(&A);
+    tick(&mut w, 3);
+    assert_eq!(w.sounds[2..], ["simulated:item.plunger_launcher.release"]);
+    assert_eq!(w.sound_params[2].0, tip);
+    clear();
+
+    let mut w = world();
+    let (id, _) = assemble_at(&mut w, DIM, A, None).unwrap();
+    fire(&mut w, 10, 1.);
+    tick(&mut w, 5);
+    let local = current().first.tip();
+    let world = lock().vessels[&id].body.local_to_world(local);
+    assert_ne!(world, local);
+    assert_eq!(w.sounds.last().unwrap(), "simulated:block.plunger.place");
+    assert_eq!(w.sound_params.last().unwrap().0, world);
+    clear();
+}
+
+#[test]
 fn duplicate_use_and_both_cooldowns_cost_exactly_one_use_per_shot() {
     let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
     let mut w = world();

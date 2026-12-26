@@ -8,6 +8,9 @@ use create_kinetics::rules::contraption::{rotate_dir, rotate_pos};
 use mod_api::{Identifier, LevelRef};
 
 type Fleet = HashMap<u64, ActiveVessel>;
+const LAUNCH: &str = "simulated:item.plunger_launcher.fwoomp";
+const PLACE: &str = "simulated:block.plunger.place";
+const RELEASE: &str = "simulated:item.plunger_launcher.release";
 
 #[derive(Clone, Serialize, Deserialize)]
 pub(super) struct Pair {
@@ -55,7 +58,7 @@ pub(super) fn login(host: &mut dyn ServerHost, uuid: u128) {
     }
 }
 
-pub(super) fn release(host: &mut dyn ServerHost, uuid: u128) {
+pub(super) fn release(host: &mut dyn ServerHost, uuid: u128) -> bool {
     let mut removed = Vec::new();
     lock().plungers.retain(|pair| {
         if pair.owner == owner(uuid) {
@@ -65,9 +68,11 @@ pub(super) fn release(host: &mut dyn ServerHost, uuid: u128) {
             true
         }
     });
+    let changed = !removed.is_empty();
     for id in removed {
         broadcast_msg(host, &ServerMsg::Plunger(Update::Remove(id)));
     }
+    changed
 }
 
 impl Shot {
@@ -76,6 +81,12 @@ impl Shot {
             Self::Flight { .. } => None,
             Self::Stuck { support, .. } => support.vessel,
         }
+    }
+    fn world_tip(self, vessels: &Fleet) -> Vec3 {
+        let tip = self.tip();
+        self.vessel()
+            .and_then(|id| vessels.get(&id))
+            .map_or(tip, |v| v.body.local_to_world(tip))
     }
     fn physics(self, vessels: &Fleet) -> Point<'_> {
         Point::new(
@@ -305,7 +316,12 @@ pub(super) fn click(host: &mut dyn ServerHost, uuid: u128) {
         return;
     };
     if player.is_secondary_use_active(host) == Some(true) {
-        release(host, uuid);
+        if release(host, uuid)
+            && let Some(level) = host.level(&player_dim(host, player))
+            && let Some(at) = player.entity().position(host)
+        {
+            let _ = level.play_sound(host, RELEASE, at, SoundSource::Players, 1., 1.);
+        }
         tell_error(
             host,
             uuid,
@@ -399,7 +415,13 @@ pub(super) fn fire(host: &mut dyn ServerHost, player: PlayerRef, eye: Vec3, look
         uuid,
         tick.saturating_add(if pending.is_some() { 16 } else { 4 }),
     );
+    let at = shot.world_tip(&state.vessels);
     drop(state);
+    let _ = level.play_sound(host, LAUNCH, eye, SoundSource::Players, 1., 1.);
+    // A nearby wall can intercept the barrel before the first flight tick.
+    if matches!(shot, Shot::Stuck { .. }) {
+        let _ = level.play_sound(host, PLACE, at, SoundSource::Players, 1., 1.);
+    }
     broadcast_msg(host, &ServerMsg::Plunger(Update::Put(tether)));
 }
 
@@ -411,6 +433,7 @@ pub(super) fn tick(
     height: i32,
 ) {
     let mut updates = Vec::new();
+    let mut sounds = Vec::new();
     {
         let mut state = lock();
         let State {
@@ -476,12 +499,26 @@ pub(super) fn tick(
                 }
             }
             if t.first != a || t.second != b {
+                for (before, after) in std::iter::once((t.first, a)).chain(t.second.zip(b)) {
+                    match (before, after) {
+                        (Shot::Flight { .. }, Shot::Stuck { .. }) => {
+                            sounds.push((PLACE, after.world_tip(vessels)));
+                        }
+                        (Shot::Stuck { .. }, Shot::Flight { point, .. }) => {
+                            sounds.push((RELEASE, point));
+                        }
+                        _ => {}
+                    }
+                }
                 t.first = a;
                 t.second = b;
                 updates.push(Update::Put(t.clone()));
             }
             true
         });
+    }
+    for (sound, at) in sounds {
+        let _ = level.play_sound(host, sound, at, SoundSource::Players, 1., 1.);
     }
     for update in updates {
         broadcast_msg(host, &ServerMsg::Plunger(update));

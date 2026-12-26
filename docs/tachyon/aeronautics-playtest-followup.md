@@ -26,6 +26,8 @@ Milestone 8 fixed Gearshift compilation in `21ffca42ec`. The four local library 
 
 Milestone 9 passed 311 Aeronautics and 202 Create library tests locally, with one ignored. A simulated server exercises a failed lift, immediate reassembly without a marker tick, and sneaking to cancel. The tilted camera and passenger ray tests use known seat offsets. The laptop and two-client checks remain separate.
 
+Milestone 10 passed 316 Aeronautics tests and 27/27 local importer and geometry tests. The new cases cover auger end caps and unencased middle sections, offline upgrade from importer v24, plunger contacts, docking, typewriter key transitions and the shared burner loop. All nine event names resolve in the local 1.3.3 bundle. These checks do not measure playback volume or latency.
+
 ### Android 13 device check
 
 On 26 December 2026, an Android 13 Z2352N running the ARM64 build from `7c69daab59` imported the Aeronautics 1.3.3 bundle and Create from the local SHA-512 cache. In a separate Creative world, the player obtained a Levitite Blend Bucket with `/give`, used it and saw the fluid flow. The player also dyed a white Symmetric Sail red. The placement preview arrow obscured the block on the phone. Repeat the placement test at several distances with the Cogwheel, Large Cogwheel, Create Sail and Symmetric Sail. Check that the small arrow sits beside the central crosshair and leaves the block visible. This is the requested fix and still needs verification. Audio was off. This session did not cover refilling, machine recipes, crystallisation, the jukebox or LAN. It predates the Milestone 6 and 7 changes.
