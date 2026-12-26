@@ -2,6 +2,7 @@
 //! defines a selection, so a concave union needs neither a bounding-box fill
 //! nor a second, fallible mapping from persistent IDs to component parts.
 use super::*;
+use crate::glue::{touches, visit};
 
 type Part = [Pos; 2];
 
@@ -9,16 +10,30 @@ fn bounds([a, b]: Part) -> GlueBox {
     GlueBox::span(a, b)
 }
 
-fn touches(a: GlueBox, b: GlueBox) -> bool {
-    let mut gaps = 0;
-    for i in 0..3 {
-        let gap = i64::from(a.min[i].max(b.min[i])) - i64::from(a.max[i].min(b.max[i]));
-        if gap > 1 {
-            return false;
+/// Use the distance to the surface rather than the centre. In a crowded
+/// area a new selection under the cursor must not be hidden by old parts
+/// at the edge of the view. Collapse repeated boxes from older saves.
+pub(super) fn nearby(parts: &[Part], pos: Vec3) -> Vec<Part> {
+    let mut candidates = Vec::new();
+    for &part in parts {
+        let zone = bounds(part);
+        let distances = [0, 1, 2].map(|i| {
+            let min = f64::from(zone.min[i]);
+            let max = f64::from(zone.max[i]) + 1.;
+            pos[i] - pos[i].clamp(min, max)
+        });
+        if distances.iter().all(|d| d.abs() <= 32.) {
+            let distance: f64 = distances.iter().map(|d| d * d).sum();
+            candidates.push((distance, [zone.min, zone.max]));
         }
-        gaps += usize::from(gap == 1);
     }
-    gaps <= 1
+    candidates.sort_unstable_by(|(da, a), (db, b)| da.total_cmp(db).then_with(|| a.cmp(b)));
+    candidates.dedup();
+    candidates
+        .into_iter()
+        .take(crate::glue::MAX_ZONES)
+        .map(|(_, part)| part)
+        .collect()
 }
 
 /// A hull traversal or Smart Glue scan only queries six-neighbours. Two
@@ -30,20 +45,6 @@ pub(super) fn connected(zones: &[Part], a: Pos, b: Pos) -> bool {
 
 pub(super) fn contains(zones: &[Part], pos: Pos) -> bool {
     zones.iter().any(|&z| bounds(z).contains(pos))
-}
-
-fn visit(parts: &[Part], start: usize, seen: &mut [bool]) {
-    let mut queue = vec![start];
-    seen[start] = true;
-    while let Some(index) = queue.pop() {
-        let current = bounds(parts[index]);
-        for (i, &part) in parts.iter().enumerate() {
-            if !seen[i] && touches(current, bounds(part)) {
-                seen[i] = true;
-                queue.push(i);
-            }
-        }
-    }
 }
 
 pub(super) fn count(parts: &[Part]) -> usize {
@@ -153,6 +154,18 @@ pub(super) fn edit<R>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn crowded_view_keeps_nearby_faces_and_normalizes_repeated_parts() {
+        let mut parts: Vec<_> = (0..128).map(|i| [[16, i / 16, i % 16]; 2]).collect();
+        parts.extend([[[31, 0, 0], [0; 3]], [[0; 3], [31, 0, 0]], [[-1, 0, 0]; 2]]);
+        let view = nearby(&parts, [0.5; 3]);
+        assert_eq!(view.len(), crate::glue::MAX_ZONES);
+        assert_eq!(view[0], [[0; 3], [31, 0, 0]]);
+        assert_eq!(view[1], [[-1, 0, 0]; 2]);
+        parts.reverse();
+        assert_eq!(nearby(&parts, [0.5; 3]), view);
+    }
 
     #[test]
     fn bridging_overlaps_and_reversed_boxes_merge_without_filling_empty_corners() {

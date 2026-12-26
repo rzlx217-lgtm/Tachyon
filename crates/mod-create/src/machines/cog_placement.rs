@@ -39,6 +39,7 @@ use create_kinetics::{Axis, Dir, Pos};
 
 use mod_api::{BlockMetadata, HostBlockStates};
 
+use super::sail_placement::{self, SailGuide};
 use crate::compat::Hooks;
 use crate::kinetic;
 
@@ -342,8 +343,8 @@ static SHOWN: Mutex<Shown> = Mutex::new(Shown {
     angle: 0.0,
 });
 
-/// Only cog and shaft helpers drive the crosshair indicator. Sail previews
-/// draw their normal in the world, independently of this animation.
+/// Tick the gear preview. Sail targets join this indicator at render time,
+/// after both mods have ticked and the vessel pose can be interpolated.
 pub(crate) fn client_tick(host: &dyn mod_api::ClientHost) {
     let target = host.playing().then(|| find_target(host)).flatten();
     let mut shown = lock(&SHOWN);
@@ -506,9 +507,8 @@ static INDICATOR_ID: LazyLock<mod_api::Identifier> =
     LazyLock::new(|| mod_api::Identifier::parse(INDICATOR).expect("static Ponder indicator id"));
 
 /// `PlacementClient.drawDirectionIndicator` uses the block centre relative to the rendered eye.
-fn arrow_target_angle(target: Pos, camera: &mod_api::Camera) -> f32 {
-    let [x, y, z] =
-        std::array::from_fn(|i| (f64::from(target[i]) + 0.5 - camera.position[i]) as f32);
+fn arrow_target_angle(target: [f64; 3], camera: &mod_api::Camera) -> f32 {
+    let [x, y, z] = std::array::from_fn(|i| (target[i] - camera.position[i]) as f32);
     // Read the camera-relative view, including bob. Catnip's perspective divide and reversal
     // leave the same direction as view-space right/up, even when the fading target is behind us.
     let m = &camera.view;
@@ -527,23 +527,49 @@ fn indicator_angle(angle: &mut f32, wanted: f32, animation: i32) -> f32 {
 /// How many nested copies of the fan make the fade from the apex to the rim.
 const FADE_LAYERS: u32 = 10;
 
-/// `PlacementClient.onRenderCrosshairOverlay` draws the last target throughout the fade.
+/// Select exactly one target. A fresh sail takes precedence over a fading cog.
+/// The moving preview supplies its centre in world coordinates, without rounding
+/// it back to the nearest terrain cell or reapplying the half-block offset.
+fn indicator_target(
+    gear: Option<Pos>,
+    fading: Option<Pos>,
+    animation: i32,
+    sail: impl FnOnce() -> Option<SailGuide>,
+) -> Option<([f64; 3], i32)> {
+    let centre = |p: Pos| p.map(|v| f64::from(v) + 0.5);
+    if let Some(pos) = gear {
+        return Some((centre(pos), animation));
+    }
+    match sail() {
+        Some(SailGuide::Ground { pos, animation }) => Some((centre(pos), animation)),
+        Some(SailGuide::Vessel(target)) => Some((target?, 10)),
+        None if animation > 0 => Some((centre(fading?), animation)),
+        None => None,
+    }
+}
+
 pub(crate) fn render_gui_post(
     host: &dyn mod_api::ClientHost,
     event: &mut mod_api::RenderGuiPostEvent<'_>,
 ) {
-    let (animation, last) = {
-        let shown = lock(&SHOWN);
-        let Some(last) = shown.last_target else {
-            return;
-        };
-        (shown.animation_tick, last)
-    };
-    if animation <= 0 {
+    if !host.playing() {
         return;
     }
     let Some(camera) = host.camera() else { return };
-    let wanted = arrow_target_angle(last, &camera);
+    let (gear, last, animation) = {
+        let shown = lock(&SHOWN);
+        (
+            shown.target.map(|(_, offset)| offset.pos),
+            shown.last_target,
+            shown.animation_tick,
+        )
+    };
+    let Some((target, animation)) = indicator_target(gear, last, animation, || {
+        sail_placement::guide(host, camera.partial_tick)
+    }) else {
+        return;
+    };
+    let wanted = arrow_target_angle(target, &camera);
     let angle = indicator_angle(&mut lock(&SHOWN).angle, wanted, animation);
     let sheet = host.gui_sprite(&INDICATOR_ID).map(|sprite| sprite.size);
     draw_indicator(event.draw, sheet, angle, rules::current_alpha(animation));
@@ -619,10 +645,45 @@ mod placement_arrow_tests {
             dimension: "minecraft:overworld".into(),
         };
 
-        assert_eq!(arrow_target_angle([0, 2, 0], &camera), 0.0);
+        assert_eq!(arrow_target_angle([0.5, 2.5, 0.5], &camera), 0.0);
         camera.position[1] = 1.5;
         camera.view[12] = 0.25;
-        assert_eq!(arrow_target_angle([0, 1, 3], &camera), 90.0);
+        assert_eq!(arrow_target_angle([0.5, 1.5, 3.5], &camera), 90.0);
+    }
+
+    #[test]
+    fn one_crosshair_target_handles_active_and_fading_gears_ground_and_moving_sails() {
+        let cog = [0, 1, -8];
+        let sail = || {
+            Some(SailGuide::Ground {
+                pos: [1, -2, 3],
+                animation: 6,
+            })
+        };
+        assert_eq!(
+            indicator_target(Some(cog), Some(cog), 10, sail),
+            Some(([0.5, 1.5, -7.5], 10))
+        );
+        assert_eq!(
+            indicator_target(None, Some(cog), 8, sail),
+            Some(([1.5, -1.5, 3.5], 6))
+        );
+        let rotated = [18.325, -4.125, 0.875];
+        assert_eq!(
+            indicator_target(None, Some(cog), 8, || Some(SailGuide::Vessel(Some(
+                rotated
+            )))),
+            Some((rotated, 10))
+        );
+        assert_eq!(
+            indicator_target(None, Some(cog), 8, || Some(SailGuide::Vessel(None))),
+            None
+        );
+        assert_eq!(
+            indicator_target(None, Some(cog), 2, || None),
+            Some(([0.5, 1.5, -7.5], 2))
+        );
+        assert_eq!(indicator_target(None, Some(cog), 0, || None), None);
     }
 
     #[test]

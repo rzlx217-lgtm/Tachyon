@@ -4,7 +4,7 @@ use mod_api::{ClientHost, DrawContext};
 
 use super::{
     BRASS, BTN_CLOSE, BTN_NEUTRAL, BTN_OK, PANEL_BG, TEXT_LIGHT, TEXT_MUTED, draw_box, draw_button,
-    in_rect,
+    fit_label, in_rect,
 };
 use crate::interact::{VALUE_ALTITUDE_MAX, VALUE_ALTITUDE_MIN};
 use crate::net::ClientMsg;
@@ -34,6 +34,8 @@ pub(super) struct AltitudeSensor {
     block_index: u32,
     min_y: i32,
     max_y: i32,
+    dragging: Option<Threshold>,
+    last_shown: [i32; 2],
 }
 
 #[derive(Clone, Copy)]
@@ -45,33 +47,76 @@ struct Row {
     plus: [f32; 4],
 }
 
+impl Row {
+    // Accept the full height of the step buttons, including the overhanging thumb.
+    fn on_track(&self, mouse: [f32; 2]) -> bool {
+        in_rect(
+            mouse,
+            [
+                self.bar[0] - 2.,
+                self.minus[1],
+                self.bar[2] + 4.,
+                self.minus[3],
+            ],
+        )
+    }
+}
+
 struct Layout {
     panel: [f32; 4],
     close: [f32; 4],
     min: Row,
     max: Row,
     apply: [f32; 4],
+    title_width: f32,
+    hint_y: Option<f32>,
 }
 
 impl Layout {
     fn new(screen: [f32; 2]) -> Self {
-        let w = (screen[0] - 16.0).clamp(232.0, 360.0);
-        let h = 168.0;
+        let w = (screen[0] - 8.).clamp(120., 360.).floor();
+        let h = (screen[1] - 6.).clamp(78., 168.).floor();
         let x = ((screen[0] - w) * 0.5).floor();
         let y = ((screen[1] - h) * 0.5).floor();
+        // Move Apply to the header on short screens. Never shrink a row's
+        // pointer area to the eight pixels of the painted track.
+        let compact = h < 128.;
+        let close = [x + w - 27., y + 4., 22., 18.];
+        let apply = if compact {
+            let width = (w / 3.).min(72.).floor();
+            [close[0] - width - 4., y + 4., width, 18.]
+        } else {
+            [x + w - 96., y + h - 28., 84., 22.]
+        };
+        let hint_y = (h >= 152.).then_some(apply[1] - 14.);
+        let top = y + 26.;
+        let bottom = if compact {
+            y + h - 2.
+        } else {
+            hint_y.unwrap_or(apply[1]) - 2.
+        };
+        let pitch = ((bottom - top) / 2.).floor();
+        let button_h = (pitch - 13.).min(22.);
         let row = |top: f32| Row {
-            label: [x + 12.0, top],
-            value: [x + w - 74.0, top],
-            minus: [x + 12.0, top + 15.0, 24.0, 22.0],
-            bar: [x + 42.0, top + 22.0, w - 84.0, 8.0],
-            plus: [x + w - 36.0, top + 15.0, 24.0, 22.0],
+            label: [x + 8., top],
+            value: [x + w - 8., top],
+            minus: [x + 8., top + 11., 22., button_h],
+            bar: [
+                x + 35.,
+                top + 11. + ((button_h - 8.) / 2.).floor(),
+                w - 70.,
+                8.,
+            ],
+            plus: [x + w - 30., top + 11., 22., button_h],
         };
         Self {
             panel: [x, y, w, h],
-            close: [x + w - 28.0, y + 5.0, 22.0, 20.0],
-            min: row(y + 31.0),
-            max: row(y + 76.0),
-            apply: [x + w - 96.0, y + h - 29.0, 84.0, 22.0],
+            close,
+            min: row(top),
+            max: row(top + pitch),
+            apply,
+            title_width: (if compact { apply[0] } else { close[0] }) - x - 14.,
+            hint_y,
         }
     }
 }
@@ -85,6 +130,8 @@ impl AltitudeSensor {
             block_index,
             min_y,
             max_y,
+            dragging: None,
+            last_shown: [min_y, max_y],
         }
     }
 
@@ -106,16 +153,25 @@ impl AltitudeSensor {
     }
 
     pub(super) fn render(
-        &self,
+        &mut self,
         host: &dyn ClientHost,
         draw: &mut dyn DrawContext,
         mouse: [f32; 2],
     ) {
-        let layout = Layout::new(draw.size());
-        let tr = |suffix: &str| {
+        for (old, value) in self.last_shown.iter_mut().zip([self.min_y, self.max_y]) {
+            if *old != value {
+                crate::fx::slider_step(host, value, MIN_Y, MAX_Y);
+                *old = value;
+            }
+        }
+        self.draw_panel(draw, mouse, |suffix| {
             let key = format!("tachyon_aeronautics.altitude.{suffix}");
             host.translate(&key).unwrap_or(key)
-        };
+        });
+    }
+
+    fn draw_panel(&self, draw: &mut dyn DrawContext, mouse: [f32; 2], tr: impl Fn(&str) -> String) {
+        let layout = Layout::new(draw.size());
         let [x, y, _, _] = layout.panel;
         draw_box(draw, layout.panel, PANEL_BG, BRASS);
         draw_button(
@@ -126,7 +182,8 @@ impl AltitudeSensor {
             in_rect(mouse, layout.close),
         );
         let title = format!("{} #{}", tr("title"), self.vessel_id);
-        draw.text(&title, [x + 10.0, y + 10.0], TEXT_LIGHT, true);
+        let title = fit_label(draw, &title, layout.title_width);
+        draw.text(&title, [x + 8., y + 9.], TEXT_LIGHT, true);
 
         self.draw_row(
             draw,
@@ -134,7 +191,7 @@ impl AltitudeSensor {
             &tr("min"),
             self.min_y,
             MIN_Y,
-            MAX_Y - GAP,
+            self.max_y - GAP,
             mouse,
         );
         self.draw_row(
@@ -147,12 +204,15 @@ impl AltitudeSensor {
             mouse,
         );
 
-        let hint = tr("hint");
-        draw.text(&hint, [x + 12.0, y + 122.0], TEXT_MUTED, false);
+        if let Some(hint_y) = layout.hint_y {
+            let hint = fit_label(draw, &tr("hint"), layout.panel[2] - 16.);
+            draw.text(&hint, [x + 8., hint_y], TEXT_MUTED, false);
+        }
+        let apply = fit_label(draw, &tr("apply"), layout.apply[2] - 6.);
         draw_button(
             draw,
             layout.apply,
-            &tr("apply"),
+            &apply,
             BTN_OK,
             in_rect(mouse, layout.apply),
         );
@@ -168,9 +228,10 @@ impl AltitudeSensor {
         max: i32,
         mouse: [f32; 2],
     ) {
-        draw.text(label, row.label, TEXT_MUTED, false);
         let value_label = format!("Y {value}");
-        let value_x = row.value[0] + 62.0 - draw.text_width(&value_label);
+        let value_x = row.value[0] - draw.text_width(&value_label);
+        let label = fit_label(draw, label, value_x - row.label[0] - 4.);
+        draw.text(&label, row.label, TEXT_MUTED, false);
         draw.text(&value_label, [value_x, row.value[1]], TEXT_LIGHT, true);
 
         draw_box(draw, row.bar, BAR_BG, 0xFF_6E5333);
@@ -204,39 +265,53 @@ impl AltitudeSensor {
 
     pub(super) fn mouse_click(&mut self, screen: [f32; 2], mouse: [f32; 2]) -> Option<ClickAction> {
         let layout = Layout::new(screen);
+        self.dragging = None;
         if in_rect(mouse, layout.close) || !in_rect(mouse, layout.panel) {
             return Some(ClickAction::Close);
         }
         if in_rect(mouse, layout.apply) {
             return Some(ClickAction::Apply);
         }
-        self.click_row(&layout.min, Threshold::Min, mouse);
-        self.click_row(&layout.max, Threshold::Max, mouse);
+        for (row, threshold) in [(&layout.min, Threshold::Min), (&layout.max, Threshold::Max)] {
+            if row.on_track(mouse) {
+                self.dragging = Some(threshold);
+                self.drag(screen, mouse[0], false);
+            } else if in_rect(mouse, row.minus) {
+                self.step(threshold, -STEP);
+            } else if in_rect(mouse, row.plus) {
+                self.step(threshold, STEP);
+            }
+        }
         None
     }
 
-    fn click_row(&mut self, row: &Row, threshold: Threshold, mouse: [f32; 2]) {
+    /// The initial contact owns its row even if the finger leaves the track.
+    /// A release can be the only movement delivered between two frames.
+    pub(super) fn drag(&mut self, screen: [f32; 2], x: f32, release: bool) {
+        let Some(threshold) = self.dragging else {
+            return;
+        };
+        if release {
+            self.dragging = None;
+        }
+        if x.is_finite() {
+            let layout = Layout::new(screen);
+            match threshold {
+                Threshold::Min => {
+                    self.set_min(value_at(x, layout.min.bar, MIN_Y, self.max_y - GAP))
+                }
+                Threshold::Max => {
+                    self.set_max(value_at(x, layout.max.bar, self.min_y + GAP, MAX_Y))
+                }
+            }
+        }
+    }
+
+    fn step(&mut self, threshold: Threshold, delta: i32) {
+        self.dragging = None;
         match threshold {
-            Threshold::Min => {
-                if in_rect(mouse, row.minus) {
-                    self.set_min(self.min_y - STEP);
-                } else if in_rect(mouse, row.plus) {
-                    self.set_min(self.min_y + STEP);
-                } else if in_rect(mouse, row.bar) {
-                    self.min_y = value_at(mouse, row.bar, MIN_Y, MAX_Y - GAP);
-                    self.set_min(self.min_y);
-                }
-            }
-            Threshold::Max => {
-                if in_rect(mouse, row.minus) {
-                    self.set_max(self.max_y - STEP);
-                } else if in_rect(mouse, row.plus) {
-                    self.set_max(self.max_y + STEP);
-                } else if in_rect(mouse, row.bar) {
-                    self.max_y = value_at(mouse, row.bar, self.min_y + GAP, MAX_Y);
-                    self.set_max(self.max_y);
-                }
-            }
+            Threshold::Min => self.set_min(self.min_y + delta),
+            Threshold::Max => self.set_max(self.max_y + delta),
         }
     }
 
@@ -246,11 +321,11 @@ impl AltitudeSensor {
         }
         let layout = Layout::new(screen);
         let delta = direction.signum() * STEP;
-        if in_rect(mouse, layout.min.bar) {
-            self.set_min(self.min_y + delta);
+        if layout.min.on_track(mouse) {
+            self.step(Threshold::Min, delta);
             true
-        } else if in_rect(mouse, layout.max.bar) {
-            self.set_max(self.max_y + delta);
+        } else if layout.max.on_track(mouse) {
+            self.step(Threshold::Max, delta);
             true
         } else {
             false
@@ -273,18 +348,78 @@ fn snap(value: i32, min: i32, max: i32) -> i32 {
     min + ((offset + STEP / 2) / STEP) * STEP
 }
 
-fn value_at(mouse: [f32; 2], bar: [f32; 4], min: i32, max: i32) -> i32 {
-    let fraction = ((mouse[0] - bar[0]) / bar[2]).clamp(0.0, 1.0);
-    snap(
-        min + ((max - min) as f32 * fraction).round() as i32,
-        min,
-        max,
-    )
+fn value_at(x: f32, bar: [f32; 4], min: i32, max: i32) -> i32 {
+    // Inverse of the four-pixel thumb centre in draw_row.
+    let fraction = ((x - bar[0] - 2.) / (bar[2] - 4.)).clamp(0., 1.);
+    min + (((max - min) / STEP) as f32 * fraction).round() as i32 * STEP
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sensor_rows_capture_drag_until_release_and_use_their_own_available_range() {
+        for size in [[128., 80.], [160., 96.], [320., 180.], [640., 360.]] {
+            let layout = Layout::new(size);
+            let mut sensor = AltitudeSensor::new(1, 4, 64, 256);
+            let [x, _, w, _] = layout.min.bar;
+            let mid = x + w / 2.;
+            sensor.mouse_click(size, [mid, layout.min.minus[1] + 1.]);
+            assert_eq!((sensor.min_y, sensor.max_y), (96, 256));
+            sensor.drag(size, size[0] + 30., false);
+            assert_eq!((sensor.min_y, sensor.max_y), (248, 256));
+            sensor.drag(size, -15., true);
+            sensor.drag(size, mid, false);
+            assert_eq!((sensor.min_y, sensor.max_y), (-64, 256));
+
+            sensor.mouse_click(size, [mid, layout.max.bar[1]]);
+            sensor.drag(size, x + w, true);
+            assert_eq!((sensor.min_y, sensor.max_y), (-64, 384));
+            sensor.mouse_click(size, [mid, layout.max.bar[1]]);
+            let old = sensor.max_y;
+            assert!(sensor.scroll(size, [mid, layout.max.bar[1]], -1));
+            sensor.drag(size, 0., true);
+            assert_eq!(sensor.max_y, old - STEP);
+        }
+    }
+
+    #[test]
+    fn compact_sensor_keeps_long_labels_and_controls_within_the_viewport() {
+        struct Canvas([f32; 2]);
+        impl DrawContext for Canvas {
+            fn size(&self) -> [f32; 2] {
+                self.0
+            }
+            fn text_width(&self, text: &str) -> f32 {
+                text.chars().count() as f32 * 6.
+            }
+            fn text(&mut self, text: &str, [x, y]: [f32; 2], _: u32, _: bool) {
+                self.fill([x, y, self.text_width(text), 8.], 0);
+            }
+            fn fill(&mut self, [x, y, w, h]: [f32; 4], _: u32) {
+                assert!(x >= 0. && w >= 0. && x + w <= self.0[0]);
+                assert!(y >= 0. && h >= 0. && y + h <= self.0[1]);
+            }
+        }
+        for height in [80., 96., 120., 134., 158., 180.] {
+            for width in [128., 160., 240., 420.] {
+                let size = [width, height];
+                let mut sensor = AltitudeSensor::new(u64::MAX, 4, MIN_Y, MAX_Y);
+                sensor.draw_panel(&mut Canvas(size), [0.; 2], |key| key.repeat(40));
+                let layout = Layout::new(size);
+                for row in [layout.min, layout.max] {
+                    for button in [row.minus, row.plus] {
+                        assert_eq!(sensor.mouse_click(size, [button[0], button[1]]), None);
+                    }
+                }
+                assert_eq!(
+                    sensor.mouse_click(size, [layout.apply[0], layout.apply[1]]),
+                    Some(ClickAction::Apply)
+                );
+            }
+        }
+    }
 
     #[test]
     fn threshold_adjustments_keep_the_full_eight_y_gap() {

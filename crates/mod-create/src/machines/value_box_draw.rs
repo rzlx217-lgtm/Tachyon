@@ -174,13 +174,20 @@ fn apply_pose(draw: &mut crate::compat::BlockEntityDraw, pose: &Pose) {
     draw.scale([pose.scale as f32; 3]);
 }
 
+// Text is measured in 1/64th of a slot. The motor casing rises above the
+// default five-pixel text plane, and the empty filter's count can coincide
+// exactly with the checkerboard. Keep both just in front of the frame base.
+fn text_depth(slot: geo::Slot, depth: f32) -> f32 {
+    depth.max(slot.frame_lift() as f32 * 64. + 0.5)
+}
+
 /// `ValueBox.TextValueBox.renderContents`, used by the Creative Motor and speed controller. The
 /// API's block-entity text is in font pixels, so the same pose transforms as Create's 8x outline
 /// are retained while its `fontScale`, three-times size and number centring are applied.
 fn draw_value_text(
     host: &dyn Host,
     event: &mut BlockEntitySubmitEvent<'_>,
-    pose: &Pose,
+    item: &Shown,
     text: &str,
     tint: u32,
     outlined: bool,
@@ -192,10 +199,12 @@ fn draw_value_text(
     let layout = text_value_layout(width);
     let component = Text::literal(text.to_owned());
     event.draw.push();
-    apply_pose(event.draw, pose);
+    apply_pose(event.draw, &item.pose);
     event.draw.scale([-1.0 / 64.0; 3]);
     event.draw.scale([3.0, 3.0, 1.0]);
-    event.draw.translate([-4.0, -3.75, 5.0]);
+    event
+        .draw
+        .translate([-4.0, -3.75, text_depth(item.def.slot, 5.)]);
     event.draw.scale([layout.number_scale; 3]);
     event.draw.translate([layout.at[0], layout.at[1], 0.0]);
     host.draw_text(
@@ -224,13 +233,14 @@ fn draw_filter_count(
     let block_item = stack.is_some_and(|stack| host.default_state(&stack.item).is_some());
     let is_filter = stack.is_some_and(|stack| super::filter::is_filter_item(&stack.item));
     let is_empty = stack.is_none_or(ItemStack::is_empty);
-    let layout = filter_count_layout(
+    let mut layout = filter_count_layout(
         host.text_width(label),
         label,
         is_filter,
         is_empty,
         block_item,
     );
+    layout.translate[2] = text_depth(item.def.slot, layout.translate[2]);
     let component = Text::literal(label.to_owned());
 
     event.draw.push();
@@ -316,12 +326,19 @@ pub fn value_frame(
     } else {
         [0xAD412C1D, 0xD8D9BC79, 0xBF8E6337, 0xBEB38648, 0xBE503626]
     };
+    // The roller has two boxes only six voxels apart. Match its smaller
+    // testHit radius so their borders and highlights never cross each other.
+    let span = if matches!(slot, geo::Slot::Roller { .. }) {
+        2. / 3.
+    } else {
+        1.
+    };
     let rings = [
-        pose.corners(0.5, lift),
-        pose.corners(0.5, lift + 0.032),
-        pose.corners(0.466, lift + 0.062),
-        pose.corners(0.432, lift + 0.062),
-        pose.corners(0.403, lift),
+        pose.corners(0.5 * span, lift),
+        pose.corners(0.5 * span, lift + 0.032),
+        pose.corners(0.466 * span, lift + 0.062),
+        pose.corners(0.432 * span, lift + 0.062),
+        pose.corners(0.403 * span, lift),
     ];
     for (band, pair) in rings.windows(2).enumerate() {
         let [outer, inner] = pair else { unreachable!() };
@@ -338,7 +355,13 @@ pub fn value_frame(
         }
     }
     if hovered && filter {
-        let at = |x: i32, y: i32| pose.apply([(x - 4) as f64 * 0.1, (y - 4) as f64 * 0.1, -lift]);
+        let at = |x: i32, y: i32| {
+            pose.apply([
+                (x - 4) as f64 * 0.1 * span,
+                (y - 4) as f64 * 0.1 * span,
+                -lift,
+            ])
+        };
         for y in 0..8 {
             for x in (y % 2..8).step_by(2) {
                 face(
@@ -482,7 +505,7 @@ impl Hooks for Draw {
                             draw_value_text(
                                 host,
                                 event,
-                                &item.pose,
+                                &item,
                                 &text,
                                 color,
                                 item.def.slot.override_color().is_none(),
@@ -586,6 +609,45 @@ fn nudged(item: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn motor_numbers_and_empty_filter_counts_clear_the_panel_on_every_valid_face() {
+        for facing in Dir::ALL {
+            let get = |key: &str| (key == "facing").then(|| facing.name().to_owned());
+            let p = Props::new("create:creative_motor", &get);
+            for (slot, depth) in [(geo::Slot::Motor, 5.), (geo::Slot::SmartChute, 4.25)] {
+                for side in slot.faces(&p, facing) {
+                    let pose = slot.pose(&p, side).unwrap();
+                    let base = pose.front(slot.frame_lift());
+                    let text = pose.front(f64::from(text_depth(slot, depth)) / 64.);
+                    let normal = side.normal().map(f64::from);
+                    let lift: f64 = (0..3).map(|i| (text[i] - base[i]) * normal[i]).sum();
+                    assert!(lift > 0. && lift < pose.scale * 0.062);
+                }
+            }
+        }
+        assert_eq!(text_depth(geo::Slot::SmartChute, 17.25), 17.25);
+    }
+
+    #[test]
+    fn roller_bevel_and_filter_highlight_stay_on_their_own_half_of_the_top_face() {
+        for facing in [Dir::East, Dir::West, Dir::South, Dir::North] {
+            let get = |key: &str| (key == "facing").then(|| facing.name().to_owned());
+            let props = Props::new("create:mechanical_roller", &get);
+            let cross = if facing.axis() == Axis::X { 2 } else { 0 };
+            for def in table::boxes(props.block) {
+                let pose = def.slot.pose(&props, Dir::Up).unwrap();
+                let side = pose.offset[cross] - 0.5;
+                let quads = value_frame(&pose, def.slot, true, def.is_filter(), |p| p);
+                assert!(
+                    quads
+                        .iter()
+                        .flat_map(|q| q.corners)
+                        .all(|p| (p[cross] - 0.5) * side > 0.)
+                );
+            }
+        }
+    }
 
     #[test]
     fn bevel_has_depth_and_the_checker_only_appears_on_the_targeted_filter() {

@@ -24,6 +24,7 @@ pub struct GlueView {
     pub release: Option<u64>,
 }
 
+pub(crate) const MAX_ZONES: usize = 128;
 pub(crate) const RADIUS: i8 = 15;
 pub(crate) const MAX_MASS: u32 = 75_000;
 pub(crate) const MAX_SELECTED: usize = 512;
@@ -42,7 +43,7 @@ pub struct SmartView {
 
 impl GlueView {
     pub fn valid(&self) -> bool {
-        self.zones.len() <= 128
+        self.zones.len() <= MAX_ZONES
             && self
                 .release
                 .is_none_or(|token| token != 0 && self.smart.is_none())
@@ -108,6 +109,18 @@ pub fn effect(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) {
     }
 }
 
+pub(crate) fn applied(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) {
+    effect(host, level, pos);
+    let _ = level.play_sound(
+        host,
+        "simulated:item.honey_glue.use",
+        pos.map(|n| f64::from(n) + 0.5),
+        mod_api::SoundSource::Blocks,
+        0.8,
+        1.0,
+    );
+}
+
 pub fn holding(host: &dyn Host, player: PlayerRef) -> bool {
     host.living(player.entity())
         .and_then(|p| p.equipment(host, EquipmentSlot::MainHand))
@@ -171,6 +184,49 @@ pub fn tick(host: &mut dyn ClientHost) {
     } else {
         REFRESH.store(remaining - 1, Ordering::Relaxed);
     }
+}
+
+/// Both confirmed and live selections join at an overlap or a common face.
+/// Edges and corners alone leave two separate components.
+pub(crate) fn touches(a: GlueBox, b: GlueBox) -> bool {
+    let mut gaps = 0;
+    for i in 0..3 {
+        let gap = i64::from(a.min[i].max(b.min[i])) - i64::from(a.max[i].min(b.max[i]));
+        if gap > 1 {
+            return false;
+        }
+        gaps += usize::from(gap == 1);
+    }
+    gaps <= 1
+}
+
+pub(crate) fn visit(parts: &[[Pos; 2]], start: usize, seen: &mut [bool]) {
+    let mut queue = vec![start];
+    seen[start] = true;
+    while let Some(index) = queue.pop() {
+        let [a, b] = parts[index];
+        let current = GlueBox::span(a, b);
+        for (i, &[a, b]) in parts.iter().enumerate() {
+            if !seen[i] && touches(current, GlueBox::span(a, b)) {
+                seen[i] = true;
+                queue.push(i);
+            }
+        }
+    }
+}
+
+fn selection(parts: &[[Pos; 2]], preview: bool) -> Vec<(GlueBox, bool)> {
+    let mut joined = vec![false; parts.len()];
+    if preview && !parts.is_empty() {
+        // The first part is transient. Highlight the full component immediately,
+        // even when the cursor bridges previously separate selections.
+        visit(parts, 0, &mut joined);
+    }
+    parts
+        .iter()
+        .zip(joined)
+        .map(|(&[a, b], live)| (GlueBox::span(a, b), live))
+        .collect()
 }
 
 // Half-open grid rectangles. Clip only where another part reaches the
@@ -344,7 +400,12 @@ fn smart_geometry(view: &SmartView) -> (Vec<WorldLine>, Vec<WorldQuad>) {
     let mut lines = Vec::with_capacity(24);
     let mut quads = Vec::with_capacity(6 * (view.accepted.len() + view.rejected.len()));
     // Drop interior faces so a large hull does not exhaust the draw budget.
-    let selected: std::collections::HashSet<_> = view.accepted.iter().copied().collect();
+    let occupied: std::collections::HashSet<_> = view
+        .accepted
+        .iter()
+        .chain(&view.rejected)
+        .copied()
+        .collect();
     let center = view.seed.map(|n| f64::from(n) + 0.5);
     for axis in 0..3 {
         let (j, k) = ((axis + 1) % 3, (axis + 2) % 3);
@@ -374,15 +435,18 @@ fn smart_geometry(view: &SmartView) -> (Vec<WorldLine>, Vec<WorldQuad>) {
                 for d in [-0.506, 0.506] {
                     let mut neighbor = *offset;
                     neighbor[axis] += if d > 0. { 1 } else { -1 };
-                    if selected.contains(&neighbor) && selected.contains(offset) {
+                    if occupied.contains(&neighbor) {
                         continue;
                     }
+                    // Bias only the normal. Extending either tangent beyond the
+                    // cell boundary stacks translucent strips on adjoining faces.
+                    let half = if d > 0. { 0.5 } else { -0.5 };
                     quads.push(WorldQuad::new(
                         [
-                            point(origin, d, -0.498, -d),
-                            point(origin, d, 0.498, -d),
-                            point(origin, d, 0.498, d),
-                            point(origin, d, -0.498, d),
+                            point(origin, d, -0.5, -half),
+                            point(origin, d, 0.5, -half),
+                            point(origin, d, 0.5, half),
+                            point(origin, d, -0.5, half),
                         ],
                         color,
                         WorldDepth::Tested,
@@ -420,13 +484,12 @@ pub fn draw(host: &dyn ClientHost, event: &mut SubmitCustomGeometryEvent<'_>) {
             Some(mod_api::CrosshairTarget::Block { pos, .. }) => [pos.x, pos.y, pos.z],
             _ => first,
         };
-        parts.push((GlueBox::span(first, end), true));
+        parts.push([first, end]);
     }
-    for [a, b] in &view.zones {
-        parts.push((GlueBox::span(*a, *b), false));
-    }
+    let preview = view.first.is_some();
+    parts.extend_from_slice(&view.zones);
     drop(guard);
-    let (mut lines, mut faces) = skin(&parts);
+    let (mut lines, mut faces) = skin(&selection(&parts, preview));
     let usage = event.draw.usage();
     lines.truncate(usage.line_capacity.saturating_sub(usage.lines) as usize);
     faces.truncate(usage.quad_capacity.saturating_sub(usage.quads) as usize);
@@ -535,8 +598,17 @@ mod tests {
                 assert!((0..3).all(|i| (p[i] - f64::from(view.seed[i]) - 0.5).abs() == 15.5));
             }
         }
-        assert_eq!(faces.iter().filter(|q| q.color == 0x7923EBC7).count(), 10);
-        assert_eq!(faces.iter().filter(|q| q.color == 0x90FF4A5E).count(), 6);
+        // The rejected cell touches the seed. Neither side draws the seam.
+        assert_eq!(faces.iter().filter(|q| q.color == 0x7923EBC7).count(), 9);
+        assert_eq!(faces.iter().filter(|q| q.color == 0x90FF4A5E).count(), 5);
+        for face in &faces {
+            let spans = [0, 1, 2].map(|i| {
+                let coords = face.corners.map(|p| p[i]);
+                coords.into_iter().fold(f64::NEG_INFINITY, f64::max)
+                    - coords.into_iter().fold(f64::INFINITY, f64::min)
+            });
+            assert_eq!(spans.iter().filter(|&&s| s == 1.).count(), 2);
+        }
         assert!(
             faces
                 .iter()
@@ -544,6 +616,34 @@ mod tests {
                 .flatten()
                 .all(f64::is_finite)
         );
+    }
+
+    #[test]
+    fn live_bridge_highlights_the_whole_union_and_leaves_diagonals_untouched() {
+        let mut parts = [
+            [[2, 0, 0]; 2], // live
+            [[0, 0, 0]; 2],
+            [[1, 0, 0]; 2],
+            [[4, 0, 0], [3, 0, 0]],
+            [[5, 1, 0]; 2],
+        ];
+        let colors = |parts: &[[Pos; 2]]| {
+            selection(parts, true)
+                .into_iter()
+                .map(|(_, live)| live)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(colors(&parts), [true, true, true, true, false]);
+        let (lines, faces) = skin(&selection(&parts, true));
+        assert_eq!(faces.iter().filter(|q| q.color == 0xFFFFAC25).count(), 6);
+        assert!(
+            !lines
+                .iter()
+                .any(|l| l.from[0] == l.to[0] && (0.1..4.9).contains(&l.from[0]))
+        );
+        parts[0] = [[3, 0, 0]; 2]; // overlap on the right only
+        assert_eq!(colors(&parts), [true, false, false, true, false]);
+        assert!(selection(&parts[1..], false).iter().all(|p| !p.1));
     }
 
     #[test]

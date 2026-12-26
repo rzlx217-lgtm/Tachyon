@@ -21,7 +21,7 @@ use std::io::Read;
 use std::path::Path;
 use zip::ZipArchive;
 
-pub const VERSION: &str = "23";
+pub const VERSION: &str = "24";
 const RESOURCE_STAMP: &str = ".tachyon-aero-resources";
 const STAMP: &str = ".tachyon-aero-fix";
 
@@ -922,6 +922,13 @@ pub fn fix(mod_id: &str, dir: &Path) -> Result<(), String> {
             }
         }
         if mod_id == "simulated" && spec.name.ends_with("_symmetric_sail") {
+            // Keep the placement hook independent of which gameplay tags the user's
+            // pack exports. Generic axis placement would follow the hit face and
+            // lose the canvas plane selected by the bearing or the player's view.
+            placement
+                .entry("sail")
+                .or_default()
+                .push(format!("{mod_id}:{}", spec.name));
             // Keep legacy coloured items readable. Mining any colour yields white canvas.
             let path = dir.join(format!(
                 "data/simulated/loot_table/blocks/{}.json",
@@ -2487,6 +2494,28 @@ mod tests {
             );
         }
         let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn offline_refresh_routes_all_symmetric_sails_to_their_own_placement_hook() {
+        let home = scratch("sail-mount");
+        let dir = home.join(horizon_client::mod_list::DIR).join("simulated");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("horizon-mod.toml"), "").unwrap();
+        fs::write(dir.join(STAMP), "23").unwrap();
+        refresh_all(&home, None);
+        let tags = dir.join("data/simulated/tags/block/tachyon_placement");
+        let sail = read_json(&tags.join("sail.json")).unwrap();
+        let generic = read_json(&tags.join("axis.json")).unwrap();
+        let sails = sail["values"].as_array().unwrap();
+        assert_eq!(sails.len(), DYES.len());
+        for dye in DYES {
+            let id = json!(format!("simulated:{dye}_symmetric_sail"));
+            assert!(sails.contains(&id));
+            assert!(!generic["values"].as_array().unwrap().contains(&id));
+        }
+        assert_eq!(fs::read_to_string(dir.join(STAMP)).unwrap(), VERSION);
+        let _ = fs::remove_dir_all(home);
     }
 
     #[test]

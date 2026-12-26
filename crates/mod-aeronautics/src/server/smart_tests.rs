@@ -45,7 +45,12 @@ fn touching_faces_only_and_existing_glue_overrides_chassis_and_slab_gaps() {
     assert!(view.accepted.contains(&[2, 1, 0]));
     smart::release(2, view.token);
     smart::interact(&mut world, 2, DIM, seed, false).unwrap();
-    assert_eq!(lock().glued_boxes[DIM].len(), 3);
+    {
+        let parts = &lock().glued_boxes[DIM];
+        assert_eq!(parts.len(), 2); // horizontal row and vertical arm
+        assert_eq!(honey::count(parts), 1);
+        assert!(!honey::contains(parts, [1, 66, 0]));
+    }
     assert_eq!(mod_create::read_super_glue(&mut world).unwrap(), glue);
     let (id, n) = assemble_at(&mut world, DIM, seed, None).unwrap();
     assert_eq!(n, 5);
@@ -54,9 +59,19 @@ fn touching_faces_only_and_existing_glue_overrides_chassis_and_slab_gaps() {
     }
     clear();
     load(&world);
+    // An existing adjoining patch merges with the returning horizontal row.
+    lock().glued_boxes.insert(DIM.into(), vec![[[3, 65, 0]; 2]]);
     disassemble_vessel(&mut world, id, None).unwrap();
+    clear();
+    load(&world);
+    assert!(lock().glued_boxes[DIM].contains(&[seed, [3, 65, 0]]));
     assert_eq!(mod_create::read_super_glue(&mut world).unwrap(), glue);
-    assert_eq!(lock().glued_boxes[DIM].len(), 3);
+    {
+        let parts = &lock().glued_boxes[DIM];
+        assert_eq!(parts.len(), 2); // horizontal row and vertical arm
+        assert_eq!(honey::count(parts), 1);
+        assert!(!honey::contains(parts, [1, 66, 0]));
+    }
     assert_eq!(assemble_at(&mut world, DIM, seed, None).unwrap().1, 5);
     clear();
 }
@@ -85,6 +100,7 @@ fn preview_is_private_requires_release_and_revalidates_before_saving() {
     lift_use(1);
     assert_eq!(lock().smart[&2].view, second);
     assert!(world.file.borrow().is_none());
+    assert!(world.sounds.is_empty());
     world.blocks.insert(seed, state(2));
     smart::release(2, second.token);
     assert!(smart::interact(&mut world, 2, DIM, next, false).is_err());
@@ -103,6 +119,7 @@ fn preview_is_private_requires_release_and_revalidates_before_saving() {
             .is_none()
     );
     assert!(lock().smart.is_empty());
+    assert_eq!(world.sounds, ["simulated:item.honey_glue.use"]);
     smart::release(1, a.token);
     assert!(lock().glue_release.contains_key(&1));
     lift_use(1);
@@ -135,6 +152,7 @@ fn smart_save_failure_leaves_world_and_disk_untouched() {
     assert!(smart::interact(&mut world, 7, DIM, seed, false).is_err());
     assert!(lock().glued_boxes.is_empty());
     assert_eq!(*world.file.borrow(), saved);
+    assert!(world.sounds.is_empty());
     assert_eq!(world.blocks, before);
     clear();
 }

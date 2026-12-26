@@ -1121,9 +1121,7 @@ pub(crate) fn disassemble_vessel(
         .or_default();
     for [a, b] in vessel.glue {
         let zone = GlueBox::span(a, b).transformed(&transform);
-        if !zones.contains(&[zone.min, zone.max]) {
-            zones.push([zone.min, zone.max]);
-        }
+        honey::add(zones, [zone.min, zone.max]);
     }
     let create_glue = mod_create::read_super_glue(host).map_err(|_| error("save"))?;
     let mut restored = create_glue.clone();
@@ -2410,19 +2408,7 @@ pub(crate) fn right_click_block(
                     return Flow::Cancel;
                 };
                 drop(s);
-                crate::glue::effect(host, level, pos);
-                let _ = level.play_sound(
-                    host,
-                    "simulated:item.honey_glue.use",
-                    [
-                        f64::from(pos[0]) + 0.5,
-                        f64::from(pos[1]) + 0.5,
-                        f64::from(pos[2]) + 0.5,
-                    ],
-                    SoundSource::Blocks,
-                    0.8,
-                    1.0,
-                );
+                crate::glue::applied(host, level, pos);
                 tell(
                     host,
                     player_uuid,
@@ -2587,14 +2573,8 @@ fn send_glue_view(host: &mut dyn ServerHost, uuid: u128) {
         .glued_boxes
         .get(&dimension)
         .filter(|_| smart.is_none())
-        .into_iter()
-        .flatten()
-        .filter(|[lo, hi]| {
-            (0..3).all(|i| f64::from(lo[i]) - 32. <= pos[i] && pos[i] <= f64::from(hi[i]) + 33.)
-        })
-        .take(128)
-        .copied()
-        .collect();
+        .map(|parts| honey::nearby(parts, pos))
+        .unwrap_or_default();
     let first = s
         .glue_first_corner
         .get(&uuid)

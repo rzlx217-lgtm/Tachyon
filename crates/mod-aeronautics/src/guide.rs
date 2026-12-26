@@ -32,11 +32,24 @@ pub(crate) fn aboard(
     look: Vec3,
     reach: f64,
 ) -> Option<interact::VesselHit> {
+    aboard_at(vessels, eye, look, reach, 0.).map(|(hit, _)| hit)
+}
+
+/// Pick against the rotor phase used by the renderer, keeping the exact transform
+/// for dependent geometry such as the next sail in a rotating row.
+pub(crate) fn aboard_at(
+    vessels: &[RenderVessel],
+    eye: Vec3,
+    look: Vec3,
+    reach: f64,
+    partial: f32,
+) -> Option<(interact::VesselHit, Option<solid::RotorTransform>)> {
     if !reach.is_finite() || reach <= 0.0 {
         return None;
     }
     let far = v_add(eye, v_scale(look, reach));
     let mut best = None;
+    let mut rotor = None;
     for v in vessels {
         let local = |p| solid::to_local(v.position, v.orientation, v.center_of_mass, p);
         let blocks = v.blocks.iter().map(|b| {
@@ -47,17 +60,23 @@ pub(crate) fn aboard(
                 b.state.as_deref(),
             )
         });
+        let rotors = solid::rotor_transforms(v, partial);
         interact::raycast_rotors(
             &mut best,
             v.id,
             local(eye),
             local(far),
             reach,
-            &solid::rotor_transforms(v, 0.),
+            &rotors,
             blocks,
         );
+        if let Some(hit) = &best
+            && hit.vessel_id == v.id
+        {
+            rotor = rotors.get(&hit.block_index).copied();
+        }
     }
-    best
+    Some((best?, rotor))
 }
 
 pub(crate) fn aim(host: &dyn ClientHost, vessels: &[RenderVessel]) -> Option<Aim> {

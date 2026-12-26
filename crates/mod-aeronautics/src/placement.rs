@@ -69,7 +69,7 @@ enum Mount {
 }
 
 pub fn register(r: &mut dyn Registrar) {
-    mod_create::register_sail_occlusion(|host, partial| vessel_aim(host, partial).is_some());
+    mod_create::register_sail_guide(sail_guide);
     for ns in ["aeronautics", "simulated", "offroad"] {
         for (name, kind) in [
             ("facing", Mount::Facing),
@@ -81,7 +81,7 @@ pub fn register(r: &mut dyn Registrar) {
             r.block_part_tag(&format!("{ns}:tachyon_placement/{name}"), kind);
         }
     }
-    r.block_part_tag("simulated:symmetric_sails", Mount::Sail);
+    r.block_part_tag("simulated:tachyon_placement/sail", Mount::Sail);
 }
 
 fn sail_normal(yaw: f32, pitch: f32) -> Dir {
@@ -201,6 +201,7 @@ pub(crate) fn vessel_sail_target(
 struct VesselAim {
     vessel: solid::RenderVessel,
     hit: interact::VesselHit,
+    rotor: Option<solid::RotorTransform>,
     look: [f64; 3],
     sneaking: bool,
     item: String,
@@ -232,36 +233,38 @@ fn vessel_aim(host: &dyn ClientHost, partial: f64) -> Option<VesselAim> {
         _ => reach,
     };
     let vessels = solid::render_vessels(host.dimension(), partial);
-    let hit = guide::aboard(&vessels, eye, look, reach)?;
+    let (hit, rotor) = guide::aboard_at(&vessels, eye, look, reach, partial as f32)?;
     let vessel = vessels.into_iter().find(|v| v.id == hit.vessel_id)?;
     let look = quat_rotate_inv(vessel.orientation, look);
     Some(VesselAim {
         vessel,
         hit,
+        rotor,
         look,
         sneaking: entity.is_shift_key_down(host).unwrap_or(false),
         item,
     })
 }
 
-fn moving_sail_preview(aim: VesselAim, event: &mut SubmitCustomGeometryEvent<'_>) {
+/// The HUD and ghost both use the centre of the same transformed sail plane.
+struct MovingSail {
+    centre: [f64; 3],
+    corners: [[f64; 3]; 4],
+    canvas: bool,
+}
+
+fn moving_sail(aim: VesselAim) -> Option<MovingSail> {
     let VesselAim {
         vessel,
         hit,
+        rotor,
         look,
         sneaking,
         item,
     } = aim;
-    let Some(block) = vessel.blocks.get(hit.block_index) else {
-        return;
-    };
-    let Some(facing) = Dir::from_name(block.facing.as_str()) else {
-        return;
-    };
-    let rotor = solid::rotor_transforms(&vessel, 0.)
-        .get(&hit.block_index)
-        .copied();
-    let Some((pos, normal)) = vessel_sail_target(
+    let block = vessel.blocks.get(hit.block_index)?;
+    let facing = Dir::from_name(block.facing.as_str())?;
+    let (pos, normal) = vessel_sail_target(
         &item,
         &hit.block_id,
         facing,
@@ -271,9 +274,7 @@ fn moving_sail_preview(aim: VesselAim, event: &mut SubmitCustomGeometryEvent<'_>
         solid::rotor_look(rotor, look),
         sneaking,
         &|pos| !vessel.blocks.iter().any(|b| b.local == pos),
-    ) else {
-        return;
-    };
+    )?;
     let world = |p| {
         solid::to_world(
             vessel.position,
@@ -282,10 +283,6 @@ fn moving_sail_preview(aim: VesselAim, event: &mut SubmitCustomGeometryEvent<'_>
             solid::rotor_point(rotor, p),
         )
     };
-    let symmetric = sail_color(&item).is_some();
-    let _ = event
-        .draw
-        .lines(&mod_create::sail_arrows(pos, normal, symmetric, world));
     let axis = normal.axis().index();
     let corner = |i: usize| {
         let mut p = pos.map(|v| f64::from(v) + 0.5);
@@ -293,7 +290,33 @@ fn moving_sail_preview(aim: VesselAim, event: &mut SubmitCustomGeometryEvent<'_>
         p[(axis + 2) % 3] += if i == 0 || i == 3 { -0.45 } else { 0.45 };
         world(p)
     };
-    let corners: [[f64; 3]; 4] = std::array::from_fn(corner);
+    Some(MovingSail {
+        centre: world(pos.map(|v| f64::from(v) + 0.5)),
+        corners: std::array::from_fn(corner),
+        canvas: item != windmill::FRAME,
+    })
+}
+
+fn sail_guide(host: &dyn ClientHost, partial: f64) -> Option<mod_create::SailGuide> {
+    if let Some(aim) = vessel_aim(host, partial) {
+        return Some(mod_create::SailGuide::Vessel(
+            moving_sail(aim).map(|preview| preview.centre),
+        ));
+    }
+    let shown = shown_sail();
+    Some(mod_create::SailGuide::Ground {
+        pos: shown.target?.pos,
+        animation: shown.animation_tick,
+    })
+}
+
+fn moving_sail_preview(aim: VesselAim, event: &mut SubmitCustomGeometryEvent<'_>) {
+    let Some(MovingSail {
+        corners, canvas, ..
+    }) = moving_sail(aim)
+    else {
+        return;
+    };
     let rim: [_; 4] = std::array::from_fn(|i| {
         mod_api::WorldLine::new(
             corners[i],
@@ -304,7 +327,7 @@ fn moving_sail_preview(aim: VesselAim, event: &mut SubmitCustomGeometryEvent<'_>
         )
     });
     let _ = event.draw.lines(&rim);
-    if item != windmill::FRAME {
+    if canvas {
         let _ = event.draw.quads(&[mod_api::WorldQuad::new(
             corners,
             0x5879EAE9,
@@ -609,7 +632,7 @@ pub(crate) fn right_click_sail_server(
 }
 
 pub(crate) fn client_tick(host: &dyn ClientHost) {
-    let target = find_sail_target(host);
+    let target = host.playing().then(|| find_sail_target(host)).flatten();
     let mut shown = shown_sail();
     shown.animation_tick = ghost::animation_step(shown.animation_tick, target.is_some());
     shown.target = target;
@@ -636,12 +659,6 @@ pub(crate) fn draw(host: &dyn ClientHost, event: &mut SubmitCustomGeometryEvent<
     let alpha =
         ghost::breathing_alpha(millis) * ghost::GHOST_ALPHA * ghost::current_alpha(animation_tick);
     let argb = ((alpha.clamp(0.0, 1.0) * 255.0) as u32) << 24 | 0x00FF_FFFF;
-    let _ = event.draw.lines(&mod_create::sail_arrows(
-        target.pos,
-        axis_normal(target.axis),
-        true,
-        |p| p,
-    ));
     let (side_quads, canvas_quads) = sail_preview_quads(target.pos, target.axis, argb);
     if let Ok(pipeline) = host.render_assets().render_pipeline(&side_id) {
         let _ = event.draw.pipeline_quads(pipeline, &side_quads);
@@ -945,6 +962,66 @@ mod tests {
                 assert_eq!(target(item, false, false), None);
                 assert_eq!(target("minecraft:stone", false, false), None);
             }
+        }
+    }
+
+    #[test]
+    fn moving_sail_guide_matches_the_rendered_plane_between_ticks_on_a_banked_ship() {
+        use aeronautics_physics::{BlockCell, Facing, math::quat_rotate, quat_from_euler};
+        use std::sync::Arc;
+        let item = "simulated:white_symmetric_sail";
+        let blocks = crate::net::render_blocks_from(&[
+            BlockCell::new([0; 3], "aeronautics:propeller_bearing", Facing::Up),
+            BlockCell::new([0, 1, 0], item, Facing::Up),
+            BlockCell::new([1, 1, 0], item, Facing::Up),
+        ]);
+        let vessel = solid::RenderVessel {
+            id: 7,
+            position: [4., 65., 15.],
+            orientation: quat_from_euler(0.22, 0.14, -0.5),
+            center_of_mass: [0.5; 3],
+            drives: Arc::new(vec![crate::net::DriveReading {
+                rpm: 600.,
+                ..Default::default()
+            }]),
+            name: Arc::from(""),
+            engine_rpm: 0.,
+            burner_heat: 0,
+            propeller_angle: 0.,
+            wheel_visuals: vec![],
+            cannons: Default::default(),
+            blocks: Arc::new(blocks),
+        };
+        let world = |p| {
+            solid::to_world(
+                vessel.position,
+                vessel.orientation,
+                vessel.center_of_mass,
+                p,
+            )
+        };
+        // A quarter turn at half a tick moves the outer blade from +X to -Z.
+        let eye = world([0.5, 3., -0.88]);
+        let look = quat_rotate(vessel.orientation, [0., -1., 0.]);
+        let cast =
+            |partial| guide::aboard_at(std::slice::from_ref(&vessel), eye, look, 4., partial);
+        assert!(cast(0.).is_none());
+        let (hit, rotor) = cast(0.5).unwrap();
+        assert_eq!(hit.local, [1, 1, 0]);
+        let expected = world([0.5, 1.5, -1.5]);
+        let preview = moving_sail(VesselAim {
+            vessel,
+            hit,
+            rotor,
+            look: [0., -1., 0.],
+            sneaking: false,
+            item: item.into(),
+        })
+        .unwrap();
+        assert!(v_len(v_sub(preview.centre, expected)) < 1e-6);
+        for k in 0..3 {
+            let centre = preview.corners.iter().map(|p| p[k]).sum::<f64>() / 4.;
+            assert!((centre - preview.centre[k]).abs() < 1e-8);
         }
     }
 

@@ -176,13 +176,33 @@ fn find_target(host: &dyn mod_api::ClientHost) -> Option<Target> {
     None
 }
 
-/// A sublevel can hide the terrain under the reticle. The optional provider
-/// tests the interpolated hull on the frame being rendered.
-static OBSCURED: std::sync::OnceLock<fn(&dyn mod_api::ClientHost, f64) -> bool> =
-    std::sync::OnceLock::new();
+/// An optional sublevel provider overrides the terrain preview. A nearer hull
+/// blocks the terrain even when it cannot accept a sail at the selected face.
+#[derive(Clone, Copy)]
+pub enum SailGuide {
+    Ground { pos: Pos, animation: i32 },
+    Vessel(Option<[f64; 3]>),
+}
 
-pub fn register_sail_occlusion(test: fn(&dyn mod_api::ClientHost, f64) -> bool) {
-    let _ = OBSCURED.set(test);
+type SailProbe = fn(&dyn mod_api::ClientHost, f64) -> Option<SailGuide>;
+static SAIL_PROBE: std::sync::OnceLock<SailProbe> = std::sync::OnceLock::new();
+
+pub fn register_sail_guide(probe: SailProbe) {
+    let _ = SAIL_PROBE.set(probe);
+}
+
+fn override_guide(host: &dyn mod_api::ClientHost, partial: f32) -> Option<SailGuide> {
+    SAIL_PROBE.get()?(host, f64::from(partial))
+}
+
+pub(super) fn guide(host: &dyn mod_api::ClientHost, partial: f32) -> Option<SailGuide> {
+    override_guide(host, partial).or_else(|| {
+        let shown = lock();
+        Some(SailGuide::Ground {
+            pos: shown.target?.pos,
+            animation: shown.animation,
+        })
+    })
 }
 
 pub(crate) fn client_tick(host: &dyn mod_api::ClientHost) {
@@ -190,48 +210,6 @@ pub(crate) fn client_tick(host: &dyn mod_api::ClientHost) {
     let mut shown = lock();
     shown.animation = ghost::animation_step(shown.animation, target.is_some());
     shown.target = target;
-}
-
-/// A single normal for directional canvas. Symmetric fabric has no front,
-/// so both ends of its axis carry an arrow. All points stay in the block's
-/// frame until the last transform, including the four fins on each tip.
-pub fn sail_arrows(
-    pos: Pos,
-    facing: Dir,
-    symmetric: bool,
-    world: impl Fn([f64; 3]) -> [f64; 3],
-) -> Vec<mod_api::WorldLine> {
-    let mut lines = Vec::with_capacity(if symmetric { 10 } else { 5 });
-    for dir in [facing, facing.opposite()]
-        .into_iter()
-        .take(if symmetric { 2 } else { 1 })
-    {
-        let axis = dir.axis().index();
-        let point = |distance: f64, offset: usize, radius: f64| {
-            let mut p = pos.map(|v| f64::from(v) + 0.5);
-            p[axis] += distance * f64::from(dir.sign());
-            p[offset] += radius;
-            world(p)
-        };
-        let tip = point(0.49, axis, 0.);
-        let color = if symmetric { 0xFF79EAE9 } else { 0xFFFFDD7D };
-        let mut edge = |from| {
-            lines.push(mod_api::WorldLine::new(
-                from,
-                tip,
-                color,
-                2.5,
-                mod_api::WorldDepth::Tested,
-            ))
-        };
-        edge(point(0.125, axis, 0.));
-        for other in [(axis + 1) % 3, (axis + 2) % 3] {
-            for radius in [-0.085, 0.085] {
-                edge(point(0.37, other, radius));
-            }
-        }
-    }
-    lines
 }
 
 #[derive(Clone, Copy)]
@@ -448,15 +426,9 @@ pub(crate) fn submit_custom_geometry(
         };
         (target, shown.animation)
     };
-    if OBSCURED
-        .get()
-        .is_some_and(|test| test(host, f64::from(event.view.partial_tick)))
-    {
+    if override_guide(host, event.view.partial_tick).is_some() {
         return;
     }
-    let _ = event
-        .draw
-        .lines(&sail_arrows(target.pos, target.facing, false, |p| p));
     let millis = (event.view.game_time as f64 + f64::from(event.view.partial_tick)) * 50.0;
     let alpha =
         ghost::breathing_alpha(millis) * ghost::GHOST_ALPHA * ghost::current_alpha(animation_tick);
@@ -503,30 +475,6 @@ pub(crate) fn submit_custom_geometry(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn normals_survive_rigid_rotation_and_only_symmetric_canvas_has_two_tips() {
-        let world = |[x, y, z]: [f64; 3]| [5. - z, y - 3., x + 10.];
-        for direction in Dir::ALL {
-            for symmetric in [true, false] {
-                let arrows = sail_arrows([0; 3], direction, symmetric, world);
-                assert_eq!(arrows.len(), if symmetric { 10 } else { 5 });
-                for (i, group) in arrows.chunks_exact(5).enumerate() {
-                    let n = if i == 0 {
-                        direction
-                    } else {
-                        direction.opposite()
-                    };
-                    let tip = world(n.normal().map(|v| 0.5 + f64::from(v) * 0.49));
-                    assert!(group.iter().all(|line| line.to == tip && line.depth == mod_api::WorldDepth::Tested));
-                    assert_eq!(
-                        group[0].from,
-                        world(n.normal().map(|v| 0.5 + f64::from(v) * 0.125))
-                    );
-                }
-            }
-        }
-    }
 
     #[test]
     fn every_create_sail_color_selects_its_canvas_sprite() {

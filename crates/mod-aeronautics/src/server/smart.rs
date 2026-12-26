@@ -305,16 +305,14 @@ pub(super) fn interact(
         if fresh.edges.is_empty() {
             return Ok(Some(message("already")));
         }
-        let mut next = s.clone();
-        next.glued_boxes
-            .entry(dim.to_owned())
-            .or_default()
-            .extend(fresh.edges);
-        persist(host, &next)?;
-        *s = next;
+        honey::edit(host, &mut s, dim, |parts| {
+            for edge in fresh.edges {
+                honey::add(parts, edge);
+            }
+        })?;
         drop(s);
         if let Some(level) = host.level(dim) {
-            crate::glue::effect(host, level, pos);
+            crate::glue::applied(host, level, pos);
         }
         return Ok(Some(Text::translate(
             "tachyon_aeronautics.smart.saved",

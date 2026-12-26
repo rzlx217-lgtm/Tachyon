@@ -141,7 +141,10 @@ pub(crate) fn queue_diagram(vessel_id: u64, block_index: u32, mass_kg: f64, glue
 
 /// Android sends the primary press immediately on a slider screen.
 pub fn value_box_open() -> bool {
-    matches!(&lock().active, Some(ActiveUi::ValueBox(_)))
+    matches!(
+        &lock().active,
+        Some(ActiveUi::ValueBox(_) | ActiveUi::AltitudeSensor(_))
+    )
 }
 
 pub(crate) fn queue_value_box(
@@ -476,6 +479,21 @@ fn in_rect(p: [f32; 2], r: [f32; 4]) -> bool {
     p[0] >= r[0] && p[0] <= r[0] + r[2] && p[1] >= r[1] && p[1] <= r[1] + r[3]
 }
 
+fn fit_label(draw: &dyn DrawContext, text: &str, available: f32) -> String {
+    let mut label = text.to_owned();
+    if draw.text_width(text) > available {
+        let max = available - draw.text_width("\u{2026}");
+        if max < 0. {
+            return String::new();
+        }
+        while !label.is_empty() && draw.text_width(&label) > max {
+            label.pop();
+        }
+        label.push('\u{2026}');
+    }
+    label
+}
+
 pub(super) fn draw_box(draw: &mut dyn DrawContext, rect: [f32; 4], bg: u32, border: u32) {
     let [x, y, w, h] = rect;
     draw.fill(rect, bg);
@@ -563,6 +581,7 @@ pub(crate) fn screen_render_post(host: &dyn ClientHost, event: &mut ScreenRender
             diagram.render(host, event.draw, mouse);
         }
         ActiveUi::AltitudeSensor(sensor) => {
+            sensor.drag(screen, mouse[0], false);
             sensor.render(host, event.draw, mouse);
         }
         ActiveUi::LinkedTypewriter(typewriter) => {
@@ -597,14 +616,8 @@ pub(crate) fn screen_render_post(host: &dyn ClientHost, event: &mut ScreenRender
                 }
                 _ => format_value(vb.kind, vb.value),
             };
-            let mut label = title.to_owned();
-            if event.draw.text_width(&label) > panel[2] - 14. {
-                let max = panel[2] - 14. - event.draw.text_width("\u{2026}");
-                while !label.is_empty() && event.draw.text_width(&label) > max {
-                    label.pop();
-                }
-                label.push('\u{2026}');
-            }
+            let label = fit_label(event.draw, title, panel[2] - 14.);
+            let val_label = fit_label(event.draw, &val_label, panel[2] - 14.);
             let middle = panel[0] + panel[2] * 0.5;
             let title_x = middle - event.draw.text_width(&label) * 0.5;
             event
@@ -832,6 +845,10 @@ pub(crate) fn screen_mouse_dragged_pre(
                 vb.set_pointer(value_box_rects(size).1, event.screen.mouse[0]);
                 return Flow::Cancel;
             }
+            Some(ActiveUi::AltitudeSensor(sensor)) if event.button == LEFT_MOUSE => {
+                sensor.drag(size, event.screen.mouse[0], false);
+                return Flow::Cancel;
+            }
             _ => {}
         }
     }
@@ -855,25 +872,23 @@ pub(crate) fn screen_mouse_button_pressed_pre(
             event.screen.rect[1] * 2.0 + event.screen.rect[3],
         ]
     };
-    if matches!(s.active, Some(ActiveUi::AltitudeSensor(_))) {
+    if let Some(ActiveUi::AltitudeSensor(sensor)) = s.active.as_mut() {
         let action = if event.button == LEFT_MOUSE {
-            match s.active.as_mut() {
-                Some(ActiveUi::AltitudeSensor(sensor)) => sensor.mouse_click(view, mouse),
-                _ => None,
-            }
+            sensor.mouse_click(view, mouse)
         } else {
             None
         };
         match action {
             Some(AltitudeClickAction::Apply) => {
-                let messages = match s.active.as_ref() {
-                    Some(ActiveUi::AltitudeSensor(sensor)) => sensor.messages(),
-                    _ => unreachable!(),
-                };
+                let messages = sensor.messages();
                 s.outbox.extend(messages);
+                s.active = None;
                 s.want_close = true;
             }
-            Some(AltitudeClickAction::Close) => s.want_close = true,
+            Some(AltitudeClickAction::Close) => {
+                s.active = None;
+                s.want_close = true;
+            }
             None => {}
         }
         return Flow::Cancel;
@@ -992,6 +1007,12 @@ pub(crate) fn screen_mouse_button_released_pre(
         return Flow::Cancel;
     }
     let size = s.last_screen;
+    if let Some(ActiveUi::AltitudeSensor(sensor)) = s.active.as_mut() {
+        if event.button == LEFT_MOUSE {
+            sensor.drag(size, event.screen.mouse[0], true);
+        }
+        return Flow::Cancel;
+    }
     if let Some(ActiveUi::ValueBox(vb)) = s.active.as_mut() {
         if event.button == LEFT_MOUSE {
             vb.release(value_box_rects(size).1, event.screen.mouse[0]);

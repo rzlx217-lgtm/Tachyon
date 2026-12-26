@@ -156,7 +156,9 @@ impl Open {
         }
         match self.last_mouse {
             None => self.last_mouse = Some(mouse),
-            Some(last) if (mouse[0] - last[0]).abs() + (mouse[1] - last[1]).abs() > 1.0 => {
+            // The scaled RPM and angle tracks can have several values in
+            // a single GUI pixel. Preserve fractional movement on release.
+            Some(last) if mouse != last => {
                 self.pointer_drives = true;
                 self.last_mouse = Some(mouse);
             }
@@ -166,6 +168,19 @@ impl Open {
             && self.pointer_drives
         {
             self.selected = layout.closest(mouse, shift);
+        }
+    }
+
+    /// Short mobile viewports can fit the three inductor rows and the
+    /// buttons by dropping just the redundant confirmation hint.
+    fn panel_height(&self, layout: &Layout) -> (i32, bool) {
+        let height = layout.window_height
+            + if layout.board.icon_mode { 46 } else { 33 }
+            + if self.sticky { TOUCH_BAR_H as i32 } else { 0 };
+        if self.sticky && height + 4 > layout.screen[1] {
+            (height - 12, false)
+        } else {
+            (height, true)
         }
     }
 
@@ -180,11 +195,7 @@ impl Open {
             .unwrap_or(0);
         let mut layout = Layout::new(spec, label_width, size);
         // Centre the entire panel, including the extra row for touch buttons.
-        layout.gui_top -= (if self.sticky {
-            TOUCH_BAR_H as i32 / 2
-        } else {
-            0
-        }) + if layout.board.icon_mode { 6 } else { 0 };
+        layout.gui_top = (size[1] - self.panel_height(&layout).0) / 2 + 17;
         layout
     }
 
@@ -324,18 +335,22 @@ pub(crate) fn dragged(
     host: &dyn mod_api::ClientHost,
     event: &mut mod_api::ScreenMouseDraggedPreEvent<'_>,
 ) -> Flow {
-    if event.screen.id != "mod" || host.mod_screen() != Some(MOD) || event.button != LEFT {
+    if event.screen.id != "mod"
+        || host.mod_screen() != Some(MOD)
+        || !matches!(event.button, LEFT | RIGHT)
+    {
         return Flow::Continue;
     }
     let mut c = client();
     let Some(open) = c.open.as_mut() else {
         return Flow::Continue;
     };
-    open.drag(
-        event.screen.mouse,
-        crate::compat::Adapter::Client(host).has_shift_down(),
-        false,
-    );
+    let shift = crate::compat::Adapter::Client(host).has_shift_down();
+    if event.button == LEFT {
+        open.drag(event.screen.mouse, shift, false);
+    } else if !open.dragging {
+        open.held_pointer(event.screen.mouse, shift);
+    }
     Flow::Cancel
 }
 
@@ -645,7 +660,10 @@ fn panel_geometry<F: Fn(&str) -> String>(
     let b = &layout.board;
     let y = layout.gui_top as f32;
     let icon = b.icon_mode;
-    let tip = if open.sticky
+    let (height, show_tip) = open.panel_height(layout);
+    let tip = if !show_tip {
+        String::new()
+    } else if open.sticky
         && matches!(&open.destination, Destination::Create(t) if t.def.slot == Slot::Swivel)
     {
         words("tachyon_aeronautics.swivel.confirm")
@@ -655,8 +673,6 @@ fn panel_geometry<F: Fn(&str) -> String>(
         words("create.gui.value_settings.release_to_confirm")
             .replace("%1$s", &words("key.mouse.right"))
     };
-    let touch_extra = if open.sticky { TOUCH_BAR_H } else { 0.0 };
-    let additional = if icon { 46.0 } else { 33.0 } + touch_extra;
     let mut fattest = host.text_width(&tip).max(host.text_width(&open.title));
     if open.sticky {
         fattest = fattest.max(132.0);
@@ -679,8 +695,8 @@ fn panel_geometry<F: Fn(&str) -> String>(
     let left = ((width - bg_width) / 2.).floor();
     let tip = fit(host, &tip, bg_width - 8.);
     let top = y - 17.0;
-    let bg_height = layout.window_height as f32 + additional;
-    let tip_y = y + layout.window_height as f32 + additional - 27.0 - touch_extra;
+    let bg_height = height as f32;
+    let tip_y = y + layout.window_height as f32 + if icon { 19. } else { 6. };
     let buttons_y = top + bg_height - TOUCH_BAR_H + 2.0;
     PanelGeometry {
         left,
@@ -772,13 +788,15 @@ fn draw(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>, open: &Open, lay
         0xDD_DDDD,
         false,
     );
-    host.text(
-        event.batch,
-        &geom.tip,
-        [centre - host.text_width(&geom.tip) / 2.0, geom.tip_y],
-        0xDD_DDDD,
-        false,
-    );
+    if !geom.tip.is_empty() {
+        host.text(
+            event.batch,
+            &geom.tip,
+            [centre - host.text_width(&geom.tip) / 2.0, geom.tip_y],
+            0xDD_DDDD,
+            false,
+        );
+    }
     if open.sticky {
         for (btn, [bx, by, bw, bh]) in touch_buttons(&geom) {
             rect(host, event, bx, by, bw, bh, FRAME);
@@ -996,6 +1014,34 @@ mod tests {
     use create_kinetics::rules::value_box_blocks::boxes;
 
     #[test]
+    fn held_desktop_board_tracks_subpixel_motion_and_preserves_wheel_edits_at_rest() {
+        let (tx, _rx) = mpsc::channel();
+        let mut open = Open::new(
+            Destination::External(tx),
+            Behaviour::Angle,
+            64,
+            String::new(),
+            Settings::default(),
+            false,
+        );
+        let layout = Layout::new(
+            board::board(Behaviour::Angle, 64, &str::to_string),
+            8,
+            [160, 80],
+        );
+        let a = layout.coordinate_of(0, 10);
+        let b = layout.coordinate_of(0, 11);
+        assert!(b[0] > a[0] && b[0] - a[0] < 1.);
+        open.layout = Some(layout);
+        open.selected.value = 55;
+        open.held_pointer(a, false);
+        open.held_pointer(a, false);
+        assert_eq!(open.selected.value, 55);
+        open.held_pointer(b, false);
+        assert_eq!(open.selected.value, 11);
+    }
+
+    #[test]
     fn sticky_slider_captures_drag_samples_outside_the_bar_until_release() {
         let behaviour = Behaviour::Kinetic {
             min: -256,
@@ -1094,11 +1140,11 @@ mod tests {
                     Settings::default(),
                     sticky,
                 );
-                for width in [160, 240, 320, 640] {
-                    let layout = open.layout_for(&Canvas, [width, 96]);
+                for [width, height] in [[128, 80], [160, 96], [240, 96], [320, 96], [640, 96]] {
+                    let layout = open.layout_for(&Canvas, [width, height]);
                     let mut batch = HudBatch::default();
                     batch.width = width as f32;
-                    batch.height = 96.;
+                    batch.height = height as f32;
                     let screen = NativeScreenView {
                         id: "mod",
                         menu: None,
@@ -1112,9 +1158,11 @@ mod tests {
                         batch: &mut batch,
                         screen: &screen,
                     };
-                    for value in [0, layout.board.max_value] {
-                        open.selected.value = value;
-                        draw(&Canvas, &mut event, &open, &layout);
+                    for row in 0..layout.board.rows.len() as i32 {
+                        for value in [0, layout.board.max_value] {
+                            open.selected = Settings { row, value };
+                            draw(&Canvas, &mut event, &open, &layout);
+                        }
                     }
                 }
             }
