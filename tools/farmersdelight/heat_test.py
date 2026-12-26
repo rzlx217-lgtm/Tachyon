@@ -157,6 +157,29 @@ def check_lan(args, host, home):
         host("command unpublish")
 
 
+def wait_for_endpoint(endpoint, game, seconds=180):
+    # On Windows the file can be visible before the writer releases its handle.
+    # Read and validate one snapshot instead of reopening after an existence test.
+    info = None
+
+    def ready():
+        nonlocal info
+        code = game.poll()
+        if code is not None:
+            raise RuntimeError(f"Game exited with code {code} before control startup. See {endpoint.parent / 'game.log'}")
+        try:
+            info = json.loads(endpoint.read_bytes())
+        except (FileNotFoundError, PermissionError, json.JSONDecodeError, UnicodeDecodeError):
+            return False
+        return isinstance(info, dict) and isinstance(info.get("port"), int) and bool(info.get("token"))
+
+    try:
+        wait_for(ready, seconds)
+    except TimeoutError as exc:
+        raise TimeoutError(f"Control endpoint did not become readable at {endpoint}") from exc
+    return info
+
+
 @contextmanager
 def instance(args, port=None):
     home = Path(tempfile.mkdtemp(prefix="KitchenHeat-"))
@@ -183,8 +206,7 @@ def instance(args, port=None):
             command, cwd=home, env=env, stdout=log, stderr=subprocess.STDOUT,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)) as game:
         try:
-            wait_for(lambda: endpoint.exists() or game.poll() is not None, 180)
-            info = json.loads(endpoint.read_bytes())
+            info = wait_for_endpoint(endpoint, game)
             with socket.create_connection(("127.0.0.1", info["port"]), timeout=40) as sock, sock.makefile("rb") as stream:
                 def send(line):
                     sock.sendall((line + "\n").encode())

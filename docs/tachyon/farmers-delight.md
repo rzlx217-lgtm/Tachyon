@@ -316,6 +316,14 @@ mengosongkan talenan (sinyal 0), lalu hopper atas memasukkan delapan telur
 Pada talenan berisi 32 daging, satu pulsa dengan pisau baru menghasilkan dua
 daging cincang, menurunkan sinyal dari 8 ke 7 dan membuat kerusakan pisau 1.
 
+[Build Windows 51893431382](https://github.com/rzlx217-lgtm/Tachyon/actions/runs/51893431382)
+untuk `881976cc` lulus impor JAR dan pemuatan dunia Kitchen (162 frame).
+Uji panci solo dan LAN dua proses memeriksa arah hopper, satu pulsa dropper,
+serta hasil yang tertahan saat hopper penuh. Tamu melihat sinyal komparator
+turun dari 1 ke 0 setelah satu slot hopper dikosongkan. Uji LAN diulang
+setelah skrip diperbaiki agar menunggu berkas kontrol selesai ditulis di
+Windows. Build ini mendahului perubahan XP per resep.
+
 Untuk menguji talenan pada EXE Windows, gunakan perintah berikut dengan
 paket baru. Jalankan satu per satu. Mode LAN membaca kabel redstone dan
 keadaan talenan dari klien tamu. Skrip juga memeriksa pagar, pelat bawah,
