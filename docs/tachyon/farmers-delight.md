@@ -244,7 +244,19 @@ slot kosong dan kondisi padam. Tampilan efek dan pemutaran suara pada EXE
 masih perlu diverifikasi. Uji impor membandingkan definisi luka dan empat
 berkas tag dengan JAR. Uji klien mencakup batas kisi, jenis jalur pada kompor
 menyala dan padam, serta efek luka pada mob dengan dan tanpa perlindungan.
-Uji pijakan pemain dan mob di EXE masih terbuka.
+
+Pada EXE Windows [build 51854990641](https://github.com/rzlx217-lgtm/Tachyon/actions/runs/51854990641)
+untuk `ccea9248`, sapi yang mendarat di atas kompor padam tetap memiliki
+10 HP. Setelah kompor menyala, HP sapi berkurang. Pemain bertahan hidup
+aman ketika jongkok, terluka saat berdiri, terlindungi saat memakai
+Frost Walker dan kembali terluka setelah melepas sepatu. Fire Resistance
+juga menghentikan luka. Uji ini mematikan regenerasi alami dan memakai sapi
+yang bergerak di ruang selebar satu blok. Sapi yang dipanggil dengan
+`NoAI` bisa tetap berstatus `OnGround=0` meski berada tepat di atas kisi.
+
+Build ini juga lulus impor JAR, pemuatan dunia (116 frame), empat skenario
+panas dan uji balikan wajan di kedua tangan lewat LAN dua proses. Hasil
+tersebut mendahului perubahan talenan.
 
 Uji logika juga mencakup `EffectCures.MILK`, penyimpanan bahan bernama
 dalam wajan dan pengembalian satu bahan setelah muat ulang. Talenan mencakup
@@ -274,6 +286,7 @@ Untuk menguji perbedaan sumber panas pada EXE Windows, jalankan dari root
 repo setelah menyiapkan `FD_HMOD` dan `FD_RESOURCES` seperti di bawah.
 
 ```powershell
+python tools/farmersdelight/stove_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD
 python tools/farmersdelight/heat_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD
 python tools/farmersdelight/heat_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --lan
 ```
