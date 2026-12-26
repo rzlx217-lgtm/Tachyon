@@ -148,6 +148,7 @@ struct World {
     refuse_shot: Option<usize>,
     refuse_ammo: bool,
     refuse_tire: bool,
+    refuse_receiver: bool,
     clip: Option<Pos>,
     damage: Vec<(u32, String, f32)>,
     discarded: Vec<u32>,
@@ -208,6 +209,9 @@ api::impl_host_areas!(
 );
 impl KeysBackend for World {
     fn item_key_id(&self, key: api::ItemKey) -> String {
+        if key == api::__private::parts_installation::item_key(10) {
+            return "simulated:linked_typewriter".into();
+        }
         if key == api::__private::parts_installation::item_key(9) {
             return "create:flywheel".into();
         }
@@ -781,6 +785,9 @@ impl BlockEntitiesBackendMut for World {
         be: api::BlockEntityRef,
         data: Compound,
     ) -> Result<bool, api::BlockEntityError> {
+        if self.refuse_receiver && data.contains_key(&"MinRange".into()) {
+            return Ok(false);
+        }
         if self.refuse_tire && data.contains_key(&"MountedTire".into()) {
             return Ok(false);
         }

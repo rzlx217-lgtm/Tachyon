@@ -77,7 +77,8 @@ pub(crate) fn interact_world(
         return false;
     };
     let Some(key) = slot(face, pos, event.click.hit.point) else {
-        return false;
+        return state.name == super::MODULATING
+            && super::range::open(host, player, level, pos, event.click.stack);
     };
     let Some(item) = filter(host, player, event.click.stack) else {
         return false;

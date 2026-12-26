@@ -151,7 +151,9 @@ impl Game<'_> {
             return;
         };
         let atlas = &self.gui.atlas;
-        let (x, y) = ((w / 2 + 10) as f32, (h / 2 - 36) as f32);
+        let Some([x, y, scale]) = assembler::track_layout(w, h) else {
+            return;
+        };
         let value = held.pull.fraction();
         if let Some(sheet) = atlas.sprites.get("simulated:gui/assembler").copied() {
             let du = (sheet.u1 - sheet.u0) / 32.;
@@ -162,25 +164,35 @@ impl Game<'_> {
                 part.v0 += dv * v;
                 part.u1 = part.u0 + du * width;
                 part.v1 = part.v0 + dv * height;
-                batch.rect_uv(x + dx, y + dy, width, height, part, u32::MAX);
+                batch.rect_uv(
+                    x + dx * scale,
+                    y + dy * scale,
+                    width * scale,
+                    height * scale,
+                    part,
+                    u32::MAX,
+                );
             }
         } else {
             // Minimal content packs may lack the optional sheet.
-            batch.fill(atlas, x, y, 14., 72., rgba(48, 37, 31, 235));
-            batch.fill(atlas, x + 5., y + 4., 4., 64., rgba(10, 10, 10, 245));
-            for i in 0..=4 {
+            let mut fill = |dx: f32, dy: f32, width: f32, height: f32, color| {
                 batch.fill(
                     atlas,
-                    x + 1.,
-                    y + 9. + 13. * i as f32,
-                    3.,
-                    2.,
-                    rgba(235, 184, 88, 255),
+                    x + dx * scale,
+                    y + dy * scale,
+                    width * scale,
+                    height * scale,
+                    color,
                 );
+            };
+            fill(0., 0., 14., 72., rgba(48, 37, 31, 235));
+            fill(5., 4., 4., 64., rgba(10, 10, 10, 245));
+            for i in 0..=4 {
+                fill(1., 9. + 13. * i as f32, 3., 2., rgba(235, 184, 88, 255));
             }
-            let top = y + 54. - 51. * value;
-            batch.fill(atlas, x - 2., top, 18., 14., rgba(146, 83, 33, 255));
-            batch.fill(atlas, x - 1., top + 1., 16., 9., rgba(247, 200, 103, 255));
+            let top = 54. - 51. * value;
+            fill(-2., top, 18., 14., rgba(146, 83, 33, 255));
+            fill(-1., top + 1., 16., 9., rgba(247, 200, 103, 255));
         }
         // The matching server feedback replaces this hint after the gesture ends.
         let key = if held.pull.progress() >= 1. {
@@ -241,7 +253,10 @@ impl Game<'_> {
         self.baked_model_vertices([base], joint * back, |_| light, true, |_| None, out);
         self.baked_model_vertices(
             [lever],
-            joint * Mat4::from_rotation_x(angle) * back,
+            joint
+                * Mat4::from_translation(Vec3::Y * (assembler::LEVER_PIVOT_Y - 0.5))
+                * Mat4::from_rotation_x(angle)
+                * Mat4::from_translation(Vec3::new(-0.5, -assembler::LEVER_PIVOT_Y, -0.5)),
             |_| light,
             true,
             |_| None,

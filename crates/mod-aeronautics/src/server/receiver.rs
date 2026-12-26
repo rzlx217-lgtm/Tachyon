@@ -14,13 +14,16 @@ use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 
 mod plates;
+mod range;
 mod slots;
 pub(crate) use plates::{on_models_baked, register_models};
+pub(super) use range::configure;
+pub(crate) use range::{closest, valid};
 pub(super) use slots::{interact_world, onboard};
 
 pub(crate) const DIRECTIONAL: &str = "simulated:directional_linked_receiver";
 pub(crate) const MODULATING: &str = "simulated:modulating_linked_receiver";
-const RANGE_LIMIT: i32 = 256;
+pub(crate) const RANGE_LIMIT: i32 = 256;
 const FIRST: &str = "FrequencyFirst";
 const LAST: &str = "FrequencyLast";
 

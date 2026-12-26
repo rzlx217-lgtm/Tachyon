@@ -1743,6 +1743,13 @@ pub(crate) fn on_client_packet(host: &mut dyn ServerHost, player_uuid: u128, dat
             ClientMsg::PullAssembler { vessel_id, pos } => {
                 pull_assembler(host, player_uuid, vessel_id, pos)
             }
+            ClientMsg::SetReceiverRange {
+                dimension,
+                pos,
+                range,
+            } => {
+                receiver::configure(host, player_uuid, &dimension, pos, range);
+            }
             ClientMsg::SetBlockSetting {
                 vessel_id,
                 block_index,

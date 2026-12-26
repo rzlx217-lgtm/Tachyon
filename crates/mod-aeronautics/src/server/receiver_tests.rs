@@ -186,7 +186,7 @@ fn rotating_a_receiver_changes_the_observed_angle_and_landing_restores_its_outpu
 }
 
 #[test]
-fn setting_a_ground_slot_is_a_ghost_copy_and_rejects_invalid_hits_and_permissions() {
+fn ground_clicks_prioritize_frequency_slots_then_open_only_the_modulating_receiver() {
     let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
     let player =
         api::__private::game::player_ref(api::EntityRef::new(api::WorldEpoch::new(1), 7), 7);
@@ -223,13 +223,36 @@ fn setting_a_ground_slot_is_a_ghost_copy_and_rejects_invalid_hits_and_permission
     let upper = [10.6875, 65.8125, 10.8125];
     let mut item = ItemStack::new(api::__private::parts_installation::item_key(4), 7).unwrap();
     item.set_damage(4);
-    assert!(!use_block(&mut w, [10.5, 65.5, 10.5], Some(&item)));
+    let center = [10.5, 65.5, 10.8125];
+    w.feet = Some([10.5, 65., 8.5]);
+    let typewriter = ItemStack::new(api::__private::parts_installation::item_key(10), 1).unwrap();
+    assert!(!use_block(&mut w, center, Some(&typewriter)));
+    w.blocks.insert(POS, state(111));
+    assert!(!use_block(&mut w, center, None));
+    w.blocks.insert(POS, state(113));
     w.deny_build = true;
+    assert!(!use_block(&mut w, center, None));
     assert!(!use_block(&mut w, upper, Some(&item)));
     w.deny_build = false;
     w.sneaking = true;
     assert!(!use_block(&mut w, upper, Some(&item)));
+    assert!(!use_block(&mut w, center, Some(&item)));
     w.sneaking = false;
+    assert!(w.sent.is_empty());
+    for held in [None, Some(&item)] {
+        assert!(use_block(&mut w, center, held));
+        let (uuid, packet) = w.sent.pop().unwrap();
+        assert_eq!(uuid, 7);
+        assert_eq!(
+            ServerMsg::decode(&packet.0),
+            Some(ServerMsg::OpenReceiverRange {
+                dimension: DIM.into(),
+                pos: POS,
+                range: [8, 64],
+                closest: 256.,
+            })
+        );
+    }
     assert_eq!(w.contents[&POS], data());
     w.held = Some(item.clone());
     assert!(use_block(&mut w, upper, Some(&item)));
@@ -250,6 +273,7 @@ fn setting_a_ground_slot_is_a_ghost_copy_and_rejects_invalid_hits_and_permission
         Tag::Compound(Compound::new())
     );
     assert_eq!(w.synced, [POS, POS]);
+    assert!(w.sent.is_empty());
     clear();
 }
 
@@ -313,5 +337,83 @@ fn changing_a_vessel_slot_rolls_back_on_refused_save_then_persists_across_landin
         saved[&"FrequencyFirst".into()],
         data()[&"FrequencyFirst".into()]
     );
+    clear();
+}
+
+#[test]
+fn ground_range_checks_authority_and_squared_reach_before_a_single_save() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let player =
+        api::__private::game::player_ref(api::EntityRef::new(api::WorldEpoch::new(1), 7), 7);
+    let mut w = World::default();
+    w.online.push(player);
+    w.blocks.extend([(POS, state(113)), (SUPPORT, state(1))]);
+    w.contents.insert(POS, data());
+    load(&w);
+    let packet = |pos, range| {
+        ClientMsg::SetReceiverRange {
+            dimension: DIM.into(),
+            pos,
+            range,
+        }
+        .encode()
+    };
+    let edit = |w: &mut World, range| on_client_packet(w, 7, &packet(POS, range));
+    let range = [1, 256];
+    // Two vertical blocks and four horizontal blocks from the bottom centre.
+    w.feet = Some([14.5, 67.001, 10.5]);
+    edit(&mut w, range);
+    w.feet = Some([14.5, 67., 10.5]);
+    w.deny_build = true;
+    edit(&mut w, range);
+    w.deny_build = false;
+    on_client_packet(&mut w, 8, &packet(POS, range));
+    let stale = ClientMsg::SetReceiverRange {
+        dimension: "minecraft:the_nether".into(),
+        pos: POS,
+        range,
+    };
+    on_client_packet(&mut w, 7, &stale.encode());
+    w.blocks.insert(POS, state(111));
+    edit(&mut w, range);
+    w.blocks.insert(POS, state(113));
+    for invalid in [[0, 1], [1, 257], [65, 64]] {
+        edit(&mut w, invalid);
+    }
+    w.refuse_receiver = true;
+    edit(&mut w, range);
+    w.refuse_receiver = false;
+    let unloaded = [512, 65, 10];
+    w.feet = Some([512.5, 65., 10.5]);
+    w.blocks.insert(unloaded, state(113));
+    w.contents.insert(unloaded, data());
+    on_client_packet(&mut w, 7, &packet(unloaded, range));
+    assert_eq!(w.contents[&unloaded], data());
+    assert_eq!(w.contents[&POS], data());
+    assert!(w.synced.is_empty());
+    w.feet = Some([14.5, 67., 10.5]);
+    edit(&mut w, range);
+    edit(&mut w, range);
+    assert_eq!(w.synced, [POS]);
+    let mut expected = data();
+    expected.insert("MinRange".into(), Tag::Int(1));
+    expected.insert("MaxRange".into(), Tag::Int(256));
+    assert_eq!(w.contents[&POS], expected);
+    edit(&mut w, [36, 36]);
+    assert_eq!(w.synced, [POS, POS]);
+    let (id, _) = assemble_at(&mut w, DIM, POS, None).unwrap();
+    edit(&mut w, range);
+    clear();
+    load(&w);
+    disassemble_vessel(&mut w, id, None).unwrap();
+    expected.insert("MinRange".into(), Tag::Int(36));
+    expected.insert("MaxRange".into(), Tag::Int(36));
+    assert_eq!(w.contents[&POS], expected);
+    let mut saved = w.contents[&POS].clone();
+    mod_create::manual_entry_add(0, FIRST, LAST, TX);
+    receiver::tick_world(&mut w, POS, &mut saved);
+    mod_create::manual_entry_remove(0, FIRST, LAST, TX);
+    assert_eq!(receiver::output(&saved), 15);
+    assert_eq!(receiver::closest(&saved), 36.);
     clear();
 }

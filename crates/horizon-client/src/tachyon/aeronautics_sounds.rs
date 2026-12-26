@@ -69,15 +69,21 @@ pub(super) fn restore<R: Read + Seek>(
     }
     let root = format!("assets/{ns}/");
     let table = format!("{root}sounds.json");
-    let hud = "assets/simulated/textures/gui/assembler.png";
+    let sheets = [
+        "assets/simulated/textures/gui/assembler.png",
+        "assets/simulated/textures/gui/modulating_linked_receiver.png",
+    ];
     let mut samples = BTreeSet::new();
     let mut has_table = false;
-    let mut has_hud = false;
+    let mut available = BTreeSet::new();
     let prefix = format!("{root}sounds/");
     for entry in zip.file_names() {
         let name = entry.map_err(|e| e.to_string())?;
         has_table |= name == table;
-        has_hud |= ns == "simulated" && name == hud;
+        if ns == "simulated" && sheets.contains(&name.as_ref()) {
+            available.insert(name.into_owned());
+            continue;
+        }
         if let Some(path) = name
             .strip_prefix(&prefix)
             .and_then(|name| name.strip_suffix(".ogg"))
@@ -89,8 +95,8 @@ pub(super) fn restore<R: Read + Seek>(
             samples.insert(path.to_owned());
         }
     }
-    if has_hud {
-        let bytes = read(zip, hud, 256 * 1024)?;
+    for hud in available {
+        let bytes = read(zip, &hud, 256 * 1024)?;
         let path = dir.join(hud);
         fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
         fs::write(path, bytes).map_err(|e| e.to_string())?;
@@ -280,6 +286,10 @@ mod tests {
         }
         let sheet = fs::read(root.join("assets/simulated/textures/gui/assembler.png")).unwrap();
         assert_eq!(&sheet[16..24], &[0, 0, 0, 32, 0, 0, 0, 32]);
+        let panel =
+            fs::read(root.join("assets/simulated/textures/gui/modulating_linked_receiver.png"))
+                .unwrap();
+        assert_eq!(&panel[16..24], &[0, 0, 1, 0, 0, 0, 1, 0]);
         fs::remove_dir_all(root).unwrap();
     }
 }

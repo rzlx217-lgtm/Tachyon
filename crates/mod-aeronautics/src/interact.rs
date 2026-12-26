@@ -232,7 +232,7 @@ pub(crate) fn raycast_rotors<'a>(
         let dir = crate::solid::rotor_look(rotors.get(&block_index).copied(), dir);
         let outline = state
             .or_else(|| is_seat(id).then_some(""))
-            .and_then(|text| crate::shapes::block_boxes(id, text, false));
+            .and_then(|text| crate::shapes::vessel_outline(id, text));
         for b in outline
             .as_deref()
             .or(shape)

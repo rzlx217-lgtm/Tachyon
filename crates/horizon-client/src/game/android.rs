@@ -2306,6 +2306,15 @@ impl AndroidGame {
                 let quick = !contact.moved && !cancelled && now - contact.since <= LONG_PRESS;
                 match contact.role {
                     Role::Assembler { held, target } => {
+                        // Android cancellation coordinates may be unrelated to the last
+                        // finger position. Never turn that jump into a completed lift.
+                        if cancelled {
+                            if held && let App::Ready(game) = &mut self.app {
+                                game.end_touch_assembler();
+                            }
+                            self.sync_touch_lifecycle();
+                            return;
+                        }
                         // Even an entire stroke delivered at finger-up must obey the
                         // same camera/lever decision as a stream of motion samples.
                         let stroke = (at.0 - contact.start.0, at.1 - contact.start.1);

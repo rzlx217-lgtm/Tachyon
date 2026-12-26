@@ -137,7 +137,7 @@ pub(super) fn project(cell: &mut BlockCell, cargo: &CargoBlock) -> Result<(), Te
     if let Some(boxes) = crate::shapes::block_boxes(&cell.id, &cargo.state, true) {
         cell.shape = Some(boxes);
     }
-    let outline = crate::shapes::block_boxes(&cell.id, &cargo.state, false)
+    let outline = crate::shapes::vessel_outline(&cell.id, &cargo.state)
         .filter(|boxes| Some(boxes) != cell.shape.as_ref());
     let data = cargo.data()?.unwrap_or_default();
     let powered = state.flag("powered");

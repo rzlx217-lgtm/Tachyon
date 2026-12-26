@@ -76,6 +76,15 @@ pub fn shape_properties(name: &str) -> Option<&'static [&'static str]> {
 /// `state` can be a registry string or the comma-separated properties alone.
 /// Unknown blocks retain the shape supplied by the world, including custom packs.
 pub fn block_boxes(id: &str, state: &str, collision: bool) -> Option<Vec<Bounds>> {
+    oriented_boxes(id, state, collision, false)
+}
+
+/// Once assembled, the lever is latched at the far end of its arc.
+pub fn vessel_outline(id: &str, state: &str) -> Option<Vec<Bounds>> {
+    oriented_boxes(id, state, false, true)
+}
+
+fn oriented_boxes(id: &str, state: &str, collision: bool, aboard: bool) -> Option<Vec<Bounds>> {
     let (namespace, name) = id.split_once(':')?;
     if !matches!(namespace, "simulated" | "aeronautics" | "create") {
         return None;
@@ -146,15 +155,44 @@ pub fn block_boxes(id: &str, state: &str, collision: bool) -> Option<Vec<Bounds>
             mount,
             &[[0., 0., 0., 16., 3., 16.], [2., 3., 2., 14., 12., 14.]],
         ),
-        "physics_assembler" => boxes(
-            mount,
-            &[
+        "physics_assembler" => {
+            let pieces = [
                 [0., 0., 0., 16., 4., 16.],
                 [2., 3., 2., 5., 13., 14.],
                 [2., 3., 2., 14., 6., 14.],
                 [11., 3., 2., 14., 13., 14.],
-            ],
-        ),
+            ];
+            // The handle is selectable through the gap between the rails. It
+            // never enlarges the collision shape. Match the model's hinge at
+            // [8,7,8] and split the diagonal shaft to leave the corners open.
+            let handle = |lo: f32, hi: f32, r: f32| {
+                let bounds = if aboard {
+                    let k = std::f32::consts::FRAC_1_SQRT_2;
+                    let a = (lo - 7. - r) * k;
+                    let b = (hi - 7. + r) * k;
+                    [8. - r, 7. + a, 8. + a, 8. + r, 7. + b, 8. + b]
+                } else {
+                    [8. - r, lo, 8. - r, 8. + r, hi, 8. + r]
+                };
+                // Ceiling variants have an extra half turn about Y.
+                let axes = if get("face") == Some("ceiling") {
+                    [-flat[0], -2, flat[2]]
+                } else {
+                    mount
+                };
+                orient(bounds, axes)
+            };
+            let mut outline = boxes(mount, &pieces)?;
+            if aboard {
+                for i in 8..15 {
+                    outline.push(handle(i as f32, (i + 1) as f32, 1.));
+                }
+            } else {
+                outline.push(handle(8., 15., 1.));
+            }
+            outline.push(handle(15., 18., 1.5));
+            Some(outline)
+        }
         "throttle_lever" => boxes(
             mount,
             &[[4., 0., 3., 12., 3., 13.], [4., 0., 6., 12., 5., 10.]],
@@ -408,6 +446,39 @@ mod tests {
             assert!(contains(cannon, [4.5, 22., 8., 4.5, 22., 8.]));
             let blocked = block_boxes(cannon, &format!("{state},blocked=true"), true).unwrap();
             assert_eq!(blocked.len(), 2);
+        }
+    }
+
+    #[test]
+    fn assembler_knob_can_be_picked_above_the_rails_without_a_solid_wall() {
+        let id = "simulated:physics_assembler";
+        let inside = |boxes: &[Bounds], point: [f32; 3]| {
+            boxes
+                .iter()
+                .any(|b| (0..3).all(|i| b[i] <= point[i] / 16. && point[i] / 16. <= b[i + 3]))
+        };
+        for (state, ground, latched) in [
+            (
+                "face=floor,facing=north",
+                [8., 16.5, 8.],
+                [8., 13.72, 14.72],
+            ),
+            (
+                "face=ceiling,facing=north",
+                [8., -0.5, 8.],
+                [8., 2.28, 14.72],
+            ),
+            ("face=wall,facing=east", [16.5, 8., 8.], [13.72, 14.72, 8.]),
+        ] {
+            let idle = block_boxes(id, state, false).unwrap();
+            let active = vessel_outline(id, state).unwrap();
+            assert!(inside(&idle, ground) && !inside(&idle, latched), "{state}");
+            assert!(
+                inside(&active, latched) && !inside(&active, ground),
+                "{state}"
+            );
+            let collider = block_boxes(id, state, true).unwrap();
+            assert!(!inside(&collider, ground) && !inside(&collider, latched));
         }
     }
 

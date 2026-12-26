@@ -3,6 +3,7 @@
 mod altitude;
 mod diagram;
 mod nameplate;
+mod receiver;
 mod typewriter;
 use altitude::{AltitudeSensor, ClickAction as AltitudeClickAction};
 use diagram::Diagram;
@@ -101,6 +102,7 @@ enum ActiveUi {
     AltitudeSensor(AltitudeSensor),
     LinkedTypewriter(LinkedTypewriter),
     Nameplate(NameplateScreen),
+    Receiver(receiver::ReceiverRange),
     ValueBox(ValueBoxUi),
     Cargo(CargoUi),
 }
@@ -143,7 +145,7 @@ pub(crate) fn queue_diagram(vessel_id: u64, block_index: u32, mass_kg: f64, glue
 pub fn value_box_open() -> bool {
     matches!(
         &lock().active,
-        Some(ActiveUi::ValueBox(_) | ActiveUi::AltitudeSensor(_))
+        Some(ActiveUi::ValueBox(_) | ActiveUi::AltitudeSensor(_) | ActiveUi::Receiver(_))
     )
 }
 
@@ -168,6 +170,21 @@ pub(crate) fn queue_value_box(
         dragging: false,
         last_shown: snap_value(current, min, max, step),
     }));
+    s.want_open = true;
+    s.want_close = false;
+}
+
+pub(crate) fn queue_receiver_range(
+    dimension: String,
+    pos: [i32; 3],
+    range: [i32; 2],
+    closest: f64,
+) {
+    let mut s = lock();
+    s.close_active();
+    s.active = Some(ActiveUi::Receiver(receiver::ReceiverRange::new(
+        dimension, pos, range, closest,
+    )));
     s.want_open = true;
     s.want_close = false;
 }
@@ -238,6 +255,7 @@ impl UiState {
     fn close_active(&mut self) {
         match self.active.take() {
             Some(ActiveUi::Cargo(_)) => self.outbox.push(ClientMsg::CargoClose),
+            Some(ActiveUi::Receiver(screen)) => self.outbox.extend(screen.pending()),
             Some(ActiveUi::LinkedTypewriter(mut typewriter)) => {
                 self.outbox.extend(typewriter.release_all())
             }
@@ -305,6 +323,14 @@ pub(crate) fn tick(host: &mut dyn ClientHost) {
         let mut s = lock();
         match s.active.as_mut() {
             Some(ActiveUi::LinkedTypewriter(typewriter)) => typewriter.poll(host),
+            Some(ActiveUi::Receiver(screen)) if screen.dimension != host.dimension() => {
+                // Do not commit an edit to matching coordinates in another world.
+                s.active = None;
+                s.want_open = false;
+                s.want_close = true;
+                Vec::new()
+            }
+            Some(ActiveUi::Receiver(screen)) => screen.tick(host).into_iter().collect(),
             _ => Vec::new(),
         }
     };
@@ -319,6 +345,11 @@ pub(crate) fn tick(host: &mut dyn ClientHost) {
         (open_now, close_now, msgs)
     };
     for msg in msgs {
+        if let ClientMsg::SetReceiverRange { dimension, .. } = &msg
+            && dimension != host.dimension()
+        {
+            continue;
+        }
         let _ = host.send_payload_to_server(
             &PayloadId(PAYLOAD_ID.to_owned()),
             PayloadBytes(msg.encode()),
@@ -577,6 +608,9 @@ pub(crate) fn screen_render_post(host: &dyn ClientHost, event: &mut ScreenRender
 
     match ui {
         ActiveUi::Nameplate(plate) => plate.render(host, event.draw, mouse),
+        ActiveUi::Receiver(panel) => {
+            panel.render(host, event.draw, mouse, event.screen.partial_tick)
+        }
         ActiveUi::Diagram(diagram) => {
             diagram.render(host, event.draw, mouse);
         }
@@ -735,6 +769,20 @@ pub(crate) fn screen_key_pressed_pre(
     }
     let mut s = lock();
     match s.active.take() {
+        Some(ActiveUi::Receiver(panel)) => {
+            if matches!(
+                event.key,
+                "key.keyboard.enter"
+                    | "key.keyboard.kp.enter"
+                    | "key.keyboard.escape"
+                    | "key.keyboard.e"
+            ) {
+                s.outbox.extend(panel.pending());
+                s.want_close = true;
+                return Flow::Cancel;
+            }
+            s.active = Some(ActiveUi::Receiver(panel));
+        }
         Some(ActiveUi::Nameplate(mut plate)) => {
             let action = plate.key(host, event.key, event.modifiers);
             s.active = Some(ActiveUi::Nameplate(plate));
@@ -841,6 +889,10 @@ pub(crate) fn screen_mouse_dragged_pre(
                     .mouse_dragged(host, event.screen.mouse, event.button);
                 return Flow::Cancel;
             }
+            Some(ActiveUi::Receiver(panel)) if event.button == LEFT_MOUSE => {
+                panel.drag(size, event.screen.mouse, false);
+                return Flow::Cancel;
+            }
             Some(ActiveUi::ValueBox(vb)) if event.button == LEFT_MOUSE => {
                 vb.set_pointer(value_box_rects(size).1, event.screen.mouse[0]);
                 return Flow::Cancel;
@@ -917,6 +969,13 @@ pub(crate) fn screen_mouse_button_pressed_pre(
         return Flow::Cancel;
     }
     match s.active.as_mut() {
+        Some(ActiveUi::Receiver(panel)) => {
+            if event.button == LEFT_MOUSE && panel.click(view, mouse) {
+                s.close_active();
+                s.want_close = true;
+            }
+            Flow::Cancel
+        }
         Some(ActiveUi::Nameplate(plate)) => {
             let action = plate.click(host, view, mouse, event.button, event.modifiers);
             s.nameplate_action(action);
@@ -1007,6 +1066,12 @@ pub(crate) fn screen_mouse_button_released_pre(
         return Flow::Cancel;
     }
     let size = s.last_screen;
+    if let Some(ActiveUi::Receiver(panel)) = s.active.as_mut() {
+        if event.button == LEFT_MOUSE {
+            panel.drag(size, event.screen.mouse, true);
+        }
+        return Flow::Cancel;
+    }
     if let Some(ActiveUi::AltitudeSensor(sensor)) = s.active.as_mut() {
         if event.button == LEFT_MOUSE {
             sensor.drag(size, event.screen.mouse[0], true);
@@ -1050,6 +1115,12 @@ pub(crate) fn screen_mouse_scrolled_pre(
     let screen = s.last_screen;
     let mouse = event.screen.mouse;
     let direction = if event.scroll[1] > 0.0 { 1 } else { -1 };
+    if let Some(ActiveUi::Receiver(panel)) = s.active.as_mut() {
+        let shift = host.is_key_down("key.keyboard.left.shift")
+            || host.is_key_down("key.keyboard.right.shift");
+        panel.scroll(screen, mouse, direction, shift);
+        return Flow::Cancel;
+    }
     if let Some(ActiveUi::AltitudeSensor(sensor)) = s.active.as_mut() {
         sensor.scroll(screen, mouse, direction);
         return Flow::Cancel;

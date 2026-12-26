@@ -10,7 +10,9 @@ pub const BASE: &str = "simulated:block/physics_assembler/tachyon_base";
 /// A deliberate hold can start before the ordinary mining timer. Reserve the first
 /// 18 dp for finger drift. Fast swipes outside this radius still turn the camera.
 pub const TOUCH_HOLD: std::time::Duration = std::time::Duration::from_millis(140);
-pub const TOUCH_TRAVEL_DP: f32 = 36.;
+pub const TOUCH_TRAVEL_DP: f32 = 32.;
+/// The model's hinge is one voxel below the centre of the base.
+pub const LEVER_PIVOT_Y: f32 = 7. / 16.;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TouchIntent {
@@ -27,6 +29,22 @@ pub fn touch_intent(age: std::time::Duration, distance_dp: f32) -> TouchIntent {
     } else {
         TouchIntent::Wait
     }
+}
+
+/// Preserve the native size and ten-pixel offset unless the GUI is so
+/// short that the track would run under the hotbar or off the top edge.
+pub fn track_layout(w: i32, h: i32) -> Option<[f32; 3]> {
+    let clear_h = (h - 24) as f32;
+    let clear_w = (w - w / 2 - 8) as f32;
+    let scale = (clear_h / 72.).min(clear_w / 18.).min(1.);
+    if scale <= 0. {
+        return None;
+    }
+    let x = (w / 2 + 8) as f32 + 2. * scale;
+    let y = ((h / 2) as f32 - 36. * scale)
+        .min(clear_h - 72. * scale)
+        .max(0.);
+    Some([x, y, scale])
 }
 
 /// Top, six repeats, bottom and handle on Simulated's 32 x 32 assembler sheet.
@@ -193,7 +211,7 @@ pub fn angle(pull: Option<&Pull>, target: Target) -> f32 {
     let p = pull
         .filter(|p| p.target == target)
         .map_or(0., Pull::progress);
-    (if target.vessel_id == 0 { p } else { 1. - p }) * 22.5_f32.to_radians()
+    (if target.vessel_id == 0 { p } else { 1. - p }) * 45_f32.to_radians()
 }
 
 #[cfg(test)]
@@ -271,6 +289,24 @@ mod tests {
             }
             for pair in parts[..8].windows(2) {
                 assert_eq!(pair[0].1[1] + pair[0].0[3], pair[1].1[1]);
+            }
+        }
+    }
+
+    #[test]
+    fn track_and_knob_fit_above_the_hotbar_at_high_gui_scales() {
+        assert_eq!(track_layout(320, 180), Some([170., 54., 1.]));
+        assert!(track_layout(48, 24).is_none());
+        for (w, h) in [(128, 80), (95, 95), (48, 72), (321, 121)] {
+            let [x, y, k] = track_layout(w, h).unwrap();
+            for value in [0., 0.5, 1.] {
+                for ([_, _, width, height], [dx, dy]) in track_parts(value) {
+                    assert!(
+                        x + dx * k >= (w / 2 + 8) as f32 - 0.0001
+                            && x + (dx + width) * k <= w as f32 + 0.0001
+                    );
+                    assert!(y + dy * k >= 0. && y + (dy + height) * k <= (h - 24) as f32 + 0.0001);
+                }
             }
         }
     }
@@ -357,7 +393,7 @@ mod tests {
             assert_eq!(pull.drag(0.), None);
             assert_eq!(pull.drag(-1.), None);
             assert_eq!(pull.drag(0.5), None);
-            assert_eq!(angle(Some(&pull), target), 11.25_f32.to_radians());
+            assert_eq!(angle(Some(&pull), target), 22.5_f32.to_radians());
             assert_eq!(pull.drag(-0.25), None);
             assert_eq!(pull.drag(0.5), None);
             let msg = pull.drag(0.25).unwrap();
@@ -365,7 +401,10 @@ mod tests {
             assert_eq!(ClientMsg::decode(&msg.encode()[..21]), None);
             assert_eq!(pull.drag(-0.5), None);
             assert_eq!(pull.drag(1.), None);
-            assert_ne!(angle(Some(&pull), target), start);
+            assert_eq!(
+                (angle(Some(&pull), target) - start).abs(),
+                45_f32.to_radians()
+            );
             assert_eq!(angle(None, target), start);
         }
     }

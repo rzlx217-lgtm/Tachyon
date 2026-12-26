@@ -446,6 +446,16 @@ impl IPayloadHandler for NetHandler {
                         } => {
                             ui::queue_diagram(vessel_id, block_index, mass_kg, glue_zones);
                         }
+                        net::ServerMsg::OpenReceiverRange {
+                            dimension,
+                            pos,
+                            range,
+                            closest,
+                        } => {
+                            if context.client_host().map_err(failed)?.dimension() == dimension {
+                                ui::queue_receiver_range(dimension, pos, range, closest);
+                            }
+                        }
                         net::ServerMsg::OpenAltitudeSensor {
                             vessel_id,
                             block_index,

@@ -99,6 +99,11 @@ pub fn valid_typewriter_frequency(id: &str) -> bool {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ClientMsg {
+    SetReceiverRange {
+        dimension: String,
+        pos: Pos,
+        range: [i32; 2],
+    },
     /// A short click toggles inversion. A board selection sets the interval.
     Inductor {
         vessel_id: u64,
@@ -152,6 +157,14 @@ impl ClientMsg {
         let mut out = Vec::with_capacity(24);
         out.push(CLIENT_MSG_MAGIC);
         match *self {
+            Self::SetReceiverRange {
+                ref dimension,
+                pos,
+                range,
+            } => {
+                out.push(10);
+                push_receiver_range(&mut out, dimension, pos, range);
+            }
             Self::Inductor {
                 vessel_id,
                 pos,
@@ -254,6 +267,14 @@ impl ClientMsg {
         }
         let mut r = Reader(&data[1..]);
         match r.u8()? {
+            10 => {
+                let (dimension, pos, range) = r.receiver_range()?;
+                r.0.is_empty().then_some(Self::SetReceiverRange {
+                    dimension,
+                    pos,
+                    range,
+                })
+            }
             1 => Some(Self::SetBlockSetting {
                 vessel_id: r.u64()?,
                 block_index: r.u32()?,
@@ -472,6 +493,12 @@ impl DriveReading {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ServerMsg {
+    OpenReceiverRange {
+        dimension: String,
+        pos: Pos,
+        range: [i32; 2],
+        closest: f64,
+    },
     Spring(crate::spring::Update),
     Plunger(crate::plunger::Update),
     Rope(crate::rope::Update),
@@ -848,6 +875,14 @@ fn push_wheels(out: &mut Vec<u8>, wheels: &[WheelVisualState]) {
     }
 }
 
+fn push_receiver_range(out: &mut Vec<u8>, dimension: &str, pos: Pos, range: [i32; 2]) {
+    out.extend_from_slice(&(dimension.len() as u16).to_le_bytes());
+    out.extend_from_slice(dimension.as_bytes());
+    for value in pos.into_iter().chain(range) {
+        out.extend_from_slice(&value.to_le_bytes());
+    }
+}
+
 struct Reader<'a>(&'a [u8]);
 
 impl<'a> Reader<'a> {
@@ -863,6 +898,14 @@ impl<'a> Reader<'a> {
         let len = usize::from(self.u8()?);
         let name = std::str::from_utf8(self.take(len)?).ok()?;
         (self.0.is_empty() && valid_name(name)).then(|| name.to_owned())
+    }
+    fn receiver_range(&mut self) -> Option<(String, Pos, [i32; 2])> {
+        let len = usize::from(self.u16()?);
+        let dimension = std::str::from_utf8(self.take(len)?).ok()?;
+        mod_api::Identifier::parse(dimension).ok()?;
+        let pos = [self.i32()?, self.i32()?, self.i32()?];
+        let range = [self.i32()?, self.i32()?];
+        crate::server::receiver::valid(range).then(|| (dimension.to_owned(), pos, range))
     }
     fn i32(&mut self) -> Option<i32> {
         Some(i32::from_le_bytes(self.take(4)?.try_into().ok()?))
@@ -1052,6 +1095,16 @@ impl ServerMsg {
     pub fn encode(&self) -> Vec<u8> {
         let mut out = Vec::new();
         match self {
+            ServerMsg::OpenReceiverRange {
+                dimension,
+                pos,
+                range,
+                closest,
+            } => {
+                out.push(23);
+                push_receiver_range(&mut out, dimension, *pos, *range);
+                out.extend_from_slice(&closest.to_le_bytes());
+            }
             ServerMsg::Drives {
                 vessel_id,
                 sequence,
@@ -1365,6 +1418,18 @@ impl ServerMsg {
     pub fn decode(data: &[u8]) -> Option<Self> {
         let mut r = Reader(data);
         match r.u8()? {
+            23 => {
+                let (dimension, pos, range) = r.receiver_range()?;
+                let closest = r.f64()?;
+                (r.0.is_empty()
+                    && (0.0..=f64::from(crate::server::receiver::RANGE_LIMIT)).contains(&closest))
+                .then_some(Self::OpenReceiverRange {
+                    dimension,
+                    pos,
+                    range,
+                    closest,
+                })
+            }
             21 => {
                 let vessel_id = r.u64()?;
                 let count = usize::from(u16::from_le_bytes(r.take(2)?.try_into().ok()?));

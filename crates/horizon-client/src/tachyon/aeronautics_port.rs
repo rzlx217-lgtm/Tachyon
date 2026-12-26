@@ -21,7 +21,7 @@ use std::io::Read;
 use std::path::Path;
 use zip::ZipArchive;
 
-pub const VERSION: &str = "25";
+pub const VERSION: &str = "26";
 const RESOURCE_STAMP: &str = ".tachyon-aero-resources";
 const STAMP: &str = ".tachyon-aero-fix";
 
@@ -1515,7 +1515,7 @@ fn active_assembler(dir: &Path) -> Result<(), String> {
     let mut tilted = false;
     for part in elements {
         if part["name"] == "tachyon:block/physics_assembler/lever" {
-            part["rotation"] = json!({"origin": [8, 8, 8], "axis": "x", "angle": 22.5});
+            part["rotation"] = json!({"origin": [8, 7, 8], "axis": "x", "angle": 45.});
             tilted = true;
         }
     }
@@ -2799,8 +2799,8 @@ mod tests {
             assert_eq!(idle[0], active[0]);
             for i in 1..=2 {
                 assert!(idle[i].get("rotation").is_none());
-                assert_eq!(active[i]["rotation"]["angle"], 22.5);
-                assert_eq!(active[i]["rotation"]["origin"], json!([8, 8, 8]));
+                assert_eq!(active[i]["rotation"]["angle"], 45.);
+                assert_eq!(active[i]["rotation"]["origin"], json!([8, 7, 8]));
             }
             assert_eq!(
                 fs::read(textures.join("block/tachyon_honey_glue.png")).unwrap(),
