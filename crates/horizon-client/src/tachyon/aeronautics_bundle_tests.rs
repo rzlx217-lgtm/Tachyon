@@ -170,6 +170,35 @@ fn imported_aeronautics_133_geometry() {
         let dir = root.join(ns);
         fs::rename(work.join("carry"), &dir).unwrap();
         fix(ns, &dir).unwrap();
+        restore_recipes(ns, &dir, &path).unwrap();
+        let mut reference = ZipArchive::new(fs::File::open(&path).unwrap()).unwrap();
+        let mut counts = (0, 0, 0);
+        for i in 0..reference.len() {
+            let mut entry = reference.by_index(i).unwrap();
+            let name = entry.name().unwrap().into_owned();
+            if !name.starts_with(&format!("data/{ns}/recipe/")) || !name.ends_with(".json") {
+                continue;
+            }
+            let source: Value = serde_json::from_reader(&mut entry).unwrap();
+            let saved = read_json(&dir.join(&name)).unwrap_or_else(|| panic!("missing {name}"));
+            match source["type"].as_str().unwrap().split(':').next().unwrap() {
+                "create" => {
+                    assert_eq!(saved, source, "processing data changed for {name}");
+                    counts.1 += 1;
+                }
+                "simulated" => {
+                    assert_eq!(saved["type"], "tachyon_aeronautics:portable_engine_dyeing");
+                    counts.2 += 1;
+                }
+                _ => counts.0 += 1,
+            }
+        }
+        assert_eq!(counts, match ns {
+            "aeronautics" => (25, 20, 0),
+            "simulated" => (65, 6, 1),
+            "offroad" => (7, 0, 0),
+            _ => unreachable!(),
+        });
         // Repeat the fix as a cache upgrade. No duplicate partials or shifted pivots.
         fix(ns, &dir).unwrap();
     }

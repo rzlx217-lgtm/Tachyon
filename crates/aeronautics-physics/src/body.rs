@@ -40,6 +40,11 @@ pub struct RigidContraption {
     pub blocks: Vec<BlockCell>,
     pub mass: MassProperties,
     pub balloons: Vec<BalloonPocket>,
+    #[serde(skip)]
+    pub(crate) envelope_skin: Vec<Pos>,
+    /// Short-lived leaks do not respawn when a vessel is loaded again.
+    #[serde(skip)]
+    pub gusts: Vec<crate::gust::Gust>,
     pub grounded: bool,
     /// Indices of outer/partial-shape blocks used for terrain & vessel contact tests.
     #[serde(skip)]
@@ -338,6 +343,8 @@ impl RigidContraption {
             throttle: 0.0,
             burner_heat: max_heat,
             engine_rpm: 0.0,
+            envelope_skin: crate::gust::skin(&blocks),
+            gusts: Vec::new(),
             blocks,
             mass,
             balloons,
@@ -377,6 +384,7 @@ impl RigidContraption {
             // before the first spring or tether solve, without changing gas.
             self.mass = mass::compute_mass_properties(&self.blocks);
             self.surface_indices = compute_surface_indices(&self.blocks);
+            self.envelope_skin = crate::gust::skin(&self.blocks);
         }
         let hash = compute_collider_hash(&self.blocks);
         if self.cached_colliders.is_empty() || self.cached_collider_hash != hash {
@@ -391,6 +399,7 @@ impl RigidContraption {
 
     /// Recomputes mass properties, hot-air cavities, and colliders after blocks change.
     pub fn refresh_structure(&mut self) {
+        crate::gust::refresh(self);
         self.mass = mass::compute_mass_properties(&self.blocks);
         // Attaching or removing a spring must not refill an envelope. Preserve
         // the amount of gas through edits and vent any excess after shrinking.

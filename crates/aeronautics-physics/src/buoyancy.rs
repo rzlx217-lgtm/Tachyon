@@ -10,9 +10,9 @@ use crate::math::{
 
 // Tachyon uses kg. One base lift unit is calibrated to an ordinary hull block.
 const LIFT_UNIT_KG: f64 = 80.0;
-const MAX_CAVITY_CELLS: usize = 512;
+pub(crate) const MAX_CAVITY_CELLS: usize = 512;
 const HORIZONTAL_RADIUS: i32 = 6;
-const VERTICAL_REACH: i32 = 12;
+pub(crate) const VERTICAL_REACH: i32 = 12;
 
 /// Lifting medium contained inside an enclosed/domed envelope pocket.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -76,7 +76,7 @@ pub fn detect_balloons(blocks: &[BlockCell]) -> Vec<BalloonPocket> {
     let has_envelope_overhead = |p: Pos| -> bool {
         for y in (p[1] + 1)..=max_y {
             if let Some(cell) = by_pos.get(&[p[0], y, p[2]]) {
-                return catalog::classify(&cell.id).role == BlockRole::Envelope;
+                return crate::gust::airtight(&cell.id);
             }
         }
         false

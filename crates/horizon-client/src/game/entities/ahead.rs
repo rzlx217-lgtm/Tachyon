@@ -25,6 +25,7 @@ const MIN_ITEMS: usize = 256;
 pub(in crate::game) struct ItemTables<'a> {
     world: &'a World,
     facts: &'a BlockFacts,
+    item_types: Option<&'a horizon_client::items::Items>,
     collision: &'a BlockCollisionRegistry<'a>,
     motion: &'a MotionResources,
     registry: &'a BlockRegistry,
@@ -37,6 +38,8 @@ impl<'w> Game<'w> {
         ItemTables {
             world: &self.world,
             facts: self.res.facts(),
+            item_types: horizon_protocol::item::custom::id("aeronautics:levitating")
+                .map(|_| self.res.items()),
             collision: self.collision,
             motion: self.res.motion(),
             registry: self.pack.assets.registry,
@@ -73,6 +76,7 @@ impl ItemTables<'_> {
             escape_speed.is_some(),
             escape_speed,
             heights,
+            self.item_types,
             entity_boxes,
             Some(self.border),
             Some(&self.motion.blocks),

@@ -267,6 +267,24 @@ fn wash_origin(body: &RigidContraption, cell: &aeronautics_physics::BlockCell) -
     Some(body.local_to_world([0, 1, 2].map(|i| f64::from(cell.local[i]) + 0.5 + wash[i])))
 }
 
+/// Use the imported sound alias and vanilla cloud particles for the
+/// initial air burst. Vanilla level events carry it to nearby clients.
+pub(crate) fn gust(host: &mut dyn ServerHost, level: LevelRef, at: [f64; 3], direction: [f64; 3]) {
+    let _ = level.play_sound(
+        host,
+        "aeronautics:entity.gust",
+        at,
+        SoundSource::Blocks,
+        0.65,
+        0.35,
+    );
+    if let Some(&key) = CLOUD.get() {
+        let opts = ParticleOptions::simple(key);
+        let center = aeronautics_physics::math::v_add(at, v_scale(direction, 0.35));
+        level.send_particles(host, &opts, None, center, [0.20; 3], 0.01, 30);
+    }
+}
+
 /// Emits throttled flames, propeller wash, wheel dust, and ambient burner crackles.
 pub(crate) fn tick_vessel_fx(
     host: &mut dyn ServerHost,
@@ -274,6 +292,14 @@ pub(crate) fn tick_vessel_fx(
     body: &RigidContraption,
     tick: u64,
 ) {
+    for jet in body.gusts.iter().filter(|jet| jet.first_tick()) {
+        gust(
+            host,
+            level,
+            body.local_to_world(jet.center()),
+            aeronautics_physics::quat_rotate(body.orientation, jet.outward.unit()),
+        );
+    }
     if (tick + body.id) % 4 != 0 {
         return;
     }

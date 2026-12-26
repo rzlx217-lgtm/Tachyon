@@ -7,8 +7,7 @@
 //! `filling/builders_tea`, and `foundation/fluid/FluidHelper` (the sounds).
 //!
 //! Known differences from Create: potions (`create:potion` and its `PotionFluidHandler`) and
-//! the fluid containers other mods add are not handled; only the vanilla and Create containers
-//! below.
+//! arbitrary mod containers are not handled. The list includes Tachyon's Aeronautics bucket.
 
 /// `AllFluids.HONEY` and `CHOCOLATE`: `(id, viscosity, tint)`; both density 1400,
 /// `levelDecreasePerBlock(2)`, `tickRate(25)`, `slopeFindDistance(3)`, `explosionResistance(100)`.
@@ -45,7 +44,13 @@ pub struct Container {
 
 /// What `GenericItemEmptying` and `GenericItemFilling` know of: the vanilla buckets
 /// (`FluidBucketWrapper`), Create's, and the two bottles of the datagen recipes.
-pub const CONTAINERS: [Container; 7] = [
+pub const CONTAINERS: [Container; 8] = [
+    Container {
+        full: "aeronautics:levitite_blend_bucket",
+        empty: "minecraft:bucket",
+        fluid: "aeronautics:levitite_blend",
+        amount: BUCKET,
+    },
     Container {
         full: "minecraft:water_bucket",
         empty: "minecraft:bucket",
@@ -289,6 +294,16 @@ mod tests {
         assert!(filled("minecraft:bucket", TEA).is_none());
         // `GenericItemFilling.canItemBeFilled`: a milk bucket is never filled.
         assert!(filled("minecraft:bucket", MILK).is_none());
+    }
+
+    #[test]
+    fn levitite_blend_transfers_a_full_bucket_but_never_fills_a_bottle() {
+        let fluid = "aeronautics:levitite_blend";
+        let full = "aeronautics:levitite_blend_bucket";
+        let poured = emptied(full).unwrap();
+        assert_eq!((poured.fluid, poured.amount, poured.empty), (fluid, 1000, "minecraft:bucket"));
+        assert_eq!(filled("minecraft:bucket", fluid).unwrap().full, full);
+        assert!(filled("minecraft:glass_bottle", fluid).is_none());
     }
 
     #[test]

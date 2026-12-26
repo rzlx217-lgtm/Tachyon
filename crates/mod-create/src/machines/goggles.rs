@@ -422,7 +422,7 @@ impl Hooks for Goggles {
         };
         let wearing = host
             .equipment(EquipmentSlot::Head)
-            .is_some_and(|stack| &*stack.item == GOGGLES);
+            .is_some_and(|stack| matches!(&*stack.item, GOGGLES | "aeronautics:aviators_goggles"));
         let lang = lang(host);
         let width = |text: &str| host.text_width(text);
         let lines = overlay(&lang, &subject, wearing, host.sneaking(), &width);

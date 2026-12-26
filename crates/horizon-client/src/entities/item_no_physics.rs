@@ -126,6 +126,7 @@ mod tests {
                 no_physics,
                 None,
                 (0.0, 0.0),
+                None,
                 &[],
                 None,
                 None,

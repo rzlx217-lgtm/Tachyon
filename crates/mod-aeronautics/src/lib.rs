@@ -2,6 +2,7 @@
 
 pub mod assembler;
 mod attachment;
+mod engine_dye;
 mod entity_collision;
 mod fx;
 mod glue;
@@ -511,13 +512,36 @@ struct Mod;
 
 #[mod_api::horizon_mod]
 impl Hooks for Mod {
+    fn component_types(
+        &self,
+        cx: &RegistrationContext,
+        event: &mut mod_api::ComponentTypesEvent<'_>,
+    ) {
+        if cx.mods().get("aeronautics").is_some() {
+            event.types.push("aeronautics:levitating".into());
+            event.types.push("aeronautics:converter".into());
+        }
+    }
+
+    fn register_fluid_models(
+        &self,
+        cx: &RegistrationContext,
+        event: &mut mod_api::RegisterFluidModelsEvent<'_>,
+    ) {
+        if cx.mods().get("aeronautics").is_some() {
+            server::items::register_fluid_models(event);
+        }
+    }
+
     fn register(&self, r: &mut dyn Registrar, cx: &RegistrationContext) {
         glue::register(r);
         fx::register(r);
         if cx.mods().get("aeronautics").is_some() {
             server::cannon::register(r);
+            server::gust::register(r);
         }
         if cx.mods().get("simulated").is_some() {
+            engine_dye::register(r);
             server::torsion::register(r);
             server::inductor::register(r);
         }

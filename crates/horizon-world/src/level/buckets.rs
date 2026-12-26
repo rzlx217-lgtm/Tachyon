@@ -155,6 +155,11 @@ pub fn fluid_bucket(fluid: FluidKind) -> Option<&'static str> {
 /// for the empty fluid, which has none.
 pub fn fluid_pickup_sound(fluid: FluidKind) -> Option<&'static str> {
     match fluid {
+        FluidKind::Mod(f) | FluidKind::ModFlowing(f)
+            if f.get().id == "aeronautics:levitite_blend" =>
+        {
+            Some("aeronautics:fluid.levitite_blend.fill")
+        }
         FluidKind::Water
         | FluidKind::FlowingWater
         | FluidKind::Mod(_)
@@ -169,6 +174,11 @@ pub fn fluid_pickup_sound(fluid: FluidKind) -> Option<&'static str> {
 /// holds.
 pub fn fluid_empty_sound(fluid: FluidKind) -> Option<&'static str> {
     match fluid {
+        FluidKind::Mod(f) | FluidKind::ModFlowing(f)
+            if f.get().id == "aeronautics:levitite_blend" =>
+        {
+            Some("aeronautics:fluid.levitite_blend.empty")
+        }
         FluidKind::Water
         | FluidKind::FlowingWater
         | FluidKind::Mod(_)

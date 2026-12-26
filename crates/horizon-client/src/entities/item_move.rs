@@ -2,7 +2,47 @@
 //! the move gate (arismoko/horizon#2414) and the block effects around it, in its own module so
 //! `entities.rs` keeps its size.
 use super::*;
+use horizon_core::nbt::Tag;
+
+/// Resolve the dropped stack's component patch over the imported item prototype.
+/// A missing drag fraction uses Levitating.DEFAULT, including on the music disc.
+fn levitating(stack: &ItemStack, prototype: impl FnOnce() -> Option<f32>) -> Option<f32> {
+    if let Some(data) = stack.data() {
+        if data.other("!aeronautics:levitating").is_some() {
+            return None;
+        }
+        if let Some(tag) = data.other("aeronautics:levitating") {
+            return drag_fraction(tag);
+        }
+    }
+    prototype()
+}
+
+fn drag_fraction(component: &Tag) -> Option<f32> {
+    if !matches!(component, Tag::Compound(_)) {
+        return None;
+    }
+    let fraction = match component.get("drag_fraction") {
+        Some(Tag::Float(bits)) => f32::from_bits(*bits),
+        Some(Tag::Double(bits)) => f64::from_bits(*bits) as f32,
+        Some(Tag::Int(value)) => *value as f32,
+        None => 0.93,
+        _ => return None,
+    };
+    fraction.is_finite().then(|| fraction.clamp(0., 1.))
+}
+
 impl ItemEntity {
+    fn move_velocity(&mut self, levitation: Option<f32>) -> Vec3 {
+        // ItemEntityMixin runs immediately before move. Its displacement is
+        // already captured, velocity changes before vanilla collision and drag.
+        let displacement = self.velocity;
+        if let Some(fraction) = levitation {
+            self.velocity = self.velocity.scale(f64::from(fraction));
+        }
+        displacement
+    }
+
     /// `ItemEntity.tick` up to the blocks' push. The game has just run the
     /// fluid push (`Entity::push_by_fluid`) and passes the heights it found;
     /// it pushes by a bubble column next (`Entity::push_by_bubble_column`) and
@@ -27,6 +67,7 @@ impl ItemEntity {
             no_physics,
             None,
             heights,
+            None,
             entity_boxes,
             border,
             blocks,
@@ -48,6 +89,7 @@ impl ItemEntity {
         no_physics: bool,
         escape_speed: Option<f32>,
         (water_height, lava_height): (f64, f64),
+        item_types: Option<&crate::items::Items>,
         entity_boxes: &[Aabb],
         border: Option<&BorderGeometry>,
         blocks: Option<&BoundMovementProperties>,
@@ -64,6 +106,12 @@ impl ItemEntity {
         if water_height > 0.0 {
             self.fall_distance = 0.0;
         }
+        let levitation = item_types.and_then(|types| {
+            levitating(&self.stack, || {
+                let info = types.get(&self.stack.item)?;
+                drag_fraction(info.custom_components.get("aeronautics:levitating")?)
+            })
+        });
         let in_water = water_height > f64::from(0.1f32);
         if in_water {
             // ItemEntity.setUnderwaterMovement: 0.99F, 5.0E-4F, 0.06F.
@@ -71,7 +119,7 @@ impl ItemEntity {
         } else if lava_height > f64::from(0.1f32) {
             // ItemEntity.setUnderLavaMovement: 0.95F, 5.0E-4F, 0.06F.
             self.set_fluid_movement(0.95_f32);
-        } else {
+        } else if levitation.is_none() {
             self.velocity.y -= self.get_gravity();
         }
         // ItemEntity.tick: out of a block placed on it after gravity, so the
@@ -94,7 +142,7 @@ impl ItemEntity {
                 subject: None,
             };
             let from = self.position;
-            let wanted = self.velocity;
+            let wanted = self.move_velocity(levitation);
             // The item's Entity.move goes through the move gate (arismoko/horizon#2414): armed
             // before the move's own handling, no-physics and the stuck
             // multiplier included. PR 1a records the movement unchanged.
@@ -183,7 +231,11 @@ impl ItemEntity {
                 self.velocity.y = vertical_collision_velocity(
                     wanted.y,
                     moved.y,
-                    ITEM_GRAVITY,
+                    if levitation.is_some() {
+                        0.
+                    } else {
+                        ITEM_GRAVITY
+                    },
                     self.on_ground,
                     slime,
                 );
@@ -289,5 +341,40 @@ impl ItemEntity {
                 None => Vec3::ZERO,
             };
         }
+    }
+}
+
+#[cfg(test)]
+mod levitating_tests {
+    use super::*;
+    use crate::entities::honey_slide_tests::falling_item;
+
+    #[test]
+    fn dropped_powder_damps_motion_and_accepts_a_component_override_or_removal() {
+        let mut item = falling_item(0., 40., 0., 0.5, 0.25, -0.75);
+        item.stack = ItemStack::new("aeronautics:end_stone_powder", 32);
+        let powder = Tag::compound([("drag_fraction", Tag::Double(0.85_f64.to_bits()))]);
+        let drag = |item: &ItemEntity| levitating(&item.stack, || drag_fraction(&powder));
+        let initial = item.velocity;
+        assert_eq!(item.move_velocity(drag(&item)), initial);
+        assert_eq!(item.velocity, initial.scale(f64::from(0.85_f32)));
+        for (value, expected) in [(-1., 0.), (0.25, 0.25), (2., 1.)] {
+            item.stack.data_mut().set_other(
+                "aeronautics:levitating",
+                Some(Tag::compound([(
+                    "drag_fraction",
+                    Tag::Float(f32::to_bits(value)),
+                )])),
+            );
+            assert_eq!(drag(&item), Some(expected));
+        }
+        item.stack.data_mut().set_other(
+            "!aeronautics:levitating",
+            Some(Tag::Compound(Default::default())),
+        );
+        assert_eq!(drag(&item), None);
+        let previous = item.velocity;
+        item.move_velocity(drag(&item));
+        assert_eq!(item.velocity, previous);
     }
 }

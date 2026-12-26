@@ -185,7 +185,8 @@ fn has_active_lift_or_thrust(
     body: &RigidContraption,
     net: &crate::onboard::OnboardNetworkState,
 ) -> bool {
-    if body.burner_heat > 0
+    if !body.gusts.is_empty()
+        || body.burner_heat > 0
         || body.balloons.iter().any(|p| p.gas_fill > 1e-6)
         || net.redstone_burner_heat > 0
         || !net.powered_steam_vents.is_empty()
@@ -829,6 +830,13 @@ pub fn step_prepared<S: AsRef<[[f64; 6]]>>(
             drive.impulse_linear = v_add(drive.impulse_linear, pull.linear);
             drive.impulse_angular = v_add(drive.impulse_angular, pull.angular);
         }
+        crate::gust::apply(
+            &mut body.gusts,
+            body.mass.center_of_mass,
+            body.orientation,
+            dt,
+            &mut drive,
+        );
         let net = &body.onboard;
         let input = drive.input.with_onboard_controls(net);
         body.throttle = input.throttle;

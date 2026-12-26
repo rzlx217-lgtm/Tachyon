@@ -76,6 +76,8 @@ impl Game<'_> {
         let mut cells = horizon_client::entities::ItemCells::new(&items);
         // A LAN or server guest only shows the host's items.
         let merging = self.remote.is_none();
+        let converters =
+            merging && horizon_protocol::item::custom::id("aeronautics:converter").is_some();
         // `Entity.checkBelowWorld`: below `Level.getMinY() - 64`.
         let void = f64::from(self.level_min_y() - 64);
         let mut obstacles =
@@ -302,6 +304,12 @@ impl Game<'_> {
                 cells.remove(i, item.position);
                 continue;
             }
+            if converters
+                && let Some(effects) =
+                    item.tick_aeronautics_converter(self.res.items(), self.dim == Dim::Overworld)
+            {
+                self.item_conversion_effects(item.position, effects);
+            }
         }
         for pos in bubble_tops {
             self.bubble_column_particles(pos);
@@ -336,6 +344,36 @@ impl Game<'_> {
         self.native_player_pickups(&mut items, (min, max), feet, own);
         self.put_back_dropped(items);
         self.spawn_destroyed_contents(destroyed);
+    }
+    fn item_conversion_effects(
+        &mut self,
+        pos: Vec3,
+        effects: horizon_client::entities::ItemConversion,
+    ) {
+        use horizon_client::particles::{ParticleOptions, ParticleType};
+        if let Some(sound) = effects.sound {
+            let centre = [pos.x, pos.y, pos.z].map(|c| c.floor() + 0.5);
+            self.audio.play_on(
+                mod_api::SoundSource::Ambient.index(),
+                &sound,
+                Some(centre),
+                5.0,
+                1.0,
+            );
+        }
+        if let Some(kind) = effects
+            .particle
+            .as_deref()
+            .and_then(ParticleType::from_name)
+        {
+            let options = ParticleOptions::simple(kind);
+            let at = [pos.x, pos.y + 1.5 * ItemEntity::WIDTH, pos.z];
+            if self.serving.is_none() && self.options.dedicated.is_none() {
+                self.particles
+                    .send_particles(&options, at, [0.0; 3], 0.05, 20);
+            }
+            self.lan_level_particles(&options, at, [0.0; 3], 0.05, 20, None);
+        }
     }
     /// `ItemUtils.onContainerDestroyed`: spilled stacks use their own constructor
     /// motion (0.2 up and ±0.1 sideways), leaving the level random untouched.

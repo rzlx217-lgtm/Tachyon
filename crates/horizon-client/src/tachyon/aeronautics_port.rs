@@ -8,6 +8,8 @@
 //! module writes clean `horizon-mod-package` block/item declarations and upgrades
 //! crafting recipes automatically after JAR import and during startup refresh.
 
+#[path = "aeronautics_items.rs"]
+mod aeronautics_items;
 #[path = "aeronautics_sounds.rs"]
 mod aeronautics_sounds;
 
@@ -19,7 +21,7 @@ use std::io::Read;
 use std::path::Path;
 use zip::ZipArchive;
 
-pub const VERSION: &str = "20";
+pub const VERSION: &str = "21";
 const RESOURCE_STAMP: &str = ".tachyon-aero-resources";
 const STAMP: &str = ".tachyon-aero-fix";
 
@@ -169,6 +171,9 @@ fn build_block_decl(mod_id: &str, spec: &BlockSpec<'_>) -> Value {
             Value::Object(state_properties),
         );
         obj.insert("default_state".to_owned(), Value::Object(default_state));
+    }
+    if mod_id == "aeronautics" && matches!(spec.name, "levitite" | "pearlescent_levitite") {
+        obj.insert("components".into(), json!({"aeronautics:levitating":{"drag_fraction":0.93}}));
     }
     if spec.name == "adjustable_burner" {
         // As in HotAirBurnerBlock, a player can touch the hot upper surface.
@@ -327,7 +332,6 @@ fn aeronautics_specs() -> Vec<BlockSpec<'static>> {
             false,
             vec![],
         ),
-        BlockSpec::new("levitite_blend", 1.0, "minecraft:sand", true, vec![]),
     ];
 
     for dye in DYES {
@@ -779,12 +783,6 @@ fn extra_items(mod_id: &str) -> &'static [&'static str] {
             "plunger_launcher",
             "rope_coupling",
         ],
-        "aeronautics" => &[
-            "aviators_goggles",
-            "end_stone_powder",
-            "levitite_blend_bucket",
-            "music_disc_cloud_skipper",
-        ],
         _ => &[],
     }
 }
@@ -959,6 +957,9 @@ pub fn fix(mod_id: &str, dir: &Path) -> Result<(), String> {
         )?;
     }
 
+    if mod_id == "aeronautics" {
+        aeronautics_items::declare(dir)?;
+    }
     for item in extra_items(mod_id) {
         let item_file = item_dir.join(format!("{item}.json"));
         if mod_id == "simulated" && *item == "plunger_launcher" {
@@ -1766,8 +1767,8 @@ fn block_item(dir: &Path, ns: &str, name: &str, parent: &str) -> Result<(), Stri
     Ok(())
 }
 
-/// A fluid placeholder has only a particle slot. Stage its animation beside
-/// block sprites for the terrain atlas, including when upgrading a v7 cube.
+/// Keep the old icon model readable for packs. The actual liquid is meshed by
+/// the world-fluid renderer, using the animated still and flow sprites.
 fn levitite_blend(dir: &Path) -> Result<(), String> {
     const OLD: &str = "aeronautics:fluid/levitite_blend_still";
     const SPRITE: &str = "aeronautics:block/tachyon_levitite_blend";
@@ -1786,13 +1787,7 @@ fn levitite_blend(dir: &Path) -> Result<(), String> {
     let textures = dir.join("assets/aeronautics/textures");
     let sprite = if textures.join("fluid/levitite_blend_still.png").is_file() {
         fs::create_dir_all(textures.join("block")).map_err(|e| e.to_string())?;
-        for suffix in ["png", "png.mcmeta"] {
-            let source = textures.join(format!("fluid/levitite_blend_still.{suffix}"));
-            let target = textures.join(format!("block/tachyon_levitite_blend.{suffix}"));
-            if source.is_file() {
-                fs::copy(&source, &target).map_err(|e| format!("{}: {e}", target.display()))?;
-            }
-        }
+        aeronautics_items::stage_fluid_sprites(&textures)?;
         SPRITE
     } else {
         OLD
@@ -2203,6 +2198,19 @@ fn normalize_recipe(mut json: Value) -> Option<Value> {
     if has_false_neoforge_condition(&json) {
         return None;
     }
+    // Native Create serializers read the original processing schema. Running the
+    // vanilla ingredient upgrade here would discard fluid quantities and the
+    // distinction between fluid tags and item tags in nested assembly steps.
+    match json["type"].as_str()? {
+        "create:crushing" | "create:deploying" | "create:mechanical_crafting"
+        | "create:mixing" | "create:splashing" | "create:filling"
+        | "create:sequenced_assembly" => return Some(json),
+        "simulated:portable_engine_dyeing" => {
+            json["type"] = json!("tachyon_aeronautics:portable_engine_dyeing");
+            return Some(json);
+        }
+        _ => {}
+    }
     let mc_recipe = json["type"]
         .as_str()
         .is_some_and(|t| !t.contains(':') || t.starts_with("minecraft:"));
@@ -2237,6 +2245,9 @@ fn restore_recipes_from_zip<R: Read + std::io::Seek>(
     zip: &mut ZipArchive<R>,
 ) -> Result<(), String> {
     aeronautics_sounds::restore(mod_id, dir, zip)?;
+    if mod_id == "aeronautics" {
+        aeronautics_items::restore(dir, zip)?;
+    }
     let prefix = format!("data/{mod_id}/recipe/");
     let mut names = Vec::new();
     for res in zip.file_names() {
@@ -2283,6 +2294,8 @@ fn restore_recipes_from_zip<R: Read + std::io::Seek>(
         ("ingots/iron", "minecraft:iron_ingot"),
         ("ingots/copper", "minecraft:copper_ingot"),
         ("rods/wooden", "minecraft:stick"),
+        ("leathers", "minecraft:leather"),
+        ("slime_balls", "minecraft:slime_ball"),
         ("dusts/redstone", "minecraft:redstone"),
     ]
     .into_iter()
@@ -2291,6 +2304,13 @@ fn restore_recipes_from_zip<R: Read + std::io::Seek>(
         let file = dir.join(format!("data/c/tags/item/{tag}.json"));
         if !file.is_file() {
             write_json(&file, &json!({"values": [item]}))?;
+        }
+    }
+    if mod_id == "aeronautics" {
+        let tag = dir.join("data/aeronautics/tags/item/shaftless_envelope.json");
+        if !tag.is_file() {
+            let envelopes: Vec<_> = DYES.iter().map(|color| format!("aeronautics:{color}_envelope")).collect();
+            write_json(&tag, &json!({"values": envelopes}))?;
         }
     }
     fs::write(dir.join(RESOURCE_STAMP), VERSION).map_err(|e| e.to_string())?;
@@ -2382,7 +2402,7 @@ mod tests {
     use std::io::Write;
     use std::path::PathBuf;
 
-    fn scratch(name: &str) -> PathBuf {
+    pub(super) fn scratch(name: &str) -> PathBuf {
         let dir =
             std::env::temp_dir().join(format!("tachyon-aero-port-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
@@ -2641,6 +2661,19 @@ mod tests {
         assert_eq!(burner["key"]["P"], "#c:plates/iron");
         assert!(!dir.join("data/aeronautics/recipe/disabled.json").exists());
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn processing_preserves_typed_liquids_and_filters_unsupported_serializers() {
+        let mix = json!({"type":"create:mixing", "heat_requirement":"heated",
+            "ingredients":[{"type":"neoforge:tag","amount":500,"tag":"c:water"}],
+            "results":[{"id":"aeronautics:levitite_blend","amount":500}]});
+        assert_eq!(normalize_recipe(mix.clone()), Some(mix));
+        assert!(normalize_recipe(json!({"type":"create:unknown"})).is_none());
+        assert!(normalize_recipe(json!({"type":"create:mixing",
+            "neoforge:conditions":[{"type":"neoforge:false"}]})).is_none());
+        let dye = normalize_recipe(json!({"type":"simulated:portable_engine_dyeing"})).unwrap();
+        assert_eq!(dye["type"], "tachyon_aeronautics:portable_engine_dyeing");
     }
 
     #[test]

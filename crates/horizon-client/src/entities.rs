@@ -83,6 +83,8 @@ fn slime_at(world: &World, facts: &BlockFacts, position: BlockPos) -> bool {
 }
 
 mod fluids;
+mod item_converter;
+pub use item_converter::ItemConversion;
 mod item_damage;
 pub use item_damage::ItemHits;
 mod item_environment;

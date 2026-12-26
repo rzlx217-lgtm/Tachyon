@@ -4,8 +4,10 @@ mod borehead;
 pub(crate) mod cannon;
 pub(crate) mod dock;
 mod dye;
+pub(crate) mod gust;
 mod honey;
 pub(crate) mod inductor;
+pub(crate) mod items;
 pub(crate) mod nameplate;
 mod pilot;
 mod plunger;
@@ -331,6 +333,7 @@ fn save_path() -> mod_api::ConfigPath {
 
 pub(crate) fn load(host: &dyn ServerHost) {
     inductor::clear();
+    gust::clear();
     WORLD_RUNNING.store(true, Ordering::Relaxed);
     let result = match host.world_data_files().read(&save_path()) {
         Ok(bytes) => serde_json::from_slice::<State>(&bytes).map_err(|e| e.to_string()),
@@ -429,6 +432,7 @@ fn lock() -> MutexGuard<'static, State> {
 
 pub(crate) fn clear() {
     inductor::clear();
+    gust::clear();
     WORLD_RUNNING.store(true, Ordering::Relaxed);
     *lock() = State::default();
 }
@@ -937,6 +941,7 @@ fn assemble(
     let ropes = rope::lift(&mut next, dimension, &positions, &vessel.body);
     let plungers = plunger::lift(&mut next, dimension, &positions, &vessel.body);
     next.vessels.insert(id, vessel);
+    let _moving = gust::moving_blocks();
     if let Err(err) = transfer::apply(host, level, &edits, |host| {
         commit_transfer(host, &next, &create_glue, &remaining)
     }) {
@@ -1099,6 +1104,7 @@ pub(crate) fn disassemble_vessel(
     for [a, b] in vessel.super_glue {
         restored.add(GlueBox::span(a, b).transformed(&transform));
     }
+    let _moving = gust::moving_blocks();
     transfer::apply(host, level, &edits, |host| {
         commit_transfer(host, &next, &create_glue, &restored)
     })?;
@@ -3301,6 +3307,7 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
         return;
     };
     let build_height = bottom..bottom.saturating_add(height);
+    gust::tick(host, level, dimension);
     swivel::tick(host, level, dimension);
     let springs = spring::tick(host, level, dimension, bottom, height);
     plunger::tick(host, level, dimension, bottom, height);

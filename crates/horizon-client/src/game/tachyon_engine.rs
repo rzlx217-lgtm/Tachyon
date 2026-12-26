@@ -892,8 +892,8 @@ fn next_motor_speed(speed: f32, sneaking: bool) -> f32 {
 
 /// The goggles Kinetica and Create supply, as AllItems.GOGGLES and
 /// GogglesItem (worn in the head slot, or held for Tachyon's HUD).
-fn is_goggles_item(item: &str) -> bool {
-    matches!(item, GOGGLES | "create:goggles")
+fn is_goggles_item(item: &str, worn: bool) -> bool {
+    matches!(item, GOGGLES | "create:goggles") || (worn && item == "aeronautics:aviators_goggles")
 }
 
 /// A gauge's compact goggles text, as GaugeBlockEntity,
@@ -2463,10 +2463,13 @@ impl Game<'_> {
 
     /// Whether the player wears engineer's goggles, or holds them.
     fn tachyon_goggles(&self) -> bool {
-        [self.armor[0].as_ref(), self.held(), self.offhand.as_ref()]
-            .into_iter()
-            .flatten()
-            .any(|s| is_goggles_item(&s.item))
+        self.armor[0]
+            .as_ref()
+            .is_some_and(|s| is_goggles_item(&s.item, true))
+            || [self.held(), self.offhand.as_ref()]
+                .into_iter()
+                .flatten()
+                .any(|s| is_goggles_item(&s.item, false))
     }
 
     /// The speeds of the water wheels and windmills among `parts`, each
@@ -5344,15 +5347,17 @@ mod tests {
 
     #[test]
     fn create_and_kinetica_goggles_are_not_ordinary_helmets() {
-        assert!(is_goggles_item("create:goggles"));
-        assert!(is_goggles_item("kinetica:engineers_goggles"));
+        assert!(is_goggles_item("create:goggles", false));
+        assert!(is_goggles_item("kinetica:engineers_goggles", false));
+        assert!(is_goggles_item("aeronautics:aviators_goggles", true));
+        assert!(!is_goggles_item("aeronautics:aviators_goggles", false));
         for item in [
             "minecraft:leather_helmet",
             "minecraft:iron_helmet",
             "minecraft:stick",
             "create:shaft",
         ] {
-            assert!(!is_goggles_item(item));
+            assert!(!is_goggles_item(item, true));
         }
     }
 

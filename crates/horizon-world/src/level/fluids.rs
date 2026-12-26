@@ -25,6 +25,16 @@ const POSSIBLE_FLOW_DIRECTIONS: [Direction; 5] = [
     Direction::West,
 ];
 
+/// AeroFluidsNeoForge registers this interaction on lava. Both forms of the
+/// neighbour qualify. It is the lava's own source state that selects the result.
+fn blend_lava_result(neighbour: FluidKind, lava_source: bool) -> Option<&'static str> {
+    (neighbour.mod_fluid()?.get().id == "aeronautics:levitite_blend").then_some(if lava_source {
+        "minecraft:obsidian"
+    } else {
+        "minecraft:calcite"
+    })
+}
+
 fn is_water(kind: FluidKind) -> bool {
     matches!(kind, FluidKind::Water | FluidKind::FlowingWater)
 }
@@ -832,12 +842,18 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
         let over_soul_soil = b.is_block(self.below_state(pos), b.named.soul_soil);
         for direction in POSSIBLE_FLOW_DIRECTIONS {
             let neighbour = rel(pos, direction.opposite());
-            if b.is_water_fluid(self.fluid_at(neighbour).kind()) {
-                let block = if self.fluid_at(pos).is_source() {
+            let other = self.fluid_at(neighbour).kind();
+            let solid = if b.is_water_fluid(other) {
+                Some(if self.fluid_at(pos).is_source() {
                     b.named.obsidian
                 } else {
                     b.named.cobblestone
-                };
+                })
+            } else {
+                blend_lava_result(other, b.fluid(state).is_source())
+                    .and_then(|name| b.table.block_by_name(name))
+            };
+            if let Some(block) = solid {
                 if let Some(state) = self.level.fluid_place_block(pos, pos, b.default_of(block)) {
                     self.set_block_and_update(pos, state);
                 }
@@ -1003,6 +1019,52 @@ pub(crate) fn merged_face_occludes(
 mod tests {
     use super::*;
     use crate::fluid::{ModFluidType, register_mod_fluid};
+
+    #[test]
+    fn levitite_blend_bucket_and_lava_use_the_source_and_flowing_family() {
+        use crate::level::{fluid_bucket, fluid_empty_sound, fluid_pickup_sound};
+        let fluid = register_mod_fluid(ModFluidType {
+            id: "aeronautics:levitite_blend".into(),
+            flowing_id: "aeronautics:flowing_levitite_blend".into(),
+            bucket: Some("aeronautics:levitite_blend_bucket".into()),
+            rules: ModFluidRules {
+                tick_delay: 25,
+                drop_off: 2,
+                slope_find_distance: 3,
+                converts_to_source: false,
+            },
+        })
+        .unwrap();
+        for neighbour in [FluidKind::Mod(fluid), FluidKind::ModFlowing(fluid)] {
+            assert_eq!(
+                blend_lava_result(neighbour, true),
+                Some("minecraft:obsidian")
+            );
+            assert_eq!(
+                blend_lava_result(neighbour, false),
+                Some("minecraft:calcite")
+            );
+            assert_eq!(
+                fluid_bucket(neighbour),
+                Some("aeronautics:levitite_blend_bucket")
+            );
+            assert_eq!(
+                fluid_pickup_sound(neighbour),
+                Some("aeronautics:fluid.levitite_blend.fill")
+            );
+            assert_eq!(
+                fluid_empty_sound(neighbour),
+                Some("aeronautics:fluid.levitite_blend.empty")
+            );
+        }
+        let oil = mod_fluid("no_blend", 20);
+        assert_eq!(blend_lava_result(oil, true), None);
+        assert_eq!(fluid_pickup_sound(oil), Some("minecraft:item.bucket.fill"));
+        assert_eq!(
+            fluid_empty_sound(FluidKind::Water),
+            Some("minecraft:item.bucket.empty")
+        );
+    }
 
     fn mod_fluid(id: &str, tick_delay: i32) -> FluidKind {
         FluidKind::Mod(

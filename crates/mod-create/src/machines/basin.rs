@@ -1303,8 +1303,9 @@ fn pick_up(host: &mut dyn Host, pos: Pos, items: &mut [Option<ItemStack>]) -> bo
 
 // --- fluid items -------------------------------------------------------------------------------------
 
-/// `GenericItemEmptying` / `Filling` for the three buckets: full bucket, fluid.
-const BUCKETS: [(&str, &str); 5] = [
+/// `GenericItemEmptying` / `Filling` for supported buckets: full bucket, fluid.
+const BUCKETS: [(&str, &str); 6] = [
+    ("aeronautics:levitite_blend_bucket", "aeronautics:levitite_blend"),
     ("minecraft:water_bucket", "minecraft:water"),
     ("minecraft:lava_bucket", "minecraft:lava"),
     ("minecraft:milk_bucket", "neoforge:milk"),
