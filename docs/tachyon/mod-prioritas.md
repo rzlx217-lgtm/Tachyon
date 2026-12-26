@@ -20,7 +20,7 @@ Keterangan status berlaku pada cakupan di kolom kedua. **Data** berarti berkas a
 
 | Tahap | Cakupan dan status implementasi | Bukti yang dibutuhkan untuk lulus |
 |---|---|---|
-| M0 · Inventaris dan CI | Worktree terpisah, perintah `tachyon`, pengujian Linux dan artifact CLI Windows | 231 nama JAR sesuai CSV, 16 identitas terbaca, nol prioritas hilang, tes dan pemeriksaan target Android hijau. Tidak ada JAR atau aset asli terlacak. |
+| M0 · Inventaris dan CI | **Lulus**. Worktree terpisah, perintah `tachyon`, pengujian Linux dan artifact CLI Windows | 231 nama JAR sesuai CSV, 16 identitas terbaca, nol prioritas hilang, tes dan pemeriksaan target Android hijau. Tidak ada JAR atau aset asli terlacak. |
 | M1 · Fondasi | **Logika** Curios dan GeckoLib. Pemasangan aksesori, filter tag dan interpolasi keyframe numerik | Lima slot tampil. Pasang dan lepas tiap aksesori yang valid, tolak slot salah, simpan lalu muat ulang. Putar satu klip Create Kart di kedua perangkat dan cocokkan pose awal, tengah, serta akhir. |
 | M2 · Eksplorasi | **Logika** Backpacked dan Integrated Dungeons and Structures (IDAS). Inventaris mandiri dan kandidat awal struktur berbobot | Ransel dimulai dengan 9 slot, berhenti di 45, menolak seluruh daftar terlarang. Simpan dan muat isi tanpa hilang atau duplikat. Bangkitkan tiga struktur IDAS di dua seed dan periksa posisi, isi peti serta syarat mod. |
 | M3 · Laut | **Integrasi awal** Aquatic Ambitions 2.0.4 dengan Create. **Data** identitas Create Deep Seas 3.4.8 | Kipas mengolah item jatuh hanya saat conduit aktif. Lepas satu blok dari bingkai minimal dan pastikan kembali mencuci. Uji peluang hasil, belt, depot, Mechanical Conduit Cage, lalu satu siklus selam dan naik dengan ballast. Pastikan relik Kraken tidak bisa digantikan. |
@@ -34,8 +34,10 @@ Urutan kerja berikutnya dimulai dengan uji meja lokal dan conduit di dunia semen
 
 ## Bukti pengujian
 
+**M0 lulus pada 26 Desember 2026.** [GitHub Actions untuk `313c87d29e`](https://github.com/rzlx217-lgtm/Tachyon/actions/runs/51911761271) meluluskan 97 tes terpilih tanpa kegagalan. Rinciannya adalah 31 tes aturan, 4 tes impor, 52 tes logika kipas, 4 tes kipas di `mod-create`, dan 6 tes klien. Tes klien mencakup pembayaran, penolakan biaya, mode kreatif, arah rak dan pemilihan paket. Pengujian ini belum menyimulasikan satu sesi pemain dari klik hingga konfirmasi server.
+
 - [GitHub Actions untuk `0dbc24a69a`](https://github.com/rzlx217-lgtm/Tachyon/actions/runs/51900435175) meluluskan 94 tes terpilih, build CLI Windows, pemeriksaan Android untuk `tachyon-mod-support`, `rustfmt` dan `clippy` pustaka tersebut. Pemeriksaan ulang jalur pemain tunggal kemudian menemukan bahwa jendela permainan memakai server internal. Commit `313c87d29e` memindahkan pembayaran ke server itu.
-- CLI Windows dari [build `313c87d29e`](https://github.com/rzlx217-lgtm/Tachyon/actions/runs/51911761271) menghasilkan laporan identik pada instance acuan. Sebanyak **231/231 nama** dan **16/16 versi prioritas** cocok. Dua impor mendapat status `partly`. Pemeriksaan per berkas berhasil untuk 47 resep aktif, 30 resep bersyarat dikecualikan. Ketika diuji pada salinan sementara, pemeriksa mendeteksi perubahan peluang, penggantian hasil dengan relik dan penggantian nama berkas.
+- CLI Windows dari build `313c87d29e` menghasilkan laporan identik pada instance acuan. Sebanyak **231/231 nama** dan **16/16 versi prioritas** cocok. Dua impor mendapat status `partly`. Pemeriksaan per berkas berhasil untuk 47 resep aktif, 30 resep bersyarat dikecualikan. Ketika diuji pada salinan sementara, pemeriksa mendeteksi perubahan peluang, penggantian hasil dengan relik dan penggantian nama berkas.
 - Belum ada pengujian di dunia permainan untuk M1–M8. Build klien Windows, APK, permainan LAN dan pengukuran kinerja di perangkat fisik masih perlu dijalankan.
 
 ## Cakupan 16 JAR dan pelacakan pekerjaan
