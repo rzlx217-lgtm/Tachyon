@@ -20,6 +20,27 @@ pub fn backstab(level: u32, from: [f64; 3], target: [f64; 3], look: [f64; 3]) ->
     }
 }
 
+/// The six tag contributions in 1.3.4 are stored under Farmer's Delight in
+/// the package. Only their values join the companion's tags on data load.
+pub fn companion_tag(file: &str) -> Option<String> {
+    let (kind, rest) = file
+        .strip_prefix("data/farmersdelight/tags/")?
+        .split_once('/')?;
+    let (owner, name) = rest.split_once('/')?;
+    match (kind, owner, name) {
+        (
+            "block",
+            "create",
+            "brittle.json" | "fan_transparent.json" | "passive_boiler_heaters.json",
+        )
+        | ("item", "create", "upright_on_belt.json")
+        | ("item", "createaddition", "plants.json" | "plant_foods.json") => {
+            Some(format!("data/{owner}/tags/{kind}/{name}"))
+        }
+        _ => None,
+    }
+}
+
 pub fn create_recipes() -> &'static [serde_json::Value] {
     &RECIPES.create
 }

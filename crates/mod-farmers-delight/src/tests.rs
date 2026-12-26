@@ -816,7 +816,23 @@ fn optional_integrations_use_the_players_jar() {
         .iter()
         .filter_map(|v| v.as_str())
         .collect();
-    assert!(!files.iter().any(|p| p.starts_with("data/create/")));
+    let create_tags = [
+        "data/create/tags/block/brittle.json",
+        "data/create/tags/block/fan_transparent.json",
+        "data/create/tags/block/passive_boiler_heaters.json",
+        "data/create/tags/item/upright_on_belt.json",
+        "data/createaddition/tags/item/plants.json",
+        "data/createaddition/tags/item/plant_foods.json",
+    ];
+    let aliases = overlay["aliases"].as_object().unwrap();
+    for tag in create_tags {
+        let (file, _) = aliases.iter().find(|(_, source)| *source == tag).unwrap();
+        assert_eq!(companion_tag(file).as_deref(), Some(tag));
+    }
+    assert_eq!(
+        companion_tag("data/farmersdelight/tags/block/create/other.json"),
+        None
+    );
     assert!(files.contains(&"data/c/tags/block/ropes.json"));
     assert_eq!(
         files

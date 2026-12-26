@@ -106,6 +106,17 @@ fn verify_tachyon_models() {
     let resources = PathBuf::from(env::var_os("FD_RESOURCES").unwrap());
     let package = Package::read(&path).unwrap();
     let content = Content::read(&path, &package.manifest).unwrap();
+    for companion in ["create", "createaddition"] {
+        let other = Content::declared(companion);
+        assert_eq!(
+            horizon_mod_package::content::clash(
+                (&package.manifest.id, &content.namespaces),
+                (companion, &other.namespaces),
+            ),
+            None,
+            "tag contributions must coexist with {companion}"
+        );
+    }
     assert_eq!(content.blocks.len(), 132);
     assert_eq!(
         content.blocks.iter().filter(|b| b.item).count() + content.items.len(),
@@ -129,6 +140,28 @@ fn verify_tachyon_models() {
     // Both converters use the same overlay. Also check the source directly,
     // so a shared regression cannot silently replace the original art.
     let mut source = zip::ZipArchive::new(fs::File::open(&jar).unwrap()).unwrap();
+    // Create and Create Crafts & Additions read these contributions from the
+    // merged world tags. Keep each resource byte-for-byte from the release JAR.
+    for name in [
+        "data/create/tags/block/brittle.json",
+        "data/create/tags/block/fan_transparent.json",
+        "data/create/tags/block/passive_boiler_heaters.json",
+        "data/create/tags/item/upright_on_belt.json",
+        "data/createaddition/tags/item/plants.json",
+        "data/createaddition/tags/item/plant_foods.json",
+    ] {
+        let mut original = Vec::new();
+        source
+            .by_name(name)
+            .unwrap_or_else(|_| panic!("missing JAR integration tag {name}"))
+            .read_to_end(&mut original)
+            .unwrap();
+        let (_, imported) = files
+            .iter()
+            .find(|(file, _)| mod_farmers_delight::companion_tag(file).as_deref() == Some(name))
+            .unwrap_or_else(|| panic!("missing integration tag {name}"));
+        assert_eq!(*imported, original, "changed integration tag {name}");
+    }
     // The damage registry and its nested panic tag must be present in the
     // content pack before a world opens. Compare to the actual JAR, too.
     for name in [

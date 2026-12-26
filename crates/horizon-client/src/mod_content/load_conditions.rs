@@ -266,6 +266,20 @@ pub fn build_with_conditions(
                     let Some(J::Arr(values)) = doc.get("values") else {
                         return Err(format!("{}: {file}: no values", m.id).into());
                     };
+                    // These optional contributions can only append values. A
+                    // package cannot replace or remove the companion's entries.
+                    if m.id == "farmersdelight"
+                        && let Some(target) = mod_farmers_delight::companion_tag(&file)
+                    {
+                        if !values.iter().all(|v| {
+                            matches!(v, J::Str(id) if id.strip_prefix('#').unwrap_or(id).starts_with("farmersdelight:"))
+                        }) {
+                            return Err(format!("{}: {file}: expected Farmer's Delight ids", m.id).into());
+                        }
+                        let merge = tags.entry(target.clone()).or_default();
+                        warnings.extend(merge.add(&m.id, &target, false, true, values));
+                        continue;
+                    }
                     let replace = doc.get("replace") == Some(&J::Bool(true));
                     let ns = file.split('/').nth(1).unwrap_or_default();
                     let shared = !m.content.namespaces.iter().any(|n| n == ns);

@@ -33,7 +33,7 @@ Gunakan klien yang dibangun dari `port/farmers-delight-1.3.4` dan satu
 paket hasil konversi dari revisi yang sama. Untuk menguji dunia kreatif
 Pantry, salin `lab/saves/Pantry` ke profil sementara lalu jalankan EXE
 dengan `--world Pantry` dan `--dev-mod` yang menunjuk ke
-`FarmersDelight-1.3.4-20261226-water-kitchen.hmod`. Dapur berada di sekitar `0 106 0`.
+`FarmersDelight-1.3.4-20261227-create.hmod`. Dapur berada di sekitar `0 106 0`.
 Simpan cadangan jika memindahkan dunia ke profil lain. Hindari memuat JAR dan paket yang sama
 secara bersamaan.
 
@@ -237,8 +237,11 @@ di dunia uji, buat bidang tanah sesuai jenisnya dan jalankan misalnya
 `/place feature farmersdelight:patch_wild_cabbages ~ ~ ~` di atas pasir.
 
 Panci menyimpan isi dan progres di server. Klien membaca ringkasan bahan,
-progres atau wadah lewat jalur sinkronisasi mesin Tachyon. Kompor menyala
-menjadi sumber panas pasif Create. Jaring pengaman melewatkan aliran kipas.
+progres atau wadah lewat jalur sinkronisasi mesin Tachyon. Paket menyalin enam
+tag integrasi Create dan Create Crafts & Additions dari JAR, mencakup kompor
+sebagai sumber panas pasif, jaring pengaman yang transparan bagi kipas, benda
+rapuh, penyajian tegak di belt, dan bahan tanaman. Uji impor memeriksa keenam
+berkas terhadap JAR. Pengujian mesin pendamping di dalam game masih terbuka.
 Tomat menyimpan asal tali Farmer’s Delight, Quark, atau Supplementaries
 agar jenis tali bisa dikembalikan saat penyangga hilang. Pemrosesan
 Immersive Engineering masih membutuhkan mesin pendamping yang sesuai.
@@ -353,11 +356,22 @@ mencakup 2.578 keadaan blok termasuk 32 kombinasi tambahan tali berair.
 Semua 8.174 bidang cocok dengan referensi Java. Pratinjau HTML dari paket
 ini lulus 56 simulasi untuk 28 resep.
 
-Uji air memeriksa pemasangan di sumber dan aliran, ember, perubahan
-penyangga, gagang panci, dan bahan wajan. Jalankan bergantian pada EXE
-baru. Build `943f72b9` dengan paket lama keliru mengubah aliran menjadi
-sumber. Dengan paket baru, build lama dapat menguras panci tetapi masih
-menuang air ke blok sebelah saat pemain jongkok.
+Paket `FarmersDelight-1.3.4-20261227-create.hmod` memiliki SHA-256
+`d9081c426820ec6c2b0e2db1802ad761a7763ca5a8ea1fe149654aa4eadab1f4`.
+Enam berkas tag dari JAR disimpan di `data/farmersdelight/tags/` agar
+Create dan Create Crafts & Additions tetap bisa memakai namespace sendiri.
+Saat pemuatan, klien yang mendukung paket ini menambahkan nilai dari keenam
+berkas ke tag tujuan. Uji impor membandingkan isi dengan JAR dan memeriksa
+konflik namespace dengan kedua mod. Sebanyak 46 uji logika, uji konten
+termasuk 8.174 bidang model, dan 56 simulasi HTML lulus. Pengujian mesin
+pendamping di dalam game masih terbuka.
+
+[Build Windows 51922514650](https://github.com/rzlx217-lgtm/Tachyon/actions/runs/51922514650)
+untuk `b6db8fb1` lulus uji air solo dan LAN dua proses dengan paket uji
+sebelum perbaikan namespace. Panci, wajan, dan tali dapat dikuras serta
+diisi ulang. Pemasangan di aliran tidak membuat sumber. Panci gantung
+mempertahankan gagang. Wajan terendam mengeluarkan tiga daging dan
+menolak dua daging berikutnya. Build ini mendahului penggabungan tag Create.
 
 ```powershell
 python tools/farmersdelight/water_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD
@@ -408,7 +422,7 @@ hasil konversi ke repo.
 
 ```powershell
 $env:FD_JAR = (Resolve-Path ../fd.jar).Path
-$env:FD_HMOD = Join-Path (Resolve-Path ..).Path 'FarmersDelight-1.3.4-20261226-water-kitchen.hmod'
+$env:FD_HMOD = Join-Path (Resolve-Path ..).Path 'FarmersDelight-1.3.4-20261227-create.hmod'
 $env:FD_RESOURCES = (Resolve-Path ../runtime/Tachyon/resources).Path
 python tools/farmersdelight/build.py $env:FD_JAR $env:FD_HMOD
 cargo test -j 1 --locked -p mod-farmers-delight -- --include-ignored --test-threads=1 --nocapture

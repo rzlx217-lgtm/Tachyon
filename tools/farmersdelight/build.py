@@ -550,6 +550,14 @@ def build(jar):
             if path == DATA+"advancement/main/root.json":
                 advancement["display"]["background"] = MC+"block/bricks"
             files[path] = advancement
+        elif path.startswith(("data/create/tags/block/", "data/create/tags/item/",
+                              "data/createaddition/tags/item/")) and path.endswith(".json"):
+            # Keep these additions under our own namespace. Claiming the target
+            # namespace in the manifest would prevent the companion from loading.
+            _, owner, _, kind, name = path.split("/", 4)
+            target = f"{DATA}tags/{kind}/{owner}/{name}"
+            aliases[target] = path
+            files[target] = jar.read(path)
         elif path.startswith(DATA+"recipe/"):
             r = read(jar, path)
             if r["type"] in (FD+"cooking", FD+"cutting"):

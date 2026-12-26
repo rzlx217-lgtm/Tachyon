@@ -191,6 +191,12 @@
     "data/minecraft/tags/item/villager_plantable_seeds.json"
   ],
   "aliases": {
+    "data/farmersdelight/tags/block/create/brittle.json": "data/create/tags/block/brittle.json",
+    "data/farmersdelight/tags/block/create/fan_transparent.json": "data/create/tags/block/fan_transparent.json",
+    "data/farmersdelight/tags/block/create/passive_boiler_heaters.json": "data/create/tags/block/passive_boiler_heaters.json",
+    "data/farmersdelight/tags/item/create/upright_on_belt.json": "data/create/tags/item/upright_on_belt.json",
+    "data/farmersdelight/tags/item/createaddition/plant_foods.json": "data/createaddition/tags/item/plant_foods.json",
+    "data/farmersdelight/tags/item/createaddition/plants.json": "data/createaddition/tags/item/plants.json",
     "assets/farmersdelight/textures/block/signs/canvas_black.png": "assets/farmersdelight/textures/entity/signs/canvas_black.png",
     "assets/farmersdelight/textures/block/signs/hanging_canvas_black.png": "assets/farmersdelight/textures/entity/signs/hanging/canvas_black.png",
     "assets/farmersdelight/textures/block/signs/canvas_blue.png": "assets/farmersdelight/textures/entity/signs/canvas_blue.png",
