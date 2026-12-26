@@ -100,6 +100,8 @@ keausan. Pemotongan otomatis tidak memberi statistik atau advancement
 pemain. Ini mengikuti setelan bawaan `enableCuttingBoardDispenserBehavior`
 pada JAR 1.3.4. Sakelar konfigurasi NeoForge belum tersedia di Tachyon.
 
+Hopper di atas talenan memasukkan bahan dari slotnya. Hopper di bawahnya mengambil satu bahan per transfer. Dropper yang menghadap talenan memasukkan satu bahan per pulsa. Hopper yang menerima bahan hasil potong hanya memindahkan bahan mentah dari slot talenan.
+
 Letakkan talenan di atas permukaan yang menopang pinggiran atau bagian
 tengahnya, misalnya batu atau pagar. Pelat bawah tidak cukup tinggi.
 Jika penyangga hilang, talenan terlepas dan isinya keluar. Talenan yang

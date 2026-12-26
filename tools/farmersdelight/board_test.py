@@ -157,6 +157,50 @@ def check_dispenser(host, observer, home):
     print("PASS dispenser cut one beef, produced two minced beef and wore knife once", flush=True)
 
 
+def check_automation(host, observer):
+    setup_board(host)
+    marker = (4, 105, 4)
+
+    def has_item(pos, item):
+        x, y, z = pos
+        host(f"setblock {marker[0]} {marker[1]} {marker[2]} minecraft:stone")
+        condition = "unless" if item is None else "if"
+        predicate = "*" if item is None else item
+        host(f"command execute {condition} items block {x} {y} {z} container.0 {predicate} "
+             f"run setblock {marker[0]} {marker[1]} {marker[2]} minecraft:gold_block")
+        try:
+            wait_for(lambda: host(f"block {marker[0]} {marker[1]} {marker[2]}")["block"]
+                     == "minecraft:gold_block")
+        except TimeoutError as exc:
+            raise AssertionError((pos, item, host(f"command data get block {x} {y} {z} Items"))) from exc
+
+    # Each dropper pulse inserts one item, as in vanilla's dispenser cycle.
+    host("setblock 0 105 1 minecraft:dropper[facing=north]")
+    host("command item replace block 0 105 1 container.0 with minecraft:beef 8")
+    for _ in range(8):
+        host("setblock 0 105 2 minecraft:redstone_block")
+        wait_for(lambda: "triggered=true" in host("block 0 105 1")["state"])
+        host("wait 12")
+        host("setblock 0 105 2 minecraft:air")
+        wait_for(lambda: "triggered=false" in host("block 0 105 1")["state"])
+    has_item((0, 105, 1), None)
+    expect(observer, 2, "power=2")
+    print("PASS eight dropper pulses insert eight board items", flush=True)
+
+    # A hopper beneath the board extracts one unit per transfer interval.
+    host("setblock 0 104 0 minecraft:hopper[facing=down]")
+    expect(observer, 2, "power=0")
+    has_item((0, 104, 0), "minecraft:beef")
+    print("PASS hopper extracts the board stack", flush=True)
+
+    # A hopper above the board inserts its stack through the output.
+    host("setblock 0 104 0 minecraft:air")
+    host("setblock 0 106 0 minecraft:hopper[facing=down]")
+    host("command item replace block 0 106 0 container.0 with minecraft:egg 8")
+    expect(observer, 2, "power=2")
+    has_item((0, 106, 0), None)
+    print("PASS hopper inserts a stack into the board", flush=True)
+
 @contextmanager
 def observe(args, host):
     if not args.lan:
@@ -183,12 +227,15 @@ def main():
         parser.add_argument(name, type=Path)
     parser.add_argument("--lan", action="store_true", help="Read the circuit from a second loopback client")
     parser.add_argument("--dispenser", action="store_true", help="Exercise dispenser tools and failed pulses")
+    parser.add_argument("--automation", action="store_true", help="Exercise hopper and dropper transfers")
     args = parser.parse_args()
     with instance(args) as (host, home):
         host("fill -5 104 -5 5 104 5 minecraft:stone")
         host("fill -5 105 -5 5 111 5 minecraft:air")
         with observe(args, host) as observer:
-            if args.dispenser:
+            if args.automation:
+                check_automation(host, observer)
+            elif args.dispenser:
                 check_dispenser(host, observer, home)
             else:
                 check_board(host, observer, home)
