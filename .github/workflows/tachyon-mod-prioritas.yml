@@ -8,7 +8,8 @@ permissions:
   contents: read
 concurrency:
   group: mod-prioritas-${{ github.ref }}
-  cancel-in-progress: true
+  # Reuse the completed Rust dependency cache across consecutive batches.
+  cancel-in-progress: false
 jobs:
   rules:
     runs-on: ubuntu-24.04
