@@ -51,6 +51,7 @@ pub fn shape_properties(name: &str) -> Option<&'static [&'static str]> {
         "swivel_bearing" => &["facing", "assembled"],
         "steering_wheel" => &["facing", "on_floor"],
         "physics_assembler" | "altitude_sensor" | "throttle_lever" => &["facing", "face"],
+        "optical_sensor" | "laser_sensor" => &["facing", "target"],
         "mounted_potato_cannon" => &["facing", "blocked"],
         "velocity_sensor" => &["facing", "axis_along_first"],
         "auger_shaft" | "auger_cog" => &["axis", "section", "encased"],
@@ -307,6 +308,36 @@ fn oriented_boxes(id: &str, state: &str, collision: bool, aboard: bool) -> Optio
                 [2., 2., 2., 14., 9., 14.],
             ],
         ),
+        // Both sensors inherit solid collision. Only the selection follows
+        // the projecting optical lens and the recessed sides of the laser eye.
+        "optical_sensor" | "laser_sensor" if collision => boxes(world, &[CUBE]),
+        "optical_sensor" | "laser_sensor" => {
+            let eye = match get("target") {
+                Some("floor") => [flat[0], -flat[2], 2],
+                Some("ceiling") => [flat[0], flat[2], -2],
+                _ => flat,
+            };
+            let optical = [
+                CUBE,
+                [4., 4., -2., 12., 12., 0.],
+                [1., 6., -2., 4., 10., 0.],
+                [12., 6., -2., 15., 10., 0.],
+            ];
+            let laser = [
+                [0., 0., 0., 16., 3., 16.],
+                [0., 13., 0., 16., 16., 16.],
+                [0., 3., 1., 16., 13., 16.],
+                [3., 3., 0., 13., 13., 2.],
+            ];
+            boxes(
+                eye,
+                if name == "optical_sensor" {
+                    &optical
+                } else {
+                    &laser
+                },
+            )
+        }
         "laser_pointer" => boxes(
             up,
             &[[0., 0., 0., 16., 10., 16.], [1., 10., 1., 15., 12., 15.]],
@@ -446,6 +477,37 @@ mod tests {
             assert!(contains(cannon, [4.5, 22., 8., 4.5, 22., 8.]));
             let blocked = block_boxes(cannon, &format!("{state},blocked=true"), true).unwrap();
             assert_eq!(blocked.len(), 2);
+        }
+    }
+
+    #[test]
+    fn sensor_lens_and_recess_turn_with_the_eye_but_leave_collision_solid() {
+        for dir in Dir::ALL {
+            let state = match dir {
+                Dir::Up => "facing=north,target=ceiling".to_owned(),
+                Dir::Down => "facing=north,target=floor".to_owned(),
+                _ => format!("facing={},target=wall", dir.name()),
+            };
+            let optical = "simulated:optical_sensor";
+            let laser = "simulated:laser_sensor";
+            for id in [optical, laser] {
+                assert_eq!(
+                    block_boxes(id, &state, true).unwrap(),
+                    [orient(CUBE, [1, 2, 3])]
+                );
+                assert_eq!(block_boxes(id, &state, false), vessel_outline(id, &state));
+            }
+            let inside = |id, p| {
+                let point = orient(p, from_north(dir));
+                vessel_outline(id, &state)
+                    .unwrap()
+                    .iter()
+                    .any(|b| (0..3).all(|i| b[i] <= point[i] && point[i] <= b[i + 3]))
+            };
+            assert!(inside(optical, [8., 8., -1., 8., 8., -1.]));
+            assert!(!inside(optical, [1., 1., -1., 1., 1., -1.]));
+            assert!(!inside(laser, [1., 8., 0.5, 1., 8., 0.5]));
+            assert!(inside(laser, [8., 8., 0.5, 8., 8., 0.5]));
         }
     }
 

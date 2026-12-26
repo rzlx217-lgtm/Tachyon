@@ -21,7 +21,7 @@ use std::io::Read;
 use std::path::Path;
 use zip::ZipArchive;
 
-pub const VERSION: &str = "27";
+pub const VERSION: &str = "28";
 const RESOURCE_STAMP: &str = ".tachyon-aero-resources";
 const STAMP: &str = ".tachyon-aero-fix";
 

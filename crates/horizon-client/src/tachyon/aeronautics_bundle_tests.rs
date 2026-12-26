@@ -247,6 +247,8 @@ fn imported_aeronautics_133_geometry() {
         ("offroad", "rockcutting_wheel", 12, ""),
         ("aeronautics", "mounted_potato_cannon", 48, ""),
         ("simulated", "steering_wheel", 16, ""),
+        ("simulated", "optical_sensor", 24, ""),
+        ("simulated", "laser_sensor", 24, ""),
         ("simulated", "physics_assembler", 12, ""),
         ("aeronautics", "wooden_propeller", 12, ""),
         ("aeronautics", "andesite_propeller", 12, ""),
@@ -342,6 +344,18 @@ fn imported_aeronautics_133_geometry() {
             let model = entry["model"].as_str().unwrap();
             let turns = ["x", "y", "z"].map(|a| (entry[a].as_u64().unwrap_or_default() / 90) as u8);
             let geometry = files.bake(model, turns);
+            if matches!(block, "optical_sensor" | "laser_sensor") {
+                let id = format!("simulated:{block}");
+                let boxes = shapes::block_boxes(&id, variant, false).unwrap();
+                for point in geometry.iter().flat_map(|face| face.positions) {
+                    assert!(
+                        boxes.iter().any(|b| (0..3).all(|i| {
+                            (b[i] - 1e-5..=b[i + 3] + 1e-5).contains(&point[i])
+                        })),
+                        "{block} {variant} misses {point:?}"
+                    );
+                }
+            }
             if let Some(item) = &item {
                 assert_eq!(model, format!("{ns}:{parent}"));
                 assert_eq!(geometry.len(), item.len());

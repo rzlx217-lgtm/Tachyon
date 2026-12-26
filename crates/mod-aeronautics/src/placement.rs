@@ -776,6 +776,27 @@ impl Mount {
                 set("facing", dir.name());
                 set("axis_along_first", if first { "true" } else { "false" });
             }
+            Self::Horizontal
+                if matches!(id, "simulated:optical_sensor" | "simulated:laser_sensor") =>
+            {
+                // Both eyes follow the look vector, even when placed against a side.
+                // The vertical models use opposite rolls around the lens axis.
+                let eye = orient(funnel::nearest_looking(yaw, pitch)[0].opposite());
+                let (target, facing) = match eye {
+                    Dir::Up | Dir::Down => {
+                        let facing = if id == "simulated:optical_sensor" {
+                            horizontal.opposite()
+                        } else {
+                            horizontal
+                        };
+                        (if eye == Dir::Up { "ceiling" } else { "floor" }, facing)
+                    }
+                    _ => ("wall", eye),
+                };
+                set("target", target);
+                set("facing", facing.name());
+                set("powered", "false");
+            }
             // DiodeBlock has its input toward the player, even on a wall.
             Self::Horizontal if crate::server::inductor::timed(id) => {
                 set("facing", horizontal.opposite().name());
@@ -1182,6 +1203,54 @@ mod tests {
                         sneak,
                     );
                     assert_eq!(state["facing"], back);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn sensors_target_the_view_and_keep_their_vertical_roll_when_reversed() {
+        for (yaw, forward) in [
+            (0., Dir::South),
+            (90., Dir::West),
+            (180., Dir::North),
+            (-90., Dir::East),
+        ] {
+            for (id, roll) in [
+                ("simulated:optical_sensor", forward.opposite()),
+                ("simulated:laser_sensor", forward),
+            ] {
+                for sneak in [false, true] {
+                    let wall = placed(Mount::Horizontal, id, Dir::East, yaw, sneak);
+                    assert_eq!(
+                        wall["facing"],
+                        if sneak { forward } else { forward.opposite() }.name()
+                    );
+                    assert_eq!(wall["target"], "wall");
+                    assert_eq!(wall["powered"], "false");
+                    for pitch in [-80., 80.] {
+                        let mut props = BTreeMap::new();
+                        Mount::Horizontal.properties(
+                            id,
+                            Dir::West,
+                            yaw,
+                            pitch,
+                            false,
+                            sneak,
+                            |k, v| {
+                                props.insert(k.to_owned(), v.to_owned());
+                            },
+                        );
+                        assert_eq!(props["facing"], roll.name());
+                        assert_eq!(
+                            props["target"],
+                            if (pitch > 0.) ^ sneak {
+                                "ceiling"
+                            } else {
+                                "floor"
+                            }
+                        );
+                    }
                 }
             }
         }

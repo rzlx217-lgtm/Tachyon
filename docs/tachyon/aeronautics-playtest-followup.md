@@ -34,6 +34,8 @@ Milestone 11 passed 3,317 local library tests (149 physics, 2,644 kinetics, 322 
 
 Milestone 13 passed 3,327 local library tests (149 physics, 2,644 kinetics, 331 Aeronautics and 203 Create), with two ignored. The 29 local importer and shape tests include the amethyst fallback, a custom tag override and three recipe references. The audio tests cover one shared burner loop, unloaded chunks and the discovery budget. Listening and actual crafting remain separate checks.
 
+Milestone 14 passed 333 Aeronautics tests and 30 importer and geometry tests. The fixture checks the vertices of both sensor models in all 48 states against their selection boxes. In game, place each sensor while looking up, down and sideways. Repeat while sneaking. Check the projecting optical lens and the shallow recess beside the laser eye. Beam sensing and signal strength need separate implementation and tests.
+
 ### Android 13 device check
 
 On 26 December 2026, an Android 13 Z2352N running the ARM64 build from `7c69daab59` imported the Aeronautics 1.3.3 bundle and Create from the local SHA-512 cache. In a separate Creative world, the player obtained a Levitite Blend Bucket with `/give`, used it and saw the fluid flow. The player also dyed a white Symmetric Sail red. The placement preview arrow obscured the block on the phone. Repeat the placement test at several distances with the Cogwheel, Large Cogwheel, Create Sail and Symmetric Sail. Check that the small arrow sits beside the central crosshair and leaves the block visible. This is the requested fix and still needs verification. Audio was off. This session did not cover refilling, machine recipes, crystallisation, the jukebox or LAN. It predates the Milestone 6 and 7 changes.

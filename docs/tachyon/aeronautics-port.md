@@ -2,6 +2,12 @@
 
 **26 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 14 — Orientasi sensor dan bentuk lensa
+
+Optical Sensor dan Laser Sensor menghadap pemain saat dipasang. Shift membalik arah pengamatan. Saat melihat ke atas atau ke bawah, kedua blok mempertahankan putaran horizontal masing-masing. Importer v28 memakai bentuk seleksi yang sama di darat dan kapal. Lensa optik menonjol 2/16 blok. Laser Sensor memiliki lekukan 1/16 di samping lensa. Tabrakan badan tetap satu kubus. Pembacaan sinar serta sinyal keluaran masih terbuka.
+
+Tes Aeronautics lulus 333/333. Seluruh 30 tes importer dan geometri lokal lulus, termasuk pemeriksaan titik model pada 24 varian per sensor dari bundle 1.3.3.
+
 ## Milestone 13 — Bidikan, resep optik dan suara burner
 
 - **Panah pemasangan.** Pada [playtest Windows](aeronautics-playtest-followup.md#windows-laptop) ikon 18 × 18 masih menutupi tanda bidik. Ikon bersama Cogwheel, Large Cogwheel, Sail, Sail Frame dan Symmetric Sail kini berukuran 12 × 12 dengan pusat 15 piksel GUI dari bidikan. Tes memeriksa jarak bebas di 16 arah. Tampilan baru perlu diuji pada build Windows berikutnya.
