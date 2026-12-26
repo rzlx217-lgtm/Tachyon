@@ -3,6 +3,7 @@
 mod borehead;
 pub(crate) mod cannon;
 pub(crate) mod dock;
+mod dye;
 mod honey;
 pub(crate) mod inductor;
 pub(crate) mod nameplate;
@@ -2271,6 +2272,13 @@ pub(crate) fn right_click_block(
         }
     }
 
+    if let Some(colour) = dye::colour(&block_id, &held_id) {
+        if let Err(message) = dye::ground(host, level, player, pos, event.click.hit.point, colour) {
+            tell_error(host, player_uuid, message);
+        }
+        *event.cancellation_result = InteractionResult::Consume;
+        return Flow::Cancel;
+    }
     // A sail behind the vessel must not steal the nearer placement.
     if let Flow::Cancel = crate::placement::right_click_sail_server(host, event) {
         return Flow::Cancel;
@@ -2662,6 +2670,12 @@ fn try_interact_vessel(
         crate::interact::raycast_vessel_blocks(&candidates, eye, look, reach)
     };
     let Some(hit) = hit else { return false };
+    if let Some(colour) = dye::colour(&hit.block_id, held_id) {
+        if let Err(message) = dye::onboard(host, player, &dim, &hit, colour) {
+            tell_error(host, player_uuid, message);
+        }
+        return true;
+    }
     if aeronautics_physics::is_sail(held_id) {
         if let Err(message) = sails::place(host, player, &dim, &hit, held_id, look, sneaking) {
             tell_error(host, player_uuid, message);

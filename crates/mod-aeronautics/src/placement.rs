@@ -98,7 +98,7 @@ fn destination(pos: [i32; 3], face: Dir, replaceable: bool) -> Option<[i32; 3]> 
     Some(dest)
 }
 
-fn sail_color(item: &str) -> Option<&'static str> {
+pub(crate) fn sail_color(item: &str) -> Option<&'static str> {
     let color = item
         .strip_prefix("simulated:")?
         .strip_suffix("_symmetric_sail")?;

@@ -6,7 +6,7 @@ use mod_api::{self as api, Compound, ConfigFileError, ConfigFiles, ConfigPath, L
 use std::cell::RefCell;
 
 const DIM: &str = "minecraft:overworld";
-const STATES: [&str; 98] = [
+const STATES: [&str; 99] = [
     "minecraft:air",
     "minecraft:stone",
     "minecraft:oak_planks",
@@ -105,6 +105,7 @@ const STATES: [&str; 98] = [
     "simulated:white_symmetric_sail[axis=x]",
     "simulated:white_symmetric_sail[axis=y]",
     "simulated:white_symmetric_sail[axis=z]",
+    "simulated:red_symmetric_sail[axis=y]",
 ];
 
 fn state(i: u32) -> BlockState {
@@ -1705,4 +1706,52 @@ fn assembler_checks_reach_obstructions_and_target_again_before_both_transfers() 
     );
     assert_eq!(w.blocks[&pos], state(82));
     assert!(!lock().vessels.contains_key(&id));
+}
+
+#[test]
+fn symmetric_sail_dye_lands_persists_and_keeps_its_plane_after_a_failed_save() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let p = api::__private::game::player_ref(api::EntityRef::new(api::WorldEpoch::new(1), 7), 7);
+    let a = [7, 65, 8];
+    let b = [8, 65, 8];
+    let mut w = World {
+        online: vec![p],
+        blocks: [(a, state(96)), (b, state(96))].into(),
+        ..Default::default()
+    };
+    load(&w);
+    let level = w.level(DIM).unwrap();
+    assert_eq!(
+        dye::colour("simulated:white_symmetric_sail", "minecraft:red_dye"),
+        Some("red")
+    );
+    assert!(dye::colour("create:white_sail", "minecraft:red_dye").is_none());
+    w.deny_build = true;
+    assert!(dye::ground(&mut w, level, p, a, [7.5, 65.5, 8.5], "red").is_err());
+    assert_eq!(w.blocks[&a], state(96));
+    w.deny_build = false;
+    dye::ground(&mut w, level, p, a, [7.5, 65.5, 8.5], "red").unwrap();
+    assert_eq!(w.blocks[&a], state(98));
+    let (id, count) = assemble_at(&mut w, DIM, a, None).unwrap();
+    assert_eq!(count, 2);
+    let hit = crate::interact::VesselHit {
+        vessel_id: id,
+        block_index: 0,
+        local: [0; 3],
+        local_point: [0.9, 0.5, 0.5],
+        hit_face: Some(Dir::Up),
+        block_id: "simulated:red_symmetric_sail".into(),
+        distance: 2.,
+    };
+    w.refuse_save = true;
+    assert!(dye::onboard(&mut w, p, DIM, &hit, "red").is_err());
+    assert_eq!(lock().vessels[&id].cargo[1].state, STATES[96]);
+    w.refuse_save = false;
+    dye::onboard(&mut w, p, DIM, &hit, "red").unwrap();
+    load(&w);
+    assert_eq!(lock().vessels[&id].cargo[1].state, STATES[98]);
+    disassemble_vessel(&mut w, id, None).unwrap();
+    assert_eq!(w.blocks[&a], state(98));
+    assert_eq!(w.blocks[&b], state(98));
+    clear();
 }

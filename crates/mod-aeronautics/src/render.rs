@@ -776,6 +776,15 @@ fn inductor_indicator_tint_and_facing_match_vanilla_redstone_power() {
 
     assert_eq!(inductor_signal_color(0), 0xFF4C_0000);
     assert_eq!(inductor_signal_color(15), 0xFFFF_3200);
+    let colors: Vec<_> = (0..=15).map(inductor_signal_color).collect();
+    assert!(colors.windows(2).all(|pair| {
+        let [a, b] = pair else { unreachable!() };
+        let channel = |color: u32, shift: u32| (color >> shift) & 0xFFu32;
+        channel(*b, 16) > channel(*a, 16)
+            && channel(*b, 8) >= channel(*a, 8)
+            && channel(*b, 0) >= channel(*a, 0)
+    }));
+    assert_eq!(inductor_signal_color(16), inductor_signal_color(15));
     for (facing, expected) in [
         (Facing::North, [0.0, 0.0, -1.0]),
         (Facing::East, [1.0, 0.0, 0.0]),

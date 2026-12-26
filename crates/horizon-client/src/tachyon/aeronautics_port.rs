@@ -19,7 +19,7 @@ use std::io::Read;
 use std::path::Path;
 use zip::ZipArchive;
 
-pub const VERSION: &str = "18";
+pub const VERSION: &str = "19";
 const RESOURCE_STAMP: &str = ".tachyon-aero-resources";
 const STAMP: &str = ".tachyon-aero-fix";
 
@@ -909,6 +909,26 @@ pub fn fix(mod_id: &str, dir: &Path) -> Result<(), String> {
                     .entry(group)
                     .or_default()
                     .push(format!("{mod_id}:{}", spec.name));
+            }
+        }
+        if mod_id == "simulated" && spec.name.ends_with("_symmetric_sail") {
+            // Keep legacy coloured items readable. Mining any colour yields white canvas.
+            let path = dir.join(format!(
+                "data/simulated/loot_table/blocks/{}.json",
+                spec.name
+            ));
+            if read_json(&path).is_none_or(|loot| {
+                loot["pools"][0]["entries"][0]["name"] != "simulated:white_symmetric_sail"
+            }) {
+                write_json(
+                    &path,
+                    &json!({
+                        "type":"minecraft:block",
+                        "pools":[{"rolls":1,"conditions":[{"condition":"minecraft:survives_explosion"}],
+                            "entries":[{"type":"minecraft:item","name":"simulated:white_symmetric_sail"}]}],
+                        "random_sequence":format!("simulated:blocks/{}",spec.name)
+                    }),
+                )?;
             }
         }
         let block_file = block_dir.join(format!("{}.json", spec.name));
@@ -2410,6 +2430,30 @@ mod tests {
                 .len(),
             5
         );
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn all_symmetric_sails_drop_white_and_repair_old_exports() {
+        let dir = scratch("sail-loot");
+        let tables = dir.join("data/simulated/loot_table/blocks");
+        write_json(
+            &tables.join("red_symmetric_sail.json"),
+            &json!({"pools":[]}),
+        )
+        .unwrap();
+        fix("simulated", &dir).unwrap();
+        for dye in DYES {
+            let table = read_json(&tables.join(format!("{dye}_symmetric_sail.json"))).unwrap();
+            assert_eq!(
+                table["pools"][0]["entries"][0]["name"],
+                "simulated:white_symmetric_sail"
+            );
+            assert_eq!(
+                table["pools"][0]["conditions"][0]["condition"],
+                "minecraft:survives_explosion"
+            );
+        }
         let _ = fs::remove_dir_all(dir);
     }
 
