@@ -3,16 +3,21 @@
 use super::{Axis, BlockCell, Dir, HashMap, Pos, VecDeque, is_potential_redstone_source};
 use std::collections::HashSet;
 
+pub(super) fn timed(cell: &BlockCell) -> bool {
+    matches!(
+        cell.id.as_str(),
+        "simulated:redstone_inductor" | "simulated:redstone_accumulator"
+    )
+}
+
 pub(super) fn collect(blocks: &[BlockCell], active: &[usize]) -> HashMap<usize, Dir> {
     active
         .iter()
         .enumerate()
         .filter_map(|(i, &index)| {
             let b = &blocks[index];
-            if !matches!(
-                b.id.as_str(),
-                "minecraft:comparator" | "minecraft:repeater" | "simulated:redstone_inductor"
-            ) {
+            if !timed(b) && !matches!(b.id.as_str(), "minecraft:comparator" | "minecraft:repeater")
+            {
                 return None;
             }
             let input = Dir::from_name(b.facing.as_str())?;
@@ -56,9 +61,8 @@ impl Inputs {
             // This snapshot does not model repeater delays or locking.
             return u8::from(self.rear > 0) * 15;
         }
-        if cell.id == "simulated:redstone_inductor" {
-            // The block entity ramps OutputSignal toward its sampled input on
-            // a tick interval. Only its stored output is exposed by the block.
+        if timed(cell) {
+            // Timed outputs are independent of this tick's input.
             let output = cell.machine.as_deref().map_or(0, |m| m.signal.min(15));
             return if cell.machine.as_deref().and_then(|m| m.get("inverted")) == Some("true") {
                 15 - output
@@ -88,7 +92,6 @@ pub(super) fn solve(
     index: &HashMap<Pos, usize>,
     signal: &mut [u8],
     outputs: &mut VecDeque<usize>,
-    redstone_inputs: &mut std::collections::BTreeMap<Pos, u8>,
 ) {
     let conductors: HashSet<_> = blocks
         .iter()
@@ -125,7 +128,9 @@ pub(super) fn solve(
                 ports.receive(port, signal[j]);
             }
         };
-        connect(gate.local, facing, Port::Rear, false);
+        if !timed(gate) {
+            connect(gate.local, facing, Port::Rear, false);
+        }
         if comparator {
             let side = facing.clockwise_about(Axis::Y);
             connect(gate.local, side, Port::Side, false);
@@ -164,9 +169,6 @@ pub(super) fn solve(
     // Each edge is visited once. Cycles have no settled value in this
     // snapshot and remain off until tick-level feedback is available.
     while let Some(i) = ready.pop_front() {
-        if cell(i).id == "simulated:redstone_inductor" {
-            redstone_inputs.insert(cell(i).local, inputs[&i].rear.min(15));
-        }
         let power = inputs[&i].output(cell(i));
         signal[i] = power;
         if power > 0 {
@@ -278,6 +280,33 @@ mod tests {
             cells[5] = spring([2, 0, -1], Dir::West, power);
             let net = evaluate_onboard(&cells, 64., 0.);
             assert_eq!(net.signals.get(&[0, 0, 1]), Some(&expected));
+        }
+    }
+
+    #[test]
+    fn accumulator_samples_both_sides_and_never_passes_input_straight_through() {
+        let mut cells = [
+            BlockCell::new([0; 3], "simulated:redstone_accumulator", Facing::North),
+            BlockCell::new([0, 0, 1], "aeronautics:steam_vent", Facing::North),
+            BlockCell::new([0, 0, -1], "minecraft:redstone_block", Facing::North),
+            BlockCell::new([1, 0, 0], "minecraft:repeater", Facing::East),
+        ];
+        cells[0].machine = Some(Box::new(Machine {
+            signal: 4,
+            ..Default::default()
+        }));
+        cells[3].powered = true;
+        for (x, facing, expected) in [
+            (1, Facing::East, true),
+            (-1, Facing::West, true),
+            (-1, Facing::East, false),
+        ] {
+            cells[3].local[0] = x;
+            cells[3].facing = facing;
+            let net = evaluate_onboard(&cells, 64., 0.);
+            assert_eq!(net.redstone_inputs[&[0; 3]], 15);
+            assert_eq!(net.discharging.contains(&[0; 3]), expected);
+            assert_eq!(net.signals[&[0, 0, 1]], 4);
         }
     }
 

@@ -19,7 +19,7 @@ use std::io::Read;
 use std::path::Path;
 use zip::ZipArchive;
 
-pub const VERSION: &str = "19";
+pub const VERSION: &str = "20";
 const RESOURCE_STAMP: &str = ".tachyon-aero-resources";
 const STAMP: &str = ".tachyon-aero-fix";
 
@@ -724,6 +724,7 @@ fn simulated_specs() -> Vec<BlockSpec<'static>> {
         false,
         vec![
             PropDef::Enum("facing", FACING_4, "north"),
+            PropDef::Bool("inverted", "false"),
             PropDef::Bool("powered", "false"),
             PropDef::Bool("powering", "false"),
             PropDef::Bool("side_powered", "false"),

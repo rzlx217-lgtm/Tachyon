@@ -159,9 +159,9 @@ pub(super) fn project(cell: &mut BlockCell, cargo: &CargoBlock) -> Result<(), Te
             m.crank_ticks = int("InUse").clamp(0, create_kinetics::generators::CRANK_TICKS);
             m.backwards = int("Backwards") != 0;
         }
-        super::inductor::BLOCK => {
+        super::inductor::BLOCK | super::inductor::ACCUMULATOR => {
             cell.powered = powered;
-            m.target = Some(super::inductor::interval(&data));
+            m.target = Some(super::inductor::delay(&cell.id, &data));
             m.signal = int("OutputSignal").clamp(0, 15) as u8;
         }
         super::torsion::BLOCK => {
@@ -212,7 +212,7 @@ pub(super) fn restore(body: &mut RigidContraption, cargo: &mut [CargoBlock]) -> 
         // Upgrade vessels carrying these as plain blocks before their first landing.
         if matches!(
             cell.id.as_str(),
-            super::cannon::BLOCK | super::torsion::BLOCK | super::inductor::BLOCK
+            super::cannon::BLOCK | super::torsion::BLOCK | super::inductor::BLOCK | super::inductor::ACCUMULATOR
         ) && saved.data()?.is_none()
         {
             saved.replace_data(&Compound::new())?;
@@ -273,7 +273,7 @@ impl Batch {
                 (cell.id.starts_with("create:")
                     || matches!(
                         cell.id.as_str(),
-                        super::cannon::BLOCK | super::torsion::BLOCK | super::inductor::BLOCK
+                        super::cannon::BLOCK | super::torsion::BLOCK | super::inductor::BLOCK | super::inductor::ACCUMULATOR
                     ))
                 .then(|| (i, v.cargo[i].clone()))
             })
@@ -355,7 +355,7 @@ impl Batch {
                 }
                 continue;
             }
-            if cell.id == super::inductor::BLOCK {
+            if super::inductor::timed(&cell.id) {
                 if let Some(cargo) = super::inductor::tick(body, index, cargo)? {
                     updates.push((index, cargo));
                 }

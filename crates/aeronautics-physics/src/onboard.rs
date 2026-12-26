@@ -47,8 +47,10 @@ pub struct OnboardNetworkState {
     /// Absence means a legacy craft. A zero entry means an undriven actuator.
     pub drives: std::collections::BTreeMap<Pos, f32>,
     pub signals: std::collections::BTreeMap<Pos, u8>,
-    /// Rear input sampled by each onboard redstone inductor.
+    /// Rear input sampled by each onboard inductor or accumulator.
     pub redstone_inputs: std::collections::BTreeMap<Pos, u8>,
+    /// Accumulators receiving discharge power from either lateral face.
+    pub discharging: std::collections::HashSet<Pos>,
     /// Signed speed of each active torsion spring output after load and jams.
     pub spring_outputs: std::collections::BTreeMap<Pos, f32>,
     pub kinetic_rpm: f32,
@@ -60,11 +62,8 @@ pub struct OnboardNetworkState {
     pub analog_throttle_trim: f32,
 }
 
-fn is_redstone_wire_or_gate(id: &str) -> bool {
-    matches!(
-        id,
-        "minecraft:redstone_wire" | "simulated:redstone_accumulator"
-    )
+fn is_redstone_wire(id: &str) -> bool {
+    id == "minecraft:redstone_wire"
 }
 
 fn source_redstone_power(cell: &BlockCell, world_y: f64, speed_mps: f64) -> u8 {
@@ -115,6 +114,7 @@ fn is_potential_redstone_source(id: &str) -> bool {
             | "minecraft:redstone_wall_torch"
             | "minecraft:repeater"
             | "simulated:redstone_inductor"
+            | "simulated:redstone_accumulator"
             | "minecraft:lever"
             | "simulated:throttle_lever"
             | "create:analog_lever"
@@ -154,7 +154,7 @@ fn is_onboard_active_cell(cell: &BlockCell) -> bool {
         || mechanical(&cell.id)
         || cell.id == crate::docking::CONNECTOR
         || cell.id == "minecraft:comparator"
-        || is_redstone_wire_or_gate(&cell.id)
+        || is_redstone_wire(&cell.id)
     {
         return true;
     }
@@ -220,7 +220,7 @@ pub(crate) fn evaluate_with_bearing(
             let output = diodes.get(&sparse_idx);
             let source_like = output.is_some()
                 || source_redstone_power(&blocks[orig_idx], world_y, speed_mps) > 0;
-            let conductor = source_like || is_redstone_wire_or_gate(&blocks[orig_idx].id);
+            let conductor = source_like || is_redstone_wire(&blocks[orig_idx].id);
             let next_sig = if source_like {
                 cur_sig
             } else {
@@ -246,7 +246,6 @@ pub(crate) fn evaluate_with_bearing(
     };
     propagate(&mut signal, &mut rqueue);
 
-    let mut redstone_inputs = std::collections::BTreeMap::new();
     if !diodes.is_empty() {
         diodes::solve(
             &diodes,
@@ -255,7 +254,6 @@ pub(crate) fn evaluate_with_bearing(
             &index_by_pos,
             &mut signal,
             &mut rqueue,
-            &mut redstone_inputs,
         );
     }
     if !rqueue.is_empty() {
@@ -301,11 +299,40 @@ pub(crate) fn evaluate_with_bearing(
         redstone_burner_heat,
         powered_steam_vents,
         signals,
-        redstone_inputs,
         redstone_brake,
         analog_throttle_trim,
         ..Default::default()
     };
+    // Timed diodes expose the stored level throughout this tick. Sample their
+    // inputs only after wires and instantaneous diodes have settled.
+    for (&i, &back) in &diodes {
+        let cell = &blocks[active_indices[i]];
+        if !diodes::timed(cell) {
+            continue;
+        }
+        let read = |dir: Dir| {
+            let pos = [0, 1, 2].map(|k| cell.local[k] + dir.normal()[k]);
+            let Some(&j) = index_by_pos.get(&pos) else {
+                return 0;
+            };
+            let source = &blocks[active_indices[j]];
+            if let Some(&input) = diodes.get(&j) {
+                if dir != input {
+                    return 0;
+                }
+            } else if !is_redstone_wire(&source.id) && !is_potential_redstone_source(&source.id) {
+                return 0;
+            }
+            signal[j].min(15)
+        };
+        result.redstone_inputs.insert(cell.local, read(back));
+        if cell.id == "simulated:redstone_accumulator" {
+            let side = back.clockwise_about(Axis::Y);
+            if read(side) != 0 || read(side.opposite()) != 0 {
+                result.discharging.insert(cell.local);
+            }
+        }
+    }
     let grid = blocks
         .iter()
         .enumerate()

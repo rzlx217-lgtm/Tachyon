@@ -18,6 +18,73 @@ fn emitted(w: &World, face: api::Direction, direct: bool) -> i32 {
 }
 
 #[test]
+fn accumulator_charges_holds_discharges_and_inverts_on_the_output_face_only() {
+    use api::Direction::{East, North, South, West};
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut w = World::default();
+    load(&w);
+    w.blocks.insert(POS, state(99));
+    w.signals.insert((REAR, North), 1);
+    let mut data = Compound::from([("ScrollValue".into(), Tag::Int(2))]);
+    for expected in [100, 100, 101, 101] {
+        assert!(inductor::tick_world(&mut w, POS, &mut data));
+        assert_eq!(w.blocks[&POS], state(expected));
+    }
+    assert_eq!(emitted(&w, South, true), 1);
+    assert_eq!(emitted(&w, West, false), 0);
+    assert_eq!(emitted(&w, North, true), 0);
+    w.signals.insert(([9, 65, 10], West), 15);
+    for _ in 0..5 {
+        assert!(!inductor::tick_world(&mut w, POS, &mut data));
+        assert_eq!(w.blocks[&POS], state(102));
+        assert_eq!(data[&"DelayTicks".into()], Tag::Int(1));
+    }
+    w.signals.clear();
+    w.signals.insert(([11, 65, 10], East), 3);
+    for expected in [103, 104] {
+        assert!(inductor::tick_world(&mut w, POS, &mut data));
+        assert_eq!(w.blocks[&POS], state(expected));
+    }
+    assert_eq!(emitted(&w, South, true), 0);
+    w.contents.insert(POS, data);
+    let level = w.level(DIM).unwrap();
+    assert!(inductor::interact_world(&mut w, level, POS, STATES[104]));
+    assert_eq!(w.blocks[&POS], state(105));
+    assert_eq!(emitted(&w, South, false), 15);
+    clear();
+}
+
+#[test]
+fn accumulator_resumes_the_saved_phase_aboard_and_lands_with_the_new_charge() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut w = World::default();
+    w.blocks.extend([(POS, state(99)), (REAR, state(72))]);
+    w.contents
+        .insert(POS, Compound::from([("ScrollValue".into(), Tag::Int(2))]));
+    load(&w);
+    lock().glued_boxes.insert(DIM.into(), vec![[REAR, POS]]);
+    let (id, _) = assemble_at(&mut w, DIM, POS, None).unwrap();
+    let mut v = lock().vessels.remove(&id).unwrap();
+    for _ in 0..2 {
+        step(&mut w, &mut v);
+    }
+    assert_eq!(v.cargo[0].state, STATES[100]);
+    lock().vessels.insert(id, v);
+    persist(&w, &lock()).unwrap();
+    clear();
+    load(&w);
+    let mut v = lock().vessels.remove(&id).unwrap();
+    step(&mut w, &mut v);
+    assert_eq!(v.cargo[0].state, STATES[101]);
+    lock().vessels.insert(id, v);
+    disassemble_vessel(&mut w, id, None).unwrap();
+    assert_eq!(w.blocks[&POS], state(101));
+    assert_eq!(emitted(&w, api::Direction::South, true), 1);
+    assert_eq!(w.contents[&POS][&"DelayTicks".into()], Tag::Int(0));
+    clear();
+}
+
+#[test]
 fn ground_inductor_reads_only_the_rear_and_connects_wire_along_its_axis() {
     use api::Direction::{North, South, West};
     let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);

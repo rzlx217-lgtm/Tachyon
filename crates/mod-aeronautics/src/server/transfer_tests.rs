@@ -6,7 +6,7 @@ use mod_api::{self as api, Compound, ConfigFileError, ConfigFiles, ConfigPath, L
 use std::cell::RefCell;
 
 const DIM: &str = "minecraft:overworld";
-const STATES: [&str; 99] = [
+const STATES: [&str; 106] = [
     "minecraft:air",
     "minecraft:stone",
     "minecraft:oak_planks",
@@ -106,6 +106,13 @@ const STATES: [&str; 99] = [
     "simulated:white_symmetric_sail[axis=y]",
     "simulated:white_symmetric_sail[axis=z]",
     "simulated:red_symmetric_sail[axis=y]",
+    "simulated:redstone_accumulator[facing=north,inverted=false,powered=false,powering=false,side_powered=false]",
+    "simulated:redstone_accumulator[facing=north,inverted=false,powered=true,powering=false,side_powered=false]",
+    "simulated:redstone_accumulator[facing=north,inverted=false,powered=true,powering=true,side_powered=false]",
+    "simulated:redstone_accumulator[facing=north,inverted=false,powered=true,powering=true,side_powered=true]",
+    "simulated:redstone_accumulator[facing=north,inverted=false,powered=false,powering=true,side_powered=true]",
+    "simulated:redstone_accumulator[facing=north,inverted=false,powered=false,powering=false,side_powered=true]",
+    "simulated:redstone_accumulator[facing=north,inverted=true,powered=false,powering=true,side_powered=true]",
 ];
 
 fn state(i: u32) -> BlockState {
@@ -489,6 +496,7 @@ impl BlockStatesBackend for World {
                 .chain(77..=80)
                 .chain(83..=84)
                 .chain(90..=93)
+                .chain(99..=105)
                 .any(|i| s == state(i)),
         )
     }
@@ -654,7 +662,7 @@ impl LevelsBackendMut for World {
                 self.contents.insert(pos, Compound::new());
             }
         }
-        if old != s && api::LevelHost::state_block(self, old) == Some(inductor::BLOCK) {
+        if old != s && api::LevelHost::state_block(self, old).is_some_and(inductor::timed) {
             api::BlockPart::on_block_state_change(
                 &inductor::Inductor,
                 api::LevelSide::Server(self),

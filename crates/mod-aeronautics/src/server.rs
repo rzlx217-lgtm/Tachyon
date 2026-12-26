@@ -828,7 +828,7 @@ fn assemble(
         if shape != [[0., 0., 0., 1., 1., 1.]] {
             cell.shape = Some(shape);
         }
-        if cell.id == inductor::BLOCK {
+        if inductor::timed(&cell.id) {
             inductors.push((pos, before.state));
         }
         let mut packed = before.pack(host)?;
@@ -1059,7 +1059,7 @@ pub(crate) fn disassemble_vessel(
             ));
         }
         let mut after = cargo.unpack(host, &transform)?;
-        if cell.id == inductor::BLOCK {
+        if inductor::timed(&cell.id) {
             inductors.push((pos, after.state));
         }
         if cell.id == dock::BASE {
@@ -2498,7 +2498,7 @@ pub(crate) fn right_click_block(
         return Flow::Cancel;
     }
 
-    if block_id == inductor::BLOCK
+    if inductor::timed(&block_id)
         && inductor::can_toggle(&*host, player, &held_id, sneaking)
         && inductor::interact_world(host, level, pos, &state_str)
     {
@@ -3005,7 +3005,7 @@ fn try_interact_vessel(
             let mut sound_name: &'static str = "minecraft:block.lever.click";
             let mut sound_pitch: f32 = 1.0;
             let mut volume = 0.7;
-            if hit.block_id == inductor::BLOCK {
+            if inductor::timed(&hit.block_id) {
                 if !inductor::can_toggle(&*host, player, held_id, sneaking) {
                     return false;
                 }
@@ -3833,7 +3833,7 @@ pub(crate) fn toggle_onboard_block_state(
     state_str: &str,
 ) -> Option<(String, bool, &'static str, f32)> {
     let mut st = CreateState::parse(state_str);
-    if block_id == inductor::BLOCK {
+    if inductor::timed(&block_id) {
         let (inverted, pitch) = inductor::toggle(&mut st);
         return Some((st.text(), inverted, inductor::CLICK, pitch));
     }

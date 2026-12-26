@@ -115,6 +115,7 @@ pub(crate) fn is_toggleable_onboard_block(block_id: &str) -> bool {
         "minecraft:lever"
             | "minecraft:comparator"
             | "simulated:redstone_inductor"
+            | "simulated:redstone_accumulator"
             | "simulated:throttle_lever"
             | "minecraft:redstone_lamp"
             | "minecraft:copper_bulb"

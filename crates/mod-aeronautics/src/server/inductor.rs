@@ -1,4 +1,4 @@
-//! Simulated's redstone inductor stores the uninverted output and a tick counter.
+//! Simulated's timed diodes share storage, transfer and directional power hooks.
 use super::{CargoBlock, CreateState, Pos, RigidContraption, sublevel::number};
 use aeronautics_physics::math::{Vec3, v_add, v_len, v_scale, v_sub};
 use create_kinetics::{
@@ -14,13 +14,21 @@ use std::sync::{LazyLock, Mutex, PoisonError};
 
 pub(crate) const BLOCK: &str = "simulated:redstone_inductor";
 
+pub(crate) const ACCUMULATOR: &str = "simulated:redstone_accumulator";
+
+pub(crate) fn timed(id: &str) -> bool {
+    matches!(id, BLOCK | ACCUMULATOR)
+}
+
 pub(crate) fn register(r: &mut dyn mod_api::Registrar) {
-    let kind = r
-        .block_entity_type("redstone_inductor")
-        .blocks(&[BLOCK])
-        .build();
-    r.block_entity_part(&kind, Inductor)
-        .expect("native redstone inductor block entity");
+    for (name, id) in [
+        ("redstone_inductor", BLOCK),
+        ("redstone_accumulator", ACCUMULATOR),
+    ] {
+        let kind = r.block_entity_type(name).blocks(&[id]).build();
+        r.block_entity_part(&kind, Inductor)
+            .expect("native timed diode block entity");
+    }
 }
 
 pub(super) struct Inductor;
@@ -41,6 +49,9 @@ impl BlockPart for Inductor {
         event: &mut mod_api::ShouldRedstoneWireConnectToEvent,
     ) {
         event.connected = event.direction.is_some_and(|side| {
+            if level.state_block(event.state) == Some(ACCUMULATOR) {
+                return true;
+            }
             level
                 .state_string(event.state)
                 .and_then(|s| facing(&CreateState::parse(&s)))
@@ -85,7 +96,7 @@ impl BlockPart for Inductor {
         event: &mut mod_api::OnBlockStateChangeEvent,
     ) {
         if let mod_api::LevelSide::Server(level) = level
-            && level.state_block(event.new) != Some(BLOCK)
+            && level.state_block(event.new) != level.state_block(event.old)
         {
             outputs().remove(&(
                 event.dimension.key().id(),
@@ -154,6 +165,7 @@ pub(super) fn interact_world(
         return false;
     };
     let (_, pitch) = toggle(&mut state);
+    update_powering(&mut state, output(&data));
     let Some(next) = host.block_state_id(&state.text()) else {
         return false;
     };
@@ -336,7 +348,7 @@ pub(super) fn interact_aboard(
         .body
         .blocks
         .get(index)
-        .is_some_and(|c| c.id == BLOCK && c.local == hit.local)
+        .is_some_and(|c| timed(&c.id) && c.id == hit.block_id && c.local == hit.local)
     {
         return false;
     }
@@ -368,11 +380,18 @@ pub(super) fn interact_aboard(
         }
         Feedback::Interval(previous, choice)
     } else {
-        let Some((text, _, _, pitch)) = super::toggle_onboard_block_state(BLOCK, &next.state)
+        let Some((text, _, _, pitch)) =
+            super::toggle_onboard_block_state(&hit.block_id, &next.state)
         else {
             return false;
         };
         next.state = text;
+        if hit.block_id == ACCUMULATOR {
+            let mut state = CreateState::parse(&next.state);
+            let raw = next.data().ok().flatten().as_ref().map_or(0, output);
+            update_powering(&mut state, raw);
+            next.state = state.text();
+        }
         Feedback::Click(pitch)
     };
     let cell = &mut v.body.blocks[index];
@@ -459,7 +478,7 @@ pub(super) fn tick_world(host: &mut dyn ServerHost, pos: Pos, data: &mut Compoun
         return false;
     };
     let mut state = CreateState::parse(&text);
-    let Some(back) = facing(&state).filter(|_| state.name == BLOCK) else {
+    let Some(back) = facing(&state).filter(|_| timed(&state.name)) else {
         return false;
     };
     let rear = [0, 1, 2].map(|i| pos[i] + back.normal()[i]);
@@ -467,8 +486,22 @@ pub(super) fn tick_world(host: &mut dyn ServerHost, pos: Pos, data: &mut Compoun
         return false;
     };
     let input = signal.clamp(0, 15) as u8;
-    if state.flag("powered") != (input > 0) {
-        state.set("powered", if input > 0 { "true" } else { "false" });
+    let side = if state.name == ACCUMULATOR {
+        let sides = match back {
+            Direction::North | Direction::South => [Direction::West, Direction::East],
+            _ => [Direction::North, Direction::South],
+        };
+        sides.into_iter().any(|dir| {
+            let at = [0, 1, 2].map(|i| pos[i] + dir.normal()[i]);
+            level.signal(&*host, at, dir).is_some_and(|n| n > 0)
+        })
+    } else {
+        false
+    };
+    // Stage counter and output so a failed state write cannot advance time.
+    let mut pending = data.clone();
+    let (changed, flags) = step(&mut state, &mut pending, input, side);
+    if flags {
         let Some(next) = host.block_state_id(&state.text()) else {
             return false;
         };
@@ -477,7 +510,9 @@ pub(super) fn tick_world(host: &mut dyn ServerHost, pos: Pos, data: &mut Compoun
         }
         block = next;
     }
-    let changed = advance(data, input);
+    if changed {
+        *data = pending;
+    }
     let raw = output(data);
     if outputs().insert((dim, pos), raw) != Some(raw) {
         host.block_entity_sync(pos);
@@ -564,17 +599,83 @@ pub(super) fn tick(
         .copied()
         .unwrap_or(0);
     let mut state = CreateState::parse(&cargo.state);
-    let powered = input > 0;
-    let power_changed = state.flag("powered") != powered;
-    if power_changed {
-        state.set("powered", if powered { "true" } else { "false" });
+    let side = body.onboard.discharging.contains(&cell.local);
+    let (changed, flags) = step(&mut state, &mut data, input, side);
+    if flags {
         cargo.state = state.text();
     }
-    if advance(&mut data, input) || power_changed {
+    if changed || flags {
         cargo.replace_data(&data)?;
         return Ok(Some(cargo));
     }
     Ok(None)
+}
+
+pub(super) fn delay(id: &str, data: &Compound) -> i32 {
+    interval(data).max(if id == ACCUMULATOR { 2 } else { 0 })
+}
+
+fn flag(state: &mut CreateState, key: &str, value: bool) -> bool {
+    let text = if value { "true" } else { "false" };
+    if state.get(key) == Some(text) {
+        return false;
+    }
+    state.set(key, text);
+    true
+}
+
+fn update_powering(state: &mut CreateState, raw: u8) -> bool {
+    if state.name != ACCUMULATOR {
+        return false;
+    }
+    let on = if state.flag("inverted") {
+        raw < 15
+    } else {
+        raw > 0
+    };
+    flag(state, "powering", on)
+}
+
+fn step(state: &mut CreateState, data: &mut Compound, input: u8, side: bool) -> (bool, bool) {
+    let mut flags = flag(state, "powered", input > 0);
+    if state.name == BLOCK {
+        return (advance(data, input), flags);
+    }
+    let changed = accumulate(data, input > 0, side);
+    flags |= flag(state, "side_powered", side);
+    flags |= update_powering(state, output(data));
+    (changed, flags)
+}
+
+// RedstoneAccumulatorBlockEntity.tick compares before incrementing. Both
+// inputs freeze the phase. Neither resets it and then increments it to one.
+fn accumulate(data: &mut Compound, rear: bool, side: bool) -> bool {
+    if rear && side {
+        return false;
+    }
+    let limit = delay(ACCUMULATOR, data);
+    let ticks = number(data, "DelayTicks").unwrap_or(0).clamp(0, 72_000);
+    let raw = output(data);
+    let (next_ticks, next) = if !rear && !side {
+        (1, raw)
+    } else if ticks == limit {
+        (
+            0,
+            if rear {
+                (raw + 1).min(15)
+            } else {
+                raw.saturating_sub(1)
+            },
+        )
+    } else {
+        ((ticks + 1).min(limit), raw)
+    };
+    if (next_ticks, next) == (ticks, raw) {
+        return false;
+    }
+    data.insert("OutputSignal".into(), Tag::Int(i32::from(next)));
+    data.insert("DelayTicks".into(), Tag::Int(next_ticks));
+    true
 }
 
 /// `RedstoneInductorBlockEntity.tick` moves OutputSignal toward the rear input
@@ -618,6 +719,26 @@ mod tests {
 
     fn value(data: &Compound, key: &str) -> i32 {
         number(data, key).unwrap_or_default()
+    }
+
+    #[test]
+    fn idle_restarts_at_one_and_saturation_still_resets_the_phase() {
+        let mut data = Compound::from([
+            ("ScrollValue".into(), Tag::Int(0)),
+            ("OutputSignal".into(), Tag::Int(15)),
+            ("DelayTicks".into(), Tag::Int(20)),
+        ]);
+        assert!(accumulate(&mut data, false, false));
+        assert_eq!(value(&data, "DelayTicks"), 1);
+        assert!(accumulate(&mut data, true, false));
+        assert_eq!(value(&data, "DelayTicks"), 2);
+        assert!(accumulate(&mut data, true, false));
+        assert_eq!(value(&data, "DelayTicks"), 0);
+        assert_eq!(output(&data), 15);
+        for _ in 0..48 {
+            accumulate(&mut data, false, true);
+        }
+        assert_eq!(output(&data), 0);
     }
 
     #[test]

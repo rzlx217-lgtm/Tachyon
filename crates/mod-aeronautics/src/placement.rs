@@ -709,7 +709,7 @@ impl Mount {
                 set("axis_along_first", if first { "true" } else { "false" });
             }
             // DiodeBlock has its input toward the player, even on a wall.
-            Self::Horizontal if id == crate::server::inductor::BLOCK => {
+            Self::Horizontal if crate::server::inductor::timed(id) => {
                 set("facing", horizontal.opposite().name());
             }
             Self::Horizontal => {
