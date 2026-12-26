@@ -32,6 +32,8 @@ Milestone 10 passed 316 Aeronautics tests and 27/27 local importer and geometry 
 
 Milestone 11 passed 3,317 local library tests (149 physics, 2,644 kinetics, 322 Aeronautics and 202 Create), with two ignored. The local importer and geometry fixture passed 28/28. The importer checks both the assembler and receiver sheets. The geometry tests cover the raised knob and the latched shaft separately from collision. Verify touch cancellation on a device when available.
 
+Milestone 13 passed 3,327 local library tests (149 physics, 2,644 kinetics, 331 Aeronautics and 203 Create), with two ignored. The 29 local importer and shape tests include the amethyst fallback, a custom tag override and three recipe references. The audio tests cover one shared burner loop, unloaded chunks and the discovery budget. Listening and actual crafting remain separate checks.
+
 ### Android 13 device check
 
 On 26 December 2026, an Android 13 Z2352N running the ARM64 build from `7c69daab59` imported the Aeronautics 1.3.3 bundle and Create from the local SHA-512 cache. In a separate Creative world, the player obtained a Levitite Blend Bucket with `/give`, used it and saw the fluid flow. The player also dyed a white Symmetric Sail red. The placement preview arrow obscured the block on the phone. Repeat the placement test at several distances with the Cogwheel, Large Cogwheel, Create Sail and Symmetric Sail. Check that the small arrow sits beside the central crosshair and leaves the block visible. This is the requested fix and still needs verification. Audio was off. This session did not cover refilling, machine recipes, crystallisation, the jukebox or LAN. It predates the Milestone 6 and 7 changes.
@@ -42,7 +44,7 @@ On 26 December 2026, an Android 13 Z2352N running the ARM64 build from `7c69daab
 
 | Interaction | Observed result on `2cba96dfa0` |
 | --- | --- |
-| Placement | One direction arrow at the reticle for Cogwheel, Large Cogwheel, Sail, Sail Frame and Symmetric Sail. The row click kept `axis=z` for a white Symmetric Sail next to red. Both north-facing propeller bearing types accepted a white sail on the front with `axis=z`. |
+| Placement | One direction arrow, still obscuring the centre of the reticle, for Cogwheel, Large Cogwheel, Sail, Sail Frame and Symmetric Sail. The row click kept `axis=z` for a white Symmetric Sail next to red. Both north-facing propeller bearing types accepted a white sail on the front with `axis=z`. |
 | Creative Motor | The framed control opened with 16 RPM. Dragging beyond the track reached 256 and reversing reached 1. Confirming 123 and reopening showed 123. Both endpoint labels were visible. |
 | Red Seat | Use moved the player to the centre of the seat. Shift dismounted. No second player took part. |
 | Honey Glue | Two adjoining 2 × 1 × 1 selections reported one zone after the second selection. |

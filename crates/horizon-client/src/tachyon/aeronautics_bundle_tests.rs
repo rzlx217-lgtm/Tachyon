@@ -206,6 +206,18 @@ fn imported_aeronautics_133_geometry() {
         read_json(&root.join("simulated/data/simulated/tags/block/swivel_bearings.json")).unwrap();
     assert_eq!(swivel_tag["values"], json!(["simulated:swivel_bearing"]));
     let simulated = root.join("simulated/data/simulated");
+    let lens = read_json(&simulated.join("tags/item/laser_point_lens.json")).unwrap();
+    assert_eq!(lens["values"], json!(["#c:gems/amethyst"]));
+    let gem = read_json(&root.join("simulated/data/c/tags/item/gems/amethyst.json")).unwrap();
+    assert_eq!(gem["values"], json!(["minecraft:amethyst_shard"]));
+    for (block, tag) in [
+        ("optical_sensor", "#c:gems/amethyst"),
+        ("laser_pointer", "#simulated:laser_point_lens"),
+        ("laser_sensor", "#simulated:laser_point_lens"),
+    ] {
+        let recipe = read_json(&simulated.join(format!("recipe/{block}.json"))).unwrap();
+        assert_eq!(recipe["key"]["A"], tag);
+    }
     let tags = read_json(&simulated.join("tags/block/docking_connectors.json")).unwrap();
     assert_eq!(
         tags["values"],

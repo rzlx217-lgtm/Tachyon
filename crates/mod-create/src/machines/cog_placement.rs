@@ -585,7 +585,8 @@ fn draw_indicator(
     let [width, height] = draw.size();
     let centre = [width / 2.0, height / 2.0];
     // `PlacementClient.textured` samples the nearest of 16 rows, wrapping at north.
-    // Its unit quad spans -1..1 with a scale of 12 * .75 at the default indicatorScale.
+    // Use the same radial band as the fallback fan. A centred, opaque sprite
+    // masks the crosshair and hides the contact point on narrow sail edges.
     if let Some([w, h]) = sheet
         && w > 0
         && w.checked_mul(16) == Some(h)
@@ -593,7 +594,13 @@ fn draw_indicator(
         let row = (angle.rem_euclid(360.0) / 22.5).round() as u32 % 16;
         let side = w as f32;
         let src = [0.0, row as f32 * side, side, side];
-        let dst = [centre[0] - 9.0, centre[1] - 9.0, 18.0, 18.0];
+        let (sin, cos) = (row as f32 * 22.5).to_radians().sin_cos();
+        let dst = [
+            centre[0] + 15.0 * sin - 6.0,
+            centre[1] - 15.0 * cos - 6.0,
+            12.0,
+            12.0,
+        ];
         let tint = u32::from_be_bytes([(a * 255.0) as u8, 255, 255, 255]);
         if draw.sprite(INDICATOR, src, dst, Some(tint)) {
             return;
@@ -727,7 +734,7 @@ mod placement_arrow_tests {
     }
 
     #[test]
-    fn indicator_selects_a_whole_row_at_the_crosshair_with_squared_opacity() {
+    fn indicator_selects_a_whole_row_around_the_crosshair_with_squared_opacity() {
         for (angle, y) in [
             (11.24, 0.0),
             (11.25, 16.0),
@@ -738,14 +745,33 @@ mod placement_arrow_tests {
             let mut hud = Hud::default();
             draw_indicator(&mut hud, Some([16, 256]), angle, 0.5);
             assert_eq!(hud.src, Some([0.0, y, 16.0, 16.0]));
-            assert_eq!(hud.dst, Some([151.5, 80.5, 18.0, 18.0]));
+            let [x, y0, w, h] = hud.dst.unwrap();
+            assert_eq!([w, h], [12., 12.]);
+            let dx = x + w / 2. - 160.5;
+            let dy = y0 + h / 2. - 89.5;
+            assert!((dx.hypot(dy) - 15.).abs() < 0.001);
+            if angle == 90.0 {
+                assert!(dx > 0. && dy.abs() < 0.001);
+            }
             assert_eq!(hud.tint, Some(0x3FFF_FFFF));
             assert_eq!(hud.tip, None);
         }
         let mut hud = Hud::default();
         draw_indicator(&mut hud, Some([32, 512]), 270.0, 1.0);
         assert_eq!(hud.src, Some([0.0, 384.0, 32.0, 32.0]));
-        assert_eq!(hud.dst, Some([151.5, 80.5, 18.0, 18.0]));
+        assert_eq!(hud.dst, Some([139.5, 83.5, 12.0, 12.0]));
+    }
+
+    #[test]
+    fn all_sixteen_indicator_rows_clear_both_arms_of_the_reticle() {
+        for row in 0..16 {
+            let mut hud = Hud::default();
+            draw_indicator(&mut hud, Some([16, 256]), row as f32 * 22.5, 1.);
+            let [x, y, w, h] = hud.dst.unwrap();
+            let dx = (160.5 - x - w / 2.).abs() - w / 2.;
+            let dy = (89.5 - y - h / 2.).abs() - h / 2.;
+            assert!(dx >= 6. || dy >= 6. || (dx >= 1. && dy >= 1.), "row {row}");
+        }
     }
 
     #[test]

@@ -1,10 +1,12 @@
-//! Server-side particles and positional one-shots. Rotor and burner loops follow each client's vessel poses.
+//! Server-side particles and positional one-shots. Client loops mix ground and moving sources.
+
+pub(crate) mod burner;
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU8, AtomicU32, Ordering};
 use std::sync::{LazyLock, Mutex, OnceLock, PoisonError};
 
-use aeronautics_physics::math::{quat_rotate_inv, v_add, v_len, v_len_sq, v_scale, v_sub};
+use aeronautics_physics::math::{quat_rotate_inv, v_len, v_scale, v_sub};
 use aeronautics_physics::{BlockRole, RigidContraption, catalog};
 use mod_api::{
     ClientHost, LevelRef, ParticleKey, ParticleOptions, Registrar, ServerHost, SoundPlay, SoundRef,
@@ -132,30 +134,22 @@ fn bearing_radii(blocks: &[crate::net::RenderBlock]) -> HashMap<usize, f32> {
         .collect()
 }
 
-fn audible(camera: [f64; 3], vessels: &[crate::solid::RenderVessel]) -> Vec<(LoopKey, Voice)> {
+fn audible(
+    camera: [f64; 3],
+    vessels: &[crate::solid::RenderVessel],
+    mut burners: burner::Mix,
+) -> Vec<(LoopKey, Voice)> {
     let mut voices = Vec::new();
-    // BalloonBurnerSoundInstance mixes nearby heaters into one ambient loop.
-    let mut burner_sum = [0.; 3];
-    let mut burner_count = 0_u32;
-    let mut intensity = 0_f32;
     for vessel in vessels {
         if vessel.burner_heat > 0 {
-            for block in vessel
-                .blocks
-                .iter()
-                .filter(|b| b.block_id == "aeronautics:adjustable_burner")
-            {
+            for block in vessel.blocks.iter().filter(|b| b.block_id == burner::BLOCK) {
                 let at = crate::solid::to_world(
                     vessel.position,
                     vessel.orientation,
                     vessel.center_of_mass,
                     block.local.map(|n| f64::from(n) + 0.5),
                 );
-                if v_len_sq(v_sub(at, camera)) < 100. {
-                    burner_sum = v_add(burner_sum, at);
-                    burner_count += 1;
-                    intensity += (4. * f32::from(vessel.burner_heat) / 15.).min(2.);
-                }
+                burners.add(camera, at, vessel.burner_heat);
             }
         }
         let mut radii = None;
@@ -192,19 +186,8 @@ fn audible(camera: [f64; 3], vessels: &[crate::solid::RenderVessel]) -> Vec<(Loo
             }
         }
     }
-    if burner_count > 0 {
-        let at = v_scale(burner_sum, 1. / f64::from(burner_count));
-        let falloff = (1. - v_len(v_sub(at, camera)) / 10.) as f32;
-        voices.push((
-            LoopKey::Burner,
-            Voice {
-                at,
-                // The event really is named `head` in the local 1.3.3 manifest.
-                event: "aeronautics:block.hot_air_burner.head",
-                volume: 0.325 * falloff * intensity / burner_count as f32,
-                pitch: 1.,
-            },
-        ));
+    if let Some(voice) = burners.voice(camera) {
+        voices.push((LoopKey::Burner, voice));
     }
     voices.sort_unstable_by(|(ka, a), (kb, b)| {
         v_len(v_sub(a.at, camera))
@@ -220,6 +203,7 @@ fn take_loops() -> HashMap<LoopKey, (Voice, SoundRef)> {
 }
 
 pub(crate) fn disconnect(host: &dyn ClientHost) {
+    burner::clear();
     NEXT.store(0, Ordering::Relaxed);
     SLIDER_PITCH.store(0, Ordering::Relaxed);
     for (_, handle) in take_loops().into_values() {
@@ -236,9 +220,6 @@ pub(crate) fn client_tick(host: &dyn ClientHost) {
             .with_pitch(pitch);
         let _ = host.play_local_sound(&tick, 0);
     }
-    if NEXT.fetch_add(1, Ordering::Relaxed) % PERIOD != 0 {
-        return;
-    }
     let Some(camera) = host
         .camera_entity()
         .and_then(|entity| entity.position(host))
@@ -246,10 +227,14 @@ pub(crate) fn client_tick(host: &dyn ClientHost) {
         disconnect(host);
         return;
     };
+    burner::tick(host, camera);
+    if NEXT.fetch_add(1, Ordering::Relaxed) % PERIOD != 0 {
+        return;
+    }
     let mut playing = take_loops();
     let mut active = HashMap::new();
     let vessels = crate::solid::render_vessels(host.dimension(), 1.);
-    for (key, voice) in audible(camera, &vessels) {
+    for (key, voice) in audible(camera, &vessels, burner::ground(camera)) {
         if let Some((old, handle)) = playing.remove(&key) {
             if old.can_reuse(voice) && handle.fade(host, voice.volume, u32::from(PERIOD)) {
                 active.insert(key, (old, handle));
@@ -470,18 +455,31 @@ fn adjacent_burners_share_a_single_loop_on_unpowered_hulls() {
         blocks: Arc::new(blocks),
     };
     let ears = [5.5, 65.5, 8.5];
-    let voices = audible(ears, std::slice::from_ref(&vessel));
+    let voices = audible(ears, std::slice::from_ref(&vessel), burner::Mix::default());
     assert_eq!(voices.len(), 1);
     let voice = voices[0].1;
     assert_eq!(voice.event, "aeronautics:block.hot_air_burner.head");
     assert_eq!(voice.at, ears);
     assert_eq!(voice.volume, 0.65);
+    let mut ground = burner::Mix::default();
+    ground.add(ears, [8.5, 65.5, 8.5], 8);
+    let combined = audible(ears, std::slice::from_ref(&vessel), ground);
+    assert_eq!(combined.len(), 1);
+    assert_eq!(combined[0].1.at, [6.5, 65.5, 8.5]);
+    assert!((combined[0].1.volume - 0.585).abs() < 1e-6);
     vessel.burner_heat = 3;
-    let faded = audible(ears, std::slice::from_ref(&vessel))[0].1;
+    let faded = audible(ears, std::slice::from_ref(&vessel), burner::Mix::default())[0].1;
     assert!(voice.can_reuse(faded) && faded.volume < voice.volume);
-    assert!(audible([5.5, 75.5, 8.5], std::slice::from_ref(&vessel)).is_empty());
+    assert!(
+        audible(
+            [5.5, 75.5, 8.5],
+            std::slice::from_ref(&vessel),
+            burner::Mix::default()
+        )
+        .is_empty()
+    );
     vessel.burner_heat = 0;
-    assert!(audible(ears, &[vessel]).is_empty());
+    assert!(audible(ears, &[vessel], burner::Mix::default()).is_empty());
 }
 
 #[test]

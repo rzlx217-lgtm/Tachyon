@@ -568,6 +568,7 @@ impl Hooks for Mod {
         glue::register(r);
         fx::register(r);
         if cx.mods().get("aeronautics").is_some() {
+            fx::burner::register(r);
             server::cannon::register(r);
             server::gust::register(r);
         }
@@ -610,6 +611,22 @@ impl Hooks for Mod {
 
     fn server_stopped(&self, _host: &mut dyn ServerHost, _event: &mut ServerStoppedEvent) {
         server::clear();
+    }
+
+    fn client_chunk_load(
+        &self,
+        _: &mut dyn ClientHost,
+        event: &mut mod_api::ClientChunkLoadEvent<'_>,
+    ) {
+        fx::burner::invalidate(event.dimension, event.chunk);
+    }
+
+    fn client_chunk_unload(
+        &self,
+        _: &mut dyn ClientHost,
+        event: &mut mod_api::ClientChunkUnloadEvent<'_>,
+    ) {
+        fx::burner::invalidate(event.dimension, event.chunk);
     }
 
     fn client_disconnecting(

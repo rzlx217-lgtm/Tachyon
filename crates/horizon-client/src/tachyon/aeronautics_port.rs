@@ -21,7 +21,7 @@ use std::io::Read;
 use std::path::Path;
 use zip::ZipArchive;
 
-pub const VERSION: &str = "26";
+pub const VERSION: &str = "27";
 const RESOURCE_STAMP: &str = ".tachyon-aero-resources";
 const STAMP: &str = ".tachyon-aero-fix";
 
@@ -959,6 +959,17 @@ pub fn fix(mod_id: &str, dir: &Path) -> Result<(), String> {
         }
     }
 
+    // The native placement hooks subscribe to all five groups in every pack.
+    // Some namespaces have no blocks with a particular orientation.
+    for group in [
+        "facing",
+        "horizontal",
+        "axis",
+        "horizontal_axis",
+        "directional_axis",
+    ] {
+        placement.entry(group).or_default();
+    }
     for (group, values) in placement {
         let path = dir.join(format!(
             "data/{mod_id}/tags/block/tachyon_placement/{group}.json"
@@ -967,6 +978,13 @@ pub fn fix(mod_id: &str, dir: &Path) -> Result<(), String> {
     }
 
     if mod_id == "simulated" {
+        // Vanilla crafting resolves nested tags before Create's processing
+        // fallbacks. Both the optical sensor and laser lenses need this entry,
+        // including when refreshing an installation without the original jar.
+        let amethyst = dir.join("data/c/tags/item/gems/amethyst.json");
+        if !amethyst.is_file() {
+            write_json(&amethyst, &json!({"values": ["minecraft:amethyst_shard"]}))?;
+        }
         write_json(
             &dir.join("data/simulated/tags/block/docking_connectors.json"),
             &json!({"replace": false, "values": ["simulated:docking_connector", "simulated:paired_docking_connector"]}),
@@ -2496,6 +2514,26 @@ mod tests {
             );
         }
         let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn offline_refresh_supplies_missing_amethyst_without_overwriting_custom_tags() {
+        let home = scratch("laser-tags");
+        let dir = home.join(horizon_client::mod_list::DIR).join("simulated");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("horizon-mod.toml"), "").unwrap();
+        fs::write(dir.join(STAMP), "26").unwrap();
+        refresh_all(&home, None);
+        let gem = dir.join("data/c/tags/item/gems/amethyst.json");
+        assert_eq!(
+            read_json(&gem).unwrap()["values"],
+            json!(["minecraft:amethyst_shard"])
+        );
+        let custom = json!({"values": ["example:gem"], "replace": true});
+        write_json(&gem, &custom).unwrap();
+        fix("simulated", &dir).unwrap();
+        assert_eq!(read_json(&gem).unwrap(), custom);
+        let _ = fs::remove_dir_all(home);
     }
 
     #[test]

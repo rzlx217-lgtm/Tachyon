@@ -2,6 +2,13 @@
 
 **26 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 13 — Bidikan, resep optik dan suara burner
+
+- **Panah pemasangan.** Pada [playtest Windows](aeronautics-playtest-followup.md#windows-laptop) ikon 18 × 18 masih menutupi tanda bidik. Ikon bersama Cogwheel, Large Cogwheel, Sail, Sail Frame dan Symmetric Sail kini berukuran 12 × 12 dengan pusat 15 piksel GUI dari bidikan. Tes memeriksa jarak bebas di 16 arah. Tampilan baru perlu diuji pada build Windows berikutnya.
+- **Resep.** Importer v27 mengisi `#c:gems/amethyst` bila berkasnya belum ada, termasuk saat memperbarui instalasi tanpa JAR. Optical Sensor memakainya langsung. Laser Pointer dan Laser Sensor memakainya melalui `#simulated:laser_point_lens`. Kelima kelompok orientasi tersedia di setiap namespace, termasuk kelompok kosong.
+- **Adjustable Burner.** Klien menggabungkan burner darat yang menyala dan burner kapal dalam radius sepuluh blok ke satu suara. Pencarian dibatasi hingga 512 posisi per tick dan berhenti saat area selesai diindeks. Status daya darat hanya membedakan hidup dan mati. Volume analog dan uji dengar masih terbuka.
+- **Validasi.** Empat pustaka mencatat 3.327 tes lulus dan dua diabaikan. Seluruh 29 tes importer dan geometri lokal lulus.
+
 ## Milestone 12 — Receiver kapal dan sambungan auger
 
 - **Receiver kapal.** Panel mengikuti pemancar terdekat dan daya receiver. Setiap lima tick server mengirim perubahan ke pemain yang membuka panel. Sebelum menyimpan, server memeriksa kembali identitas kapal, indeks, posisi lokal, arah, dimensi, izin dan jarak dari pemain, termasuk saat duduk di kapal kedua. Kegagalan simpan memulihkan data lama.

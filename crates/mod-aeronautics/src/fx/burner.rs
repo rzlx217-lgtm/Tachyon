@@ -1,0 +1,271 @@
+//! BalloonBurnerSoundInstance mixes nearby adjustable burners into a single ambient loop.
+//! Ground burners in older Tachyon saves have no block entity. Discover loaded blocks close
+//! to the camera incrementally, then maintain the index from client block and chunk changes.
+
+use super::Voice;
+use aeronautics_physics::Pos;
+use aeronautics_physics::math::{v_add, v_len, v_len_sq, v_scale, v_sub};
+use mod_api::{BlockKey, BlockPart, ClientHost, LevelSide, OnBlockStateChangeEvent, Registrar};
+use std::collections::HashSet;
+use std::sync::{LazyLock, Mutex, MutexGuard, OnceLock, PoisonError};
+
+pub(super) const BLOCK: &str = "aeronautics:adjustable_burner";
+const RADIUS: i32 = 10;
+const TILE: i32 = 4;
+const TILES_PER_TICK: usize = 8;
+static KEY: OnceLock<BlockKey> = OnceLock::new();
+static INDEX: LazyLock<Mutex<Nearby>> = LazyLock::new(Mutex::default);
+
+#[derive(Default)]
+pub(super) struct Mix {
+    sum: [f64; 3],
+    count: u32,
+    intensity: f32,
+}
+
+impl Mix {
+    pub(super) fn add(&mut self, camera: [f64; 3], at: [f64; 3], heat: u8) {
+        if heat > 0 && v_len_sq(v_sub(at, camera)) < f64::from(RADIUS * RADIUS) {
+            self.sum = v_add(self.sum, at);
+            self.count += 1;
+            self.intensity += (4. * f32::from(heat) / 15.).min(2.);
+        }
+    }
+
+    pub(super) fn voice(self, camera: [f64; 3]) -> Option<Voice> {
+        if self.count == 0 {
+            return None;
+        }
+        let at = v_scale(self.sum, 1. / f64::from(self.count));
+        let falloff = (1. - v_len(v_sub(at, camera)) / f64::from(RADIUS)) as f32;
+        Some(Voice {
+            at,
+            // The event really is named `head` in the local 1.3.3 manifest.
+            event: "aeronautics:block.hot_air_burner.head",
+            volume: 0.325 * falloff * self.intensity / self.count as f32,
+            pitch: 1.,
+        })
+    }
+}
+
+#[derive(Default)]
+struct Nearby {
+    dimension: &'static str,
+    center: Option<Pos>,
+    scanned: HashSet<Pos>,
+    pending: Vec<Pos>,
+    lit: HashSet<Pos>,
+}
+
+fn tile(pos: Pos) -> Pos {
+    pos.map(|n| n.div_euclid(TILE) * TILE)
+}
+
+fn column([x, _, z]: Pos) -> [i32; 2] {
+    [x >> 4, z >> 4]
+}
+
+impl Nearby {
+    fn invalidate(&mut self, dimension: &str, chunk: [i32; 2]) {
+        if self.dimension != dimension {
+            return;
+        }
+        if let Some([x, _, z]) = self.center {
+            let nearby = |n: i32, c: i32| ((n - RADIUS) >> 4..=(n + RADIUS) >> 4).contains(&c);
+            if !nearby(x, chunk[0]) || !nearby(z, chunk[1]) {
+                return;
+            }
+        }
+        let old = self.scanned.len();
+        self.scanned.retain(|&p| column(p) != chunk);
+        if self.scanned.len() != old {
+            self.lit.retain(|&p| column(p) != chunk);
+            self.center = None;
+        }
+    }
+
+    fn observe(&mut self, dimension: &str, pos: Pos, lit: bool) {
+        if self.dimension == dimension && self.scanned.contains(&tile(pos)) {
+            if lit {
+                self.lit.insert(pos);
+            } else {
+                self.lit.remove(&pos);
+            }
+        }
+    }
+
+    fn recenter(&mut self, center: Pos) {
+        self.center = Some(center);
+        let lo = tile(center.map(|n| n - RADIUS));
+        let hi = tile(center.map(|n| n + RADIUS));
+        let inside = |p: Pos| (0..3).all(|i| (lo[i]..=hi[i]).contains(&p[i]));
+        self.scanned.retain(|&p| inside(p));
+        self.lit.retain(|&p| inside(tile(p)));
+        self.pending.clear();
+        let axis = |i: usize| (lo[i]..=hi[i]).step_by(TILE as usize);
+        for x in axis(0) {
+            for y in axis(1) {
+                for z in axis(2) {
+                    if !self.scanned.contains(&[x, y, z]) {
+                        self.pending.push([x, y, z]);
+                    }
+                }
+            }
+        }
+        self.pending.sort_unstable_by_key(|p| {
+            let d = |i: usize| p[i] + TILE / 2 - center[i];
+            -(d(0) * d(0) + d(1) * d(1) + d(2) * d(2))
+        });
+    }
+
+    fn update(&mut self, dimension: &'static str, center: Pos, mut lit: impl FnMut(Pos) -> bool) {
+        if self.dimension != dimension {
+            *self = Self {
+                dimension,
+                ..Self::default()
+            };
+        }
+        // The 21-block search box only enters new tiles every four blocks.
+        let boundary = |p: Pos| tile(p.map(|n| n - RADIUS));
+        if self
+            .center
+            .is_none_or(|old| boundary(old) != boundary(center))
+        {
+            self.recenter(center);
+        }
+        for _ in 0..TILES_PER_TICK {
+            let Some([x, y, z]) = self.pending.pop() else {
+                break;
+            };
+            self.scanned.insert([x, y, z]);
+            for i in x..x + TILE {
+                for j in y..y + TILE {
+                    for k in z..z + TILE {
+                        if lit([i, j, k]) {
+                            self.lit.insert([i, j, k]);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn mix(&self, camera: [f64; 3]) -> Mix {
+        let mut mix = Mix::default();
+        for p in &self.lit {
+            // The client only receives powered and variant. Both powered fallback levels
+            // (fire 8, soulful 14) used by assembly already reach the sound's intensity cap.
+            mix.add(camera, p.map(|n| f64::from(n) + 0.5), 8);
+        }
+        mix
+    }
+}
+
+fn index() -> MutexGuard<'static, Nearby> {
+    INDEX.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+pub(crate) fn register(r: &mut dyn Registrar) {
+    let key = r.block_key(BLOCK);
+    let _ = KEY.set(key);
+    r.block_part(key, Burner);
+}
+
+struct Burner;
+
+#[mod_api::horizon_part]
+impl BlockPart for Burner {
+    fn on_block_state_change(&self, level: LevelSide<'_>, event: &mut OnBlockStateChangeEvent) {
+        if let LevelSide::Client(level) = level {
+            let lit = event.new.block() == event.state.block()
+                && level.state_with_property(event.new, "powered", "true") == Some(event.new);
+            let pos = [event.pos.x, event.pos.y, event.pos.z];
+            index().observe(event.dimension.key().id(), pos, lit);
+        }
+    }
+}
+
+pub(crate) fn invalidate(dimension: &str, chunk: [i32; 2]) {
+    if KEY.get().is_some() {
+        index().invalidate(dimension, chunk);
+    }
+}
+
+pub(super) fn clear() {
+    *index() = Nearby::default();
+}
+
+pub(super) fn tick(host: &dyn ClientHost, camera: [f64; 3]) {
+    let Some(&key) = KEY.get() else { return };
+    let dimension = host.dimension();
+    let Some(level) = host.level(dimension) else {
+        clear();
+        return;
+    };
+    let center = camera.map(|n| n.floor().clamp(-30_000_000., 30_000_000.) as i32);
+    index().update(dimension, center, |p| {
+        level.block(host, p) == Some(key)
+            && level.block_property(host, p, "powered").as_deref() == Some("true")
+    });
+}
+
+pub(super) fn ground(camera: [f64; 3]) -> Mix {
+    index().mix(camera)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const WORLD: &str = "minecraft:overworld";
+    const OTHER: &str = "minecraft:the_end";
+    const EARS: [f64; 3] = [-0.5, 70.5, 0.5];
+    const CENTER: Pos = [-1, 70, 0];
+
+    #[test]
+    fn cold_replaced_or_unloaded_burners_leave_the_mix() {
+        let mut nearby = Nearby::default();
+        let at = |nearby: &Nearby| nearby.mix(EARS).voice(EARS).map(|voice| voice.at);
+        nearby.update(WORLD, CENTER, |p| p == CENTER);
+        assert_eq!(at(&nearby), Some(EARS));
+        nearby.observe(WORLD, CENTER, false);
+        assert_eq!(at(&nearby), None);
+        nearby.observe(WORLD, CENTER, true);
+        nearby.observe(WORLD, CENTER, true);
+        nearby.observe(WORLD, [0, 70, 0], true);
+        assert_eq!(at(&nearby), Some([0., 70.5, 0.5]));
+        nearby.observe(OTHER, CENTER, false);
+        nearby.invalidate(OTHER, [0, 0]);
+        assert_eq!(at(&nearby), Some([0., 70.5, 0.5]));
+        nearby.invalidate(WORLD, [-1, 0]);
+        assert_eq!(at(&nearby), Some([0.5, 70.5, 0.5]));
+        nearby.invalidate(WORLD, [0, 0]);
+        assert_eq!(at(&nearby), None);
+        nearby.update(WORLD, CENTER, |p| p == CENTER);
+        assert_eq!(at(&nearby), Some(EARS));
+        nearby.update(OTHER, CENTER, |_| false);
+        assert_eq!(at(&nearby), None);
+    }
+
+    #[test]
+    fn exploration_is_bounded_and_stops_when_the_listener_stands_still() {
+        let mut nearby = Nearby::default();
+        let mut seen = HashSet::new();
+        for _ in 0..40 {
+            let before = seen.len();
+            nearby.update(WORLD, CENTER, |p| {
+                assert!(seen.insert(p), "duplicate read at {p:?}");
+                p == [-10, 70, 0] || p == [9, 70, 0]
+            });
+            assert!(seen.len() - before <= 512);
+        }
+        let sound = nearby.mix(EARS).voice(EARS).unwrap();
+        assert_eq!(sound.at, [-9.5, 70.5, 0.5]);
+        assert!((sound.volume - 0.065).abs() < 1e-6);
+        nearby.update(WORLD, CENTER, |_| panic!("scanned while stationary"));
+        let moved = [0.5, 70.5, 0.5];
+        assert_eq!(nearby.mix(moved).voice(moved).unwrap().at, [9.5, 70.5, 0.5]);
+        nearby.update(WORLD, [32, 70, 0], |_| false);
+        assert!(nearby.mix(EARS).voice(EARS).is_none());
+    }
+}
