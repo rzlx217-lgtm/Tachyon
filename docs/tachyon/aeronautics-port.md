@@ -2,6 +2,22 @@
 
 **26 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 4 — Item, resep, cairan dan kebocoran balon
+
+Empat pustaka mencatat **3.247 lulus dan 2 diabaikan**. Uji terpisah importer dan geometri lulus **22/22** dengan JAR lokal 1.3.3. Hitungan empat pustaka tidak mencakup suite `horizon-client` dan `horizon-world`. Hasil uji perangkat, pemutaran audio, mesin dalam game dan LAN perlu dicatat terpisah di [daftar playtest](aeronautics-playtest-followup.md#playtest-on-26-december-2026).
+
+- **Resep dan pewarnaan mesin.** Importer v21 memulihkan [124 berkas resep](aeronautics-registry-1.3.3.md#resep-dan-hasil-penambangan). Uji membandingkan JSON 26 resep Create dengan referensi, termasuk jumlah dan tag fluida di tiap tahap. Untuk resep khusus Simulated, importer memilih serializer Rust `tachyon_aeronautics:portable_engine_dyeing`. Satu slot mesin dan satu slot pewarna Minecraft menghasilkan satu mesin dengan warna tujuan. Komponen mesin, termasuk nilai kerusakan dan penghapusan komponen, tetap tersimpan. Uji mencakup semua 16 warna. Pewarna dari mod lain dan progres kedua resep bertahap pada mesin masih perlu diperiksa.
+- **Levitite Blend.** Importer menghapus deklarasi lama untuk pengganti padat dan ember generik. Satu deklarasi cairan membentuk sumber, aliran dan ember. Jeda aliran 25 tick, penurunan 2 dan jarak pencarian lereng 3. Sumber baru tidak terbentuk otomatis. Kontak mengubah sumber lava menjadi obsidian dan aliran lava menjadi kalsit. Create mengenali ember 1.000 mB. Periksa aliran, entitas di dalam cairan, suara saat menggunakan ember serta penyimpanan lama yang memuat blok atau item pengganti.
+- **Aviator’s Goggles dan levitasi.** Kacamata di slot kepala membuka informasi mesin Create. Tekstur kepala dan cairan berasal dari instalasi lokal. Item End Stone Powder yang jatuh melewati gravitasi biasa dan menyisakan 85% kecepatan pada langkah redaman komponen. Kedua varian Levitite dan cakram Cloud Skipper memakai 93%. Air dan lava memiliki jalur gerak sendiri. Uji gerak ini terpisah dari pengukuran gaya angkat blok kapal.
+- **Cloud Skipper.** Cakram yang cocok di Overworld pada Y 192–196 mulai melayang dengan kecepatan separuh. Komponen pada item menyimpan penghitung 60 tick. Saat penghitung mencapai nol, pemeriksaan berikutnya mengganti cakram dengan jumlah tetap dan memicu suara transformasi serta asap putih. Registrasi jukebox menyatakan durasi 225 detik dan keluaran komparator 12. Importer efek suara melewati musik. Pemutaran membutuhkan event dan rekaman dari sumber lokal milik pemain.
+- **Gust.** Hilangnya bagian kedap di atas batas isian udara panas dapat menghasilkan semburan dari muka terbuka. Di kapal, setiap semburan mengurangi isi gas dan memberi impuls berlawanan selama enam tick. Lokasi kebocoran menentukan torsi. Di darat, server memeriksa ulang lubang pada tick berikutnya dan mengirim efek suara serta awan. Perakitan dan rollback dikecualikan. Uji mencakup ketinggian lubang, arah, durasi dan chunk yang belum dimuat. Bandingkan beberapa lubang sekaligus, efek dan replikasi pada dua klien.
+
+## Milestone 3 — Akumulator dan giroskop
+
+- **Redstone Accumulator (`b5a0b7b209`).** Di darat dan kapal, daya belakang menaikkan muatan dan salah satu sisi menurunkannya, satu tingkat pada satu waktu. Kedua masukan bersama menahan muatan dan fase. Tanpa masukan, penghitung kembali ke 1. Batas bawaan 10 tick, minimum efektif 2. Langkah membandingkan penghitung sebelum menaikkannya. Keluaran depan memakai nilai 0–15 atau kebalikannya. Uji memuat ulang kapal di tengah hitungan, melanjutkan pengisian lalu memeriksa keluaran setelah mendarat. Penggeser interval pada layar sentuh serta animasi masih terbuka.
+- **Gyroscopic Propeller Bearing (`2dd90525a0`).** Di kapal, sumbu bergerak ke arah atas dalam kerucut 12°. Perubahan vektor arah dibatasi 0,05 per tick pada 20 Hz. Di bawah 1 RPM, koreksi mengecil. Redstone atau 0 RPM mengembalikan sumbu ke posisi poros. Gaya, tabrakan, bidikan dan render mengikuti kemiringan yang sama. Paket kapal tanpa giroskop mempertahankan format lama. Uji mencakup pemasangan terbalik, putaran pecahan, penguncian dan paket campuran. Perakitan rotor tersendiri di darat dan clearance saat terhalang masih perlu diuji.
+- **Verifikasi gabungan.** Empat pustaka mencatat 3.240 lulus dan 2 diabaikan. Pemeriksaan desktop lulus. Belum ada hasil Android khusus revisi ini. Pemeriksa registri pada `15c5923158` mencocokkan 328 entri, 124 resep dan 137 tabel loot blok terhadap bundle lokal.
+
 ## Milestone 2 — Symmetric Sail (`da0b7e4fb5`)
 
 - **Pewarnaan.** Pakai pewarna pada layar di darat atau di kapal. Klik berulang pada warna yang sama memilih tetangga terdekat, kemudian mengisi bidang terhubung dalam batas pencarian Create. Sumbu setiap layar tetap sama. Server memeriksa izin, menyimpan perubahan kapal sebelum menyiarkan snapshot dan mempertahankan kecepatan serta fase rotor.
@@ -185,7 +201,7 @@
 - **Kamera bebas & HUD pilot:** Kamera pilot bebas (`Shift` turun, `Ctrl`/`C` turun ketinggian); HUD pilot strip berbingkai brass tampil saat mengemudi (`render.rs::render_gui_post`).
 
 ### Gap tersisa terhadap Create Aeronautics asli
-- **Mesin dan item.** Uji perilaku darat dan kapal secara terpisah untuk sensor, receiver, urutan redstone, poros, mesin portabel dan rotor. Periksa [124 resep dan 137 tabel loot](aeronautics-registry-1.3.3.md#resep-dan-hasil-penambangan), terutama resep mesin Create, pewarnaan mesin dan migrasi item. Daftar per registrasi mencakup juga Levitite Blend, kacamata, bubuk, jukebox serta perbedaan gerak dan efek entitas.
+- **Mesin dan item.** Uji perilaku darat dan kapal secara terpisah untuk sensor, receiver, urutan redstone, poros, mesin portabel dan rotor. Jalankan [resep dan hasil penambangan](aeronautics-registry-1.3.3.md#resep-dan-hasil-penambangan) di dalam game, terutama proses bertahap Create, pewarnaan mesin dan migrasi item. Daftar per registrasi mencakup juga Levitite Blend, kacamata, bubuk, jukebox serta perbedaan gerak dan efek entitas.
 - **Tersisa di Tahap 4** uji Swivel Bearing berpenggerak di dalam game, uji visual Spring dan RopeWinch di dalam game, transfer melalui Docking Connector, uji Plunger dan sambungan Backtank, playtest Borehead dan Mounted Potato Cannon, benchmark server penuh 2.048 blok, uji main layar baru, serta penyesuaian HUD sentuh Android untuk kemudi dan GUI baru.
 
 ---
@@ -204,6 +220,8 @@
 | `body.rs` | `RigidContraption`, `StepTelemetry`, `surface_indices`, `propeller_angle`, `wheel_visuals`, `landing_anchor`, `snap_disassembly` | Memanggil delegasi ke `rapier_world::step_vessels` |
 | `contact.rs` *(baru)* | Helper SAT `BoxFrame`, kontak/ray-box helpers & tes regresi/stabilitas (`#[cfg_attr(not(test), allow(dead_code))]`) | Diverifikasi lewat tes SAT & kontak |
 | `aero.rs` | `PilotInput`, gaya dorong baling-baling, lift sayap, drag, kontrol arcade | Menggunakan putaran penggerak di kapal. `PilotInput` tetap tersedia untuk konfigurasi tanpa transmisi |
+| `gyro.rs` | Batas kemiringan dan laju koreksi sumbu rotor | `aero.rs`, tabrakan, bidikan, render dan paket menggunakan sumbu yang dikoreksi |
+| `gust.rs` | Pemeriksaan lubang, konsumsi gas, impuls dan torsi | Satuan waktu fisika diubah menjadi tick, termasuk untuk langkah pecahan |
 | `buoyancy.rs` | `BalloonLayerGraph` 3D (`layer_volumes`), `LiftingGasType`, `step_balloon_gas`, daya apung balon & levitite | Mengisi/mendinginkan kantong udara bertahap; terhubung ke `step_vessels_with_drives` |
 | `rope.rs` | `wind`, `Point`, `tension` menghitung perubahan panjang, posisi dan kecepatan ujung serta impuls pada kapal | `onboard/transmission.rs` memetakan kedua sisi poros winch ke jaringan Create |
 | `onboard.rs` *(baru)* | Evaluasi redstone BFS & jaringan Kinetik Create (`evaluate_onboard`) untuk kapal aktif | Menghubungkan tuas/sensor ke burner/steam vent/rem serta mesin/shaft/clutch ke propeller/wheel |
@@ -216,6 +234,9 @@
 | `lib.rs` | Hook mod native: lifecycle server/klien, `server_tick` (`/tick freeze` guard), `standalone_models`, `model_baking_completed`, `right_click_empty`, input pilot & GUI HUD | Mengirim `ACTION_INTERACT_VESSEL` saat `right_click_empty` |
 | `net.rs` | Protokol biner `tachyon_aeronautics:net`, `VesselSnapshot`, `RenderBlock`, `EXTRA_VESSEL_ANIM`, `ACTION_INTERACT_VESSEL = 6`, `GlueView`, `OpenAltitudeSensor` (10), `OpenLinkedTypewriter` (11), `OpenNameplate` (12), `VesselName` (13), `Spring` (18), `Rope` (19) | Pesan klien `TypewriterKey` (4), `SetTypewriterFrequency` (5) dan `SetNameplate` (6). Nama divalidasi terpisah dari paket posisi dan geometri. |
 | `server.rs`, `server/nameplate.rs`, `server/transfer_tests.rs` | Perakitan, pendaratan, simpan/muat `vessels-v1.json`, `WORLD_RUNNING`, rollback lem, muatan dan nama, `try_interact_vessel`, `fx::tick_vessel_fx`, Honey Glue, `level_tick`, `/aero` | `ActiveVessel::name` untuk kapal aktif dan `State::landed_names` untuk papan setelah pembongkaran. Hook `simulated:nameplate_blocks` membersihkan nama saat papan dilepas. |
+| `engine_dye.rs` | Pewarnaan Portable Engine | Pertahankan komponen mesin dan keluarkan satu item |
+| `server/inductor.rs`, `server/inductor_tests.rs` | Inductor dan Accumulator di darat serta pada kapal | Keduanya memakai bidang simpan yang sama dengan aturan perubahan daya masing-masing |
+| `server/gust.rs` | Pemeriksaan lubang di darat dan pengecualian transfer | Mengamati perubahan pada blok bertag `aeronautics:airtight` |
 | `placement.rs`, `server/sails.rs`, `server/dye.rs` | Menempatkan dan mewarnai layar pada kisi lokal | `create-kinetics` memasok aturan warna dan pemilihan tetangga. `server/transfer_tests.rs` mencakup kegagalan simpan dan pendaratan |
 | `server/rope.rs`, `server/rope_tests.rs` | Pilihan pemain, transaksi item dan simpan, pemindahan ujung, putaran dan tegangan tali | Winch dunia memakai `mod_create::rope_winch_rpm`. Winch kapal membaca putaran dari hasil simulasi jaringan sebelumnya. |
 | `server/cannon.rs`, `server/cannon/barrel.rs`, `server/sublevel.rs` | Pemuatan, status `CHARGING` → `CHARGED` → `FIRING`, pemeriksaan laras di dunia dan kapal, arah tembak 3D dan recoil | `mod-create/src/machines/potato_cannon.rs` memakai snowball dengan NBT amunisi dan penanganan dampak Create. Kerusakan tembakan dari dudukan dikali dua. `server/cannon_tests.rs` menguji alur server dan gerak Rapier. |
@@ -224,15 +245,18 @@
 | `solid.rs`, `entity_collision.rs` | Cache kapal klien (`ClientVessel`, `RenderVessel`), interpolasi pose/sudut/roda (`lerp_angle`, `interpolate_wheels`), `Hull` (`ContinuousOBBCollider` + `save_client_player_from_clipping`), pass pemain lokal & mob/item server | `standing_on_vessel_deck_carries_player_with_vessel` & `rotated_slab_collides_at_the_side_and_underside_but_leaves_the_gap_open` |
 | `glue.rs` | Outline 3D Honey Glue (`WorldLine` zona cyan/hijau & preview kuning-emas), partikel madu, sinkronisasi `GlueView` | Kepemilikan zona & validasi mutasi tetap di server |
 | `render.rs` | Registrasi & render 6 model parsial animasi via `StandaloneModelsEvent` + HUD pilot brass `render_gui_post` | Memutar baling-baling, piringan bearing, dan menyalakan api `adjustable_burner/fire` |
-| `fx.rs` *(baru)* | Partikel server ter-throttle (`flame`, `soul_fire_flame`, `smoke`, `cloud`) & bunyi `campfire.crackle` untuk burner, baling-baling, dan debu ban | Berjalan tiap `(tick + id) % 4 == 0` |
+| `fx.rs` *(baru)* | Partikel server ter-throttle (`flame`, `soul_fire_flame`, `smoke`, `cloud`) & bunyi `campfire.crackle` untuk burner, baling-baling, dan debu ban | Efek gust berjalan pada tick pertama semburan. Efek berkala memakai `(tick + id) % 4 == 0` |
 | `interact.rs` | Raycast 6-DOF ray-AABB ke blok kapal aktif (`raycast_vessel_blocks`) dan `classify_hit` (`OpenAltitudeSensor`, `OpenLinkedTypewriter`, `OpenNameplate`, `TogglePilot`, `MountTire`, `OpenContainer`, `OpenValueBox`, `Disassemble`) | Bidikan mengikuti rotasi kapal. Item diagram tetap diprioritaskan saat membidik papan nama. |
 | `ui.rs`, `ui/{diagram,altitude,typewriter,nameplate}.rs` | Diagram, panel sensor ketinggian min/max Y, Linked Typewriter, editor nama, `ValueBox`, dan Cargo onboard 9x3 + inventori pemain | Editor nama memakai `Widgets` dan `TextField` untuk seleksi, input teks, Terapkan dan Batal. |
 
-### C. Titik Kait (Hooks) di Workspace Lain (`crates/horizon-client/` & `crates/mod-create/`)
+### C. Titik kait di klien, dunia dan Create
 | File & Simbol | Peran |
 |---|---|
 | `crates/horizon-client/src/tachyon/fetch.rs` | Sumber unduhan JAR `AERONAUTICS` (tanpa menyalin `data/create/` lintas-namespace) |
-| `crates/horizon-client/src/tachyon/aeronautics_port.rs` | `refresh_all`, `fix` dan `restore_recipes` menyiapkan konten lokal, termasuk model, loot layar dan perbaikan resep Minecraft |
+| `crates/horizon-client/src/tachyon/aeronautics_port.rs` | `refresh_all`, `fix` dan `restore_recipes` menyiapkan konten lokal, termasuk model, loot layar, perbaikan resep Minecraft dan pemulihan resep Create serta Simulated |
+| `crates/horizon-client/src/tachyon/aeronautics_items.rs` | Deklarasi cairan dan perlengkapan, pemulihan tekstur lokal serta metadata jukebox |
+| `crates/horizon-client/src/entities/item_move.rs`, `entities/item_converter.rs` | Gerak item yang melayang dan konversi cakram yang jatuh |
+| `crates/horizon-world/src/level/fluids.rs`, `level/buckets.rs` | Reaksi lava serta event pengisian dan penuangan ember |
 | `crates/horizon-client/src/tachyon/import.rs` | Memanggil `aeronautics_port::fix` & `restore_recipes` saat impor mod |
 | `crates/horizon-client/src/creative.rs` | Menggabungkan `aeronautics`, `simulated`, `offroad` ke tab `"Create Aeronautics"` (`"aeronautics:tachyon_tab"`) |
 | `crates/horizon-client/src/tachyon_native_mods.rs:14,17,112` | Pendaftaran `mod_aeronautics` bersama `horizon_quests` dan `mod_create` |
