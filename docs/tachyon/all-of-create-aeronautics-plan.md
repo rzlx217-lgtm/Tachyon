@@ -2,6 +2,8 @@
 
 > **Untuk agen AI & pengembang berikutnya:** Dokumen ini adalah peta induk dan rencana eksekusi bertahap untuk mem-port **seluruh modpack `All of Create: Aeronautics`** (231 JAR, Minecraft 1.21.1 NeoForge) ke **Horizon / Tachyon** secara bersih tanpa menyalin kode Java, aset All Rights Reserved, atau kode berlisensi PolyForm Shield ke repositori.
 
+Lihat [milestone 16 mod prioritas](mod-prioritas.md) untuk jalur sihir, eksplorasi, laut dan otomasi di branch `tachyon-mod-prioritas`.
+
 - **Rencana dibuat** 12 Desember 2026 dan diperbarui 26 Desember 2026.
 - **W2 sedang berjalan** Lihat [inventaris Aeronautics 1.3.3](aeronautics-registry-1.3.3.md), [catatan implementasi](aeronautics-port.md) dan [uji lintas perangkat](aeronautics-playtest-followup.md#playtest-on-26-december-2026). Jumlah mod per gelombang tetap mengacu pada CSV.
 - **Sumber instance lokal:** `E:\.Sklauncher\instances\all-of-create-aeronautics` (**Minecraft 1.21.1 NeoForge**)

@@ -2,6 +2,8 @@
 
 **Diperbarui 26 Desember 2026.** Tahap 0–2 selesai. [Create 6.0.10](create-port.md) dan [Aeronautics 1.3.3](aeronautics-port.md) sedang dikerjakan dalam gelombang W2. Lihat [rencana All of Create: Aeronautics](all-of-create-aeronautics-plan.md) dan [inventaris 231 mod](all-of-create-aeronautics-mods.csv).
 
+Lihat [milestone 16 mod prioritas](mod-prioritas.md) untuk jalur sihir, eksplorasi, laut dan otomasi di branch `tachyon-mod-prioritas`.
+
 Nama modpack: **Tachyon: Aether & Gears**.
 
 ## 1. Tujuan
