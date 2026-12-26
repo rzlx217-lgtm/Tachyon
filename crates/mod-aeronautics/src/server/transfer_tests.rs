@@ -6,7 +6,7 @@ use mod_api::{self as api, Compound, ConfigFileError, ConfigFiles, ConfigPath, L
 use std::cell::RefCell;
 
 const DIM: &str = "minecraft:overworld";
-const STATES: [&str; 111] = [
+const STATES: [&str; 115] = [
     "minecraft:air",
     "minecraft:stone",
     "minecraft:oak_planks",
@@ -118,6 +118,10 @@ const STATES: [&str; 111] = [
     "simulated:directional_gearshift[axis_along_first=true,facing=north,left_powered=true,right_powered=false]",
     "simulated:directional_gearshift[axis_along_first=true,facing=north,left_powered=false,right_powered=true]",
     "simulated:directional_gearshift[axis_along_first=true,facing=north,left_powered=true,right_powered=true]",
+    "simulated:directional_linked_receiver[facing=north,powered=false]",
+    "simulated:directional_linked_receiver[facing=north,powered=true]",
+    "simulated:modulating_linked_receiver[facing=north,powered=false]",
+    "simulated:modulating_linked_receiver[facing=north,powered=true]",
 ];
 
 fn state(i: u32) -> BlockState {
@@ -510,7 +514,7 @@ impl BlockStatesBackend for World {
                 .chain(77..=80)
                 .chain(83..=84)
                 .chain(90..=93)
-                .chain(99..=110)
+                .chain(99..=114)
                 .any(|i| s == state(i)),
         )
     }
@@ -622,14 +626,23 @@ impl LevelsBackendMut for World {
     }
     fn level_destroy_block(
         &mut self,
-        _: LevelRef,
+        level: LevelRef,
         pos: Pos,
         drop: bool,
         tool: Option<&ItemStack>,
         collect: bool,
     ) -> Result<Option<Vec<ItemStack>>, api::StackWriteError> {
-        assert!(drop && collect);
+        assert!(drop);
         assert!(tool.is_none());
+        if !collect {
+            // Unsupported receivers drop into the world. Model the normal state
+            // change callback, which also clears their cached analogue signal.
+            let block = self.blocks[&pos];
+            assert!(api::LevelHost::state_block(self, block).is_some_and(receiver::is_receiver));
+            self.level_set_block(level, pos, state(0), BlockUpdateFlags::CLIENTS)
+                .unwrap();
+            return Ok(Some(Vec::new()));
+        }
         if self.blocks.remove(&pos).is_none() {
             return Ok(None);
         }
@@ -678,9 +691,17 @@ impl LevelsBackendMut for World {
                 self.contents.insert(pos, Compound::new());
             }
         }
-        if old != s && api::LevelHost::state_block(self, old).is_some_and(inductor::timed) {
+        let part: Option<&dyn api::BlockPart> = match api::LevelHost::state_block(self, old) {
+            Some(id) if inductor::timed(id) => Some(&inductor::Inductor),
+            Some(receiver::DIRECTIONAL) => Some(&receiver::Receiver(receiver::DIRECTIONAL)),
+            Some(receiver::MODULATING) => Some(&receiver::Receiver(receiver::MODULATING)),
+            _ => None,
+        };
+        if old != s
+            && let Some(part) = part
+        {
             api::BlockPart::on_block_state_change(
-                &inductor::Inductor,
+                part,
                 api::LevelSide::Server(self),
                 &mut api::OnBlockStateChangeEvent {
                     dimension: api::LevelDimension::Overworld,
@@ -1560,6 +1581,8 @@ mod rope_tests;
 mod gearshift_tests;
 #[path = "inductor_tests.rs"]
 mod inductor_tests;
+#[path = "receiver_tests.rs"]
+mod receiver_tests;
 
 #[path = "torsion_tests.rs"]
 mod torsion_tests;

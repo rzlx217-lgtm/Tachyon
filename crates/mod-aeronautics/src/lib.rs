@@ -553,6 +553,7 @@ impl Hooks for Mod {
             server::torsion::register(r);
             server::inductor::register(r);
             server::gearshift::register(r);
+            server::receiver::register(r);
         }
         if cx.mods().get("offroad").is_some() {
             server::tires::register(r);
@@ -676,6 +677,7 @@ impl Hooks for Mod {
         event: &mut mod_api::StandaloneModelsEvent<'_>,
     ) {
         render::register_models(event);
+        server::receiver::register_models(event);
     }
 
     fn register_render_pipelines(
@@ -694,6 +696,7 @@ impl Hooks for Mod {
         _event: &mut mod_api::ModelBakingCompletedEvent,
     ) {
         render::on_models_baked(host);
+        server::receiver::on_models_baked(host);
     }
 
     fn right_click_empty(

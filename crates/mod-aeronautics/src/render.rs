@@ -12,6 +12,7 @@ use mod_api::{
 
 use crate::solid;
 
+pub(crate) mod borehead;
 mod flight;
 
 const PROPELLER_WOOD: &str = "aeronautics:block/wooden_propeller/propeller";
@@ -278,7 +279,9 @@ fn cannon_animation<'a>(
 
 const INDUCTOR_INDICATOR: &str = "simulated:block/redstone_inductor/redstone_indicator";
 
-const STANDALONE_MODELS: [&str; 8] = [
+const STANDALONE_MODELS: [&str; 10] = [
+    borehead::TOP,
+    borehead::WHEEL_MODEL,
     crate::assembler::BASE,
     crate::assembler::LEVER,
     SMART_HINGE,
@@ -408,6 +411,23 @@ pub(crate) fn draw_animated_parts(
     let time = event.view.game_time as f32 + event.view.partial_tick;
 
     for vessel in &vessels {
+        if (models.contains_key(borehead::TOP) || models.contains_key(borehead::WHEEL_MODEL))
+            && let Some(cutters) = solid::render_cutters(vessel)
+        {
+            let level = host.level(host.dimension());
+            cutters.draw(vessel, event.view.partial_tick, &mut by_model, |pos| {
+                let read = |layer| {
+                    level
+                        .and_then(|level| level.brightness(host, layer, pos))
+                        .unwrap_or(0)
+                        .clamp(0, 15) as u8
+                };
+                (
+                    read(mod_api::LightLayer::Block),
+                    read(mod_api::LightLayer::Sky),
+                )
+            });
+        }
         for b in vessel.blocks.iter() {
             if b.block_id == "aeronautics:adjustable_burner"
                 && vessel.burner_heat > 0

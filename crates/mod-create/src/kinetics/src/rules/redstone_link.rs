@@ -182,6 +182,18 @@ impl Links {
         self.update_network_of(level, key, pos);
     }
 
+    /// Per-source readings for devices which apply their own angle and range
+    /// rules. Preserve insertion order for a tie between two active sources.
+    pub fn transmitters(&self, level: u8, key: &Key) -> Vec<(Pos, i32)> {
+        self.networks
+            .get(&(level, key.clone()))
+            .into_iter()
+            .flatten()
+            .filter(|entry| !entry.listening && entry.transmit > 0)
+            .map(|entry| (entry.pos, entry.transmit))
+            .collect()
+    }
+
     /// The signal a receiver has been told, if it is in the network.
     pub fn received(&self, level: u8, key: &Key, pos: Pos) -> Option<i32> {
         self.networks
@@ -387,6 +399,26 @@ mod tests {
         assert_eq!(links.received(0, &k, [0, 0, 0]), Some(9));
         links.set_transmit(0, &k, [10, 0, 0], 0);
         assert_eq!(links.received(0, &k, [0, 0, 0]), Some(0));
+    }
+
+    #[test]
+    fn transmitters_keep_individual_levels_order_and_distant_sources() {
+        let mut links = Links::default();
+        let pair = Key::new(Frequency::of("a", 123), Frequency::of("b", -1));
+        let near = [2, 0, 0];
+        let far = [257, 0, 0];
+        links.add(0, &pair, [0; 3], true, 15, 0);
+        links.add(0, &pair, far, false, 15, 0);
+        links.add(0, &pair, near, false, 3, 1);
+        links.add(0, &pair, [1, 0, 0], false, 0, 1);
+        links.add(0, &key("a", "b"), [3, 0, 0], false, 11, 1);
+        links.add(1, &pair, [4, 0, 0], false, 9, 1);
+        assert_eq!(links.transmitters(0, &pair), [(far, 15), (near, 3)]);
+        assert_eq!(links.received(0, &pair, [0; 3]), Some(3));
+        links.prune(3, 3);
+        assert_eq!(links.transmitters(0, &pair), [(near, 3)]);
+        links.set_transmit(0, &pair, near, 0);
+        assert!(links.transmitters(0, &pair).is_empty());
     }
 
     #[test]

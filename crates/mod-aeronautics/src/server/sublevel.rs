@@ -159,6 +159,10 @@ pub(super) fn project(cell: &mut BlockCell, cargo: &CargoBlock) -> Result<(), Te
             m.crank_ticks = int("InUse").clamp(0, create_kinetics::generators::CRANK_TICKS);
             m.backwards = int("Backwards") != 0;
         }
+        id if super::receiver::is_receiver(id) => {
+            cell.powered = powered;
+            m.signal = super::receiver::output(&data);
+        }
         super::inductor::BLOCK | super::inductor::ACCUMULATOR => {
             cell.powered = powered;
             m.target = Some(super::inductor::delay(&cell.id, &data));
@@ -263,6 +267,7 @@ pub(super) fn sample_water(body: &mut RigidContraption, host: &dyn ServerHost, l
 /// any record discards the entire tick, including both sides of item transfers.
 #[derive(Default)]
 pub(super) struct Batch {
+    link_level: u8,
     records: Vec<(usize, CargoBlock)>,
     recoil: super::cannon::Recoil,
 }
@@ -276,6 +281,7 @@ impl Batch {
             .enumerate()
             .filter_map(|(i, cell)| {
                 (cell.id.starts_with("create:")
+                    || super::receiver::is_receiver(&cell.id)
                     || matches!(
                         cell.id.as_str(),
                         super::cannon::BLOCK
@@ -288,6 +294,7 @@ impl Batch {
             })
             .collect();
         Self {
+            link_level: super::link_level_of(&v.dimension),
             records,
             ..Self::default()
         }
@@ -302,6 +309,7 @@ impl Batch {
             return Ok(self);
         }
         let mut shots = Vec::new();
+        let link_level = self.link_level;
         let mut records = self.prepare(host, body, &mut shots)?;
         // Project all records before exposing even the first machine change.
         let projected = records
@@ -338,7 +346,11 @@ impl Batch {
                 }
             }
         }
-        Ok(Self { records, recoil })
+        Ok(Self {
+            link_level,
+            records,
+            recoil,
+        })
     }
 
     fn prepare(
@@ -372,6 +384,12 @@ impl Batch {
                     .copied()
                     .unwrap_or_default();
                 if let Some(update) = super::gearshift::tick(cargo, inputs) {
+                    updates.push((index, update));
+                }
+                continue;
+            }
+            if super::receiver::is_receiver(&cell.id) {
+                if let Some(update) = super::receiver::tick(body, index, cargo, self.link_level)? {
                     updates.push((index, update));
                 }
                 continue;

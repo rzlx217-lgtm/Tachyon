@@ -90,6 +90,7 @@ pub(super) fn solve(
     blocks: &[BlockCell],
     active: &[usize],
     index: &HashMap<Pos, usize>,
+    supports: &HashMap<Pos, u8>,
     signal: &mut [u8],
     outputs: &mut VecDeque<usize>,
 ) {
@@ -107,6 +108,11 @@ pub(super) fn solve(
         let rear = offset(gate.local, facing);
         let comparator = gate.id == "minecraft:comparator";
         let mut ports = Inputs::default();
+        if !timed(gate)
+            && let Some(&power) = supports.get(&rear)
+        {
+            ports.receive(Port::Rear, power);
+        }
         // A diode's facing points towards its input. Its output reaches us
         // only when its facing matches the direction from us to that diode.
         let mut connect = |from: Pos, dir: Dir, port: Port, strong_only: bool| {
@@ -156,7 +162,10 @@ pub(super) fn solve(
                 spring = spring_at(offset(rear, facing));
             }
             ports.spring = spring;
-        } else if gate.id == "minecraft:repeater" && !index.contains_key(&rear) {
+        } else if gate.id == "minecraft:repeater"
+            && !index.contains_key(&rear)
+            && !supports.contains_key(&rear)
+        {
             // A repeater lifted without its external source retains the
             // captured power until it has a modeled onboard input.
             ports.rear = u8::from(gate.powered) * 15;
@@ -214,6 +223,85 @@ mod tests {
                 ..Default::default()
             })),
             ..BlockCell::new(pos, "minecraft:comparator", facing)
+        }
+    }
+
+    #[test]
+    fn linked_receivers_ignore_neighbour_power_even_when_weak_or_off() {
+        for id in [
+            "simulated:directional_linked_receiver",
+            "simulated:modulating_linked_receiver",
+        ] {
+            for raw in [None, Some(0), Some(4), Some(19)] {
+                let expected = raw.unwrap_or(0).min(15);
+                let mut cells = [
+                    BlockCell {
+                        powered: true,
+                        machine: raw.map(|signal| {
+                            Box::new(Machine {
+                                signal,
+                                ..Default::default()
+                            })
+                        }),
+                        ..BlockCell::new([0; 3], id, Facing::North)
+                    },
+                    BlockCell::new([1, 0, 0], "minecraft:redstone_block", Facing::East),
+                    BlockCell::new([-1, 0, 0], "aeronautics:steam_vent", Facing::Up),
+                    BlockCell::new([0, 0, 1], "simulated:redstone_inductor", Facing::North),
+                    BlockCell::new([0, 0, -1], "minecraft:comparator", Facing::South),
+                    BlockCell::new([0, 0, -2], "create:clutch", Facing::West),
+                ];
+                for _ in 0..2 {
+                    let net = evaluate_onboard(&cells, 64., 0.);
+                    assert_eq!(net.signals.get(&[-1, 0, 0]).copied().unwrap_or(0), expected);
+                    assert_eq!(net.redstone_inputs[&[0, 0, 1]], expected);
+                    assert_eq!(net.signals.get(&[0, 0, -2]).copied().unwrap_or(0), expected);
+                    cells.reverse();
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn only_the_receiver_support_conducts_to_adjacent_diodes_and_actuators() {
+        let mut cells = [
+            BlockCell::new(
+                [1, 0, -1],
+                "simulated:directional_linked_receiver",
+                Facing::East,
+            ),
+            BlockCell::new([0, 0, -1], "minecraft:stone", Facing::North),
+            BlockCell::new([0; 3], "minecraft:comparator", Facing::North),
+            BlockCell::new([0, 0, 1], "create:clutch", Facing::West),
+            BlockCell::new([-1, 0, -1], "simulated:redstone_inductor", Facing::East),
+            BlockCell::new([0, 1, -1], "aeronautics:steam_vent", Facing::Up),
+            BlockCell::new([0, 0, -2], "minecraft:repeater", Facing::South),
+            BlockCell::new([0, 0, -3], "create:clutch", Facing::West),
+        ];
+        for (facing, conductor, signal, expected) in [
+            (Facing::East, true, 6, 6),
+            (Facing::West, true, 6, 0),
+            (Facing::East, false, 6, 0),
+            (Facing::East, true, 0, 0),
+        ] {
+            cells[0].facing = facing;
+            cells[0].machine = Some(Box::new(Machine {
+                signal,
+                ..Default::default()
+            }));
+            cells[1].comparator_conductor = conductor;
+            cells[6].powered = signal == 0;
+            for _ in 0..2 {
+                let net = evaluate_onboard(&cells, 64., 0.);
+                assert_eq!(net.signals.get(&[0, 0, 1]).copied().unwrap_or(0), expected);
+                assert_eq!(net.redstone_inputs[&[-1, 0, -1]], expected);
+                assert_eq!(net.signals.get(&[0, 1, -1]).copied().unwrap_or(0), expected);
+                assert_eq!(
+                    net.signals.get(&[0, 0, -3]).copied().unwrap_or(0),
+                    u8::from(expected > 0) * 15
+                );
+                cells.reverse();
+            }
         }
     }
 

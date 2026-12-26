@@ -1,0 +1,317 @@
+//! End-to-end checks using the Create network, real NBT and the transfer host.
+use super::*;
+use crate::interact::VesselHit;
+
+const POS: Pos = [10, 65, 10];
+const SUPPORT: Pos = [10, 65, 11];
+const TX: Pos = [10, 65, -26];
+const FIRST: &str = "offroad:tire";
+const LAST: &str = "create:flywheel";
+
+fn data() -> Compound {
+    let slot = |id: &str| {
+        Tag::Compound(Compound::from([
+            ("id".into(), Tag::String(id.into())),
+            ("count".into(), Tag::Int(1)),
+        ]))
+    };
+    Compound::from([
+        ("FrequencyFirst".into(), slot(FIRST)),
+        ("FrequencyLast".into(), slot(LAST)),
+        ("Marker".into(), Tag::Int(17)),
+    ])
+}
+
+fn emitted(w: &World, face: api::Direction, direct: bool) -> i32 {
+    let mut event = api::BlockSignalEvent {
+        dimension: api::LevelDimension::Overworld,
+        pos: api::BlockPos::new(10, 65, 10),
+        state: w.blocks[&POS],
+        face,
+        direct,
+        signal: -1,
+    };
+    let kind = if w.blocks[&POS] == state(112) {
+        receiver::DIRECTIONAL
+    } else {
+        receiver::MODULATING
+    };
+    api::BlockPart::block_signal(&receiver::Receiver(kind), w, &mut event);
+    event.signal
+}
+
+#[test]
+fn both_receivers_accept_only_the_ordered_pair_in_this_level_and_power_the_support_directly() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    for (off, on, strength) in [(111, 112, 15), (113, 114, 8)] {
+        let mut w = World::default();
+        w.blocks.extend([(POS, state(off)), (SUPPORT, state(1))]);
+        load(&w);
+        let mut nbt = data();
+        mod_create::manual_entry_add(1, FIRST, LAST, TX);
+        mod_create::manual_entry_add(0, LAST, FIRST, TX);
+        receiver::tick_world(&mut w, POS, &mut nbt);
+        mod_create::manual_entry_remove(0, LAST, FIRST, TX);
+        mod_create::manual_entry_remove(1, FIRST, LAST, TX);
+        assert_eq!(w.blocks[&POS], state(off));
+        assert_eq!(receiver::output(&nbt), 0);
+        w.neighbor_updates.clear();
+        mod_create::manual_entry_add(0, FIRST, LAST, TX);
+        let changed = receiver::tick_world(&mut w, POS, &mut nbt);
+        let repeated = receiver::tick_world(&mut w, POS, &mut nbt);
+        mod_create::manual_entry_remove(0, FIRST, LAST, TX);
+        assert!(changed && !repeated);
+        assert_eq!(w.blocks[&POS], state(on));
+        assert_eq!(w.neighbor_updates, [POS, SUPPORT]);
+        let kind = if on == 112 {
+            receiver::DIRECTIONAL
+        } else {
+            receiver::MODULATING
+        };
+        let part = receiver::Receiver(kind);
+        for state_id in [off, on] {
+            let mut event = api::IsSignalSourceEvent {
+                state: state(state_id),
+                source: state_id == off,
+            };
+            api::BlockPart::is_signal_source(&part, &w, &mut event);
+            assert_eq!(event.source, state_id == on);
+        }
+        for direction in api::Direction::ALL.into_iter().map(Some).chain([None]) {
+            let mut event = api::ShouldRedstoneWireConnectToEvent {
+                dimension: api::LevelDimension::Overworld,
+                pos: api::BlockPos::new(10, 65, 10),
+                state: state(on),
+                direction,
+                connected: direction.is_none(),
+            };
+            api::BlockPart::should_redstone_wire_connect_to(&part, &w, &mut event);
+            assert_eq!(event.connected, direction.is_some());
+        }
+        for face in api::Direction::ALL {
+            assert_eq!(emitted(&w, face, false), strength);
+            assert_eq!(
+                emitted(&w, face, true),
+                if face == api::Direction::South {
+                    strength
+                } else {
+                    0
+                }
+            );
+        }
+        assert!(receiver::tick_world(&mut w, POS, &mut nbt));
+        assert_eq!(w.blocks[&POS], state(off));
+        assert_eq!(emitted(&w, api::Direction::South, true), 0);
+        assert_eq!(nbt[&"Marker".into()], Tag::Int(17));
+        clear();
+    }
+}
+
+#[test]
+fn a_lost_support_breaks_the_receiver_and_clears_power_but_unloaded_cells_wait() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    for on in [112, 114] {
+        let mut w = World::default();
+        w.blocks.insert(POS, state(on));
+        let mut nbt = data();
+        nbt.insert("Receive".into(), Tag::Int(9));
+        w.contents.insert(POS, nbt.clone());
+        load(&w);
+        let level = EntitiesHost::level(&w, DIM).unwrap();
+        receiver::transferred(&mut w, level, &[(POS, state(on))]);
+        assert_eq!(emitted(&w, api::Direction::East, false), 9);
+        let far = [512, 65, 10];
+        w.blocks.insert(far, state(on));
+        assert!(!receiver::tick_world(&mut w, far, &mut nbt));
+        assert_eq!(w.blocks[&far], state(on));
+        assert!(!receiver::tick_world(&mut w, POS, &mut nbt));
+        assert_eq!(w.blocks[&POS], state(0));
+        assert!(!w.contents.contains_key(&POS));
+        w.blocks.insert(POS, state(on));
+        assert_eq!(emitted(&w, api::Direction::East, false), 0);
+        clear();
+    }
+}
+
+fn step(w: &mut World, v: &mut ActiveVessel) {
+    aeronautics_physics::rapier_world::prepare_onboard(&mut v.body, None);
+    sublevel::Batch::capture(v)
+        .tick(w, &mut v.body)
+        .unwrap()
+        .apply(v);
+}
+
+#[test]
+fn rotating_a_receiver_changes_the_observed_angle_and_landing_restores_its_output() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut w = World::default();
+    w.blocks.extend([(POS, state(111)), (SUPPORT, state(1))]);
+    w.contents.insert(POS, data());
+    load(&w);
+    let (id, _) = assemble_at(&mut w, DIM, POS, None).unwrap();
+    let mut v = lock().vessels.remove(&id).unwrap();
+    assert_eq!(
+        v.body.blocks.len(),
+        2,
+        "a lifted receiver carries its support"
+    );
+    let i = v
+        .body
+        .blocks
+        .iter()
+        .position(|b| b.id == receiver::DIRECTIONAL)
+        .unwrap();
+    mod_create::manual_entry_add(0, FIRST, LAST, TX);
+    let initial = v.body.orientation;
+    let signal = |v: &ActiveVessel| v.body.blocks[i].machine.as_ref().unwrap().signal;
+    step(&mut w, &mut v);
+    let forward = signal(&v);
+    v.body.orientation = aeronautics_physics::math::quat_from_euler(std::f64::consts::PI, 0., 0.);
+    step(&mut w, &mut v);
+    let away = signal(&v);
+    v.body.orientation = initial;
+    step(&mut w, &mut v);
+    mod_create::manual_entry_remove(0, FIRST, LAST, TX);
+    assert_eq!((forward, away, signal(&v)), (15, 0, 15));
+    assert!(v.body.blocks[i].powered);
+    lock().vessels.insert(id, v);
+    persist(&w, &lock()).unwrap();
+    clear();
+    load(&w);
+    disassemble_vessel(&mut w, id, None).unwrap();
+    assert_eq!(w.blocks[&POS], state(112));
+    assert_eq!(w.contents[&POS][&"Marker".into()], Tag::Int(17));
+    assert_eq!(emitted(&w, api::Direction::South, true), 15);
+    clear();
+}
+
+#[test]
+fn setting_a_ground_slot_is_a_ghost_copy_and_rejects_invalid_hits_and_permissions() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let player =
+        api::__private::game::player_ref(api::EntityRef::new(api::WorldEpoch::new(1), 7), 7);
+    let mut w = World::default();
+    w.online.push(player);
+    w.blocks.extend([(POS, state(113)), (SUPPORT, state(1))]);
+    w.contents.insert(POS, data());
+    load(&w);
+    let level = EntitiesHost::level(&w, DIM).unwrap();
+    let use_block = |w: &mut World, point, item: Option<&ItemStack>| {
+        let click = api::__private::parts_installation::block_click(
+            api::LogicalSide::Server,
+            api::LevelDimension::Overworld,
+            POS,
+            api::BlockHit::new(point, [0, 0, -1], false),
+            Hand::Main,
+            item,
+            (7, 7),
+        );
+        receiver::interact_world(
+            w,
+            player,
+            level,
+            POS,
+            &RightClickBlockEvent {
+                click: &click,
+                use_block: &mut api::TriState::Default,
+                use_item: &mut api::TriState::Default,
+                cancellation_result: &mut InteractionResult::Pass,
+                cancelled: false,
+            },
+        )
+    };
+    let upper = [10.6875, 65.8125, 10.8125];
+    let mut item = ItemStack::new(api::__private::parts_installation::item_key(4), 7).unwrap();
+    item.set_damage(4);
+    assert!(!use_block(&mut w, [10.5, 65.5, 10.5], Some(&item)));
+    w.deny_build = true;
+    assert!(!use_block(&mut w, upper, Some(&item)));
+    w.deny_build = false;
+    w.sneaking = true;
+    assert!(!use_block(&mut w, upper, Some(&item)));
+    w.sneaking = false;
+    assert_eq!(w.contents[&POS], data());
+    w.held = Some(item.clone());
+    assert!(use_block(&mut w, upper, Some(&item)));
+    assert_eq!(w.held, Some(item));
+    let Tag::Compound(copy) = &w.contents[&POS][&"FrequencyFirst".into()] else {
+        panic!()
+    };
+    let filter = ItemStack::from_nbt(&w, copy).unwrap();
+    assert_eq!((filter.count(), filter.damage()), (1, 4));
+    assert_eq!(
+        w.contents[&POS][&"FrequencyLast".into()],
+        data()[&"FrequencyLast".into()]
+    );
+    w.held = None;
+    assert!(use_block(&mut w, upper, None));
+    assert_eq!(
+        w.contents[&POS][&"FrequencyFirst".into()],
+        Tag::Compound(Compound::new())
+    );
+    assert_eq!(w.synced, [POS, POS]);
+    clear();
+}
+
+#[test]
+fn changing_a_vessel_slot_rolls_back_on_refused_save_then_persists_across_landing() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut w = World::default();
+    let player =
+        api::__private::game::player_ref(api::EntityRef::new(api::WorldEpoch::new(1), 7), 7);
+    w.online.push(player);
+    w.blocks.extend([(POS, state(113)), (SUPPORT, state(1))]);
+    w.contents.insert(POS, data());
+    load(&w);
+    // Follow the same attachment in reverse. A block touching the side stays put.
+    let side = [9, 65, 10];
+    w.blocks.insert(side, state(2));
+    let (id, _) = assemble_at(&mut w, DIM, SUPPORT, None).unwrap();
+    assert_eq!(w.blocks[&side], state(2));
+    let (index, local) = {
+        let guard = lock();
+        assert_eq!(guard.vessels[&id].body.blocks.len(), 2);
+        let (i, cell) = guard.vessels[&id]
+            .body
+            .blocks
+            .iter()
+            .enumerate()
+            .find(|(_, b)| b.id == receiver::MODULATING)
+            .unwrap();
+        (i, cell.local)
+    };
+    let hit = VesselHit {
+        vessel_id: id,
+        block_index: index,
+        local,
+        local_point: v_add(local.map(f64::from), [0.6875, 0.1875, 0.8125]),
+        hit_face: Some(Dir::North),
+        block_id: receiver::MODULATING.into(),
+        distance: 1.,
+    };
+    w.sent.clear();
+    w.sounds.clear();
+    w.refuse_save = true;
+    assert!(receiver::onboard(&mut w, player, DIM, &hit));
+    let old = lock().vessels[&id].cargo[index].data().unwrap().unwrap();
+    assert_eq!(
+        old[&"FrequencyLast".into()],
+        data()[&"FrequencyLast".into()]
+    );
+    assert!(w.sent.is_empty() && w.sounds.is_empty());
+    w.refuse_save = false;
+    assert!(receiver::onboard(&mut w, player, DIM, &hit));
+    clear();
+    load(&w);
+    disassemble_vessel(&mut w, id, None).unwrap();
+    let saved = &w.contents[&POS];
+    assert_eq!(
+        saved[&"FrequencyLast".into()],
+        Tag::Compound(Compound::new())
+    );
+    assert_eq!(
+        saved[&"FrequencyFirst".into()],
+        data()[&"FrequencyFirst".into()]
+    );
+    clear();
+}

@@ -27,6 +27,7 @@ pub(crate) struct ClientVessel {
     drives: Arc<Vec<crate::net::DriveReading>>,
     pub snapshot: VesselSnapshot,
     cogs: Arc<Vec<crate::render::CannonCog>>,
+    cutters: Option<Arc<crate::render::borehead::Cutters>>,
     name: Arc<str>,
     pub blocks: Arc<Vec<RenderBlock>>,
     pub prev_position: Vec3,
@@ -211,6 +212,19 @@ pub fn render_vessels(dimension: &str, partial: f64) -> Vec<RenderVessel> {
             }
         })
         .collect()
+}
+
+/// A newer block snapshot can arrive between collecting the vessel poses and
+/// submitting models. Never index its cutting faces into a different grid.
+pub(crate) fn render_cutters(
+    vessel: &RenderVessel,
+) -> Option<Arc<crate::render::borehead::Cutters>> {
+    let map = vessels();
+    let current = map.get(&vessel.id)?;
+    if !Arc::ptr_eq(&current.blocks, &vessel.blocks) {
+        return None;
+    }
+    current.cutters.clone()
 }
 
 static VESSELS: LazyLock<Mutex<HashMap<u64, ClientVessel>>> = LazyLock::new(Mutex::default);
@@ -451,6 +465,10 @@ pub(crate) fn apply_snapshot(mut snap: VesselSnapshot) {
     let drives = unchanged_blocks
         .map(|v| Arc::clone(&v.drives))
         .unwrap_or_default();
+    let cutters = unchanged_blocks.map_or_else(
+        || crate::render::borehead::Cutters::new(&blocks).map(Arc::new),
+        |v| v.cutters.clone(),
+    );
     let mut passengers = map
         .get(&snap.id)
         .map(|v| v.passengers.clone())
@@ -476,6 +494,7 @@ pub(crate) fn apply_snapshot(mut snap: VesselSnapshot) {
             drive_sequence,
             drives,
             cogs,
+            cutters,
             snapshot: snap,
             name,
             blocks,
@@ -573,6 +592,9 @@ pub fn client_tick() {
                 .binary_search_by_key(&cannon.block_index, |r| r.index)
                 .map_or(0., |i| v.drives[i].rpm);
             cog.tick(cannon, rpm);
+        }
+        if let Some(cutters) = &mut v.cutters {
+            Arc::make_mut(cutters).tick(&v.drives);
         }
         for r in Arc::make_mut(&mut v.drives) {
             r.angle =

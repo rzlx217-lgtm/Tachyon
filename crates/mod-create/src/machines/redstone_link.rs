@@ -595,6 +595,20 @@ pub(crate) fn controller_remove(level: u8, key: &Key, pos: Pos) {
     }
 }
 
+/// Active Redstone Link transmitters on an ordered pair of (item id, dyed
+/// colour) frequencies. Use -1 for an undyed item, and an empty id for a
+/// vacant slot. Simulated receivers apply their own range in world space.
+pub fn link_transmitters(level: u8, first: (&str, i32), last: (&str, i32)) -> Vec<(Pos, i32)> {
+    let key = Key::new(
+        Frequency::of(first.0, first.1),
+        Frequency::of(last.0, last.1),
+    );
+    STATE
+        .lock()
+        .map(|state| state.links.transmitters(level, &key))
+        .unwrap_or_default()
+}
+
 /// A manual transmitter entry for a frequency pair given as item ids (the Linked
 /// Typewriter on a Tachyon vessel): joins the network at strength 15 where the
 /// typewriter block stands. Dyed-frequency colours are not carried by item ids.

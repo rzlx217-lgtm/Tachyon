@@ -28,7 +28,9 @@ pub(crate) mod signals;
 pub mod solid;
 pub mod sublevel;
 pub use machines::potato_cannon::fire_mounted_potato;
-pub use machines::redstone_link::{manual_entry_add, manual_entry_remove, manual_entry_touch};
+pub use machines::redstone_link::{
+    link_transmitters, manual_entry_add, manual_entry_remove, manual_entry_touch,
+};
 pub use machines::sail_placement::{register_sail_occlusion, sail_arrows};
 pub use machines::seat::{queue_ground_seat, take_ground_seat};
 pub use machines::super_glue::{read_super_glue, write_super_glue};

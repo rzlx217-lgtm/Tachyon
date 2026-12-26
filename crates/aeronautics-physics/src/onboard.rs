@@ -70,11 +70,19 @@ fn is_redstone_wire(id: &str) -> bool {
     id == "minecraft:redstone_wire"
 }
 
+fn is_linked_receiver(id: &str) -> bool {
+    matches!(
+        id,
+        "simulated:directional_linked_receiver" | "simulated:modulating_linked_receiver"
+    )
+}
+
 fn source_redstone_power(cell: &BlockCell, world_y: f64, speed_mps: f64) -> u8 {
     match cell.id.as_str() {
         "minecraft:redstone_block"
         | "minecraft:redstone_torch"
         | "minecraft:redstone_wall_torch" => 15,
+        id if is_linked_receiver(id) => cell.machine.as_deref().map_or(0, |m| m.signal.min(15)),
         "create:analog_lever" => cell
             .machine
             .as_ref()
@@ -126,6 +134,7 @@ fn is_potential_redstone_source(id: &str) -> bool {
             | "simulated:velocity_sensor"
             | "simulated:linked_typewriter"
     ) || id.ends_with("_button")
+        || is_linked_receiver(id)
 }
 
 fn mechanical(id: &str) -> bool {
@@ -209,11 +218,44 @@ pub(crate) fn evaluate_with_bearing(
     let diodes = diodes::collect(blocks, &active_indices);
     let mut signal = vec![0_u8; active_indices.len()];
     let mut rqueue = VecDeque::new();
+    let mut supports = HashMap::<Pos, u8>::new();
     for (sparse_idx, &orig_idx) in active_indices.iter().enumerate() {
-        let s = source_redstone_power(&blocks[orig_idx], world_y, speed_mps);
+        let cell = &blocks[orig_idx];
+        let s = source_redstone_power(cell, world_y, speed_mps);
+        if is_linked_receiver(&cell.id) {
+            // Only the mounting face emits direct power. Keep even zero here
+            // so an unpowered receiver clears an old captured repeater input.
+            let step = cell.facing.unit();
+            let pos = [0, 1, 2].map(|k| cell.local[k] - step[k] as i32);
+            let power = supports.entry(pos).or_default();
+            *power = (*power).max(s);
+        }
         if s > 0 {
             signal[sparse_idx] = s;
             rqueue.push_back(sparse_idx);
+        }
+    }
+    if !supports.is_empty() {
+        let conductors: std::collections::HashSet<_> = blocks
+            .iter()
+            .filter(|cell| cell.comparator_conductor)
+            .map(|cell| cell.local)
+            .collect();
+        supports.retain(|pos, _| conductors.contains(pos));
+        // Strongly powered blocks feed their immediate neighbours, never a
+        // second conductor. Diodes sample the same supports by input face.
+        for (pos, &power) in &supports {
+            for dir in DIRS {
+                let target = [0, 1, 2].map(|k| pos[k] + dir[k]);
+                if let Some(&i) = index_by_pos.get(&target)
+                    && !diodes.contains_key(&i)
+                    && !is_potential_redstone_source(&blocks[active_indices[i]].id)
+                    && signal[i] < power
+                {
+                    signal[i] = power;
+                    rqueue.push_back(i);
+                }
+            }
         }
     }
     let propagate = |signal: &mut [u8], rqueue: &mut VecDeque<usize>| {
@@ -240,6 +282,8 @@ pub(crate) fn evaluate_with_bearing(
                 let np = [pos[0] + d[0], pos[1] + d[1], pos[2] + d[2]];
                 if let Some(&n_sparse) = index_by_pos.get(&np)
                     && !diodes.contains_key(&n_sparse)
+                    // Receiver output depends exclusively on radio input.
+                    && !is_linked_receiver(&blocks[active_indices[n_sparse]].id)
                     && signal[n_sparse] < next_sig
                 {
                     signal[n_sparse] = next_sig;
@@ -256,6 +300,7 @@ pub(crate) fn evaluate_with_bearing(
             blocks,
             &active_indices,
             &index_by_pos,
+            &supports,
             &mut signal,
             &mut rqueue,
         );
@@ -269,6 +314,9 @@ pub(crate) fn evaluate_with_bearing(
     let mut signals = std::collections::BTreeMap::new();
     let read = |local: Pos, dir: Dir| {
         let pos = [0, 1, 2].map(|k| local[k] + dir.normal()[k]);
+        if let Some(&power) = supports.get(&pos) {
+            return power;
+        }
         let Some(&j) = index_by_pos.get(&pos) else {
             return 0;
         };

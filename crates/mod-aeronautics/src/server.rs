@@ -13,6 +13,7 @@ pub(crate) mod tires;
 pub(crate) mod nameplate;
 mod pilot;
 mod plunger;
+pub(crate) mod receiver;
 mod rope;
 mod sails;
 mod smart;
@@ -341,6 +342,7 @@ fn save_path() -> mod_api::ConfigPath {
 
 pub(crate) fn load(host: &dyn ServerHost) {
     inductor::clear();
+    receiver::clear();
     gust::clear();
     items::clear();
     WORLD_RUNNING.store(true, Ordering::Relaxed);
@@ -442,6 +444,7 @@ fn lock() -> MutexGuard<'static, State> {
 
 pub(crate) fn clear() {
     inductor::clear();
+    receiver::clear();
     gust::clear();
     items::clear();
     WORLD_RUNNING.store(true, Ordering::Relaxed);
@@ -763,8 +766,8 @@ fn assemble(
             return false;
         };
         let id = text.split('[').next().unwrap_or_default();
-        if crate::rope::holder(id) {
-            // Carry the mounting block in either traversal direction, never the rope span.
+        if crate::rope::holder(id) || receiver::is_receiver(id) {
+            // The rear support travels with a receiver or rope holder in both directions.
             return CreateState::parse(&text).get("facing") == Some(face.opposite().name());
         }
         chassis::is_chassis(id) && chassis::is_sticky(&CreateState::parse(&text), face)
@@ -814,19 +817,24 @@ fn assemble(
     let mut cargo = Vec::with_capacity(positions.len());
     let mut plates = Vec::new();
     let mut inductors = Vec::new();
+    let mut receivers = Vec::new();
     // A full collision cube need not conduct redstone (glass, for example).
-    // Ask the level before lift, only at the input of a mounted comparator.
-    let comparator_inputs: std::collections::HashSet<Pos> = contraption
+    // Record conduction at comparator inputs and the back of a linked receiver.
+    let conductor_positions: HashSet<Pos> = contraption
         .blocks
         .iter()
-        .filter(|cell| cell.id == "minecraft:comparator")
-        .map(|cell| {
+        .filter_map(|cell| {
+            let side = match cell.id.as_str() {
+                "minecraft:comparator" => 1,
+                id if receiver::is_receiver(id) => -1,
+                _ => return None,
+            };
             let step = cell.facing.unit();
-            [0, 1, 2].map(|i| cell.local[i] + step[i] as i32)
+            Some([0, 1, 2].map(|i| cell.local[i] + side * step[i] as i32))
         })
         .collect();
     for (&pos, cell) in positions.iter().zip(&mut contraption.blocks) {
-        if comparator_inputs.contains(&cell.local) {
+        if conductor_positions.contains(&cell.local) {
             cell.comparator_conductor = level.is_redstone_conductor(&*host, pos).unwrap_or(false);
         }
         let before = Cell::capture(host, level, pos)?;
@@ -848,6 +856,8 @@ fn assemble(
         }
         if inductor::timed(&cell.id) {
             inductors.push((pos, before.state));
+        } else if receiver::is_receiver(&cell.id) {
+            receivers.push((pos, before.state));
         }
         let mut packed = before.pack(host)?;
         if cell.id == dock::BASE {
@@ -963,10 +973,12 @@ fn assemble(
         // Removing the plates also fired their block change hook. Restore their labels on rollback.
         lock().landed_names.extend(plates);
         inductor::transferred(host, level, &inductors);
+        receiver::transferred(host, level, &receivers);
         return Err(err);
     }
     *lock() = next;
     inductor::transferred(host, level, &inductors);
+    receiver::transferred(host, level, &receivers);
     if let Some(uuid) = pilot_uuid {
         release_grab(host, uuid);
     }
@@ -1039,6 +1051,7 @@ pub(crate) fn disassemble_vessel(
 
     let count = vessel.cargo.len();
     let mut inductors = Vec::new();
+    let mut receivers = Vec::new();
     let mut edits = Vec::with_capacity(count + 1);
     let transform = if let Some(mount) = vessel.bearing {
         edits.push(mount.edit(host, level, false)?);
@@ -1081,6 +1094,8 @@ pub(crate) fn disassemble_vessel(
         let mut after = cargo.unpack(host, &transform)?;
         if inductor::timed(&cell.id) {
             inductors.push((pos, after.state));
+        } else if receiver::is_receiver(&cell.id) {
+            receivers.push((pos, after.state));
         }
         if cell.id == dock::BASE {
             dock::land(host, &vessel.dimension, pos, &mut after, &mut next)?;
@@ -1121,6 +1136,7 @@ pub(crate) fn disassemble_vessel(
     })?;
     *lock() = next;
     inductor::transferred(host, level, &inductors);
+    receiver::transferred(host, level, &receivers);
 
     for (pos, uuid) in landed_seats {
         if host
@@ -2293,6 +2309,11 @@ pub(crate) fn right_click_block(
         }
     }
 
+    if receiver::is_receiver(&block_id) && receiver::interact_world(host, player, level, pos, event)
+    {
+        *event.cancellation_result = InteractionResult::Consume;
+        return Flow::Cancel;
+    }
     if let Some(colour) = dye::colour(&block_id, &held_id) {
         if let Err(message) = dye::ground(host, level, player, pos, event.click.hit.point, colour) {
             tell_error(host, player_uuid, message);
@@ -2678,6 +2699,9 @@ fn try_interact_vessel(
         crate::interact::raycast_vessel_blocks(&candidates, eye, look, reach)
     };
     let Some(hit) = hit else { return false };
+    if receiver::onboard(host, player, &dim, &hit) {
+        return true;
+    }
     if let Some(colour) = dye::colour(&hit.block_id, held_id) {
         if let Err(message) = dye::onboard(host, player, &dim, &hit, colour) {
             tell_error(host, player_uuid, message);

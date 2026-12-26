@@ -1,6 +1,6 @@
 //! The two terminal states are part of the block state, not its inventory.
 use super::{CargoBlock, CreateState, Pos};
-use mod_api::{BlockEntityPart, BlockUpdateFlags, Compound, Direction, ServerHost};
+use mod_api::{BlockEntityPart, BlockPart, BlockUpdateFlags, Compound, Direction, ServerHost};
 
 pub(crate) const BLOCK: &str = "simulated:directional_gearshift";
 
@@ -14,6 +14,9 @@ pub(crate) fn register(r: &mut dyn mod_api::Registrar) {
 }
 
 struct Gearshift;
+
+#[mod_api::horizon_part]
+impl BlockPart for Gearshift {}
 
 #[mod_api::horizon_part]
 impl BlockEntityPart for Gearshift {
