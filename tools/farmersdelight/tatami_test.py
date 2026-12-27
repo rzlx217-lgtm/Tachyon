@@ -66,9 +66,9 @@ def check_blocks(host, observer):
     wait_for(lambda: not host("state")["player"]["sneaking"])
     print("PASS sneaking leaves both blocks single", flush=True)
 
-    # Look down onto the top face to exercise the vertical facing states.
-    host("command tp @s 1.5 108 -1.5 0 90")
-    host("look 0 90")
+    # Aim at the centre of the top face from the floor, clear of the upper block.
+    host("command tp @s 1.5 105 -1.5 0 17")
+    host("look 0 17")
     host("setblock 1 105 0 " + TATAMI)
     lower, upper = (1, 105, 0), (1, 106, 0)
     click(host, lower)

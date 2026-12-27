@@ -244,6 +244,13 @@ bentuk selebar blok dengan tebal dua piksel seperti Java, meskipun template
 Minecraft berupa karpet. Paket `FarmersDelight-1.3.4-20261227-tatami.hmod`
 memiliki SHA-256 `0d8327314ff1e33a3ca6ac1945bc8246e535ff9ceb1ad7ada39b39b60bdbdc82`.
 
+Uji tatami pada EXE Windows build 52051143987 (`2858ac44`) dengan paket
+`tatami` lulus solo dan LAN dua proses. Klien tamu melihat kedua arah
+pasangan horizontal dan vertikal, blok ketiga tetap tunggal, dan pasangan
+terlepas setelah satu blok diganti. Pemasangan saat jongkok membuat kedua
+blok tetap tunggal. Uji vertikal membidik bagian atas blok dari lantai
+sehingga pemain tidak menghalangi posisi blok baru.
+
 Untuk memeriksa kedua sisi pasangan dari dunia solo dan dari klien tamu,
 jalankan dua perintah ini secara bergantian.
 
