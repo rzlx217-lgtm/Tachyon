@@ -27,6 +27,7 @@ horizon-engine-slots = { path = "../horizon-engine-slots" }
 horizon-mod-api-macros = { path = "../horizon-mod-api-macros" }
 horizon-quests = { path = "../horizon-quests" }
 mod-create = { path = "../mod-create" }
+tachyon-mod-support = { path = "../tachyon-mod-support" }
 mod-aeronautics = { path = "../mod-aeronautics" }
 jei_horizon = { path = "../jei-horizon" }
 horizon-client-lib = { path = "../horizon-client-lib", default-features = false }

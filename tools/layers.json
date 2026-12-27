@@ -21,6 +21,7 @@
   ],
   "crates": {
     "horizon-assets": "engine",
+    "tachyon-mod-support": "engine",
     "horizon-game-discovery": "engine",
     "horizon-bench": "engine",
     "horizon-client": "engine",

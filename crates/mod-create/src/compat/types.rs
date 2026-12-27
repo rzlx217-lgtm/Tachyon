@@ -990,6 +990,8 @@ pub enum ParticleType {
     Block,
     Bubble,
     BubblePop,
+    Enchant,
+    Nautilus,
     SoulFireFlame,
     Poof,
     Spit,

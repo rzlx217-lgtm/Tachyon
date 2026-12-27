@@ -27,7 +27,11 @@ impl Game<'_> {
         }
         self.craft_size = 2;
         self.container = None;
-        self.station = Some(Station::new_kind(kind, pos));
+        let mut station = Station::new_kind(kind, pos);
+        if kind == Kind::Enchanting && self.integrated.is_some() {
+            station.magic = self.local_magic_rules();
+        }
+        self.station = Some(station);
         self.set_screen(Screen::Inventory);
         self.capture(false);
     }

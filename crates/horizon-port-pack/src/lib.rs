@@ -26,6 +26,7 @@ pub mod pipeline;
 pub mod processors;
 pub mod report;
 pub mod resourcepacks;
+pub mod tachyon;
 pub mod upgrade;
 pub mod worldgen;
 mod yung;

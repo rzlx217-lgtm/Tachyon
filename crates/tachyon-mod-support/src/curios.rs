@@ -1,0 +1,434 @@
+//! Curios 9.6.1 data used by All of Create. The player gets only slots explicitly
+//! assigned by an entity file. Installing a slot definition alone never grants it.
+use serde::Deserialize;
+use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Slot {
+    pub id: String,
+    pub size: u16,
+    pub order: i32,
+    pub icon: Option<String>,
+    pub render_toggle: bool,
+    pub items: BTreeSet<String>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "UPPERCASE")]
+enum Operation {
+    #[default]
+    Set,
+    Add,
+    Remove,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct Definition {
+    replace: bool,
+    size: Option<u16>,
+    operation: Operation,
+    order: Option<i32>,
+    icon: Option<String>,
+    render_toggle: Option<bool>,
+    validators: Vec<String>,
+}
+
+#[derive(Default)]
+struct Layout {
+    base: Option<u16>,
+    modifier: i64,
+    order: Option<i32>,
+    icon: Option<String>,
+    render_toggle: Option<bool>,
+}
+
+impl Layout {
+    fn merge(&mut self, d: Definition) {
+        // SET and cumulative adjustments are separate, so a later SET cannot
+        // swallow an earlier ADD unless the pack explicitly requests replacement.
+        if let Some(n) = d.size {
+            if d.replace {
+                self.modifier = 0;
+            }
+            match d.operation {
+                Operation::Set => {
+                    self.base = Some(if d.replace {
+                        n
+                    } else {
+                        n.max(self.base.unwrap_or(0))
+                    })
+                }
+                Operation::Add => self.modifier += i64::from(n),
+                Operation::Remove => self.modifier -= i64::from(n),
+            }
+        }
+        if let Some(n) = d.order {
+            self.order = Some(if d.replace {
+                n
+            } else {
+                n.min(self.order.unwrap_or(n))
+            });
+        }
+        if let Some(toggle) = d.render_toggle {
+            self.render_toggle = Some(toggle && (d.replace || self.render_toggle.unwrap_or(true)));
+        }
+        if d.icon.is_some() {
+            self.icon = d.icon;
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct Assignment {
+    #[serde(default)]
+    replace: bool,
+    entities: Vec<String>,
+    slots: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct ItemTag {
+    #[serde(default)]
+    replace: bool,
+    values: Vec<Entry>,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Entry {
+    Direct(String),
+    Detailed {
+        id: String,
+        required: Option<bool>,
+        #[serde(rename = "neoforge:conditions")]
+        conditions: Option<serde_json::Value>,
+    },
+}
+
+enum Resource<'a> {
+    Slot(&'a str),
+    Assignment,
+    Tag(&'a str),
+}
+
+fn valid_name(name: &str) -> bool {
+    !matches!(name, "" | "." | "..")
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"._-".contains(&b))
+}
+
+fn resource(path: &str) -> Option<Resource<'_>> {
+    let (ns, tail) = path
+        .strip_prefix("data/")?
+        .strip_suffix(".json")?
+        .split_once('/')?;
+    let (folder, name) = tail.rsplit_once('/')?;
+    if !valid_name(ns) || !valid_name(name) {
+        return None;
+    }
+    match folder {
+        "curios/slots" => Some(Resource::Slot(name)),
+        "curios/entities" => Some(Resource::Assignment),
+        "tags/item" if ns == "curios" => Some(Resource::Tag(name)),
+        _ => None,
+    }
+}
+
+/// Feed archive paths in increasing resource priority. No dependency on JAR
+/// traversal order between definitions, player assignments and item tags.
+#[derive(Default)]
+pub struct Loader {
+    definitions: BTreeMap<String, Layout>,
+    assigned: BTreeSet<String>,
+    tags: BTreeMap<String, Vec<Entry>>,
+}
+
+impl Loader {
+    pub fn accepts(path: &str) -> bool {
+        resource(path).is_some()
+    }
+
+    pub fn load(&mut self, path: &str, bytes: &[u8]) -> Result<(), String> {
+        let invalid = |err: serde_json::Error| format!("{path}: {err}");
+        match resource(path) {
+            Some(Resource::Slot(id)) => {
+                let d: Definition = serde_json::from_slice(bytes).map_err(invalid)?;
+                if d.validators.iter().any(|v| v != "curios:tag") {
+                    return Err(format!("{path}: unsupported slot validator"));
+                }
+                self.definitions.entry(id.into()).or_default().merge(d);
+            }
+            Some(Resource::Assignment) => {
+                let a: Assignment = serde_json::from_slice(bytes).map_err(invalid)?;
+                if a.entities
+                    .iter()
+                    .any(|e| e == "player" || e == "minecraft:player")
+                {
+                    if a.slots.iter().any(|id| !valid_name(id)) {
+                        return Err(format!("{path}: invalid slot identifier"));
+                    }
+                    if a.replace {
+                        self.assigned.clear();
+                    }
+                    self.assigned.extend(a.slots);
+                }
+            }
+            Some(Resource::Tag(id)) => {
+                let tag: ItemTag = serde_json::from_slice(bytes).map_err(invalid)?;
+                let items = self.tags.entry(id.into()).or_default();
+                if tag.replace {
+                    items.clear();
+                }
+                items.extend(tag.values);
+            }
+            None => return Err(format!("{path}: not a supported Curios resource")),
+        }
+        Ok(())
+    }
+
+    /// Without an item registry, expose required entries only. Nested tags
+    /// and conditional items (e.g. Supplementaries flags) stay unavailable.
+    pub fn player_slots(&self) -> Vec<Slot> {
+        self.resolve(|_, required| required)
+    }
+
+    /// Only offer items known to the destination registry, including optional ones.
+    pub fn player_slots_with(&self, exists: impl Fn(&str) -> bool) -> Vec<Slot> {
+        self.resolve(|id, _| exists(id))
+    }
+
+    fn resolve(&self, include: impl Fn(&str, bool) -> bool) -> Vec<Slot> {
+        let mut slots = Vec::new();
+        for id in &self.assigned {
+            let Some(layout) = self.definitions.get(id) else {
+                continue;
+            };
+            let size = (i64::from(layout.base.unwrap_or(1)) + layout.modifier)
+                .clamp(0, i64::from(u16::MAX)) as u16;
+            let mut items = BTreeSet::new();
+            for entry in self.tags.get(id).into_iter().flatten() {
+                let (item, required) = match entry {
+                    Entry::Direct(item) => (item, true),
+                    Entry::Detailed {
+                        id,
+                        required,
+                        conditions: None,
+                    } => (id, required.unwrap_or(true)),
+                    Entry::Detailed { .. } => continue,
+                };
+                let (ns, name) = item.split_once(':').unwrap_or(("minecraft", item));
+                if !valid_name(ns) || !name.split('/').all(valid_name) {
+                    continue;
+                }
+                let item = format!("{ns}:{name}");
+                if include(&item, required) {
+                    items.insert(item);
+                }
+            }
+            slots.push(Slot {
+                id: id.clone(),
+                size,
+                order: layout.order.unwrap_or(1000),
+                icon: layout.icon.clone(),
+                render_toggle: layout.render_toggle.unwrap_or(true),
+                items,
+            });
+        }
+        slots.sort_by_key(|s| s.order);
+        slots
+    }
+}
+
+/// Per-player item IDs for validation. The inventory still owns stack components.
+#[derive(Default, Debug)]
+pub struct Equipment(BTreeMap<String, BTreeMap<u16, String>>);
+
+impl Equipment {
+    pub fn get(&self, slot: &str, index: u16) -> Option<&str> {
+        self.0.get(slot)?.get(&index).map(String::as_str)
+    }
+
+    /// Invalid or occupied destinations leave the original equipment intact.
+    pub fn equip(
+        &mut self,
+        slots: &[Slot],
+        slot: &str,
+        index: u16,
+        item: &str,
+    ) -> Result<(), String> {
+        let Some(layout) = slots.iter().find(|s| s.id == slot) else {
+            return Err(format!("unknown slot {slot}"));
+        };
+        if index >= layout.size || !layout.items.contains(item) {
+            return Err(format!("{item} cannot be equipped in {slot}[{index}]"));
+        }
+        if self.get(slot, index).is_some() {
+            return Err(format!("occupied slot {slot}[{index}]"));
+        }
+        self.0
+            .entry(slot.into())
+            .or_default()
+            .insert(index, item.into());
+        Ok(())
+    }
+
+    pub fn unequip(&mut self, slot: &str, index: u16) -> Option<String> {
+        self.0.get_mut(slot)?.remove(&index)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const HEAD: &str = "data/curios/curios/slots/head.json";
+    const PLAYER: &str = "data/example/curios/entities/players.json";
+    const ITEMS: &str = "data/curios/tags/item/head.json";
+
+    fn load(loader: &mut Loader, path: &str, json: &str) {
+        assert!(Loader::accepts(path));
+        loader.load(path, json.as_bytes()).unwrap();
+    }
+
+    #[test]
+    fn only_assigned_and_declared_slots_are_offered_once_in_order() {
+        let mut loader = Loader::default();
+        load(
+            &mut loader,
+            PLAYER,
+            r#"{"entities":["player"],"slots":["back","head","missing"]}"#,
+        );
+        load(
+            &mut loader,
+            PLAYER,
+            r#"{"entities":["minecraft:player"],"slots":["back"]}"#,
+        );
+        load(
+            &mut loader,
+            PLAYER,
+            r#"{"entities":["minecraft:zombie"],"replace":true,"slots":["ring"]}"#,
+        );
+        load(&mut loader, "data/curios/curios/slots/ring.json", "{}");
+        load(
+            &mut loader,
+            "data/example/curios/slots/back.json",
+            r#"{"render_toggle":false}"#,
+        );
+        load(
+            &mut loader,
+            HEAD,
+            r#"{"order":40,"validators":["curios:tag"]}"#,
+        );
+        let slots = loader.player_slots();
+        assert_eq!(
+            slots.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(),
+            ["head", "back"]
+        );
+        assert_eq!(slots[1].size, 1);
+        assert!(!slots[1].render_toggle);
+        load(
+            &mut loader,
+            PLAYER,
+            r#"{"entities":["player"],"replace":true,"slots":["ring"]}"#,
+        );
+        let slots = loader.player_slots();
+        assert_eq!(slots.len(), 1);
+        assert_eq!(slots[0].id, "ring");
+    }
+
+    #[test]
+    fn tags_merge_then_replace_and_unknown_conditions_do_not_grant_access() {
+        let mut loader = Loader::default();
+        load(&mut loader, ITEMS, r#"{"values":["example:old"]}"#);
+        load(
+            &mut loader,
+            ITEMS,
+            r#"{"replace":true,"values":["example:hat"]}"#,
+        );
+        load(
+            &mut loader,
+            ITEMS,
+            r##"{"values":["#example:set", "example:helm", {"id":"example:opt","required":false},{"id":"example:quiver","neoforge:conditions":[{}]}]}"##,
+        );
+        load(&mut loader, HEAD, "{}");
+        load(
+            &mut loader,
+            PLAYER,
+            r#"{"entities":["player"],"slots":["head"]}"#,
+        );
+        assert_eq!(
+            loader.player_slots()[0].items,
+            BTreeSet::from(["example:hat".into(), "example:helm".into()])
+        );
+        assert_eq!(
+            loader.player_slots_with(|id| id != "example:helm")[0].items,
+            BTreeSet::from(["example:hat".into(), "example:opt".into()])
+        );
+    }
+
+    #[test]
+    fn pack_priority_adjusts_size_and_failed_overrides_are_atomic() {
+        let mut loader = Loader::default();
+        load(
+            &mut loader,
+            PLAYER,
+            r#"{"entities":["player"],"slots":["head"]}"#,
+        );
+        load(&mut loader, HEAD, r#"{"size":3,"order":16}"#);
+        load(&mut loader, HEAD, r#"{"size":2,"operation":"ADD"}"#);
+        load(&mut loader, HEAD, r#"{"size":1,"order":32}"#);
+        assert_eq!(loader.player_slots()[0].size, 5);
+        assert_eq!(loader.player_slots()[0].order, 16);
+        load(&mut loader, HEAD, r#"{"size":1,"order":32,"replace":true}"#);
+        assert!(loader.load(HEAD, br#"{"size":-1}"#).is_err());
+        assert!(
+            loader
+                .load(HEAD, br#"{"size":9,"validators":["example:custom"]}"#)
+                .is_err()
+        );
+        assert_eq!(loader.player_slots()[0].size, 1);
+        assert_eq!(loader.player_slots()[0].order, 32);
+        load(&mut loader, HEAD, r#"{"size":2,"operation":"REMOVE"}"#);
+        assert_eq!(loader.player_slots()[0].size, 0);
+    }
+
+    #[test]
+    fn rejected_equips_do_not_displace_or_duplicate_an_item() {
+        let mut loader = Loader::default();
+        load(
+            &mut loader,
+            PLAYER,
+            r#"{"entities":["player"],"slots":["head"]}"#,
+        );
+        load(&mut loader, HEAD, "{}");
+        load(
+            &mut loader,
+            ITEMS,
+            r#"{"values":["create:goggles","example:hat"]}"#,
+        );
+        let slots = loader.player_slots();
+        let mut equipment = Equipment::default();
+        assert!(equipment.equip(&slots, "head", 0, "example:boot").is_err());
+        assert!(
+            equipment
+                .equip(&slots, "head", 1, "create:goggles")
+                .is_err()
+        );
+        assert!(
+            equipment
+                .equip(&slots, "back", 0, "create:goggles")
+                .is_err()
+        );
+        equipment
+            .equip(&slots, "head", 0, "create:goggles")
+            .unwrap();
+        assert!(equipment.equip(&slots, "head", 0, "example:hat").is_err());
+        assert_eq!(
+            equipment.unequip("head", 0).as_deref(),
+            Some("create:goggles")
+        );
+        assert!(equipment.unequip("head", 0).is_none());
+    }
+}

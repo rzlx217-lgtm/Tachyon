@@ -2,8 +2,10 @@
 
 > **Untuk agen AI & pengembang berikutnya:** Dokumen ini adalah peta induk dan rencana eksekusi bertahap untuk mem-port **seluruh modpack `All of Create: Aeronautics`** (231 JAR, Minecraft 1.21.1 NeoForge) ke **Horizon / Tachyon** secara bersih tanpa menyalin kode Java, aset All Rights Reserved, atau kode berlisensi PolyForm Shield ke repositori.
 
+Lihat [milestone 16 mod prioritas](mod-prioritas.md) untuk jalur sihir, eksplorasi, laut, dan otomasi yang sudah digabung ke branch `tachyon-aeronautics-kinetics`.
+
 - **Rencana dibuat** 12 Desember 2026 dan diperbarui 27 Desember 2026.
-- **W2 sedang berjalan. M18** menghubungkan Gimbal dan Navigation Table ke redstone per muka di darat dan kapal; [verifikasi M18](aeronautics-playtest-followup.md#milestone-18-verification) mencatat hasil tes dan sisa jalur sensor optik. Lihat [inventaris Aeronautics 1.3.3](aeronautics-registry-1.3.3.md), [catatan implementasi](aeronautics-port.md) dan [uji lintas perangkat](aeronautics-playtest-followup.md#playtest-on-26-december-2026). Jumlah mod per gelombang tetap mengacu pada CSV.
+- **W2 sedang berjalan. M18** menghubungkan Gimbal dan Navigation Table ke redstone per muka di darat dan kapal; [verifikasi M18](aeronautics-playtest-followup.md#milestone-18-verification) mencatat hasil tes dan sisa jalur sensor optik. Lihat [inventaris Aeronautics 1.3.3](aeronautics-registry-1.3.3.md), [catatan implementasi](aeronautics-port.md), [milestone 16 mod prioritas](mod-prioritas.md), dan [uji lintas perangkat](aeronautics-playtest-followup.md#playtest-on-26-december-2026). Jumlah mod per gelombang tetap mengacu pada CSV.
 - **Sumber instance lokal:** `E:\.Sklauncher\instances\all-of-create-aeronautics` (**Minecraft 1.21.1 NeoForge**)
 - **Inventaris CSV lengkap (231 mod):** [all-of-create-aeronautics-mods.csv](all-of-create-aeronautics-mods.csv)
 - **Dokumen terkait:** [rencana-modpack.md](rencana-modpack.md) · [create-port.md](create-port.md) · [aeronautics-port.md](aeronautics-port.md) · [../modpacks.md](../modpacks.md)
