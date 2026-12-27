@@ -244,6 +244,7 @@ impl Game<'_> {
         let Some(slot) = view.capability_slots(at.side).nth(slot) else {
             return Some(stack);
         };
+        let basket_was_empty = view.kind == Kind::Basket && self.inventory_is_empty(&view);
         if matches!(view.kind, Kind::Composter(_)) {
             if amount == 0
                 || self.containers().fits(&view, slot, &stack) == 0
@@ -264,7 +265,9 @@ impl Game<'_> {
             };
             self.journal_view_slot(&view, slot);
             // A jukebox's disc starts at the root commit (`JukeboxBlockEntity.setTheItem`).
-            if self.move_in_item(None, &view, some, slot).1 {
+            let inserted = self.move_in_item(None, &view, some, slot).1;
+            view.after_basket_insert(&mut self.hoppers, basket_was_empty, inserted);
+            if inserted {
                 self.view_told(&view);
             }
         }
@@ -353,6 +356,7 @@ impl Game<'_> {
                     && self.composter_capability_insert(at.pos, resource),
             );
         }
+        let basket_was_empty = view.kind == Kind::Basket && self.inventory_is_empty(&view);
         let (mut left, mut told) = (amount, false);
         for holding in [true, false] {
             for slot in view.capability_slots(at.side) {
@@ -385,6 +389,7 @@ impl Game<'_> {
                 }
             }
         }
+        view.after_basket_insert(&mut self.hoppers, basket_was_empty, told);
         if told {
             self.view_told(&view);
         }

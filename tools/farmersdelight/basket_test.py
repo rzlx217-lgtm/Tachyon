@@ -53,27 +53,29 @@ def check_faces(host, observer):
     }
     items = ("minecraft:apple", "minecraft:bread", "minecraft:carrot",
              "minecraft:potato", "minecraft:egg", "minecraft:beetroot")
-    for slot, (face, item) in enumerate(zip(positions, items)):
+    # Each setblock replaces the inventory. Test the first slot of each new
+    # basket and leave the last collected item in place for the menu check.
+    for face, item in zip(positions, items, strict=True):
         host(f"setblock 0 105 0 {BASKET}[facing={face},enabled=true,waterlogged=false]")
         try:
-            wait_for(lambda: face in block(observer).get("state", ""), 8)
+            wait_for(lambda: f"facing={face}" in block(observer).get("state", ""), 8)
         except TimeoutError as exc:
             raise AssertionError((face, block(observer))) from exc
         x, y, z = positions[face]
         host(f'command summon minecraft:item {x} {y} {z} '
              f'{{Item:{{id:"{item}",count:1}}}}')
         try:
-            expect_slot(host, observer, slot, item)
+            expect_slot(host, observer, 0, item)
             wait_for(lambda: not item_present(observer, item), 4)
         except TimeoutError as exc:
-            raise AssertionError((face, slot, item, block(observer),
+            raise AssertionError((face, item, block(observer),
                                   observer("entities 20 minecraft:item"))) from exc
         print("PASS basket collects toward", face, flush=True)
         if face == "down":
             host("setblock 0 104 0 minecraft:stone")
 
 
-def check_container(host, observer):
+def check_container(host, observer, *, headless):
     host("command item replace block 0 105 0 container.26 with minecraft:diamond")
     host("command tp @s 0.5 105 -2.5 0 20")
     host("look 0 20")
@@ -83,27 +85,40 @@ def check_container(host, observer):
         wait_for(lambda: host("status").get("screen") == "inventory")
     except TimeoutError as exc:
         raise AssertionError((host("status"), block(host))) from exc
+
     def contents():
         return {s["slot"]: s["stack"]["item"] for s in host("menu")["slots"]}
 
     # The control API only reports occupied slots. Verify the first and last
     # slots and move a collected item back to the player through the menu.
     wait_for(lambda: contents().get(326) == "minecraft:diamond")
-    assert contents().get(300) == "minecraft:apple", host("menu")
+    assert contents().get(300) == "minecraft:beetroot", host("menu")
     assert host("menu")["station"] == "minecraft:generic_9x3", host("menu")
+    if headless:
+        host("close")
+        wait_for(lambda: host("status").get("screen") == "playing")
+        expect_slot(host, observer, 0, "minecraft:beetroot")
+        print("PASS basket opens three rows (Shift+click skipped without renderer)", flush=True)
+        return
     host("click-slot 300 shift")
-    wait_for(lambda: 300 not in contents())
+
+    def transferred():
+        slots = contents()
+        return 300 not in slots and any(i < 36 and v == "minecraft:beetroot" for i, v in slots.items())
+
+    wait_for(transferred)
     host("close")
     wait_for(lambda: host("status").get("screen") == "playing")
     expect_slot(host, observer, 0, None)
-    print("PASS basket opens three rows and transfers the collected apple", flush=True)
+    print("PASS basket opens three rows and transfers the collected beetroot", flush=True)
 
 
 def check_comparator_and_full(host, observer):
     basket = (12, 105, 0)
     bx, by, bz = basket
     host(f"setblock {bx} {by} {bz} {BASKET}[facing=north,enabled=true,waterlogged=false]")
-    host("setblock 11 105 0 minecraft:comparator[facing=west]")
+    # diode_input_signal reads the block in front of FACING (x=12).
+    host("setblock 11 105 0 minecraft:comparator[facing=east]")
     host("setblock 10 105 0 minecraft:redstone_wire")
 
     def signal(expected):
@@ -115,8 +130,7 @@ def check_comparator_and_full(host, observer):
         try:
             wait_for(lambda: current() == expected, 12)
         except TimeoutError as exc:
-            raise AssertionError((expected, block(observer, 10, 105, 0),
-                                  host("status"))) from exc
+            raise AssertionError((expected, [block(observer, x) for x in (10, 11, 12)])) from exc
 
     signal(0)
     for slot in range(27):
@@ -161,17 +175,22 @@ def check_bamboo(host, observer):
 
 def check_waterlogging(host, observer):
     host("fill -2 105 -1 2 105 1 minecraft:stone")
-    host("setblock 0 105 0 minecraft:water")
-    expect(host, 0, "minecraft:water[level=0]")
-    host("command tp @s 0.5 106 -0.25 0 69")
-    host("look 0 69")
-    click(host, BASKET, 104)
-    expect(observer, 0, BASKET, "waterlogged=true", "facing=up")
-    click(host, "minecraft:bucket", 105)
-    expect(observer, 0, BASKET, "waterlogged=false")
-    click(host, "minecraft:water_bucket", 105)
-    expect(observer, 0, BASKET, "waterlogged=true")
-    print("PASS basket source placement, draining, and refill", flush=True)
+    for basket in (BASKET, "farmersdelight:bamboo_basket"):
+        host("setblock 0 105 0 minecraft:water")
+        expect(host, 0, "minecraft:water[level=0]")
+        host("command tp @s 0.5 106 -0.25 0 69")
+        host("look 0 69")
+        click(host, basket, 104)
+        expect(observer, 0, basket, "waterlogged=true", "facing=up")
+        host("command item replace block 0 105 0 container.26 with minecraft:diamond")
+        click(host, "minecraft:bucket", 105)
+        expect(observer, 0, basket, "waterlogged=false", "facing=up")
+        expect_slot(host, observer, 26, "minecraft:diamond")
+        click(host, "minecraft:water_bucket", 105)
+        expect(observer, 0, basket, "waterlogged=true", "facing=up")
+        expect_slot(host, observer, 26, "minecraft:diamond")
+        assert block(observer, 0, 106)["block"] == "minecraft:air"
+        print("PASS source placement, draining, refill and inventory", basket, flush=True)
 
 
 def check_redstone(host, observer):
@@ -206,13 +225,14 @@ def main():
     parser.add_argument("exe", type=Path)
     parser.add_argument("resources", type=Path)
     parser.add_argument("hmod", type=Path)
+    parser.add_argument("--headless", action="store_true", help="Read menus without a renderer, skipping Shift+click")
     parser.add_argument("--lan", action="store_true",
                         help="read basket states and collected items through a loopback guest")
     args = parser.parse_args()
     with instance(args) as (host, _):
         with observe(args, host) as observer:
             check_faces(host, observer)
-            check_container(host, observer)
+            check_container(host, observer, headless=args.headless)
             check_comparator_and_full(host, observer)
             check_redstone(host, observer)
             check_bamboo(host, observer)

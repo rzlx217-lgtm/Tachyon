@@ -750,6 +750,12 @@ struct NewBlock<'a> {
     wall_of: Option<String>,
 }
 impl NewBlock<'_> {
+    fn waterloggable_basket(&self) -> bool {
+        mod_farmers_delight::is_basket(&self.decl.id)
+            && self.decl.template == "minecraft:shulker_box"
+            && self.decl.state_properties.contains_key("waterlogged")
+    }
+
     /// The item its gameplay row names when that is not the template's item
     /// renamed: `block_item`, or `minecraft:air` for a block with no item
     /// (a sign's wall form keeps the paired sign's). `Block.asItem` and, unless
@@ -1790,6 +1796,41 @@ impl<'a> Plan<'a> {
         Ok(())
     }
 
+    /// BasketBlock.getFluidState uses a still source. Its six-way inventory
+    /// template has no wet variant, so copy just the fluid columns from water.
+    fn basket_water(&self, doc: &mut J, columns: Range<usize>) -> Result<()> {
+        let Some(J::Arr(rows)) = doc.at("states") else {
+            return Err("no states for basket water".into());
+        };
+        for b in &self.blocks {
+            if !b.waterloggable_basket() {
+                continue;
+            }
+            let water = self
+                .defaults
+                .get("minecraft:water")
+                .ok_or("missing water")?;
+            let Some(J::Arr(source)) = rows.get(*water as usize) else {
+                return Err("invalid water state".into());
+            };
+            let fluid = source
+                .get(columns.clone())
+                .ok_or("missing fluid data")?
+                .to_vec();
+            for (index, (_, combo)) in b.state_combinations().enumerate() {
+                if combo.iter().any(|(k, v)| k == "waterlogged" && v == "true") {
+                    let J::Arr(row) = &mut rows[b.rename.first as usize + index] else {
+                        return Err("invalid basket state".into());
+                    };
+                    row.get_mut(columns.clone())
+                        .ok_or("missing basket fluid data")?
+                        .clone_from_slice(&fluid);
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// One JSON table, rewritten.
     fn json(&self, name: &str, doc: &mut J) -> Result<()> {
         let states = |doc: &mut J, path: &str, ids: bool, gameplay: bool| -> Result<()> {
@@ -1801,6 +1842,7 @@ impl<'a> Plan<'a> {
         match name {
             "facts.json" => {
                 states(doc, "states", false, false)?;
+                self.basket_water(doc, 2..3)?; // has fluid
                 let defaults = doc.at("defaults").ok_or("no defaults")?;
                 for b in &self.blocks {
                     let default = b.default;
@@ -1812,6 +1854,7 @@ impl<'a> Plan<'a> {
             "creative-inventory.json" => self.creative_tabs(doc)?,
             "block-behaviours.json" => {
                 states(doc, "states", false, false)?;
+                self.basket_water(doc, 2..5)?; // fluid kind, amount, falling
                 let Some(J::Arr(blocks)) = doc.at("blocks") else {
                     return Err("no blocks".into());
                 };
@@ -1825,6 +1868,11 @@ impl<'a> Plan<'a> {
                         }
                         if let Some(item) = b.item_row() {
                             v.set("item", J::Str(item.into()));
+                        }
+                        if b.waterloggable_basket()
+                            && let Some(J::Arr(interfaces)) = v.get_mut("interfaces")
+                        {
+                            interfaces.push(J::Str("SimpleWaterloggedBlock".into()));
                         }
                         // Ported Create blocks reuse vanilla templates for state/shape
                         // compatibility; strip vanilla classes whose click, placement, or tick

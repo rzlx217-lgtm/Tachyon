@@ -7560,6 +7560,58 @@ fn structure_modifiers_bundle_spawns_without_modifier_preserve_individual_files(
 }
 
 #[test]
+fn basket_water_preserves_inventory_and_uses_still_source_rows() {
+    let facts = r#"{"states":[
+        ["minecraft:shulker_box",false,false,"",{"id":"minecraft:shulker_box"}],
+        ["minecraft:water",false,true,"",{"id":"minecraft:water"}]],
+        "defaults":{"minecraft:shulker_box":0,"minecraft:water":1}}"#;
+    let (base, _) = block_base_of("basket-water", &[], facts);
+    let decl = r#"{"template":"minecraft:shulker_box","item":false,
+        "state_properties":{"waterlogged":{"type":"boolean"},"enabled":{"type":"boolean"}},
+        "default_state":{"waterlogged":"false","enabled":"true"}}"#;
+    let mods = [folder_mod(
+        &base.parent().unwrap().join("baskets"),
+        &[
+            ("horizon-mod.toml", &manifest("farmersdelight", "")),
+            ("data/farmersdelight/horizon/block/wooden_basket.json", decl),
+            ("data/farmersdelight/horizon/block/bamboo_basket.json", decl),
+        ],
+    )];
+    let plan = Plan::new(&base, &mods).unwrap();
+    let mut facts: J = serde_json::from_str(facts).unwrap();
+    let mut behaviours: J = serde_json::from_str(
+        r#"{"states":[[12,85,0,0,false],[0,32,2,8,false]],
+          "blocks":[{"name":"minecraft:shulker_box","interfaces":["EntityBlock"]}],
+          "items":{}}"#,
+    )
+    .unwrap();
+    plan.json("facts.json", &mut facts).unwrap();
+    plan.json("block-behaviours.json", &mut behaviours).unwrap();
+    let facts = serde_json::to_value(facts).unwrap();
+    let behaviours = serde_json::to_value(behaviours).unwrap();
+    let blocks = behaviours["blocks"].as_array().unwrap();
+    assert_eq!(blocks.len(), 3);
+    assert_eq!(blocks[0]["interfaces"], serde_json::json!(["EntityBlock"]));
+    for block in &blocks[1..] {
+        let interfaces = block["interfaces"].as_array().unwrap();
+        assert!(interfaces.iter().any(|v| v == "EntityBlock"));
+        assert!(interfaces.iter().any(|v| v == "SimpleWaterloggedBlock"));
+    }
+    let rows = facts["states"].as_array().unwrap();
+    assert_eq!(rows.len(), 10);
+    for (id, state) in rows.iter().enumerate().skip(2) {
+        let wet = state[4]["properties"]["waterlogged"] == "true";
+        assert_eq!(state[2], wet);
+        let expected = if wet { [2, 8] } else { [0, 0] };
+        assert_eq!(
+            behaviours["states"][id],
+            serde_json::json!([12, 85, expected[0], expected[1], false])
+        );
+    }
+    fs::remove_dir_all(base.parent().unwrap()).unwrap();
+}
+
+#[test]
 fn create_blocks_strip_interfering_vanilla_classes() {
     let (base, _) = block_base("create-classes", &[r#"{"template":"minecraft:test","item":false}"#]);
     let manifest_toml = manifest("create", "");

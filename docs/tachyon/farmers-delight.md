@@ -294,19 +294,30 @@ atau ke bawah. Tanpa arah eksplisit, `/setblock` memberi bukaan di atas.
 
 Klik kanan membuka tiga baris penyimpanan. Keranjang mengambil item lepas di
 selnya dan satu blok di depan bukaan. Setelah mengambil satu entitas item
-secara penuh, keranjang menunggu delapan tick. Sinyal redstone menghentikan
-pengumpulan hingga daya dilepas. Komparator membaca isi 27 slot, dari 0
+secara penuh, keranjang menunggu delapan tick. Penyisipan pertama melalui
+item capability ke keranjang kosong juga memulai jeda itu. Sinyal redstone
+menghentikan pengumpulan hingga daya dilepas. Komparator membaca isi 27 slot, dari 0
 saat kosong hingga 15 saat penuh. Untuk menguras atau mengisi air, gunakan
 ember sambil berjongkok.
 
 Importer Rust cocok dengan paket yang dibuat ulang dari JAR. Uji konten
 membandingkan 473 transformasi model dan 8.174 bidang dengan Java tanpa
-perbedaan. Skrip `basket_test.py` mencakup enam arah bukaan kayu, kolektor
-bambu, menu 27 slot, komparator, penguncian redstone, serta penempatan,
-pengurasan dan pengisian air. Jalankan skrip solo dan dengan `--lan` pada
-EXE Windows terbaru untuk mengukur perilaku lokal. Pratinjau offline memakai tekstur paket.
-Uji diagram mencakup 24 kombinasi arah, bahan dan daya. Hasil tersebut
-hanya memeriksa pratinjau. Uji EXE dengan paket kolektor masih menunggu build.
+perbedaan. Pratinjau HTML memakai tekstur paket dan lulus simulasi 24
+kombinasi arah, bahan dan daya.
+
+Pada [build Windows 52163814159](https://github.com/rzlx217-lgtm/Tachyon/actions/runs/52163814159)
+untuk `f624bc66`, uji solo dengan renderer lulus untuk enam arah kayu,
+pengumpulan bambu, menu tiga baris, Shift+klik, keranjang penuh, penghentian
+oleh redstone dan sinyal komparator 0, 15, 14, lalu 15. Setiap `setblock`
+mengganti isi keranjang. Skrip memeriksa slot pertama setelah tiap penggantian.
+Pengurasan air gagal pada kedua bahan meski penempatan menghasilkan
+`waterlogged=true`. Templat shulker hanya menyediakan inventaris dan arah.
+
+Perbaikan menambahkan `SimpleWaterloggedBlock` dan data air sumber tenang
+sesuai `BasketBlock.getFluidState` pada kedua keranjang. `basket_test.py`
+memeriksa isi slot terakhir sesudah pengurasan dan pengisian ulang. Mode
+`--headless` memeriksa menu tanpa Shift+klik karena `click-slot` memerlukan
+renderer. Pengujian ulang perbaikan pada EXE Windows masih diperlukan.
 
 ### Penyimpanan dan bahan bakar tungku
 

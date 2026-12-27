@@ -122,6 +122,31 @@ mod hopper_state_tests {
         ]);
         assert_eq!(HopperState::load(&tag).cooldown, 6);
     }
+
+    #[test]
+    fn basket_capability_insert_starts_only_the_initial_transfer_cooldown() {
+        use super::{Kind, View};
+        let pos = (1, 2, 3);
+        let mut states = std::collections::HashMap::new();
+        let mut view = View {
+            parts: vec![(pos, 27)],
+            kind: Kind::Basket,
+            container: None,
+        };
+        view.after_basket_insert(&mut states, true, false);
+        assert!(!states.contains_key(&pos));
+        view.after_basket_insert(&mut states, true, true);
+        assert_eq!(states[&pos].cooldown, 8);
+        states.insert(pos, HopperState::with_cooldown(11));
+        view.after_basket_insert(&mut states, true, true);
+        assert_eq!(states[&pos].cooldown, 11);
+        states.insert(pos, HopperState::with_cooldown(3));
+        view.after_basket_insert(&mut states, false, true);
+        assert_eq!(states[&pos].cooldown, 3);
+        view.kind = Kind::Generic;
+        view.after_basket_insert(&mut states, true, true);
+        assert_eq!(states[&pos].cooldown, 3);
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -160,6 +185,22 @@ struct View {
     container: Option<Arc<ModContainer>>,
 }
 impl View {
+    /// BasketInvWrapper delays collection only after a capability transfers into an empty
+    /// basket. HopperBlockEntity's direct Container path does not use this wrapper.
+    fn after_basket_insert(
+        &self,
+        states: &mut std::collections::HashMap<Pos, HopperState>,
+        was_empty: bool,
+        inserted: bool,
+    ) {
+        if self.kind == Kind::Basket && was_empty && inserted {
+            let state = states.entry(self.parts[0].0).or_default();
+            if state.cooldown <= 8 {
+                state.cooldown = 8;
+            }
+        }
+    }
+
     fn len(&self) -> usize {
         self.parts.iter().map(|p| p.1).sum()
     }
@@ -1799,9 +1840,12 @@ impl Game<'_> {
         let Some(target) = self.containers().view(at, false) else {
             return Some(stack);
         };
+        let was_empty = target.kind == Kind::Basket && self.inventory_is_empty(&target);
         let count = stack.count;
         let rest = self.add_item(None, &target, stack, Some(face));
-        if rest.as_ref().is_none_or(|r| r.count < count) {
+        let inserted = rest.as_ref().is_none_or(|r| r.count < count);
+        target.after_basket_insert(&mut self.hoppers, was_empty, inserted);
+        if inserted {
             self.view_changed(&target);
         }
         rest
@@ -1967,7 +2011,9 @@ impl Game<'_> {
                 break;
             }
         }
-        if !simulate && stack.count < count {
+        let inserted = !simulate && stack.count < count;
+        view.after_basket_insert(&mut self.hoppers, was_empty, inserted);
+        if inserted {
             if was_empty && view.kind == Kind::Hopper {
                 let state = self.hoppers.entry(view.parts[0].0).or_default();
                 if state.cooldown <= 8 {
