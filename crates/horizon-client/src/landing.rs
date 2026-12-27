@@ -66,6 +66,7 @@ pub fn load(root: &Path, properties: &MovementProperties<'_>) -> Result<BlockLan
         };
         let fall = match d["fall"].as_str().ok_or("missing landing family")? {
             _ if name == mod_farmers_delight::SAFETY_NET => FallDefinition::Cushion,
+            _ if name == mod_farmers_delight::RICE_BALE => FallDefinition::Hay,
             "Block" => FallDefinition::Default,
             "HayBlock" => FallDefinition::Hay,
             "HoneyBlock" => FallDefinition::Honey {

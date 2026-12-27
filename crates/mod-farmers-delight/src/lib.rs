@@ -9,6 +9,7 @@ pub mod import;
 pub mod loot;
 
 pub const SAFETY_NET: &str = "farmersdelight:safety_net";
+pub const RICE_BALE: &str = "farmersdelight:rice_bale";
 
 /// SafetyNetBlock.bounceEntity reflects the incoming speed directly, before
 /// the entity applies its own gravity and drag for the next tick.

@@ -33,7 +33,7 @@ Gunakan klien yang dibangun dari `port/farmers-delight-1.3.4` dan satu
 paket hasil konversi dari revisi yang sama. Untuk menguji dunia kreatif
 Pantry, salin `lab/saves/Pantry` ke profil sementara lalu jalankan EXE
 dengan `--world Pantry` dan `--dev-mod` yang menunjuk ke
-`FarmersDelight-1.3.4-20261227-feast-v2.hmod`. Dapur berada di sekitar `0 106 0`.
+`FarmersDelight-1.3.4-20261227-bale-v2.hmod`. Dapur berada di sekitar `0 106 0`.
 Simpan cadangan jika memindahkan dunia ke profil lain. Hindari memuat JAR dan paket yang sama
 secara bersamaan.
 
@@ -130,12 +130,7 @@ berkurang dari 12 ke 9, 6, 3, lalu 0 seiring berkurangnya porsi.
 
 Paket `FarmersDelight-1.3.4-20261227-feast-v2.hmod` dari commit `06b374c2`
 memiliki SHA-256 `c59abbbce47a9e6741b85fd62828e84f76f64b1f876ff680dc4d38f8d2e3f5e3`.
-Paket `FarmersDelight-1.3.4-20261227-net.hmod` menambahkan geometri jaring
-serta orientasi awal bale padi dari JAR. SHA-256-nya
-`3535132a80f2d87250d00bcd544a966693c3af776e2dbeaf8bd8eccdca22ec70`.
-Sebanyak 48 uji logika dan satu uji impor lulus. Uji impor memeriksa
-bentuk mangkuk salad, sumbu nampan sushi, cahaya per porsi dan 8.174
-bidang model. Simulasi HTML mencakup 44 porsi dan sepuluh kondisi kosong.
+Simulasi HTML mencakup 44 porsi dan sepuluh kondisi kosong.
 
 [Build Windows 52004487071](https://github.com/rzlx217-lgtm/Tachyon/actions/runs/52004487071)
 untuk `06b374c2` lulus uji solo dan LAN dua proses dengan paket ini.
@@ -175,14 +170,36 @@ dipasang di sumber air menampung air itu. Aliran air tidak mengisinya
 saat dipasang. Buat ulang paket dari JAR untuk mendapatkan properti
 `waterlogged`. Paket lama hanya menyediakan arah hadap.
 
-### Jaring pengaman
+### Jaring pengaman dan bale padi
 
 Jaring menempati lapisan tipis setebal dua piksel dan menerima sumber air
-serta ember seperti di JAR. Bale padi memakai arah hadap awal vertikal dari
-JAR, supaya model dan rotasi `/setblock` tetap cocok. Uji EXE mencakup
-penempatan jaring kering atau berair, penggunaan ember, dan aliran air yang
-tidak berubah menjadi sumber. Pantulan jatuh pada pemain, mob, dan benda
-serta pengaruh jongkok belum diverifikasi pada EXE.
+serta ember seperti di JAR. `SafetyNetBlock.bounceEntity` memantulkan
+pemain dan mob dengan 60% kecepatan jatuhnya, serta benda dengan 80%.
+Jongkok meniadakan pantulan dan membuat pemain menerima luka jatuh biasa.
+Paket `FarmersDelight-1.3.4-20261227-net-v4.hmod` memiliki SHA-256
+`3535132a80f2d87250d00bcd544a966693c3af776e2dbeaf8bd8eccdca22ec70`.
+
+`RiceBaleBlock` mengikuti sisi yang diklik dan menghadap ke atas bila
+`/setblock` tidak menyebut arah. JAR menyalin sifat jerami tetapi hanya
+mendaftarkan `facing`. Uji impor menolak sumbu `axis` tambahan. Fuel balok
+rumput laut kering yang terbawa template juga dihapus. Seperti jerami,
+bale padi memakai pengali luka jatuh 0,2. Nilai penyebaran api adalah 60
+dan nilai kemudahan terbakar 20 di semua sisi.
+
+Paket `FarmersDelight-1.3.4-20261227-bale-v2.hmod` memiliki SHA-256
+`c83ac0ede11dd36424e553b1d6b0479a88cdeed3c067b03e48c49f4ac4cf2b11`.
+Uji impor mencakup enam arah bale padi, penghapusan komponen fuel, bentuk
+jaring dan 8.174 bidang model. Uji EXE untuk pantulan dan pengurangan luka
+bale padi masih terbuka. Jalankan uji jaring solo atau dengan klien LAN
+kedua. Tambahkan `--bales` untuk membandingkan luka jatuh bale padi dan bale
+jerami dengan balok jerami vanilla.
+
+```powershell
+python tools/farmersdelight/net_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD
+python tools/farmersdelight/net_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --lan
+python tools/farmersdelight/net_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --bales
+python tools/farmersdelight/net_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --lan --bales
+```
 
 ### Air pada peralatan dan tali
 
@@ -468,7 +485,7 @@ hasil konversi ke repo.
 
 ```powershell
 $env:FD_JAR = (Resolve-Path ../fd.jar).Path
-$env:FD_HMOD = Join-Path (Resolve-Path ..).Path 'FarmersDelight-1.3.4-20261227-feast-v2.hmod'
+$env:FD_HMOD = Join-Path (Resolve-Path ..).Path 'FarmersDelight-1.3.4-20261227-bale-v2.hmod'
 $env:FD_RESOURCES = (Resolve-Path ../runtime/Tachyon/resources).Path
 python tools/farmersdelight/build.py $env:FD_JAR $env:FD_HMOD
 cargo test -j 1 --locked -p mod-farmers-delight -- --include-ignored --test-threads=1 --nocapture

@@ -323,6 +323,12 @@ fn verify_tachyon_models() {
         .iter()
         .find(|b| b.id == "farmersdelight:rice_bale")
         .unwrap();
+    assert_eq!(rice.properties.explosion_resistance, Some(0.5));
+    assert_eq!(rice.properties.map_color, Some(18));
+    assert_eq!(
+        rice.components.get("!minecraft:cooking_fuel"),
+        Some(&serde_json::json!({}))
+    );
     assert_eq!(rice.default_state["facing"], "up");
     assert_eq!(salad.shapes, salad.collision_shapes);
     assert_eq!(
@@ -377,6 +383,12 @@ fn verify_tachyon_models() {
                 }
             }
             states = next;
+        }
+        if b.id == rice.id {
+            assert_eq!(states.len(), 6);
+            for face in ["down", "up", "north", "south", "west", "east"] {
+                assert!(states.iter().any(|s| s.len() == 1 && s["facing"] == face));
+            }
         }
         assert!(
             states

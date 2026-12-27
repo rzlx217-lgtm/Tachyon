@@ -727,6 +727,11 @@ impl LevelAccess for GameLevel<'_> {
         odds: &mut Option<(i32, i32)>,
     ) {
         self.answer_fire_odds(state, pos, face, odds);
+        // RiceBaleBlock.getFireSpreadSpeed and getFlammability, on every face.
+        if odds.is_none() && self.native_state_block(state) == Some(mod_farmers_delight::RICE_BALE)
+        {
+            *odds = Some((60, 20));
+        }
     }
     fn before_is_fire_source(&self, state: BlockStateId, pos: BlockPos, source: &mut Option<bool>) {
         self.answer_is_fire_source(state, pos, source);

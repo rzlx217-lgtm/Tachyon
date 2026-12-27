@@ -225,6 +225,13 @@ def declare_block(name, state):
             str(i): [box(m, 0, m, 16-m, h, 16-m)] for i, (m, h) in
             enumerate([(3, 8), (3, 10), (2, 12), (1, 16)])})
         block["collision_shapes"] = {"default": []}
+    elif name == "rice_bale":
+        # RiceBaleBlock copies hay's properties, but only has FACING. A hay
+        # template adds AXIS and triples its states. Kelp has the same hardness
+        # and sound without AXIS. The runtime supplies fallOn and fire odds.
+        template = "dried_kelp_block"
+        block["properties"] = dict(explosion_resistance=0.5, map_color=18)
+        block.setdefault("components", {})["!"+MC+"cooking_fuel"] = {}
     elif name in SEEDS:
         template = "wheat"
         inherit.add("age")
