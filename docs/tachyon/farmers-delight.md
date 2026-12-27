@@ -266,11 +266,15 @@ ketahanan ledakan 0,2, memakai suara rumput dan tetap di tempat saat
 penyangganya hilang, sesuai `CanvasRugBlock`.
 
 Paket `FarmersDelight-1.3.4-20261227-rugs.hmod` memiliki SHA-256
-`ad030d40faf9ddbf2c954ee0eb2dd2ff11b592f31e4db6f9e8105f587be54800`.
+`736da8ab4c59b5d43e01225fe6bef7bb9e2c63b8f0e5d52cee1240ed40b488fb`.
 Sebanyak 49 uji logika dan uji impor lulus. Pemeriksaan mencakup 2.579
 keadaan blok dan 8.174 bidang model tanpa selisih. Pratinjau HTML lulus
-56 simulasi panci, 44 porsi hidangan dan sepuluh kondisi kosong. Skenario
-salju, penyangga, piston dan perubahan arah kepala masih menunggu uji EXE.
+56 simulasi panci, 44 porsi hidangan dan sepuluh kondisi kosong. Paket yang
+dibuat ulang pada commit `3176ae9a` dengan hash di atas lulus uji tatami solo
+dan LAN dua proses pada EXE Windows build 52084060061 (`5a767cc0`). Klien
+kedua memeriksa pasangan horizontal dan vertikal, blok ketiga, pelepasan
+pasangan, pemasangan sambil jongkok, salju di kepala dan kaki, penyangga,
+piston, serta arah kepala saat diputar.
 
 Untuk memeriksa kedua sisi pasangan dari dunia solo dan dari klien tamu,
 jalankan dua perintah ini secara bergantian.
@@ -288,11 +292,11 @@ bahan bakar paket cocok dengan seluruh data-map JAR pada 184 item. Dua puluh
 empat item dapat dibakar. Seratus enam puluh item lainnya tidak dapat dipakai
 sebagai bahan bakar.
 
-Uji tungku headless LAN dua proses memakai EXE Windows build 52051143987
-(`2858ac44`) dan memeriksa isi dari klien tamu. Enam peti hasil bumi, tas padi,
-bale padi, serta lemari crimson dan warped tetap berada di tungku padam.
-Sembilan lemari kayu lain dan kedua keranjang masing-masing memasak satu bijih
-besi menjadi ingot.
+Paket dari commit `3176ae9a` dengan hash yang sama lulus uji tungku headless
+solo dan LAN dua proses pada EXE Windows build 52084060061 (`5a767cc0`).
+Klien kedua melihat enam peti hasil bumi, tas padi, bale padi, serta lemari
+crimson dan warped tetap berada di tungku padam. Sembilan lemari kayu lain
+dan kedua keranjang masing-masing memasak satu bijih besi menjadi ingot.
 
 ```powershell
 python tools/farmersdelight/storage_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --headless --lan
