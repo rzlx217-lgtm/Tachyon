@@ -91,17 +91,32 @@ def check_full_mat(host, observer):
     host("setblock 3 104 0 minecraft:stone")
     host("setblock 3 104 1 minecraft:stone")
     host("setblock 3 105 0 minecraft:snow[layers=1]")
-    host("setblock 3 105 1 minecraft:snow[layers=1]")
+    host("setblock 3 105 1 minecraft:snow[layers=2]")
     host("command tp @s 3.5 105 -3.5 0 24")
     host("look 0 24")
     equip(host, "farmersdelight:full_tatami_mat", 2)
+
+    # A second snow layer blocks placement. Wait for a subsequent server
+    # update so the guest cannot pass by reading the pre-click snapshot.
+    expect(observer, (3, 105, 0), "minecraft:snow", "layers=1")
+    expect(observer, (3, 105, 1), "minecraft:snow", "layers=2")
+    click(host, (3, 105, 0))
+    host("wait 6")
+    host("setblock 4 105 1 minecraft:stone")
+    expect(observer, (4, 105, 1), "minecraft:stone")
+    expect(observer, (3, 105, 0), "minecraft:snow", "layers=1")
+    expect(observer, (3, 105, 1), "minecraft:snow", "layers=2")
+    print("PASS two layers at the head block placement without changing either cell", flush=True)
+
+    host("setblock 3 105 1 minecraft:snow[layers=1]")
+    expect(observer, (3, 105, 1), "minecraft:snow", "layers=1")
     click(host, (3, 105, 0))
     expect(observer, (3, 105, 0), "farmersdelight:full_tatami_mat", "part=foot", "facing=south")
     expect(observer, (3, 105, 1), "farmersdelight:full_tatami_mat", "part=head", "facing=south")
     host("setblock 3 105 1 minecraft:air")
     expect(observer, (3, 105, 0), "minecraft:air")
     expect(observer, (3, 105, 1), "minecraft:air")
-    print("PASS full mat replaces one snow layer and removes its paired half", flush=True)
+    print("PASS full mat replaces snow at both ends and removes its paired half", flush=True)
 
 
 def main():

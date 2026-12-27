@@ -251,6 +251,12 @@ terlepas setelah satu blok diganti. Pemasangan saat jongkok membuat kedua
 blok tetap tunggal. Uji vertikal membidik bagian atas blok dari lantai
 sehingga pemain tidak menghalangi posisi blok baru.
 
+Tikar penuh dapat mengganti satu lapis salju di kedua ujungnya. Dua lapis
+salju di posisi kepala menghalangi pemasangan dan salju di kaki tetap utuh.
+Uji `tatami_test.py` memeriksa penolakan ini, menipiskan salju di kepala
+menjadi satu lapis, lalu memeriksa arah, posisi kedua bagian dan hilangnya
+kaki saat kepala dibongkar.
+
 Untuk memeriksa kedua sisi pasangan dari dunia solo dan dari klien tamu,
 jalankan dua perintah ini secara bergantian.
 

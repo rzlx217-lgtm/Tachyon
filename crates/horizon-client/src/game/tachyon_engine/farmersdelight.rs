@@ -1156,11 +1156,9 @@ impl super::super::GameLevel<'_> {
             let [x, _, z] = forward.offset();
             let other = self.world.block(p.x + x, p.y, p.z + z);
             let below = self.world.block(p.x + x, p.y - 1, p.z + z);
-            // BlockState.canBeReplaced permits snow, while refusing another identical mat.
-            let head_replaceable = self.registry.state(other).is_some_and(|candidate| {
-                candidate.name != MAT && self.res.facts().get(other).replaceable
-            });
-            if !head_replaceable || self.native_state_block(below) == Some("minecraft:air") {
+            if !mat_head_replaceable(self.registry, self.facts, other)
+                || self.behaviours.is_air(below)
+            {
                 *answer = Some(None);
                 return;
             }
@@ -1215,6 +1213,20 @@ fn face(d: Direction) -> &'static str {
 const TATAMI: &str = "farmersdelight:tatami";
 const MAT: &str = "farmersdelight:full_tatami_mat";
 
+/// SnowLayerBlock marks every height replaceable, but allows a different
+/// item only at one layer. Check the same rule before and after placing the foot.
+fn mat_head_replaceable(
+    registry: &horizon_world::registry::BlockRegistry,
+    facts: &horizon_client::blocks::BlockFacts,
+    id: BlockStateId,
+) -> bool {
+    registry.state(id).is_some_and(|s| match s.name.as_str() {
+        MAT => false,
+        "minecraft:snow" => s.properties.get("layers").is_some_and(|n| n == "1"),
+        _ => facts.get(id).replaceable,
+    })
+}
+
 impl Game<'_> {
     fn fd_facing(&self, pos: Pos) -> Option<Direction> {
         let facing = self.fd_property(pos, "facing")?;
@@ -1261,10 +1273,11 @@ impl Game<'_> {
         };
         let [x, _, z] = d.normal();
         let next = [pos.x + x, pos.y, pos.z + z];
-        if self.fd_block(next) != "minecraft:air" {
+        let next_state = self.world.block(next[0], next[1], next[2]);
+        let registry = self.pack.assets.registry;
+        if !mat_head_replaceable(registry, self.res.facts(), next_state) {
             return;
         }
-        let registry = self.pack.assets.registry;
         let Some(mut state) = registry
             .state(self.world.block(pos.x, pos.y, pos.z))
             .cloned()
