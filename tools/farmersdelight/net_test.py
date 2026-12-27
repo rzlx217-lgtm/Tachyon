@@ -78,8 +78,10 @@ def check_bales(host, player, target):
         assert 0 < damage[bale] <= 2, damage
     assert len(set(damage.values())) == 1, damage
     host(f"command item replace entity {target} weapon.mainhand with farmersdelight:rice_bale")
-    wait_for(lambda: player("inventory")["held"]["item"] == "farmersdelight:rice_bale")
-    held = player("inventory")["held"]
+    wait_for(
+        lambda: (player("inventory").get("held") or {}).get("item") == "farmersdelight:rice_bale"
+    )
+    held = player("inventory").get("held") or {}
     assert "cooking_fuel" not in held.get("components", ""), held
     print("PASS equal landing damage and non-fuel item", damage, flush=True)
 
@@ -95,6 +97,9 @@ def check_signal(host, observer):
         host(f"setblock 2 104 0 {base}")
         equip(host, fire)
         wait_for(lambda: (host("status").get("target") or {}).get("pos") == [2, 104, 0])
+        host("mouse right click")
+        expect(observer, 2, fire, "signal_fire=true", "lit=true")
+        equip(host, "minecraft:iron_shovel")
         host("mouse right click")
         expect(observer, 2, fire, "signal_fire=true", "lit=false")
         # Each support change has to toggle the existing campfire in place.

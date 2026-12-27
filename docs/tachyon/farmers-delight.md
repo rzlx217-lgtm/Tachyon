@@ -207,10 +207,16 @@ jiwa. Kedua bale dalam tag mengaktifkan `signal_fire` saat pemasangan dan
 saat blok di bawah api diganti. Balok jerami vanilla tetap berfungsi.
 Paket `bale-v2` sudah memuat tag ini. Uji impor membandingkannya dengan JAR.
 
+Pada EXE Windows build 52051143987 untuk commit `2858ac44`, uji bale lulus
+solo dan LAN dua proses. Balok jerami vanilla, bale jerami Farmer’s Delight,
+dan bale padi masing-masing memberi satu poin luka jatuh. Item bale padi tidak
+membawa komponen fuel. Uji sinyal juga lulus solo dan LAN. Api unggun biasa
+dan api unggun jiwa terpasang dengan `signal_fire=true`, lalu pergantian
+dukungan dari batu ke bale dan kembali memperbarui statusnya.
+
 Gunakan `--bales` untuk membandingkan luka jatuh kedua bale dengan balok
 jerami vanilla. Opsi `--signal` memeriksa pemasangan dan pergantian blok
-penyangga lewat status `signal_fire`. Kedua skenario ini masih menunggu uji
-EXE yang sesuai.
+penyangga lewat status `signal_fire`.
 
 ```powershell
 python tools/farmersdelight/net_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD
