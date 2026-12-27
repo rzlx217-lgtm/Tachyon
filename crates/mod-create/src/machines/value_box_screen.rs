@@ -171,17 +171,29 @@ impl Open {
         }
     }
 
-    /// Short mobile viewports can fit the three inductor rows and the
-    /// buttons by dropping just the redundant confirmation hint.
-    fn panel_height(&self, layout: &Layout) -> (i32, bool) {
-        let height = layout.window_height
-            + if layout.board.icon_mode { 46 } else { 33 }
+    fn cancel_drag(&mut self) {
+        self.dragging = false;
+        self.pointer_drives = false;
+        self.last_mouse = None;
+    }
+
+    // Reserve the full track and buttons first. On a short screen remove
+    // the hint, then the title, before squeezing any interactive controls.
+    fn panel_rows(&self, layout: &Layout) -> (i32, i32, bool) {
+        let icon = layout.board.icon_mode;
+        let content = layout.window_height
+            + if icon { 17 } else { 4 }
             + if self.sticky { TOUCH_BAR_H as i32 } else { 0 };
-        if self.sticky && height + 4 > layout.screen[1] {
-            (height - 12, false)
+        let available = layout.screen[1] - 2;
+        let header = if content + 17 <= available {
+            17
+        } else if icon {
+            7
         } else {
-            (height, true)
-        }
+            5
+        };
+        let tip = content + header + 12 <= available;
+        (header, content + header + if tip { 12 } else { 0 }, tip)
     }
 
     fn layout_for(&self, host: &dyn Host, size: [i32; 2]) -> Layout {
@@ -195,7 +207,8 @@ impl Open {
             .unwrap_or(0);
         let mut layout = Layout::new(spec, label_width, size);
         // Centre the entire panel, including the extra row for touch buttons.
-        layout.gui_top = (size[1] - self.panel_height(&layout).0) / 2 + 17;
+        let (header, height, _) = self.panel_rows(&layout);
+        layout.gui_top = (size[1] - height) / 2 + header;
         layout
     }
 
@@ -272,6 +285,14 @@ fn client() -> std::sync::MutexGuard<'static, Client> {
 /// Distinguish the board from Create's other mod screens for direct touch.
 pub fn value_board_open() -> bool {
     client().open.is_some()
+}
+
+/// End pointer capture on focus loss or a cancelled Android gesture.
+/// Keep the last valid edit without accepting the OS cancellation coordinates.
+pub fn cancel_value_drag() {
+    if let Some(open) = client().open.as_mut() {
+        open.cancel_drag();
+    }
 }
 
 fn uses_mapped_input(def: &BoxDef) -> bool {
@@ -660,7 +681,7 @@ fn panel_geometry<F: Fn(&str) -> String>(
     let b = &layout.board;
     let y = layout.gui_top as f32;
     let icon = b.icon_mode;
-    let (height, show_tip) = open.panel_height(layout);
+    let (header, height, show_tip) = open.panel_rows(layout);
     let tip = if !show_tip {
         String::new()
     } else if open.sticky
@@ -694,7 +715,7 @@ fn panel_geometry<F: Fn(&str) -> String>(
         .min(width - 4.);
     let left = ((width - bg_width) / 2.).floor();
     let tip = fit(host, &tip, bg_width - 8.);
-    let top = y - 17.0;
+    let top = y - header as f32;
     let bg_height = height as f32;
     let tip_y = y + layout.window_height as f32 + if icon { 19. } else { 6. };
     let buttons_y = top + bg_height - TOUCH_BAR_H + 2.0;
@@ -719,8 +740,8 @@ fn touch_buttons(geom: &PanelGeometry) -> [(TouchButton, [f32; 4]); 6] {
         TouchButton::Cancel,
     ];
     let pad = 6.0;
-    let gap = 3.0;
-    let usable = (geom.bg_width - pad * 2.0).max(96.0);
+    let gap = if geom.bg_width < 108. { 1. } else { 3. };
+    let usable = geom.bg_width - pad * 2.0;
     let btn_w = (usable - gap * 5.0) / 6.0;
     let btn_h = TOUCH_BAR_H - 5.0;
     let start_x = geom.left + (geom.bg_width - (btn_w * 6.0 + gap * 5.0)) / 2.0;
@@ -774,20 +795,22 @@ fn draw(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>, open: &Open, lay
         blit(
             host,
             event.batch,
-            &outer.stretched(left as i32 + 1, y as i32 - 18, bg_width as i32 - 2, 1),
+            &outer.stretched(left as i32 + 1, geom.top as i32 - 1, bg_width as i32 - 2, 1),
         );
     } else {
         rect(host, event, panel[0], panel[1], panel[2], panel[3], PANEL);
     }
     let centre = left + bg_width / 2.0;
-    let title = fit(host, &open.title, bg_width - 8.);
-    host.text(
-        event.batch,
-        &title,
-        [centre - host.text_width(&title) / 2.0, y - 14.0],
-        0xDD_DDDD,
-        false,
-    );
+    if y - geom.top >= 17. {
+        let title = fit(host, &open.title, bg_width - 8.);
+        host.text(
+            event.batch,
+            &title,
+            [centre - host.text_width(&title) / 2.0, y - 14.0],
+            0xDD_DDDD,
+            false,
+        );
+    }
     if !geom.tip.is_empty() {
         host.text(
             event.batch,
@@ -1042,6 +1065,32 @@ mod tests {
     }
 
     #[test]
+    fn cancellation_freezes_the_last_drag_sample_until_a_new_press() {
+        let (tx, _) = mpsc::channel();
+        let mut open = Open::new(
+            Destination::External(tx),
+            Behaviour::Angle,
+            64,
+            String::new(),
+            Settings::default(),
+            true,
+        );
+        let layout = Layout::new(
+            board::board(Behaviour::Angle, 64, &str::to_string),
+            12,
+            [128, 64],
+        );
+        open.layout = Some(layout.clone());
+        open.begin_drag(layout.coordinate_of(0, 47), false);
+        open.cancel_drag();
+        open.drag([0., 0.], false, true);
+        assert_eq!(open.selected.value, 47);
+        assert!(!open.closing);
+        open.begin_drag(layout.coordinate_of(0, 76), false);
+        assert_eq!(open.selected.value, 76);
+    }
+
+    #[test]
     fn sticky_slider_captures_drag_samples_outside_the_bar_until_release() {
         let behaviour = Behaviour::Kinetic {
             min: -256,
@@ -1147,8 +1196,26 @@ mod tests {
                     board::settings_of(behaviour, &values),
                     sticky,
                 );
-                for [width, height] in [[128, 80], [160, 96], [240, 96], [320, 96], [640, 96]] {
+                for [width, height] in [
+                    [96, 64],
+                    [128, 72],
+                    [128, 80],
+                    [160, 96],
+                    [240, 96],
+                    [320, 96],
+                    [640, 96],
+                ] {
                     let layout = open.layout_for(&Canvas, [width, height]);
+                    let geom = panel_geometry(&Canvas, &open, &layout, &str::to_string);
+                    assert!(geom.top >= 1. && geom.top + geom.bg_height <= height as f32);
+                    if sticky {
+                        let track_end = (layout.gui_top + layout.window_height) as f32;
+                        for (button, [x, y, w, h]) in touch_buttons(&geom) {
+                            assert!(y > track_end + 3. && y + h <= geom.top + geom.bg_height);
+                            assert!(x >= geom.left && x + w <= geom.left + geom.bg_width);
+                            assert!(w >= Canvas.text_width(button.label()));
+                        }
+                    }
                     let mut batch = HudBatch::default();
                     batch.width = width as f32;
                     batch.height = height as f32;

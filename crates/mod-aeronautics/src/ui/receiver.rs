@@ -243,6 +243,10 @@ impl ReceiverRange {
         in_rect([x, y], CONFIRM)
     }
 
+    pub(super) fn cancel_drag(&mut self) {
+        self.drag = None;
+    }
+
     pub(super) fn drag(&mut self, view: [f32; 2], mouse: [f32; 2], released: bool) {
         if mouse.iter().all(|v| v.is_finite()) {
             let [x, y] = Layout::new(view).point(mouse);

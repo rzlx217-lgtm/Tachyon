@@ -287,6 +287,10 @@ impl AltitudeSensor {
 
     /// The initial contact owns its row even if the finger leaves the track.
     /// A release can be the only movement delivered between two frames.
+    pub(super) fn cancel_drag(&mut self) {
+        self.dragging = None;
+    }
+
     pub(super) fn drag(&mut self, screen: [f32; 2], x: f32, release: bool) {
         let Some(threshold) = self.dragging else {
             return;

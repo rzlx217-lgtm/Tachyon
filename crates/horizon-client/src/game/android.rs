@@ -753,6 +753,8 @@ impl AndroidGame {
             }
             if pointer_held && !game.physical_buttons.contains(&MouseButton::Left) {
                 // Stop drags without a synthetic release that could click the new screen.
+                mod_create::cancel_value_drag();
+                mod_aeronautics::cancel_value_drag();
                 game.reset_inventory_clicks();
                 game.dragging = false;
                 game.ui.options.release();
@@ -2341,7 +2343,10 @@ impl AndroidGame {
                         held,
                     } => {
                         if held {
-                            if at != contact.at
+                            if cancelled {
+                                mod_create::cancel_value_drag();
+                                mod_aeronautics::cancel_value_drag();
+                            } else if at != contact.at
                                 && (mod_create::value_board_open()
                                     || mod_aeronautics::value_box_open())
                             {

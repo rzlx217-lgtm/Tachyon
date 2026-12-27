@@ -71,6 +71,16 @@ The Aeronautics suite passed 342 tests locally. The added cases cover receiver f
 | Ground burner | Apply no signal and two distinct strengths. Change the variant and inspect the flame and saved block state. Check build permissions. Listen with a ground burner and a nearby vessel burner. |
 | ValueBox | Open a legacy value outside the current range, then Shift-drag to the upper endpoint. Check that the marker stays inside the track at the smallest and largest GUI scales. Repeat with touch when a device is available. |
 
+### Milestone 17 verification
+
+Create passed 204 library tests with one ignored. Aeronautics passed 344 library tests. The desktop `horizon-client` check and Android ARM64 checks for `aeronautics-physics` and `mod-aeronautics` passed. The complete `tachyon-android` native-client build could not run locally because the Android NDK C header `assert.h` is unavailable. No touch-device result is recorded yet.
+
+| Area | Check on the matching build | Evidence to record |
+| --- | --- | --- |
+| Create ValueBox | At 96 × 64 and 128 × 72 GUI pixels, open motor, filter and option boards. Drag through both ends, outside the track, use Shift, scroll, confirm and cancel. Repeat with touch and cancel the OS gesture. | Whole panel, title and tip when shown, cursor, track, all six buttons, final selected value and absence of a jump on cancellation. |
+| Vessel ValueBox | On a tilted vessel, edit RPM and torsion at a small GUI size. Cancel by closing the screen and cancelling a touch. | The scale, value and buttons stay inside the view. No late change reaches the server after cancel. |
+| Inductor panel | Aim at the block body and then the inset coil on land and on a rolled vessel. | The frame stays visible and dim on valid sides. Only the coil highlights and opens Create's ValueBox. |
+
 ### Milestone 16 verification
 
 The four library suites passed 3,342 tests (149 physics, 2,646 kinetics, 344 Aeronautics and 203 Create), with two ignored. The separate `swivel_world` test passed. Desktop and host `tachyon-android` checks passed with warnings. The simulated server retained heat after a failed write and retry, reloaded it before assembly without a fresh signal, and cleared it on shutdown or replacement. Variant tests covered both hands and both game modes, a denied change and a refused block write. The following checks still need a live world.

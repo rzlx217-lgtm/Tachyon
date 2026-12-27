@@ -46,6 +46,7 @@ impl Target {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Panel {
     target: Target,
+    hovered: bool,
     inverted: bool,
     ticks: i32,
 }
@@ -55,7 +56,7 @@ fn vessel_panel(
     vessels: &[solid::RenderVessel],
     hit: &interact::VesselHit,
 ) -> Option<Panel> {
-    if hit.block_id != inductor::BLOCK || !interact::inductor_panel(hit.local, hit.local_point) {
+    if hit.block_id != inductor::BLOCK {
         return None;
     }
     let block = vessels
@@ -69,6 +70,7 @@ fn vessel_panel(
             vessel_id: hit.vessel_id,
             pos: hit.local,
         },
+        hovered: interact::inductor_panel(hit.local, hit.local_point),
         inverted: block
             .state
             .as_deref()
@@ -92,10 +94,11 @@ fn aim(
     let terrain = match &crosshair {
         Some(CrosshairTarget::Block { pos, state, hit }) => {
             let pos = [pos.x, pos.y, pos.z];
-            if interact::inductor_panel(pos, hit.point) {
+            let hovered = interact::inductor_panel(pos, hit.point);
+            if hovered || frame.is_some() {
                 host.block_state_string(*state)
                     .filter(|s| s.split('[').next() == Some(inductor::BLOCK))
-                    .map(|s| (pos, s))
+                    .map(|s| (pos, s, hovered))
             } else {
                 None
             }
@@ -143,7 +146,7 @@ fn aim(
         draw_moving(vessels, &hit);
         return vessel_panel(dimension, vessels, &hit);
     }
-    let (pos, text) = terrain?;
+    let (pos, text, hovered) = terrain?;
     if distance > reach {
         return None;
     }
@@ -157,6 +160,7 @@ fn aim(
             vessel_id: 0,
             pos,
         },
+        hovered,
         inverted: State::parse(&text).flag("inverted"),
         ticks,
     })
@@ -164,7 +168,13 @@ fn aim(
 
 static HOVER: Mutex<Option<Panel>> = Mutex::new(None);
 
-fn outline(target: Target, vessels: &[solid::RenderVessel]) -> Option<Vec<WorldQuad>> {
+// The dim frame remains visible on the casing. Only the coil owns Use and the HUD.
+fn hovered_panel(host: &dyn ClientHost) -> Option<Panel> {
+    aim(host, None, |_, _| {}).filter(|p| p.hovered)
+}
+
+fn outline(panel: Panel, vessels: &[solid::RenderVessel]) -> Option<Vec<WorldQuad>> {
+    let target = panel.target;
     let support = if target.vessel_id == 0 {
         None
     } else {
@@ -179,7 +189,7 @@ fn outline(target: Target, vessels: &[solid::RenderVessel]) -> Option<Vec<WorldQ
     Some(mod_create::value_frame(
         &pose,
         Slot::Inductor,
-        true,
+        panel.hovered,
         false,
         |p| {
             let local = v_add(target.pos.map(f64::from), p);
@@ -297,8 +307,8 @@ pub(crate) fn draw(
             let _ = event.draw.quads(&quads);
         }
     });
-    *HOVER.lock().unwrap_or_else(PoisonError::into_inner) = panel;
-    if let Some(quads) = panel.and_then(|p| outline(p.target, vessels)) {
+    *HOVER.lock().unwrap_or_else(PoisonError::into_inner) = panel.filter(|p| p.hovered);
+    if let Some(quads) = panel.and_then(|p| outline(p, vessels)) {
         let _ = event.draw.quads(&quads);
     }
 }
@@ -338,7 +348,7 @@ pub(crate) fn use_key(host: &dyn ClientHost, press: bool) -> bool {
     if active().is_some() {
         return true;
     }
-    if press && let Some(panel) = aim(host, None, |_, _| {}) {
+    if press && let Some(panel) = hovered_panel(host) {
         *active() = Some(Interaction::Holding(panel.target, Hold::start()));
         return true;
     }
@@ -389,7 +399,7 @@ pub(crate) fn tick(host: &mut dyn ClientHost) {
     }
     let down = matches!(host.mapping("key.use"), Ok(Some(m)) if m.down);
     let panel = if matches!(action, Interaction::Holding(..)) {
-        aim(host, None, |_, _| {})
+        hovered_panel(host)
     } else {
         None
     };
@@ -428,6 +438,7 @@ mod tests {
     };
     const PANEL: Panel = Panel {
         target: TARGET,
+        hovered: true,
         inverted: true,
         ticks: 1200,
     };
@@ -468,12 +479,19 @@ mod tests {
         let cast = |y, reach| guide::aboard(&vessels, [2., y, 7.], [1., 0., 0.], reach);
         assert!(cast(6., 2.).is_none());
         let plate = cast(6.4, 3.).unwrap();
-        assert!(vessel_panel(DIM, &vessels, &plate).is_none());
+        let idle = vessel_panel(DIM, &vessels, &plate).unwrap();
+        assert!(!idle.hovered);
+        let dim = outline(idle, &vessels).unwrap();
+        assert_eq!(dim.len(), 16);
+        assert!(dim.iter().all(|q| q.color >> 24 < 255));
         let panel = vessel_panel(DIM, &vessels, &cast(6., 3.).unwrap()).unwrap();
         assert_eq!(panel.ticks, 1200);
         assert!(panel.inverted);
-        assert!(outline(panel.target, &[]).is_none());
-        let quads = outline(panel.target, &vessels).unwrap();
+        assert!(panel.hovered);
+        assert!(outline(panel, &[]).is_none());
+        let quads = outline(panel, &vessels).unwrap();
+        assert!(quads.iter().all(|q| q.color >> 24 == 255));
+        assert!(dim.iter().zip(&quads).all(|(a, b)| a.corners == b.corners));
         assert_eq!(quads.len(), 16);
         for (i, face) in quads[..4].iter().enumerate() {
             let [from, to, _, raised] = face.corners;

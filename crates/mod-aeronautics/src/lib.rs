@@ -52,7 +52,7 @@ pub fn is_nameplate(id: &str) -> bool {
         .is_some_and(|dye| create_kinetics::belt::DYE_COLORS.contains(&dye))
 }
 
-pub use ui::{nameplate_pad_click, nameplate_typing, value_box_open};
+pub use ui::{cancel_value_drag, nameplate_pad_click, nameplate_typing, value_box_open};
 
 fn pilot_station(id: &str) -> bool {
     aeronautics_physics::is_seat(id)

@@ -147,6 +147,24 @@ pub fn value_box_open() -> bool {
     )
 }
 
+/// Drop capture without moving a slider or submitting a setting on focus loss.
+pub fn cancel_value_drag() {
+    if let Some(screen) = lock().active.as_mut() {
+        screen.cancel_drag();
+    }
+}
+
+impl ActiveUi {
+    fn cancel_drag(&mut self) {
+        match self {
+            Self::ValueBox(vb) => vb.dragging = false,
+            Self::AltitudeSensor(sensor) => sensor.cancel_drag(),
+            Self::Receiver(receiver) => receiver.cancel_drag(),
+            _ => {}
+        }
+    }
+}
+
 pub(crate) fn queue_value_box(
     vessel_id: u64,
     block_index: u32,
@@ -412,14 +430,24 @@ fn format_value(kind: u8, value: i32) -> (&'static str, String) {
 fn value_box_rects(
     screen: [f32; 2],
 ) -> ([f32; 4], [f32; 4], [f32; 4], [f32; 4], [f32; 4], [f32; 4]) {
-    let pw = (screen[0] - 8.).clamp(96., 256.).floor();
-    let ph = (screen[1] - 6.).clamp(74., 98.).floor();
+    let pw = (screen[0] - 8.).clamp(88., 256.).floor();
+    let ph = (screen[1] - 6.).clamp(58., 98.).floor();
     let x = ((screen[0] - pw) * 0.5).floor();
     let y = ((screen[1] - ph) * 0.5).floor();
     let panel = [x, y, pw, ph];
-    let bar = [x + 10., y + (ph * 0.39).floor(), pw - 20., 16.];
+    // Compact screens keep the number, full brass track and four buttons.
+    let track_y = if ph < 74. { 15. } else { (ph * 0.39).floor() };
+    let bar = [x + 10., y + track_y, pw - 20., 16.];
     let button_w = ((pw - 32.) / 4.).floor();
-    let button = |i: f32| [x + 10. + i * (button_w + 4.), y + ph - 26., button_w, 20.];
+    let button_y = (y + ph - 26.).max(bar[1] + bar[3] + 4.);
+    let button = |i: f32| {
+        [
+            x + 10. + i * (button_w + 4.),
+            button_y,
+            button_w,
+            (y + ph - button_y - 3.).min(20.),
+        ]
+    };
     (panel, bar, button(0.), button(1.), button(2.), button(3.))
 }
 
@@ -678,14 +706,19 @@ pub(crate) fn screen_render_post(host: &dyn ClientHost, event: &mut ScreenRender
             let label = fit_label(event.draw, title, panel[2] - 14.);
             let val_label = fit_label(event.draw, &val_label, panel[2] - 14.);
             let middle = panel[0] + panel[2] * 0.5;
-            let title_x = middle - event.draw.text_width(&label) * 0.5;
-            event
-                .draw
-                .text(&label, [title_x, panel[1] + 6.], TEXT_LIGHT, true);
+            let value_y = if panel[3] >= 74. {
+                let title_x = middle - event.draw.text_width(&label) * 0.5;
+                event
+                    .draw
+                    .text(&label, [title_x, panel[1] + 6.], TEXT_LIGHT, true);
+                panel[1] + 17.
+            } else {
+                panel[1] + 4.
+            };
             let value_x = middle - event.draw.text_width(&val_label) * 0.5;
             event
                 .draw
-                .text(&val_label, [value_x, panel[1] + 17.], BAR_FILL, true);
+                .text(&val_label, [value_x, value_y], BAR_FILL, true);
             draw_slider(event.draw, bar, vb);
 
             draw_button(
@@ -1170,9 +1203,17 @@ mod tests {
             dragging: false,
             last_shown: 0,
         };
-        for screen in [[160., 84.], [210., 122.], [640., 360.]] {
+        for screen in [
+            [96., 64.],
+            [128., 72.],
+            [160., 84.],
+            [210., 122.],
+            [640., 360.],
+        ] {
             let (panel, bar, minus, plus, ok, cancel) = value_box_rects(screen);
             assert!(panel[0] >= 0. && panel[1] >= 0.);
+            assert!(panel[0] + panel[2] <= screen[0] && panel[1] + panel[3] <= screen[1]);
+            assert!(bar[1] + bar[3] + 3. < ok[1]);
             for [x, y, w, h] in [bar, minus, plus, ok, cancel] {
                 assert!(in_rect([x, y], panel) && in_rect([x + w, y + h], panel));
             }
@@ -1187,6 +1228,14 @@ mod tests {
             assert_eq!(vb.value, 256);
             vb.step_by(-1);
             assert_eq!(vb.value, 252);
+            vb.dragging = true;
+            let mut active = ActiveUi::ValueBox(vb.clone());
+            active.cancel_drag();
+            let ActiveUi::ValueBox(mut cancelled) = active else {
+                unreachable!()
+            };
+            cancelled.release(bar, 0.);
+            assert_eq!(cancelled.value, 252);
         }
     }
 

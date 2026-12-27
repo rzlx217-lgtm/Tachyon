@@ -1,6 +1,6 @@
 # Rencana modpack Tachyon: fantasi + era mesin
 
-**Diperbarui 27 Desember 2026.** Tahap 0–2 selesai. [Create 6.0.10](create-port.md) dan [Aeronautics 1.3.3](aeronautics-port.md) sedang dikerjakan dalam gelombang W2. [Milestone 16](aeronautics-playtest-followup.md#milestone-16-verification) menguji persistensi panas analog dan pergantian varian burner tanpa konsumsi item. Uji api dan suara di perangkat masih terbuka. Lihat [rencana All of Create: Aeronautics](all-of-create-aeronautics-plan.md) dan [inventaris 231 mod](all-of-create-aeronautics-mods.csv).
+**Diperbarui 27 Desember 2026.** Tahap 0–2 selesai. [Create 6.0.10](create-port.md) dan [Aeronautics 1.3.3](aeronautics-port.md) sedang dikerjakan dalam gelombang W2. [Milestone 17](aeronautics-playtest-followup.md#milestone-17-verification) merapikan slider di layar pendek dan mencegah loncatan saat membatalkan sentuhan. Pemeriksaan library serta desktop lulus. Build Android ARM64 penuh masih membutuhkan header NDK. Uji sentuh dan burner M16 di dunia tetap terbuka. Lihat [rencana All of Create: Aeronautics](all-of-create-aeronautics-plan.md) dan [inventaris 231 mod](all-of-create-aeronautics-mods.csv).
 
 Nama modpack: **Tachyon: Aether & Gears**.
 

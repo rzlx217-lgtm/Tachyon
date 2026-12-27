@@ -35,7 +35,7 @@ pub use machines::sail_placement::{SailGuide, register_sail_guide};
 pub use machines::seat::{queue_ground_seat, take_ground_seat};
 pub use machines::super_glue::{read_super_glue, write_super_glue};
 pub use machines::value_box_draw::value_frame;
-pub use machines::value_box_screen::{open_value_board, value_board_open};
+pub use machines::value_box_screen::{cancel_value_drag, open_value_board, value_board_open};
 pub(crate) mod util;
 
 use std::collections::BTreeMap;

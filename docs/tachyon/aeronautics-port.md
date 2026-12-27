@@ -2,6 +2,12 @@
 
 **27 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 17 — Slider ValueBox pada layar kecil dan pembatalan sentuh
+
+- **Create.** Rel menghitung ulang lebar berdasarkan layar pendek dan menyediakan ruang bagi sentuhan. Panel melepas judul atau petunjuk saat ruang vertikal sempit, sambil menjaga slider serta tombol dalam layar. Posisi seret tetap tersampel saat melewati rel. Pembatalan Android berhenti di posisi terakhir yang valid.
+- **Aeronautics.** Slider kapal, layar ketinggian dan receiver mengecil sesuai layar pendek. Pemeriksaan batas ukuran memastikan tombol tetap berada di bawah rel. Panel kumparan inductor sekarang bisa disorot tanpa kumparan menjadi target interaksi. Garis ValueBox tetap redup di seluruh layar dan menonjol ketika kursor tepat mengenai kumparan.
+- **Verifikasi.** 204 tes `mod-create` lulus dengan satu tes diabaikan dan 344 tes `mod-aeronautics` lulus. Pemeriksaan `horizon-client` Windows serta `aeronautics-physics` dan `mod-aeronautics` ARM64 juga lulus. Kompilasi aplikasi Android ARM64 penuh masih memerlukan header Android NDK di luar lingkungan lokal. Uji sentuhan fisik tetap perlu.
+
 ## Milestone 16 — Persistensi panas dan interaksi burner darat
 
 - **Panas analog.** Server menulis perubahan satu kali per dimensi pada setiap tick yang memerlukannya. Jika penyimpanan gagal, nilai terakhir tetap tersedia dan server mencoba lagi tanpa mengulang suara penyalaan. Muat ulang dan perakitan tanpa sinyal baru memakai nilai tersimpan. Sinyal nol atau penggantian blok menghapus nilai tersebut.
