@@ -615,7 +615,11 @@ impl Game<'_> {
             if (p.0 >> 4, p.2 >> 4) != (chunk.x, chunk.z) {
                 continue;
             }
-            let block = &self.res.facts().get(chunk.block(p.0 & 15, p.1, p.2 & 15)).name;
+            let block = &self
+                .res
+                .facts()
+                .get(chunk.block(p.0 & 15, p.1, p.2 & 15))
+                .name;
             let basket = mod_farmers_delight::is_basket(block);
             let transfer_id = if basket {
                 horizon_client::block_entity_types::factory_block(block)
@@ -716,13 +720,12 @@ impl Game<'_> {
             }
             for (p, tag) in &saved.block_entity_sources {
                 let block = self.data_block_name([p.0, p.1, p.2]);
-                let expected = if block == "minecraft:hopper"
-                    || mod_farmers_delight::is_basket(&block)
-                {
-                    Some(horizon_client::block_entity_types::factory_block(&block))
-                } else {
-                    None
-                };
+                let expected =
+                    if block == "minecraft:hopper" || mod_farmers_delight::is_basket(&block) {
+                        Some(horizon_client::block_entity_types::factory_block(&block))
+                    } else {
+                        None
+                    };
                 if expected.is_some_and(|id| text(tag.get("id")).as_deref() == Some(id)) {
                     self.hoppers
                         .insert(*p, super::machines::HopperState::load(tag));

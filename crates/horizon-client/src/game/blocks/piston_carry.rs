@@ -93,7 +93,10 @@ impl GameLevel<'_> {
             .map(|p| (p[0], p[1], p[2]));
         let mut data = super::piston_carry_state::take_position_data(self.world, from);
         let cached = self.positions.hoppers.remove(&from).map(|h| h.cooldown);
-        let name = &self.facts.get(self.world.block(from.0, from.1, from.2)).name;
+        let name = &self
+            .facts
+            .get(self.world.block(from.0, from.1, from.2))
+            .name;
         let carries_transfer_cooldown = horizon_client::block_entity_types::factory_block(name)
             == "minecraft:hopper"
             || mod_farmers_delight::is_basket(name);

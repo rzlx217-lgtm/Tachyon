@@ -12,14 +12,6 @@ use horizon_core::random::RandomSource;
 pub(super) fn is_shulker_box(name: &str) -> bool {
     name.ends_with("shulker_box")
 }
-pub(super) fn container_name_key(name: &str) -> Option<&'static str> {
-    if mod_farmers_delight::is_basket(name) {
-        Some(mod_farmers_delight::BASKET_TITLE)
-    } else {
-        horizon_client::containers::default_name_key(name)
-    }
-}
-
 impl Game<'_> {
     /// `ServerPlayerGameMode.useItemOn` for a spectator: the block's menu
     /// (`BlockState.getMenuProvider`) opens, and nothing else happens. The
@@ -106,7 +98,12 @@ impl Game<'_> {
         if self.world.carrier_fences.locks_cell(&[key.0, key.1, key.2]) {
             return true;
         }
-        let Some(default_key) = container_name_key(name) else {
+        let default_key = if mod_farmers_delight::is_basket(name) {
+            Some(mod_farmers_delight::BASKET_TITLE)
+        } else {
+            horizon_client::containers::default_name_key(name)
+        };
+        let Some(default_key) = default_key else {
             return false;
         };
         // `LockCode.canUnlock` reads `Player.getMainHandItem`, whichever

@@ -119,7 +119,11 @@ impl Game<'_> {
             Slots::Block(k) => {
                 // A mod block's container is named after its block
                 // (`Block.getDescriptionId`).
-                let key = match crate::game::storage::container_name_key(name) {
+                let key = match if mod_farmers_delight::is_basket(name) {
+                    Some(mod_farmers_delight::BASKET_TITLE)
+                } else {
+                    horizon_client::containers::default_name_key(name)
+                } {
                     Some(key) => key.to_owned(),
                     None if self.mod_menu_at(k).is_some() => {
                         format!("block.{}", name.replace(':', "."))
