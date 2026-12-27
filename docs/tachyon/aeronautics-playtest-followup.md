@@ -71,6 +71,17 @@ The Aeronautics suite passed 342 tests locally. The added cases cover receiver f
 | Ground burner | Apply no signal and two distinct strengths. Change the variant and inspect the flame and saved block state. Check build permissions. Listen with a ground burner and a nearby vessel burner. |
 | ValueBox | Open a legacy value outside the current range, then Shift-drag to the upper endpoint. Check that the marker stays inside the track at the smallest and largest GUI scales. Repeat with touch when a device is available. |
 
+### Milestone 16 verification
+
+The four library suites passed 3,342 tests (149 physics, 2,646 kinetics, 344 Aeronautics and 203 Create), with two ignored. The separate `swivel_world` test passed. Desktop and host `tachyon-android` checks passed with warnings. The simulated server retained heat after a failed write and retry, reloaded it before assembly without a fresh signal, and cleared it on shutdown or replacement. Variant tests covered both hands and both game modes, a denied change and a refused block write. The following checks still need a live world.
+
+| Area | Check | Evidence to record |
+| --- | --- | --- |
+| Ground burner persistence | Set a nonzero analog redstone level, save and reload before another redstone update, then inspect the retained heat and assemble the burner. Repeat with signal zero. | Unit test and save/load behavior. Keep audible playback and live-world behavior as separate observations. |
+| Variant item interaction | Use one item from each accepted fuel tag on a burner with a different variant, then repeat on a matching variant and a non-burner block. Check denied build permission. | Target state, interaction result, inventory count, and whether the placement sound ran. |
+| Survival and Creative | Use a coal block on a soulful burner and soul sand on a fire burner. Repeat with both hands and stacks larger than one. | Both stacks keep their counts in both modes. The local 1.3.3 `HotAirBurnerBlock.useItemOn` uses the item to select a variant. |
+| In-game comparison | On a build containing M16, change both variants, reload before the next redstone update, then listen with a nearby vessel burner. | Record build, platform, variant, signal, resulting flame, persisted state and audio separately from automated tests. |
+
 ### Manual checks
 
 Run these checks on a clean world and a copy of an existing save. Use matching builds on the host and a second client. Record platform, input mode, GUI scale, language, pack version and whether a second player joined late. Capture the screen and sound for each failure. These are manual checks. Passing a Rust test does not confirm a phone gesture, an audible effect or a live LAN session.

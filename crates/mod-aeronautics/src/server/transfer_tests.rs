@@ -143,6 +143,29 @@ fn state(i: u32) -> BlockState {
 }
 
 #[derive(Default)]
+struct TestTags;
+
+impl api::Tags for TestTags {
+    fn key(&self, id: &api::Identifier) -> Option<api::TagKey> {
+        api::__private::tag_key(id)
+    }
+
+    fn is_in_tag(&self, item: api::ItemKey, tag: api::TagKey) -> Option<bool> {
+        api::__private::with_tag_name(tag, |name| {
+            Some(match name? {
+                "aeronautics:burner_fire" => {
+                    item == api::__private::parts_installation::item_key(13)
+                }
+                "minecraft:soul_fire_base_blocks" => {
+                    item == api::__private::parts_installation::item_key(14)
+                }
+                _ => false,
+            })
+        })
+    }
+}
+
+#[derive(Default)]
 struct World {
     blocks: HashMap<Pos, BlockState>,
     contents: HashMap<Pos, Compound>,
@@ -150,6 +173,7 @@ struct World {
     file: RefCell<Option<Vec<u8>>>,
     refuse_save: bool,
     signal: i32,
+    signal_unavailable: bool,
     signals: HashMap<(Pos, api::Direction), i32>,
     neighbor_updates: Vec<Pos>,
     synced: Vec<Pos>,
@@ -157,13 +181,16 @@ struct World {
     feet: Option<Vec3>,
     comparator_updates: Vec<Pos>,
     held: Option<ItemStack>,
+    offhand: Option<ItemStack>,
+    tags: TestTags,
     returned: Vec<ItemStack>,
-    journal: api::testing::FakeJournal<(Option<ItemStack>, usize, usize, usize)>,
+    journal: api::testing::FakeJournal<(Option<ItemStack>, Option<ItemStack>, usize, usize, usize)>,
     shots: Vec<(Vec3, Compound)>,
     refuse_shot: Option<usize>,
     refuse_ammo: bool,
     refuse_tire: bool,
     refuse_receiver: bool,
+    refuse_block: Option<Pos>,
     clip: Option<Pos>,
     damage: Vec<(u32, String, f32)>,
     discarded: Vec<u32>,
@@ -230,6 +257,12 @@ impl KeysBackend for World {
         if key == api::__private::parts_installation::item_key(12) {
             return "simulated:auger_cog".into();
         }
+        if key == api::__private::parts_installation::item_key(13) {
+            return "minecraft:coal_block".into();
+        }
+        if key == api::__private::parts_installation::item_key(14) {
+            return "minecraft:soul_sand".into();
+        }
         if key == api::__private::parts_installation::item_key(10) {
             return "simulated:linked_typewriter".into();
         }
@@ -265,6 +298,8 @@ impl ItemsHost for World {
         match id.to_string().as_str() {
             "simulated:auger_shaft" => Some(api::__private::parts_installation::item_key(11)),
             "simulated:auger_cog" => Some(api::__private::parts_installation::item_key(12)),
+            "minecraft:coal_block" => Some(api::__private::parts_installation::item_key(13)),
+            "minecraft:soul_sand" => Some(api::__private::parts_installation::item_key(14)),
             "offroad:tire" => Some(api::__private::parts_installation::item_key(8)),
             "create:flywheel" => Some(api::__private::parts_installation::item_key(9)),
             "simulated:white_symmetric_sail" => {
@@ -280,6 +315,9 @@ impl ItemsHost for World {
     }
 }
 impl TagsHost for World {
+    fn tags(&self) -> &dyn api::Tags {
+        &self.tags
+    }
     fn block_in_tag(&self, _: api::BlockKey, _: &str) -> Option<bool> {
         Some(false)
     }
@@ -368,14 +406,16 @@ impl ModStateServerHost for World {
     fn transaction_open(&mut self) -> api::TransactionSeal {
         self.journal.open((
             self.held.clone(),
+            self.offhand.clone(),
             self.drops.len(),
             self.shots.len(),
             self.returned.len(),
         ))
     }
     fn transaction_close(&mut self, seal: &api::TransactionSeal, commit: bool) {
-        if let Some((held, drops, shots, returned)) = self.journal.close(seal, commit) {
+        if let Some((held, offhand, drops, shots, returned)) = self.journal.close(seal, commit) {
             self.held = held;
+            self.offhand = offhand;
             self.drops.truncate(drops);
             self.shots.truncate(shots);
             self.returned.truncate(returned);
@@ -459,6 +499,7 @@ impl PlayersBackend for World {
                 .clone()
                 .map(|stack| (3, stack))
                 .into_iter()
+                .chain(self.offhand.clone().map(|stack| (40, stack)))
                 .collect(),
         )
     }
@@ -515,7 +556,7 @@ impl LevelsBackend for World {
         Some(self.signals.get(&(pos, side)).copied().unwrap_or_default())
     }
     fn level_best_neighbor_signal(&self, _: LevelRef, _: Pos) -> Option<i32> {
-        Some(self.signal)
+        (!self.signal_unavailable).then_some(self.signal)
     }
     fn level_game_time(&self, _: LevelRef) -> Option<i64> {
         Some(self.clock.unwrap_or(10))
@@ -643,8 +684,11 @@ impl PlayersBackendMut for World {
         slot: u32,
         stack: Option<ItemStack>,
     ) -> Result<(), api::PlayerDataRefusal> {
-        assert_eq!(slot, 3);
-        self.held = stack;
+        match slot {
+            3 => self.held = stack,
+            40 => self.offhand = stack,
+            _ => panic!("unexpected inventory slot {slot}"),
+        }
         Ok(())
     }
 }
@@ -735,6 +779,9 @@ impl LevelsBackendMut for World {
         s: BlockState,
         _: BlockUpdateFlags,
     ) -> Result<bool, api::LevelWriteError> {
+        if self.refuse_block == Some(pos) {
+            return Ok(false);
+        }
         // The old block hears the write before the transfer can commit or roll back.
         let old = self.blocks.insert(pos, s).unwrap_or_else(|| state(0));
         if api::LevelHost::state_block(self, old) != api::LevelHost::state_block(self, s) {

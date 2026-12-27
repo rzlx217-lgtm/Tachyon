@@ -1,6 +1,12 @@
 # Port Create Aeronautics (`simulated` + `aeronautics` + `offroad`) — Handoff & Progress Ledger
 
-**26 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
+**27 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
+
+## Milestone 16 — Persistensi panas dan interaksi burner darat
+
+- **Panas analog.** Server menulis perubahan satu kali per dimensi pada setiap tick yang memerlukannya. Jika penyimpanan gagal, nilai terakhir tetap tersedia dan server mencoba lagi tanpa mengulang suara penyalaan. Muat ulang dan perakitan tanpa sinyal baru memakai nilai tersimpan. Sinyal nol atau penggantian blok menghapus nilai tersebut.
+- **Varian.** `HotAirBurnerBlock.useItemOn` pada bundle lokal 1.3.3 mempertahankan jumlah item di kedua tangan, termasuk dalam Survival. `#aeronautics:burner_fire` berisi `minecraft:coal_block`. `#minecraft:soul_fire_base_blocks` memilih api jiwa. Tachyon memeriksa izin bangun untuk perubahan yang nyata dan memutar suara hanya setelah penulisan blok berhasil.
+- **Verifikasi.** [Hasil M16](aeronautics-playtest-followup.md#milestone-16-verification) mencakup uji server simulasi dan pemeriksaan kompilasi. Muat ulang dunia langsung, tampilan api dan suara masih perlu diuji di perangkat.
 
 ## Milestone 15 — Receiver kapal, auger dan burner darat
 

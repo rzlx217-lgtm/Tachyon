@@ -25,10 +25,11 @@ pub(crate) fn queue(dimension: &'static str, pos: Pos) {
     pending().entry(dimension).or_default().insert(pos);
 }
 
-pub(crate) fn tick(host: &mut dyn ServerHost, level: LevelRef, dimension: &str) {
+pub(crate) fn tick(host: &mut dyn ServerHost, level: LevelRef, dimension: &'static str) {
     let Some(positions) = pending().remove(dimension) else {
         return;
     };
+    let mut heat_updates = Vec::new();
     for pos in positions {
         if !level.is_loaded(&*host, pos) {
             continue;
@@ -41,7 +42,7 @@ pub(crate) fn tick(host: &mut dyn ServerHost, level: LevelRef, dimension: &str) 
         };
         let mut state = CreateState::parse(&text);
         if state.name != BLOCK {
-            lock().burner_heat.remove(&(dimension.to_owned(), pos));
+            heat_updates.push((pos, None));
             continue;
         }
 
@@ -92,13 +93,34 @@ pub(crate) fn tick(host: &mut dyn ServerHost, level: LevelRef, dimension: &str) 
                 pitch,
             );
         }
-        let mut state_data = lock();
-        if heat == 0 {
-            state_data.burner_heat.remove(&(dimension.to_owned(), pos));
+        heat_updates.push((pos, (heat > 0).then_some(heat)));
+    }
+
+    // Only save once per dimension, even when many burners share a redstone line.
+    // Keep the last committed heat until the write succeeds, then publish the map.
+    let mut next = {
+        let state = lock();
+        heat_updates.retain(|&(pos, heat)| {
+            state.burner_heat.get(&(dimension.to_owned(), pos)).copied() != heat
+        });
+        if heat_updates.is_empty() {
+            return;
+        }
+        state.clone()
+    };
+    for &(pos, heat) in &heat_updates {
+        let key = (dimension.to_owned(), pos);
+        if let Some(heat) = heat {
+            next.burner_heat.insert(key, heat);
         } else {
-            state_data
-                .burner_heat
-                .insert((dimension.to_owned(), pos), heat);
+            next.burner_heat.remove(&key);
+        }
+    }
+    if super::persist(host, &next).is_ok() {
+        lock().burner_heat = next.burner_heat;
+    } else {
+        for (pos, _) in heat_updates {
+            queue(dimension, pos);
         }
     }
 }
@@ -122,6 +144,13 @@ pub(crate) fn use_item_on(
     event: &mut UseItemOnEvent<'_>,
 ) -> Option<InteractionResult> {
     let item = event.click.stack?.item();
+    let pos = event.click.pos;
+    let level = host.level(event.click.dimension.key().id())?;
+    let current = level.block_state(&*host, pos)?;
+    let mut state = CreateState::parse(&host.block_state_string(current)?);
+    if state.name != BLOCK {
+        return None;
+    }
     let wanted = if item_in_tag(host, item, "aeronautics:burner_fire") {
         "fire"
     } else if item_in_tag(host, item, "minecraft:soul_fire_base_blocks") {
@@ -129,18 +158,16 @@ pub(crate) fn use_item_on(
     } else {
         return None;
     };
+    if state.get("variant") == Some(wanted) {
+        return None;
+    }
     let Some(player) = host.player(event.click.player) else {
         return Some(InteractionResult::Fail);
     };
     if !may_change_variant(host, player) {
         return Some(InteractionResult::Fail);
     }
-    let pos = event.click.pos;
-    let level = host.level(event.click.dimension.key().id())?;
-    let mut state = CreateState::parse(&host.block_state_string(event.state)?);
-    if state.name != BLOCK || state.get("variant") == Some(wanted) {
-        return None;
-    }
+    // HotAirBurnerBlock.useItemOn uses the item as a selector in both game modes.
     state.set("variant", wanted);
     let next = host.block_state_id(&state.text())?;
     if level.set_block(
@@ -160,7 +187,7 @@ pub(crate) fn use_item_on(
     let _ = level.play_sound(
         host,
         sound,
-        pos.map(|n| f64::from(n) + 0.5),
+        pos.map(f64::from),
         SoundSource::Blocks,
         1.0,
         1.0,
