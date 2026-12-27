@@ -756,6 +756,15 @@ impl LevelAccess for GameLevel<'_> {
     }
     fn before_smoke_source(&self, state: BlockStateId, smoke: &mut Option<bool>) {
         self.answer_smoke_source(state, smoke);
+        // CampfireBaleMixin adds tagged supports to vanilla's hay check.
+        if smoke.is_none()
+            && self.native_state_block(state).is_some_and(|name| {
+                self.items
+                    .block_in_tag("farmersdelight:campfire_signal_smoke", name)
+            })
+        {
+            *smoke = Some(true);
+        }
     }
     fn world_surface(&self, x: i32, z: i32) -> i32 {
         self.world.world_surface(x, z, |s| self.facts.is_air(s))

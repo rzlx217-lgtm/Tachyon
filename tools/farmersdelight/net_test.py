@@ -3,7 +3,7 @@
 import argparse
 from pathlib import Path
 
-from board_test import observe
+from board_test import equip, expect, observe
 from heat_test import instance, wait_for
 
 NET = "farmersdelight:safety_net"
@@ -84,6 +84,27 @@ def check_bales(host, player, target):
     print("PASS equal landing damage and non-fuel item", damage, flush=True)
 
 
+def check_signal(host, observer):
+    host("command tp @s 2.5 105 -1.5 0 39")
+    host("look 0 39")
+    host("hotbar 1")
+    straw = "farmersdelight:straw_bale[axis=x]"
+    rice = "farmersdelight:rice_bale[facing=west]"
+    for fire, base, other in (("minecraft:campfire", straw, rice), ("minecraft:soul_campfire", rice, straw)):
+        host("setblock 2 105 0 minecraft:air")
+        host(f"setblock 2 104 0 {base}")
+        equip(host, fire)
+        wait_for(lambda: (host("status").get("target") or {}).get("pos") == [2, 104, 0])
+        host("mouse right click")
+        expect(observer, 2, fire, "signal_fire=true", "lit=true")
+        # Each support change has to toggle the existing campfire in place.
+        for support, signal in (("minecraft:stone", "false"), (other, "true"),
+                                ("minecraft:stone", "false"), ("minecraft:hay_block", "true")):
+            host(f"setblock 2 104 0 {support}")
+            expect(observer, 2, fire, f"signal_fire={signal}", "lit=true")
+        print("PASS signal fire at placement and on support changes", fire, flush=True)
+
+
 def leave_cell(host, player, target):
     host(f"command gamemode creative {target}")
     host(f"command tp {target} 3.5 105 -2.5")
@@ -122,14 +143,18 @@ def main():
     for name in ("exe", "resources", "hmod"):
         parser.add_argument(name, type=Path)
     parser.add_argument("--lan", action="store_true", help="Drop a loopback guest and read entities from that client")
-    parser.add_argument("--bales", action="store_true", help="Compare rice and straw bales to vanilla hay")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--signal", action="store_true", help="Place campfires and change their supports")
+    mode.add_argument("--bales", action="store_true", help="Compare rice and straw bales to vanilla hay")
     args = parser.parse_args()
     with instance(args) as (host, _):
         cells(host)
         with observe(args, host) as player:
             wait_for(lambda: all(player(f"block {x} 105 0")["block"] == NET for x in (0, 4)))
             target = "PantryGuest" if args.lan else "@s"
-            if args.bales:
+            if args.signal:
+                check_signal(host, player)
+            elif args.bales:
                 check_bales(host, player, target)
             else:
                 check_player(host, player, target)

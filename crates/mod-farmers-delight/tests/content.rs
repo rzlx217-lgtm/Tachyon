@@ -162,9 +162,9 @@ fn verify_tachyon_models() {
             .unwrap_or_else(|| panic!("missing integration tag {name}"));
         assert_eq!(*imported, original, "changed integration tag {name}");
     }
-    // The damage registry and its nested panic tag must be present in the
-    // content pack before a world opens. Compare to the actual JAR, too.
+    // Campfire supports, stove damage and its nested panic tag come from the JAR.
     for name in [
+        "data/farmersdelight/tags/block/campfire_signal_smoke.json",
         "data/farmersdelight/damage_type/stove_burn.json",
         "data/minecraft/tags/damage_type/burn_from_stepping.json",
         "data/minecraft/tags/damage_type/is_fire.json",
@@ -177,10 +177,7 @@ fn verify_tachyon_models() {
             .unwrap()
             .read_to_end(&mut original)
             .unwrap();
-        assert_eq!(
-            files[name], original,
-            "changed stove damage resource {name}"
-        );
+        assert_eq!(files[name], original, "changed gameplay resource {name}");
     }
     let mut counts = [0; 3];
     for index in 0..source.len() {

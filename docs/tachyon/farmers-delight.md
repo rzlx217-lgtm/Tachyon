@@ -189,16 +189,32 @@ dan nilai kemudahan terbakar 20 di semua sisi.
 Paket `FarmersDelight-1.3.4-20261227-bale-v2.hmod` memiliki SHA-256
 `c83ac0ede11dd36424e553b1d6b0479a88cdeed3c067b03e48c49f4ac4cf2b11`.
 Uji impor mencakup enam arah bale padi, penghapusan komponen fuel, bentuk
-jaring dan 8.174 bidang model. Uji EXE untuk pantulan dan pengurangan luka
-bale padi masih terbuka. Jalankan uji jaring solo atau dengan klien LAN
-kedua. Tambahkan `--bales` untuk membandingkan luka jatuh bale padi dan bale
-jerami dengan balok jerami vanilla.
+jaring dan 8.174 bidang model.
+
+[Build Windows 52024144841](https://github.com/rzlx217-lgtm/Tachyon/actions/runs/52024144841)
+untuk `7f4458e9` lulus uji jaring solo dan LAN dua proses dengan paket
+`net-v4`. Tamu yang jatuh dari Y=115 memantul tanpa luka. Saat jongkok,
+ia berhenti di Y=105,5625 dengan sisa 14 HP. Tamu melihat sapi memantul
+dengan 10 HP dan pecahan ametis terpantul lebih tinggi.
+
+Seperti `CampfireBaleMixin`, Tachyon membaca tag
+`farmersdelight:campfire_signal_smoke` untuk api unggun biasa dan api unggun
+jiwa. Kedua bale dalam tag mengaktifkan `signal_fire` saat pemasangan dan
+saat blok di bawah api diganti. Balok jerami vanilla tetap berfungsi.
+Paket `bale-v2` sudah memuat tag ini. Uji impor membandingkannya dengan JAR.
+
+Gunakan `--bales` untuk membandingkan luka jatuh kedua bale dengan balok
+jerami vanilla. Opsi `--signal` memeriksa pemasangan dan pergantian blok
+penyangga lewat status `signal_fire`. Kedua skenario ini masih menunggu uji
+EXE yang sesuai.
 
 ```powershell
 python tools/farmersdelight/net_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD
 python tools/farmersdelight/net_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --lan
 python tools/farmersdelight/net_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --bales
 python tools/farmersdelight/net_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --lan --bales
+python tools/farmersdelight/net_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --signal
+python tools/farmersdelight/net_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --lan --signal
 ```
 
 ### Air pada peralatan dan tali
