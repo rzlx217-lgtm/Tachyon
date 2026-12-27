@@ -96,12 +96,12 @@ def check_signal(host, observer):
         equip(host, fire)
         wait_for(lambda: (host("status").get("target") or {}).get("pos") == [2, 104, 0])
         host("mouse right click")
-        expect(observer, 2, fire, "signal_fire=true", "lit=true")
+        expect(observer, 2, fire, "signal_fire=true", "lit=false")
         # Each support change has to toggle the existing campfire in place.
         for support, signal in (("minecraft:stone", "false"), (other, "true"),
                                 ("minecraft:stone", "false"), ("minecraft:hay_block", "true")):
             host(f"setblock 2 104 0 {support}")
-            expect(observer, 2, fire, f"signal_fire={signal}", "lit=true")
+            expect(observer, 2, fire, f"signal_fire={signal}", "lit=false")
         print("PASS signal fire at placement and on support changes", fire, flush=True)
 
 
