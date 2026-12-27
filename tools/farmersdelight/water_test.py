@@ -11,6 +11,7 @@ POT = "farmersdelight:cooking_pot"
 PAN = "farmersdelight:skillet"
 ROPE = "farmersdelight:rope"
 NET = "farmersdelight:safety_net"
+BASKETS = ("farmersdelight:wooden_basket", "farmersdelight:bamboo_basket")
 
 
 def click(host, item, target_y, *, sneak=True, amount=1):
@@ -33,7 +34,8 @@ def click(host, item, target_y, *, sneak=True, amount=1):
 
 def check_water(host, observer, home):
     for item, props in ((POT, ("facing=north", "support=none")),
-                        (PAN, ("facing=south", "support=false")), (ROPE, ()), (NET, ())):
+                        (PAN, ("facing=south", "support=false")), (ROPE, ()), (NET, ()),
+                        *((basket, ("facing=up", "enabled=true")) for basket in BASKETS)):
         # A stone rim holds the player above the cell while crouching. The
         # first click must hit its floor, not the rim or the water surface.
         host("setblock 0 105 0 minecraft:water")
@@ -60,7 +62,7 @@ def check_water(host, observer, home):
 
 def check_flow(host, observer):
     # Only one adjacent source, so the flow cannot form another source.
-    for item in (POT, PAN, ROPE, NET):
+    for item in (POT, PAN, ROPE, NET, *BASKETS):
         host("setblock -1 105 0 minecraft:water")
         host("setblock 0 105 0 minecraft:air")
         expect(host, 0, "minecraft:water[level=1]")

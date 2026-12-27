@@ -197,6 +197,18 @@ def food_shapes(name):
         for n, parts in enumerate(dishes) for i, d in enumerate(directions)})
 
 
+def basket_shapes():
+    # A cube minus a 12 x 12 x 14 opening. Each face except the mouth
+    # has a two-pixel wall. Overlap at the corners is part of the union.
+    walls = {
+        "down": box(0, 0, 0, 16, 2, 16), "up": box(0, 14, 0, 16, 16, 16),
+        "north": box(0, 0, 0, 16, 16, 2), "south": box(0, 0, 14, 16, 16, 16),
+        "west": box(0, 0, 0, 2, 16, 16), "east": box(14, 0, 0, 16, 16, 16),
+    }
+    return dict(property="facing", values={
+        face: [wall for side, wall in walls.items() if side != face] for face in walls})
+
+
 def declare_block(name, state):
     auto = name in ITEMS and name != "rice"
     block = dict(item=auto)
@@ -251,19 +263,26 @@ def declare_block(name, state):
         else:
             block["properties"] = dict(explosion_resistance=3.0)
         block.setdefault("components", {})["!"+MC+"cooking_fuel"] = {}
-    elif name.endswith(("_cabinet", "_basket")):
+    elif name.endswith("_basket"):
+        # Inherit SimpleWaterloggedBlock without the barrel's OPEN or the
+        # hopper's five-direction restriction. The server owns the inventory.
+        template = "waxed_copper_grate"
+        inherit.add("waterlogged")
+        props["enabled"] = ["true", "false"]
+        block["shapes"] = block["collision_shapes"] = basket_shapes()
+        block["interaction_shapes"] = {"default": [box(0, 0, 0, 16, 16, 16)]}
+        wood = "bamboo" if name == "bamboo_basket" else "oak"
+        block["properties"] = dict(hardness=1.5, explosion_resistance=1.5,
+                                   requires_tool=False, map_color=0, sounds=MC+wood+"_planks")
+    elif name.endswith("_cabinet"):
         template = "barrel"
         inherit.update(["facing", "open"])
         wood = name.rsplit("_", 1)[0]
-        if name.endswith("_basket"):
-            block["properties"] = dict(hardness=1.5, explosion_resistance=1.5,
-                                       sounds=MC+("bamboo_planks" if wood == "bamboo" else "oak_planks"))
-        else:
-            if wood in ("cherry", "bamboo", "crimson", "warped"):
-                block["properties"] = dict(sounds=MC+wood+"_planks")
-            for side in ("up", "down"):
-                for v in ("true", "false"):
-                    state["variants"][f"facing={side},open={v}"] = state["variants"][f"facing=north,open={v}"]
+        if wood in ("cherry", "bamboo", "crimson", "warped"):
+            block["properties"] = dict(sounds=MC+wood+"_planks")
+        for side in ("up", "down"):
+            for v in ("true", "false"):
+                state["variants"][f"facing={side},open={v}"] = state["variants"][f"facing=north,open={v}"]
     elif name in ("wild_cabbages", "wild_beetroots", "wild_tomatoes", "sandy_shrub"):
         # SimpleBlockFeature checks the template's survival rule after the
         # placement filters. Dandelions reject even a matching sand patch.
@@ -364,6 +383,8 @@ def declare_block(name, state):
                                          max(vs) if k == "servings" else defaults.get(k, vs[0]))
     if "waterlogged" in inherit:
         block.setdefault("default_state", {})["waterlogged"] = "false"
+    if name.endswith("_basket"):
+        block["default_state"].update(facing="up", enabled="true")
     return block
 
 

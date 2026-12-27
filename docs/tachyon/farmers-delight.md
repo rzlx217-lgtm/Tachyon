@@ -33,7 +33,7 @@ Gunakan klien yang dibangun dari `port/farmers-delight-1.3.4` dan satu
 paket hasil konversi dari revisi yang sama. Untuk menguji dunia kreatif
 Pantry, salin `lab/saves/Pantry` ke profil sementara lalu jalankan EXE
 dengan `--world Pantry` dan `--dev-mod` yang menunjuk ke
-`FarmersDelight-1.3.4-20261227-rugs.hmod`. Dapur berada di sekitar `0 106 0`.
+`FarmersDelight-1.3.4-20261227-baskets.hmod`. Dapur berada di sekitar `0 106 0`.
 Simpan cadangan jika memindahkan dunia ke profil lain. Hindari memuat JAR dan paket yang sama
 secara bersamaan.
 
@@ -283,6 +283,20 @@ jalankan dua perintah ini secara bergantian.
 python tools/farmersdelight/tatami_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD
 python tools/farmersdelight/tatami_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --lan
 ```
+
+### Keranjang kayu dan bambu
+
+Paket `FarmersDelight-1.3.4-20261227-baskets.hmod` memiliki SHA-256
+`6fbd5e94be538e3f62a59e8c2fb6570dcf0a12f306e2d07a35d12221fc9c52b1`.
+Setiap keranjang memiliki 24 keadaan dari enam arah bukaan, status aktif
+dan air. Bukaan menghadap pemain, termasuk saat pemain melihat lurus ke atas
+atau ke bawah. Tanpa arah eksplisit, `/setblock` memberi bukaan di atas.
+
+Uji impor memeriksa rongga `BasketBlock` di setiap arah, termasuk dinding
+dua piksel dan bentuk interaksi satu kubus. Importer Rust cocok dengan paket
+Python. Sebanyak 49 uji logika lulus, 2.603 keadaan blok terikat pada model
+dan 8.174 bidang model sesuai referensi Java. Uji air pada EXE, inventaris
+dan pengumpulan item masih perlu diverifikasi.
 
 ### Penyimpanan dan bahan bakar tungku
 
@@ -589,7 +603,7 @@ hasil konversi ke repo.
 
 ```powershell
 $env:FD_JAR = (Resolve-Path ../fd.jar).Path
-$env:FD_HMOD = Join-Path (Resolve-Path ..).Path 'FarmersDelight-1.3.4-20261227-rugs.hmod'
+$env:FD_HMOD = Join-Path (Resolve-Path ..).Path 'FarmersDelight-1.3.4-20261227-baskets.hmod'
 $env:FD_RESOURCES = (Resolve-Path ../runtime/Tachyon/resources).Path
 python tools/farmersdelight/build.py $env:FD_JAR $env:FD_HMOD
 cargo test -j 1 --locked -p mod-farmers-delight -- --include-ignored --test-threads=1 --nocapture

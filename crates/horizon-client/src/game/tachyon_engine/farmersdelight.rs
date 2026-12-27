@@ -57,6 +57,8 @@ impl Game<'_> {
                 | "farmersdelight:skillet"
                 | ROPE
                 | mod_farmers_delight::SAFETY_NET
+                | "farmersdelight:bamboo_basket"
+                | "farmersdelight:wooden_basket"
         ) && self.fd_property(pos, "waterlogged") == Some("false")
     }
 
@@ -1101,7 +1103,13 @@ impl super::super::GameLevel<'_> {
         let mut state = state;
         if matches!(
             name,
-            "cutting_board" | "cooking_pot" | "skillet" | "rope" | "safety_net"
+            "cutting_board"
+                | "cooking_pot"
+                | "skillet"
+                | "rope"
+                | "safety_net"
+                | "bamboo_basket"
+                | "wooden_basket"
         ) && self
             .behaviours
             .fluid(self.world.block(p.x, p.y, p.z))
@@ -1127,6 +1135,14 @@ impl super::super::GameLevel<'_> {
         }
         if name == "rice_bale" {
             *answer = Some(self.native_state_with_property(state, "facing", face(context.face)));
+            return;
+        }
+        if matches!(name, "bamboo_basket" | "wooden_basket") {
+            // BasketBlock.getStateForPlacement uses the nearest looking
+            // direction's opposite, including vertical faces.
+            let facing = context.nearest_looking_direction().opposite();
+            let placed = self.native_state_with_property(state, "facing", face(facing));
+            *answer = Some(placed);
             return;
         }
         if name == "tatami" {

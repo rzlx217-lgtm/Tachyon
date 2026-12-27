@@ -495,6 +495,44 @@ fn verify_tachyon_models() {
             }
             states = next;
         }
+        if b.id.ends_with("_basket") {
+            assert_eq!(states.len(), 24);
+            assert_eq!(b.default_state["facing"], "up");
+            assert_eq!(b.default_state["enabled"], "true");
+            assert_eq!(b.default_state["waterlogged"], "false");
+            assert_eq!(b.shapes, b.collision_shapes);
+            assert_eq!(
+                b.interaction_shapes
+                    .as_ref()
+                    .unwrap()
+                    .default
+                    .as_deref()
+                    .unwrap(),
+                [[0., 0., 0., 1., 1., 1.]]
+            );
+            // BasketBlock.makeHollowCubeShape subtracts this box from a full
+            // cube. Compare the occupied volume, independent of how it is split.
+            for (face, hole) in [
+                ("down", [2, 0, 2, 14, 14, 14]),
+                ("up", [2, 2, 2, 14, 16, 14]),
+                ("north", [2, 2, 0, 14, 14, 14]),
+                ("south", [2, 2, 2, 14, 14, 16]),
+                ("west", [0, 2, 2, 14, 14, 14]),
+                ("east", [2, 2, 2, 16, 14, 14]),
+            ] {
+                let walls = &b.shapes.as_ref().unwrap().values[face];
+                for i in 0..4096 {
+                    let point = [i % 16, (i / 16) % 16, i / 256];
+                    let inside = (0..3).all(|j| (hole[j]..hole[j + 3]).contains(&point[j]));
+                    let solid = walls.iter().any(|wall| {
+                        (0..3).all(|j| {
+                            (wall[j]..wall[j + 3]).contains(&((f64::from(point[j]) + 0.5) / 16.0))
+                        })
+                    });
+                    assert_eq!(solid, !inside, "{} {face} {point:?}", b.id);
+                }
+            }
+        }
         if b.id == rice.id {
             assert_eq!(states.len(), 6);
             for face in ["down", "up", "north", "south", "west", "east"] {

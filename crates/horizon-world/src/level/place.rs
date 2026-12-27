@@ -186,7 +186,8 @@ impl PlacementContext {
         }
         directions
     }
-    fn nearest_looking_direction(&self) -> Direction {
+    /// Direction closest to the player's view, independent of the clicked face.
+    pub fn nearest_looking_direction(&self) -> Direction {
         ordered_by_nearest(self.yaw, self.pitch)[0]
     }
     fn nearest_looking_vertical(&self) -> Direction {
