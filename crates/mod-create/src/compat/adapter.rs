@@ -945,6 +945,25 @@ impl Host for Adapter<'_> {
             .ok()?;
         events::stack_old(&*host, &resource.to_stack(taken)?)
     }
+    fn container_items(
+        &mut self,
+        pos: [i32; 3],
+        face: Option<Direction>,
+    ) -> Option<Vec<Option<ItemStack>>> {
+        let level = self.level_here()?;
+        let host = self.server_mut()?;
+        let cap = level.capability(host, &mod_api::ITEMS, pos, face)?;
+        let size = cap.size(host);
+        Some(
+            (0..size)
+                .map(|slot| {
+                    let resource = cap.resource(host, slot)?;
+                    let count = cap.amount(host, slot);
+                    events::stack_old(&*host, &resource.to_stack(count)?)
+                })
+                .collect(),
+        )
+    }
 
     // --- fluids by capability --------------------------------------------------------------------------------
 

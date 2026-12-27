@@ -4,13 +4,13 @@
 //! `FilteringBehaviour` slot. The rules are `create_kinetics::rules::chute`.
 //!
 //! Known differences from Create, for the README:
-//! - Horizon's `Host` can't list another block's slots, so an inventory is read from its saved
-//!   data (`block_entity_tag`, the `Items` list: chests, barrels, hoppers, furnaces, shulker boxes
-//!   and Create's own containers once they hold something) and taken from slot by slot
-//!   (`extract_item`). A block that keeps its items elsewhere (a jukebox, a decorated pot) is not
-//!   an inventory here, and a mod's container is one only if it is named in `CONTAINERS` (an
-//!   empty one saves no `Items`). A double chest's halves are joined as Horizon does (right half
-//!   first).
+//! - Horizon's `Host` reads side-aware item capabilities when a block exposes one. Legacy
+//!   containers still fall back to their saved `Items` list (`block_entity_tag`: chests, barrels,
+//!   hoppers, furnaces, shulker boxes and Create's own containers once they hold something), and
+//!   are taken from slot by slot (`extract_item`). A block that keeps its items elsewhere (a
+//!   jukebox, a decorated pot) is not an inventory here, and a mod's container is one only if it
+//!   exposes the capability or is named in `CONTAINERS` (an empty legacy one saves no `Items`). A
+//!   double chest's halves are joined as Horizon does (right half first).
 //! - Nothing can ask a container whether it would take a stack without putting it in, so a
 //!   transfer into a container is made for real at the moment it is tried: the "simulate" steps of
 //!   Create's chutes and funnels happen for belts, depots and chutes only.
@@ -249,21 +249,30 @@ pub(crate) fn vault_parts(host: &dyn Host, pos: Pos) -> Option<Vec<(Pos, usize)>
 }
 
 /// Whether the block at `pos` is an inventory the funnels and chutes can put items in or take
-/// them from: a container with an `Items` list, one of Create's own, a belt or a depot. (Chutes
-/// are not: they are asked for separately.)
+/// them from: a container with an item capability, a saved `Items` list, one of Create's own,
+/// a belt or a depot. (Chutes are not: they are asked for separately.)
 pub fn is_inventory(host: &mut dyn Host, pos: Pos) -> bool {
     match host.block(pos).as_str() {
         crate::belt::ID | crate::depot::ID => true,
         block if CONTAINERS.contains(&block) || super::postbox::is_postbox(block) => true,
-        _ => items_of(host, pos).is_some(),
+        _ => items_of(host, pos).is_some() || host.container_items(pos, None).is_some(),
     }
 }
 
-/// The slots of the container at `pos` as `ItemHelper.extract` sees them: each stack's item
-/// (count 1) as its key.
-fn slots(host: &mut dyn Host, pos: Pos) -> Vec<Slot<ItemStack>> {
-    let Some(mut items) = items_of(host, pos) else {
-        return Vec::new();
+/// The slots reached through `face` as `ItemHelper.extract` sees them: each stack's item
+/// (count 1) as its key. Capability slot numbers are local to the selected face.
+fn slots(host: &mut dyn Host, pos: Pos, face: Dir) -> Vec<Slot<ItemStack>> {
+    let mut items = if let Some(contents) = host.container_items(pos, Some(util::direction(face))) {
+        contents
+            .into_iter()
+            .enumerate()
+            .filter_map(|(slot, stack)| stack.map(|stack| (slot, stack)))
+            .collect()
+    } else {
+        let Some(items) = items_of(host, pos) else {
+            return Vec::new();
+        };
+        items
     };
     items.sort_by_key(|(slot, _)| *slot);
     items
@@ -286,11 +295,12 @@ fn slots(host: &mut dyn Host, pos: Pos) -> Vec<Slot<ItemStack>> {
 pub fn plan(
     host: &mut dyn Host,
     pos: Pos,
+    face: Dir,
     mode: Mode,
     amount: u32,
     test: &mut dyn FnMut(&mut dyn Host, &ItemStack) -> bool,
 ) -> Option<Plan<ItemStack>> {
-    let slots = slots(host, pos);
+    let slots = slots(host, pos, face);
     if slots.is_empty() {
         return None;
     }
@@ -358,7 +368,7 @@ pub fn extract(
     amount: u32,
     test: &mut dyn FnMut(&mut dyn Host, &ItemStack) -> bool,
 ) -> Option<ItemStack> {
-    let plan = plan(host, pos, mode, amount, test)?;
+    let plan = plan(host, pos, face, mode, amount, test)?;
     take(host, pos, face, &plan)
 }
 

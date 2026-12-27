@@ -77,13 +77,17 @@ ditutup. Gunakan paket terbaru agar menu panci terdaftar. Hopper di atas
 memasukkan bahan lewat sisi atas ke enam slot bahan. Dari sisi lain, item masuk ke slot 7. Hanya wadah
 yang cocok yang dipakai untuk menyajikan makanan. Ekstraksi dari atas membaca bahan, sedangkan sisi lain
 hanya mengeluarkan sajian di slot 8. Slot 6 yang menyimpan hidangan di dalam
-panci tidak dapat diakses otomatis. Jalur funnel dan chute Create memakai aturan
-yang sama dan masih perlu diuji di dalam game. Komparator menghitung kepenuhan sembilan slot termasuk hidangan di slot 6.
+panci tidak dapat diakses otomatis. Funnel dan chute Create membaca slot melalui
+item capability panci sesuai sisi yang mereka akses. Komparator menghitung kepenuhan sembilan slot termasuk
+hidangan di slot 6.
 
 Skrip `pot_test.py` memeriksa transfer dari hopper atas dan samping, satu pulsa
 dropper, penolakan pengambilan bahan oleh hopper bawah, hasil masak yang
 tertahan saat hopper penuh, transfer setelah satu slot kosong, dan sinyal
-komparator yang dibaca klien LAN kedua.
+komparator yang dibaca klien LAN kedua. Opsi `--create` menambahkan uji chute
+masuk dari atas, funnel pengumpul dari atas, dan funnel pengambil keluaran dari
+bawah. Uji Create ini tersedia tetapi belum dijalankan pada EXE yang memuat
+perubahan capability terbaru.
 
 Pratinjau offline `../Pratinjau-Panci-FarmersDelight.html` memakai seluruh
 28 resep dan waktu masak dalam indeks port. `../Pratinjau-Hidangan-FarmersDelight.html`
@@ -345,7 +349,9 @@ progres atau wadah lewat jalur sinkronisasi mesin Tachyon. Paket menyalin enam
 tag integrasi Create dan Create Crafts & Additions dari JAR, mencakup kompor
 sebagai sumber panas pasif, jaring pengaman yang transparan bagi kipas, benda
 rapuh, penyajian tegak di belt, dan bahan tanaman. Uji impor memeriksa keenam
-berkas terhadap JAR. Pengujian mesin pendamping di dalam game masih terbuka.
+berkas terhadap JAR. Uji pemindahan panci melalui funnel dan chute tersedia
+lewat `pot_test.py --create`; hasil uji game untuk perubahan capability ini
+masih menunggu.
 Tomat menyimpan asal tali Farmer’s Delight, Quark, atau Supplementaries
 agar jenis tali bisa dikembalikan saat penyangga hilang. Pemrosesan
 Immersive Engineering masih membutuhkan mesin pendamping yang sesuai.
@@ -503,6 +509,8 @@ Uji panci secara bergantian dengan satu pemain dan dua proses lokal.
 ```powershell
 python tools/farmersdelight/pot_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD
 python tools/farmersdelight/pot_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --lan
+python tools/farmersdelight/pot_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --create
+python tools/farmersdelight/pot_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --create --lan
 ```
 
 Untuk menguji perbedaan sumber panas pada EXE Windows, jalankan dari root

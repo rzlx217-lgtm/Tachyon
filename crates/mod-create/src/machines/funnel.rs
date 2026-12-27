@@ -373,7 +373,14 @@ fn extract(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, v: &View,
     {
         return;
     }
-    let Some(plan) = inv::plan(host, source, mode, amount, &mut |host, stack| filter.test(host, stack)) else {
+    let Some(plan) = inv::plan(
+        host,
+        source,
+        v.facing,
+        mode,
+        amount,
+        &mut |host, stack| filter.test(host, stack),
+    ) else {
         return;
     };
     let Some(stack) = inv::take(host, source, v.facing, &plan) else {
@@ -404,13 +411,20 @@ fn push_to_belt(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, v: &
     let source = behind(pos, v);
     let filter = filter_of(v, &entity.nbt);
     let (amount, mode) = extraction(host, pos, v, &filter);
-    let Some(plan) = inv::plan(host, source, mode, amount, &mut |host, stack| {
-        // The belt or depot must take it all.
-        let probe = Item::dropped(stack.clone(), 0, 180, true);
-        filter.test(host, stack)
-            && belt::handle_insertion(host, below, side, &probe, false, true)
-                .is_some_and(|rest| rest.count == 0)
-    }) else {
+    let Some(plan) = inv::plan(
+        host,
+        source,
+        v.facing,
+        mode,
+        amount,
+        &mut |host, stack| {
+            // The belt or depot must take it all.
+            let probe = Item::dropped(stack.clone(), 0, 180, true);
+            filter.test(host, stack)
+                && belt::handle_insertion(host, below, side, &probe, false, true)
+                    .is_some_and(|rest| rest.count == 0)
+        },
+    ) else {
         return;
     };
     let Some(stack) = inv::take(host, source, v.facing, &plan) else {

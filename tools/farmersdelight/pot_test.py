@@ -154,15 +154,75 @@ def check_automation(host, observer, home):
     print("PASS bottom hopper receives cooked output after the JAR timer", flush=True)
 
 
+def check_create(host):
+    host("command clear @s")
+    host("fill 8 104 -2 12 104 2 minecraft:stone")
+    host("fill 8 105 -2 12 111 2 minecraft:air")
+
+    # A Create chute pulls rice from a hopper above and feeds the pot through its top face.
+    x = 9
+    host(f"setblock {x} 106 0 {POT}")
+    host(f"setblock {x} 107 0 create:chute[facing=down]")
+    host(f"setblock {x} 108 0 minecraft:hopper[facing=down]")
+    host(f"command item replace block {x} 108 0 container.0 with farmersdelight:rice 3")
+    wait_for(lambda: pot_slots(host, x).get(300) == "farmersdelight:rice", 12)
+    slots = pot_slots(host, x)
+    assert next(v["stack"]["count"] for v in host("menu")["slots"] if v["slot"] == 300) == 3, slots
+    host("close")
+    print("PASS Create chute inserts into the cooking pot", flush=True)
+
+    # A dropper releases one rice into a collecting funnel above the pot.
+    x = 10
+    host(f"setblock {x} 106 0 {POT}")
+    host(f"setblock {x} 107 0 create:andesite_funnel[facing=up,extracting=false,powered=false]")
+    host(f"setblock {x} 108 0 minecraft:dropper[facing=down]")
+    host(f"command item replace block {x} 108 0 container.0 with farmersdelight:rice 2")
+    host(f"setblock {x + 1} 108 0 minecraft:redstone_block")
+    wait_for(lambda: "triggered=true" in block(host, (x, 108, 0))["state"])
+    host("wait 12")
+    host(f"setblock {x + 1} 108 0 minecraft:air")
+    wait_for(lambda: "triggered=false" in block(host, (x, 108, 0))["state"])
+    wait_for(lambda: pot_slots(host, x).get(300) == "farmersdelight:rice", 12)
+    slots = pot_slots(host, x)
+    assert next(v["stack"]["count"] for v in host("menu")["slots"] if v["slot"] == 300) == 1, slots
+    host("close")
+    print("PASS Create funnel inserts into the cooking pot", flush=True)
+
+    # The bottom capability exposes the cooked output to a funnel below the pot.
+    x = 11
+    host(f"setblock {x} 105 0 farmersdelight:stove[lit=false]")
+    host(f"setblock {x} 106 0 {POT}")
+    host(f"setblock {x} 107 0 minecraft:hopper[facing=down]")
+    host(f"command item replace block {x} 107 0 container.0 with farmersdelight:rice")
+    host(f"setblock {x - 1} 106 0 minecraft:hopper[facing=east]")
+    host(f"command item replace block {x - 1} 106 0 container.0 with minecraft:bowl")
+    has_item(host, (x, 107, 0), None)
+    has_item(host, (x - 1, 106, 0), None)
+    host("close")
+    host(f"setblock {x} 105 0 farmersdelight:stove[lit=true]")
+    wait_for(lambda: pot_slots(host, x).get(308) == "farmersdelight:cooked_rice", 20)
+    host("close")
+    host(f"setblock {x} 105 0 minecraft:air")
+    host(f"setblock {x} 104 0 minecraft:hopper[facing=down]")
+    host(f"setblock {x} 105 0 create:andesite_funnel[facing=down,extracting=true,powered=false]")
+    has_item(host, (x, 104, 0), "farmersdelight:cooked_rice")
+    wait_for(lambda: pot_slots(host, x).get(308) is None, 12)
+    host("close")
+    print("PASS Create funnel extracts cooked output through the pot's bottom face", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("exe", "resources", "hmod"):
         parser.add_argument(name, type=Path)
     parser.add_argument("--lan", action="store_true", help="Read the comparator from a second loopback client")
+    parser.add_argument("--create", action="store_true", help="Also test Create funnel and chute transfers")
     args = parser.parse_args()
     with instance(args) as (host, home):
         with observe(args, host) as observer:
             check_automation(host, observer, home)
+            if args.create:
+                check_create(host)
 
 
 if __name__ == "__main__":

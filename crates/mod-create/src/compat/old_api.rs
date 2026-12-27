@@ -1199,6 +1199,15 @@ pub trait Host {
         gap("extract_item");
         None
     }
+    /// The slots reachable through an item's side capability, in that capability's local order.
+    fn container_items(
+        &mut self,
+        pos: [i32; 3],
+        face: Option<Direction>,
+    ) -> Option<Vec<Option<ItemStack>>> {
+        gap("container_items");
+        None
+    }
     fn fill(&self, batch: &mut HudBatch, rect: [f32; 4], argb: u32) {
         gap("fill");
     }

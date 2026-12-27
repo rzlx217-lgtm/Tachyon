@@ -312,9 +312,14 @@ impl Io for Live<'_> {
                 break;
             }
             let wanted = item.to_owned();
-            let Some(plan) = inv::plan(&mut *self.host, *inventory, Mode::UpTo, remaining, &mut |_, stack| {
-                *stack.item == *wanted
-            }) else {
+            let Some(plan) = inv::plan(
+                &mut *self.host,
+                *inventory,
+                *face,
+                Mode::UpTo,
+                remaining,
+                &mut |_, stack| *stack.item == *wanted,
+            ) else {
                 continue;
             };
             if simulate {
@@ -338,9 +343,14 @@ impl Io for Live<'_> {
             return true;
         }
         for (inventory, face) in &self.around.inventories {
-            let Some(plan) = inv::plan(&mut *self.host, *inventory, Mode::UpTo, 1, &mut |_, stack| {
-                &*stack.item == GUNPOWDER
-            }) else {
+            let Some(plan) = inv::plan(
+                &mut *self.host,
+                *inventory,
+                *face,
+                Mode::UpTo,
+                1,
+                &mut |_, stack| &*stack.item == GUNPOWDER,
+            ) else {
                 continue;
             };
             if inv::take(&mut *self.host, *inventory, *face, &plan).is_some() {
