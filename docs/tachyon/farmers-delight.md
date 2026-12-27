@@ -86,8 +86,24 @@ dropper, penolakan pengambilan bahan oleh hopper bawah, hasil masak yang
 tertahan saat hopper penuh, transfer setelah satu slot kosong, dan sinyal
 komparator yang dibaca klien LAN kedua. Opsi `--create` menambahkan uji chute
 masuk dari atas, funnel pengumpul dari atas, dan funnel pengambil keluaran dari
-bawah. Uji Create ini tersedia tetapi belum dijalankan pada EXE yang memuat
-perubahan capability terbaru.
+bawah. Dalam mode LAN, host dan tamu membuka menu secara terpisah untuk
+memeriksa jumlah beras, sisa bahan dan hasil. Gunakan `--headless` untuk
+menjalankan uji ini tanpa tangkapan layar.
+
+Di build `f624bc66`, chute Create native menjatuhkan tiga beras di atas
+panci kosong. Jalur Create native menggunakan `ITEMS` sedangkan isi panci
+disimpan di data dapur per dimensi. Adapter panci sekarang melayani `ITEMS`
+dan `STORAGE`. Kesembilan slot dapat dibaca. Hanya sisi atas memindahkan
+bahan, dan akses tanpa arah mengikuti aturan sisi bawah. Perubahan menunggu
+transaksi terluar berhasil sebelum disimpan. Funnel menyimulasikan pengambilan
+agar sisa bahan di slot awal tidak menutupi hasil di slot 8.
+
+Uji Rust untuk batas slot, komponen, dan sisa hidangan lulus bersama 49 uji
+logika lain. Uji konten memeriksa 2.603 keadaan blok serta 8.174 bidang model.
+Verifikasi transfer Create pada EXE yang memuat perubahan ini masih diperlukan.
+Untuk pengujian dengan paket Create terpasang, folder sumber daya harus
+memuat `tachyon-mods/horizon_quests` dan `tachyon-mods/tachyon_aeronautics`.
+Skrip menyalin paket Create ke profil sementara milik setiap proses.
 
 Pratinjau offline `../Pratinjau-Panci-FarmersDelight.html` memakai seluruh
 28 resep dan waktu masak dalam indeks port. `../Pratinjau-Hidangan-FarmersDelight.html`
@@ -317,7 +333,8 @@ Perbaikan menambahkan `SimpleWaterloggedBlock` dan data air sumber tenang
 sesuai `BasketBlock.getFluidState` pada kedua keranjang. `basket_test.py`
 memeriksa isi slot terakhir sesudah pengurasan dan pengisian ulang. Mode
 `--headless` memeriksa menu tanpa Shift+klik karena `click-slot` memerlukan
-renderer. Pengujian ulang perbaikan pada EXE Windows masih diperlukan.
+renderer. Job `pot-menu` pada [build Windows 52178885166](https://github.com/rzlx217-lgtm/Tachyon/actions/runs/52178885166)
+lulus termasuk uji data air kedua keranjang. Pengujian ulang pada EXE masih diperlukan.
 
 ### Penyimpanan dan bahan bakar tungku
 

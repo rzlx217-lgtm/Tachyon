@@ -950,6 +950,10 @@ impl Host for Adapter<'_> {
         pos: [i32; 3],
         face: Option<Direction>,
     ) -> Option<Vec<Option<ItemStack>>> {
+        // A cooking pot reports all nine stacks even through its output face.
+        // ItemHelper.extract plans from simulated extractions, so a leftover
+        // ingredient must not hide a serving further down the list.
+        let probe = face.is_some() && self.block(pos) == "farmersdelight:cooking_pot";
         let level = self.level_here()?;
         let host = self.server_mut()?;
         let cap = level.capability(host, &mod_api::ITEMS, pos, face)?;
@@ -959,6 +963,16 @@ impl Host for Adapter<'_> {
                 .map(|slot| {
                     let resource = cap.resource(host, slot)?;
                     let count = cap.amount(host, slot);
+                    let count = if probe {
+                        host.transaction(|host, tx| -> Result<(), u32> {
+                            Err(cap.extract(host, tx, slot, &resource, count))
+                        }).err()?
+                    } else {
+                        count
+                    };
+                    if count == 0 {
+                        return None;
+                    }
                     events::stack_old(&*host, &resource.to_stack(count)?)
                 })
                 .collect(),

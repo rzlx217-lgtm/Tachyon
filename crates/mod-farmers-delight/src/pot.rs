@@ -192,13 +192,17 @@ impl Pot {
         )
     }
 
+    pub fn slot(&self, index: usize) -> Option<&Stack> {
+        match index {
+            6 => self.ready.as_ref(),
+            7 => self.container.as_ref(),
+            8 => self.output.as_ref(),
+            _ => self.inputs.get(index)?.as_ref(),
+        }
+    }
+
     pub fn slots(&self) -> Slots {
-        std::array::from_fn(|i| match i {
-            6 => self.ready.clone(),
-            7 => self.container.clone(),
-            8 => self.output.clone(),
-            _ => self.inputs[i].clone(),
-        })
+        std::array::from_fn(|i| self.slot(i).cloned())
     }
 
     pub(super) fn empty(&self) -> bool {
@@ -243,39 +247,59 @@ impl Pot {
         data: Option<String>,
         mut same_components: impl FnMut(Option<&str>) -> bool,
     ) -> u32 {
-        if stack.0.is_empty() || stack.1 == 0 {
-            return 0;
-        }
-        let mut left = stack.1;
-        for i in if top { 0..6 } else { 7..8 } {
-            let slot = if top {
-                &mut self.inputs[i]
-            } else {
-                &mut self.container
-            };
-            if let Some(old) = slot
-                && (old.0 != stack.0
-                    || !same_components(self.components.get(&i).map(String::as_str)))
-            {
-                continue;
-            }
-            let count = slot.as_ref().map_or(0, |s| s.1);
-            let n = left.min(limit.min(64).saturating_sub(count));
-            if n == 0 {
-                continue;
-            }
-            *slot = Some(Stack(stack.0.clone(), count + n));
-            if let Some(snapshot) = &data {
-                self.components.insert(i, snapshot.clone());
-            } else {
-                self.components.remove(&i);
-            }
-            left -= n;
-            if left == 0 {
+        let mut offer = stack.clone();
+        for i in Self::insertion_slots(top) {
+            offer.1 -=
+                self.insert_slot(top, i, &offer, limit, data.as_deref(), &mut same_components);
+            if offer.1 == 0 {
                 break;
             }
         }
-        stack.1 - left
+        stack.1 - offer.1
+    }
+
+    pub fn insertion_slots(top: bool) -> std::ops::Range<usize> {
+        if top { 0..6 } else { 7..8 }
+    }
+
+    pub fn extraction_slots(top: bool) -> std::ops::Range<usize> {
+        if top { 0..6 } else { 8..9 }
+    }
+
+    /// A capability request targets one absolute slot. Never spill into a neighbour.
+    pub fn insert_slot(
+        &mut self,
+        top: bool,
+        i: usize,
+        stack: &Stack,
+        limit: u32,
+        data: Option<&str>,
+        same_components: impl FnOnce(Option<&str>) -> bool,
+    ) -> u32 {
+        if !Self::insertion_slots(top).contains(&i) || stack.0.is_empty() || stack.1 == 0 {
+            return 0;
+        }
+        let slot = if top {
+            &mut self.inputs[i]
+        } else {
+            &mut self.container
+        };
+        if let Some(old) = slot
+            && (old.0 != stack.0 || !same_components(self.components.get(&i).map(String::as_str)))
+        {
+            return 0;
+        }
+        let count = slot.as_ref().map_or(0, |s| s.1);
+        let n = stack.1.min(limit.min(64).saturating_sub(count));
+        if n > 0 {
+            *slot = Some(Stack(stack.0.clone(), count + n));
+            if let Some(snapshot) = data {
+                self.components.insert(i, snapshot.to_owned());
+            } else {
+                self.components.remove(&i);
+            }
+        }
+        n
     }
 
     /// Extraction leaves recipe experience in the pot until a player takes
@@ -286,30 +310,36 @@ impl Pot {
         most: u32,
         filter: Option<&str>,
     ) -> Option<(Stack, Option<String>)> {
-        if most == 0 {
+        Self::extraction_slots(top).find_map(|i| {
+            if filter.is_some_and(|id| self.slot(i).is_none_or(|s| s.0 != id)) {
+                return None;
+            }
+            self.extract_slot(top, i, most)
+        })
+    }
+
+    pub fn extract_slot(
+        &mut self,
+        top: bool,
+        i: usize,
+        most: u32,
+    ) -> Option<(Stack, Option<String>)> {
+        if most == 0 || !Self::extraction_slots(top).contains(&i) {
             return None;
         }
-        for i in if top { 0..6 } else { 8..9 } {
-            let slot = if top {
-                &mut self.inputs[i]
-            } else {
-                &mut self.output
-            };
-            let Some(current) = slot.as_ref() else {
-                continue;
-            };
-            if filter.is_some_and(|id| id != current.0) {
-                continue;
-            }
-            let stack = Stack(current.0.clone(), most.min(current.1));
-            let data = self.components.get(&i).cloned();
-            take(slot, stack.1);
-            if slot.is_none() {
-                self.components.remove(&i);
-            }
-            return Some((stack, data));
+        let slot = if top {
+            &mut self.inputs[i]
+        } else {
+            &mut self.output
+        };
+        let current = slot.as_ref()?;
+        let stack = Stack(current.0.clone(), most.min(current.1));
+        let data = self.components.get(&i).cloned();
+        take(slot, stack.1);
+        if slot.is_none() {
+            self.components.remove(&i);
         }
-        None
+        Some((stack, data))
     }
 
     pub fn can_prepare(&self, index: usize, inventory: &[Option<Stack>]) -> bool {

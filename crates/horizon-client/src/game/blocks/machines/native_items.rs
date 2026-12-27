@@ -8,6 +8,7 @@ use horizon_client::items::ItemStack;
 use horizon_core::geometry::Direction;
 use mod_api::__private::game::CapabilityChecked;
 use mod_api::{BlockSide, LevelRef, Transaction};
+use mod_farmers_delight::Pot;
 
 impl View {
     /// Composter capability ports keep one slot as their level changes; hopper views retain
@@ -176,10 +177,18 @@ impl Game<'_> {
     /// How many slots `at`'s side reaches, including a composter's one-slot ports.
     /// None without supported storage, in a level not in place, or on a client's copy.
     pub(in crate::game) fn container_size(&self, at: BlockSide) -> Option<usize> {
+        // CookingPotItemHandler exposes all nine slots on every side. Only
+        // insertion and extraction depend on the face, not reading a stack.
+        if self.fd_has_pot_capability(at) {
+            return Some(9);
+        }
         Some(self.capability_view(at)?.capability_slots(at.side).count())
     }
     /// The stack in slot `slot` of those `at`'s side reaches (`container_size`).
     pub(in crate::game) fn container_stack(&self, at: BlockSide, slot: usize) -> Option<ItemStack> {
+        if let Some(pot) = self.fd_capability_pot(at) {
+            return Self::fd_pot_stack(&pot, slot);
+        }
         let view = self.capability_view(at)?;
         let slot = view.capability_slots(at.side).nth(slot)?;
         self.containers().get(&view, slot).cloned()
@@ -238,6 +247,16 @@ impl Game<'_> {
         if !self.transaction_holds(tx) {
             return Some(stack);
         }
+        if let Some(mut pot) = self.fd_capability_pot(at) {
+            let moved = self.fd_insert_pot_slot(&mut pot, at, slot, &stack);
+            if moved > 0 {
+                self.stage_cooking_pot(at.pos, pot);
+            }
+            return (moved < amount).then(|| ItemStack {
+                count: amount - moved,
+                ..stack
+            });
+        }
         let Some(view) = self.capability_view(at) else {
             return Some(stack);
         };
@@ -284,6 +303,16 @@ impl Game<'_> {
         at: BlockSide,
         resource: &ItemStack,
     ) -> Option<u64> {
+        if let Some(pot) = self.fd_capability_pot(at) {
+            return Some(
+                Self::fd_pot_items(&pot)
+                    .into_iter()
+                    .flatten()
+                    .filter(|s| s.same_item_same_components(resource))
+                    .map(|s| u64::from(s.count))
+                    .sum(),
+            );
+        }
         let Some(view) = self.capability_view(at) else {
             return Some(0);
         };
@@ -301,6 +330,17 @@ impl Game<'_> {
         at: BlockSide,
         resource: &ItemStack,
     ) -> Option<u64> {
+        if let Some(mut pot) = self.fd_capability_pot(at) {
+            let probe = ItemStack {
+                count: u32::MAX,
+                ..resource.clone()
+            };
+            return Some(
+                Pot::insertion_slots(at.side == Some(Direction::Up))
+                    .map(|i| u64::from(self.fd_insert_pot_slot(&mut pot, at, i, &probe)))
+                    .sum(),
+            );
+        }
         let Some(view) = self.capability_view(at) else {
             return Some(0);
         };
@@ -324,6 +364,15 @@ impl Game<'_> {
         from: usize,
         limit: usize,
     ) -> Option<Vec<Option<ItemStack>>> {
+        if let Some(pot) = self.fd_capability_pot(at) {
+            return Some(
+                Self::fd_pot_items(&pot)
+                    .into_iter()
+                    .skip(from)
+                    .take(limit.min(mod_api::MAX_STORAGE_PAGE))
+                    .collect(),
+            );
+        }
         let view = self.capability_view(at)?;
         let c = self.containers();
         Some(
@@ -346,6 +395,25 @@ impl Game<'_> {
     ) -> u64 {
         if amount == 0 || !self.transaction_holds(tx) {
             return 0;
+        }
+        if let Some(mut pot) = self.fd_capability_pot(at) {
+            let mut left = amount;
+            for holding in [true, false] {
+                for i in Pot::insertion_slots(at.side == Some(Direction::Up)) {
+                    if left == 0 || pot.slot(i).is_some() != holding {
+                        continue;
+                    }
+                    let offer = ItemStack {
+                        count: left.min(64) as u32,
+                        ..resource.clone()
+                    };
+                    left -= u64::from(self.fd_insert_pot_slot(&mut pot, at, i, &offer));
+                }
+            }
+            if left < amount {
+                self.stage_cooking_pot(at.pos, pot);
+            }
+            return amount - left;
         }
         let Some(view) = self.capability_view(at) else {
             return 0;
@@ -407,6 +475,23 @@ impl Game<'_> {
         if amount == 0 || !self.transaction_holds(tx) {
             return 0;
         }
+        if let Some(mut pot) = self.fd_capability_pot(at) {
+            let mut left = amount;
+            for i in Pot::extraction_slots(at.side == Some(Direction::Up)) {
+                if left > 0
+                    && Self::fd_pot_stack(&pot, i)
+                        .is_some_and(|s| s.same_item_same_components(resource))
+                    && let Some(out) =
+                        Self::fd_extract_pot_slot(&mut pot, at, i, left.min(64) as u32)
+                {
+                    left -= u64::from(out.count);
+                }
+            }
+            if left < amount {
+                self.stage_cooking_pot(at.pos, pot);
+            }
+            return amount - left;
+        }
         let Some(view) = self.capability_view(at) else {
             return 0;
         };
@@ -447,6 +532,13 @@ impl Game<'_> {
         slot: usize,
         stack: &ItemStack,
     ) -> u32 {
+        if self.fd_has_pot_capability(at) {
+            return if Pot::insertion_slots(at.side == Some(Direction::Up)).contains(&slot) {
+                self.stack_max_size(stack).min(64)
+            } else {
+                0
+            };
+        }
         let Some(view) = self.capability_view(at) else {
             return 0;
         };
@@ -465,6 +557,11 @@ impl Game<'_> {
     ) -> Option<ItemStack> {
         if !self.transaction_holds(tx) {
             return None;
+        }
+        if let Some(mut pot) = self.fd_capability_pot(at) {
+            let out = Self::fd_extract_pot_slot(&mut pot, at, slot, max)?;
+            self.stage_cooking_pot(at.pos, pot);
+            return Some(out);
         }
         let view = self.capability_view(at)?;
         let slot = view.capability_slots(at.side).nth(slot)?;

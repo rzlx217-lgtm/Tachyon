@@ -559,6 +559,43 @@ fn pot_automation_respects_faces_and_component_snapshots() {
 }
 
 #[test]
+fn pot_capability_uses_absolute_indices_and_never_spills_between_slots() {
+    let mut pot = Pot::from_meal(Stack("farmersdelight:cooked_rice".into(), 2)).unwrap();
+    let rice = Stack("farmersdelight:rice".into(), 17);
+    let bowls = Stack("minecraft:bowl".into(), 1);
+    assert_eq!(
+        pot.insert_slot(true, 5, &rice, 16, Some("named"), |_| true),
+        16
+    );
+    assert_eq!(pot.slot(0), None);
+    assert_eq!(pot.insert_slot(false, 0, &rice, 64, None, |_| true), 0);
+    for i in [6, 7, 8, 9, usize::MAX] {
+        assert_eq!(pot.insert_slot(true, i, &bowls, 64, None, |_| true), 0);
+        assert_eq!(pot.extract_slot(true, i, 1), None);
+        assert_eq!(pot.extract_slot(false, i, 1), None);
+    }
+    assert_eq!(pot.extract_slot(false, 5, 1), None);
+    assert_eq!(
+        pot.extract_slot(true, 5, 1),
+        Some((Stack(rice.0.clone(), 1), Some("named".into())))
+    );
+    assert_eq!(
+        pot.insert_slot(true, 5, &rice, 16, None, |d| d.is_none()),
+        0
+    );
+    assert_eq!(pot.slot(5), stack("farmersdelight:rice", 15).as_ref());
+    assert_eq!(pot.insert_slot(false, 7, &bowls, 64, None, |_| true), 1);
+    assert_eq!(pot.extract_slot(false, 7, 1), None);
+    pot.tick(false, |_| 64);
+    assert_eq!(pot.extract_slot(true, 8, 1), None);
+    assert_eq!(
+        pot.extract_slot(false, 8, 1),
+        Some((Stack("farmersdelight:cooked_rice".into(), 1), None))
+    );
+    assert_eq!(pot.slot(6), stack("farmersdelight:cooked_rice", 1).as_ref());
+}
+
+#[test]
 fn hopper_serving_does_not_claim_pot_experience() {
     let mut pot = Pot::default();
     assert_eq!(

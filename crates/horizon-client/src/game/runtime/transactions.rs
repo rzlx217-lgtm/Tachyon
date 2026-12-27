@@ -95,6 +95,9 @@ pub(super) struct Level {
     /// it, never a handler lent the `Transaction`.
     close_token: u64,
     dimension: Option<super::Dim>,
+    /// Cooking pots live in the kitchen save, outside block entities. Keep the
+    /// latest value here until the root commits so simulation never writes a save.
+    cooking_pots: HashMap<[i32; 3], mod_farmers_delight::Pot>,
     /// Each block entity as it was before this transaction first wrote it.
     block_entities: HashMap<Pos, Kept>,
     /// The block entities this transaction removed (`journal_remove_block_entity`): an abort
@@ -470,6 +473,7 @@ impl Game<'_> {
         match (commit, self.transactions.last_mut()) {
             (true, Some(outer)) => {
                 outer.actions.merge(level.actions);
+                outer.cooking_pots.extend(level.cooking_pots);
                 // Slots before whole entities: a slot the outer transaction already kept the
                 // whole entity of is older there, but one kept whole only by this child is not,
                 // so the child's slot entries go up beside its capture.
@@ -1019,7 +1023,28 @@ impl Game<'_> {
             }
         }
     }
+    pub(super) fn pending_cooking_pot(&self, pos: [i32; 3]) -> Option<&mod_farmers_delight::Pot> {
+        self.transactions
+            .iter()
+            .rev()
+            .filter(|level| level.dimension == Some(self.dim))
+            .find_map(|level| level.cooking_pots.get(&pos))
+    }
+
+    pub(super) fn stage_cooking_pot(&mut self, pos: [i32; 3], pot: mod_farmers_delight::Pot) {
+        let level = self
+            .transactions
+            .last_mut()
+            .expect("open storage transaction");
+        level.cooking_pots.insert(pos, pot);
+    }
+
     fn root_commit(&mut self, level: Level) {
+        for (pos, pot) in level.cooking_pots {
+            if level.dimension == Some(self.dim) && self.fd_is_pot(pos) {
+                self.fd_store_pot(pos, pot);
+            }
+        }
         let mut told = std::collections::HashSet::new();
         let mut biome_columns = std::collections::HashSet::new();
         for after in level.after {
@@ -1686,6 +1711,82 @@ mod tests {
         let held = items.iter().enumerate();
         held.filter_map(|(i, s)| Some((i, s.as_ref()?.count)))
             .collect()
+    }
+
+    #[test]
+    #[ignore = "requires HORIZON_TEST_RESOURCES and an absolute FD_HMOD path"]
+    fn cooking_pot_transactions_share_slots_and_only_publish_committed_transfers() {
+        use crate::game::native_entity_refs::tests::{run_fresh_cases, with_game_at};
+        use horizon_core::geometry::Direction;
+        use std::path::PathBuf;
+        if run_fresh_cases(
+            "game::transactions::tests::cooking_pot_transactions_share_slots_and_only_publish_committed_transfers",
+            "HORIZON_POT_TRANSACTION_CHILD",
+            &["pot"],
+        ) {
+            return;
+        }
+        let base = PathBuf::from(std::env::var_os("HORIZON_TEST_RESOURCES").unwrap());
+        let mut sources = crate::game::mods::ModsState {
+            dev: vec![PathBuf::from(std::env::var_os("FD_HMOD").unwrap())],
+            ..Default::default()
+        };
+        sources.select(&std::env::current_dir().unwrap(), &Default::default());
+        let root = crate::game::mods::content_root(&base, &sources).unwrap();
+        with_game_at(root.prepared().to_path_buf(), |game| {
+            game.options.dedicated = Some(Vec::new());
+            game.world
+                .chunks
+                .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+            let level = game.level("minecraft:overworld").unwrap();
+            let pos = [2, 64, 2];
+            let state = game
+                .pack
+                .assets
+                .registry
+                .default_state(mod_farmers_delight::pot::MENU)
+                .unwrap();
+            game.level_set_block(level, pos, state, BlockUpdateFlags::NONE)
+                .unwrap();
+            let top = level
+                .capability(game, &ITEMS, pos, Some(Direction::Up))
+                .unwrap();
+            let side = level.capability(game, &ITEMS, pos, None).unwrap();
+            let bulk = level
+                .capability(game, &mod_api::STORAGE, pos, Some(Direction::Up))
+                .unwrap();
+            let rice = ItemResource::of(
+                &ItemStack::new("farmersdelight:rice", 1)
+                    .try_into_api()
+                    .unwrap(),
+            );
+            assert_eq!(side.size(game), 9);
+            let result = game.transaction(|game, tx| {
+                assert_eq!(top.insert(game, tx, 5, &rice, 2), 2);
+                game.transaction(|game, tx| {
+                    assert_eq!(bulk.insert(game, tx, &rice, 63), 63);
+                    Ok::<_, ()>(())
+                })?;
+                assert_eq!(bulk.amount(game, &rice).unwrap(), 65);
+                assert_eq!(bulk.space_for(game, &rice).unwrap(), 319);
+                assert_eq!(side.amount(game, 5), 64);
+                assert_eq!(side.extract(game, tx, 5, &rice, 1), 0);
+                assert_eq!(bulk.extract(game, tx, &rice, 2), 2);
+                Err::<(), ()>(())
+            });
+            assert_eq!(result, Err(()));
+            assert_eq!(bulk.amount(game, &rice).unwrap(), 0);
+            game.transaction(|game, tx| {
+                assert_eq!(top.insert(game, tx, 5, &rice, 3), 3);
+                let simulation =
+                    game.transaction(|game, tx| Err::<(), _>(top.extract(game, tx, 5, &rice, 2)));
+                assert_eq!(simulation, Err(2));
+                assert_eq!(side.amount(game, 5), 3);
+                Ok::<_, ()>(())
+            })
+            .unwrap();
+            assert_eq!(game.fd_read_pot(pos).unwrap().slot(5).unwrap().1, 3);
+        });
     }
 
     #[test]

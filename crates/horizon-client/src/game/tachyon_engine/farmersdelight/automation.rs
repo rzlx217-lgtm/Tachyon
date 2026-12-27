@@ -2,6 +2,7 @@
 use super::{Game, ItemStack, OWNERS, Pos, Stack, Station, restore, snapshot};
 use horizon_core::{geometry::Direction, position::BlockPos};
 use horizon_world::registry::BlockStateId;
+use mod_api::BlockSide;
 use mod_farmers_delight::{Pot, pot::MENU};
 
 impl crate::game::GameLevel<'_> {
@@ -25,6 +26,52 @@ impl crate::game::GameLevel<'_> {
 }
 
 impl Game<'_> {
+    pub(in crate::game) fn fd_has_pot_capability(&self, at: BlockSide) -> bool {
+        self.level_in_place(at.level) && self.fd_is_pot(at.pos)
+    }
+
+    pub(in crate::game) fn fd_capability_pot(&self, at: BlockSide) -> Option<Pot> {
+        if !self.fd_has_pot_capability(at) {
+            return None;
+        }
+        self.pending_cooking_pot(at.pos)
+            .cloned()
+            .or_else(|| self.fd_read_pot(at.pos))
+    }
+
+    pub(in crate::game) fn fd_pot_stack(pot: &Pot, i: usize) -> Option<ItemStack> {
+        let Stack(id, count) = pot.slot(i)?;
+        Some(restore(id, *count, pot.components(i)))
+    }
+
+    /// The caller stages the modified pot only when an actual transfer succeeds.
+    pub(in crate::game) fn fd_insert_pot_slot(
+        &self,
+        pot: &mut Pot,
+        at: BlockSide,
+        i: usize,
+        stack: &ItemStack,
+    ) -> u32 {
+        pot.insert_slot(
+            at.side == Some(Direction::Up),
+            i,
+            &Stack(stack.item.to_string(), stack.count),
+            self.stack_max_size(stack),
+            snapshot(stack).as_deref(),
+            |old| restore(&stack.item, 1, old).same_item_same_components(stack),
+        )
+    }
+
+    pub(in crate::game) fn fd_extract_pot_slot(
+        pot: &mut Pot,
+        at: BlockSide,
+        i: usize,
+        max: u32,
+    ) -> Option<ItemStack> {
+        let (Stack(id, count), data) = pot.extract_slot(at.side == Some(Direction::Up), i, max)?;
+        Some(restore(&id, count, data.as_deref()))
+    }
+
     fn fd_pot_at(&self, pos: Pos) -> Option<Pot> {
         self.fd_read_pot(pos)
     }

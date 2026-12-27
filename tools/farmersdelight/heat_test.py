@@ -199,7 +199,9 @@ def instance(args, port=None):
         source = create_package.resolve(strict=True)
         if not source.is_dir():
             raise ValueError(f"Create package must be a staged directory: {source}")
-        shutil.copytree(source, home / "horizon-mods" / "create")
+        # Desktop installs the native hooks from logging::game_home() before
+        # game startup processes --game-dir. Keep saves in the scratch game dir.
+        shutil.copytree(source, Path(env["HORIZON_HOME"]) / "horizon-mods" / "create")
     endpoint = home / "control.json"
     command = [args.exe.resolve(strict=True), "--resources", resources, "--game-dir", home,
                "--headless" if getattr(args, "headless", False) else "--offscreen",

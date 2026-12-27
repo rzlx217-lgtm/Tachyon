@@ -47,9 +47,10 @@ def has_item(send, pos, item):
         raise AssertionError((pos, item, send(f"command data get block {pos[0]} {pos[1]} {pos[2]} Items"))) from exc
 
 
-def pot_slots(send, x):
+def pot_slots(send, x, *, teleport=True):
     if send("status").get("screen") != "inventory":
-        send(f"command tp @s {x + 0.5} 105 -2.95 0 9")
+        if teleport:
+            send(f"command tp @s {x + 0.5} 105 -2.95 0 9")
         send("look 0 9")
         wait_for(lambda: (send("status").get("target") or {}).get("pos") == [x, 106, 0])
         send("wait 6")
@@ -58,7 +59,7 @@ def pot_slots(send, x):
     return {v["slot"]: v["stack"]["item"] for v in send("menu")["slots"]}
 
 
-def check_automation(host, observer, home):
+def check_automation(host, observer, home, headless=False):
     host("command clear @s")
     host("fill -5 104 -5 12 104 5 minecraft:stone")
     host("fill -5 105 -5 12 111 5 minecraft:air")
@@ -131,7 +132,8 @@ def check_automation(host, observer, home):
     slots = pot_slots(host, x)
     assert slots.get(300) == "farmersdelight:rice", slots
     assert slots.get(307) == "minecraft:bowl", slots
-    host(f"screenshot {home / 'pot-ingredients.png'}")
+    if not headless:
+        host(f"screenshot {home / 'pot-ingredients.png'}")
     host("close")
     host("setblock 5 105 0 farmersdelight:stove[lit=true]")
     wait_for(lambda: pot_slots(host, x).get(308) == "farmersdelight:cooked_rice", 20)
@@ -154,7 +156,28 @@ def check_automation(host, observer, home):
     print("PASS bottom hopper receives cooked output after the JAR timer", flush=True)
 
 
-def check_create(host):
+def expect_pot(host, observer, x, expected):
+    # The guest can inspect the same server-owned inventory. Use the host's
+    # command privileges to position it, then let it open the pot itself.
+    clients = (host,) if host is observer else (host, observer)
+    for client in clients:
+        if client is not host:
+            host(f"command tp PantryGuest {x + 0.5} 105 -2.95 0 9")
+        pot_slots(client, x, teleport=client is host)
+
+        def contents():
+            return {v["slot"] - 300: (v["stack"]["item"], v["stack"]["count"])
+                    for v in client("menu")["slots"] if 300 <= v["slot"] < 309}
+
+        try:
+            wait_for(lambda: contents() == expected, 12)
+        except TimeoutError as exc:
+            raise AssertionError((x, expected, contents())) from exc
+        finally:
+            client("close")
+
+
+def check_create(host, observer):
     host("command clear @s")
     host("fill 8 104 -2 12 104 2 minecraft:stone")
     host("fill 8 105 -2 12 111 2 minecraft:air")
@@ -165,10 +188,7 @@ def check_create(host):
     host(f"setblock {x} 107 0 create:chute[facing=down]")
     host(f"setblock {x} 108 0 minecraft:hopper[facing=down]")
     host(f"command item replace block {x} 108 0 container.0 with farmersdelight:rice 3")
-    wait_for(lambda: pot_slots(host, x).get(300) == "farmersdelight:rice", 12)
-    slots = pot_slots(host, x)
-    assert next(v["stack"]["count"] for v in host("menu")["slots"] if v["slot"] == 300) == 3, slots
-    host("close")
+    expect_pot(host, observer, x, {0: ("farmersdelight:rice", 3)})
     print("PASS Create chute inserts into the cooking pot", flush=True)
 
     # A dropper releases one rice into a collecting funnel above the pot.
@@ -182,18 +202,16 @@ def check_create(host):
     host("wait 12")
     host(f"setblock {x + 1} 108 0 minecraft:air")
     wait_for(lambda: "triggered=false" in block(host, (x, 108, 0))["state"])
-    wait_for(lambda: pot_slots(host, x).get(300) == "farmersdelight:rice", 12)
-    slots = pot_slots(host, x)
-    assert next(v["stack"]["count"] for v in host("menu")["slots"] if v["slot"] == 300) == 1, slots
-    host("close")
+    expect_pot(host, observer, x, {0: ("farmersdelight:rice", 1)})
     print("PASS Create funnel inserts into the cooking pot", flush=True)
 
-    # The bottom capability exposes the cooked output to a funnel below the pot.
-    x = 11
+    # A second portion of raw rice must not prevent extraction from slot 8.
+    # Keep the side hopper clear of the pot used by the collecting funnel.
+    x = 12
     host(f"setblock {x} 105 0 farmersdelight:stove[lit=false]")
     host(f"setblock {x} 106 0 {POT}")
     host(f"setblock {x} 107 0 minecraft:hopper[facing=down]")
-    host(f"command item replace block {x} 107 0 container.0 with farmersdelight:rice")
+    host(f"command item replace block {x} 107 0 container.0 with farmersdelight:rice 2")
     host(f"setblock {x - 1} 106 0 minecraft:hopper[facing=east]")
     host(f"command item replace block {x - 1} 106 0 container.0 with minecraft:bowl")
     has_item(host, (x, 107, 0), None)
@@ -203,11 +221,11 @@ def check_create(host):
     wait_for(lambda: pot_slots(host, x).get(308) == "farmersdelight:cooked_rice", 20)
     host("close")
     host(f"setblock {x} 105 0 minecraft:air")
+    expect_pot(host, observer, x, {0: ("farmersdelight:rice", 1), 8: ("farmersdelight:cooked_rice", 1)})
     host(f"setblock {x} 104 0 minecraft:hopper[facing=down]")
     host(f"setblock {x} 105 0 create:andesite_funnel[facing=down,extracting=true,powered=false]")
     has_item(host, (x, 104, 0), "farmersdelight:cooked_rice")
-    wait_for(lambda: pot_slots(host, x).get(308) is None, 12)
-    host("close")
+    expect_pot(host, observer, x, {0: ("farmersdelight:rice", 1)})
     print("PASS Create funnel extracts cooked output through the pot's bottom face", flush=True)
 
 
@@ -216,6 +234,7 @@ def main():
     for name in ("exe", "resources", "hmod"):
         parser.add_argument(name, type=Path)
     parser.add_argument("--lan", action="store_true", help="Read the comparator from a second loopback client")
+    parser.add_argument("--headless", action="store_true", help="Run without a renderer and skip screenshots")
     parser.add_argument("--create", action="store_true", help="Also test Create funnel and chute transfers")
     parser.add_argument(
         "--create-package",
@@ -229,9 +248,9 @@ def main():
         parser.error("--create-package is only used with --create")
     with instance(args) as (host, home):
         with observe(args, host) as observer:
-            check_automation(host, observer, home)
+            check_automation(host, observer, home, args.headless)
             if args.create:
-                check_create(host)
+                check_create(host, observer)
 
 
 if __name__ == "__main__":
