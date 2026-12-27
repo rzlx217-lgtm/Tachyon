@@ -287,6 +287,8 @@ def declare_block(name, state):
             values={str(servings): servings * 3 for servings in range(1, 5)},
             default=0,
         )
+    elif name == "tatami":
+        template = "white_wool"
     elif name == "straw_bale":
         template = "hay_block"
         inherit.add("axis")
@@ -311,6 +313,11 @@ def declare_block(name, state):
             support = "true" if name == "skillet" else "tray"
             block["collision_shapes"] = dict(property="support", default=shape["default"],
                                    values={support: shape["default"] + [box(0, -1, 0, 16, 0, 16)]})
+    if name in ("full_tatami_mat", "half_tatami_mat"):
+        # Both Java mat blocks expose a shared 16x2x16 VoxelShape. Carpet's
+        # inherited one-pixel shape is not the block's interaction shape.
+        mat_shape = {"default": [box(0, 0, 0, 16, 2, 16)]}
+        block["shapes"] = block["collision_shapes"] = mat_shape
     if name in boxes:
         # Inherit SimpleWaterloggedBlock for buckets and water ticks without
         # adding the chain axis or replacing the custom shapes above.
@@ -329,7 +336,8 @@ def declare_block(name, state):
                 props[k].append(v)
     block["template"] = MC+template
     if props:
-        defaults = {"facing": "up" if name == "rice_bale" else "north", "support": "none", "part": "foot"}
+        facing = {"rice_bale": "up", "tatami": "down"}.get(name, "north")
+        defaults = {"facing": facing, "support": "none", "part": "foot"}
         block["state_properties"] = {}
         block["default_state"] = {}
         for k, vs in props.items():

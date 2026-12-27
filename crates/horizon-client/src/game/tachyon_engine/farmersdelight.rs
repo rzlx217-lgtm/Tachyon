@@ -1099,12 +1099,14 @@ impl super::super::GameLevel<'_> {
         // These blocks check Fluids.WATER, not the broader irrigation rule
         // that also accepts flowing water. Keep a flow from becoming a source.
         let mut state = state;
-        if matches!(name, "cutting_board" | "cooking_pot" | "skillet" | "rope" | "safety_net")
-            && self
-                .behaviours
-                .fluid(self.world.block(p.x, p.y, p.z))
-                .kind()
-                == horizon_world::fluid::FluidKind::Water
+        if matches!(
+            name,
+            "cutting_board" | "cooking_pot" | "skillet" | "rope" | "safety_net"
+        ) && self
+            .behaviours
+            .fluid(self.world.block(p.x, p.y, p.z))
+            .kind()
+            == horizon_world::fluid::FluidKind::Water
         {
             state = self
                 .native_state_with_property(state, "waterlogged", "true")
@@ -1123,13 +1125,30 @@ impl super::super::GameLevel<'_> {
             *answer = Some(Some(state));
             return;
         }
-        if matches!(name, "rice_bale" | "tatami") {
-            let side = if name == "tatami" {
-                context.face.opposite()
-            } else {
-                context.face
-            };
-            *answer = Some(self.native_state_with_property(state, "facing", face(side)));
+        if name == "rice_bale" {
+            *answer = Some(self.native_state_with_property(state, "facing", face(context.face)));
+            return;
+        }
+        if name == "tatami" {
+            // BlockPlaceContext.getClickedPos() is the resolved placement cell,
+            // even when the hit block is solid and the two positions differ.
+            let side = context.face.opposite();
+            let [dx, dy, dz] = side.normal();
+            let partner = self.world.block(p.x + dx, p.y + dy, p.z + dz);
+            let pair = !context.sneaking
+                && self.registry.state(partner).is_some_and(|s| {
+                    s.name == TATAMI && s.properties.get("paired").is_some_and(|v| v == "false")
+                });
+            *answer = Some(
+                self.native_state_with_property(state, "facing", face(side))
+                    .and_then(|id| {
+                        self.native_state_with_property(
+                            id,
+                            "paired",
+                            if pair { "true" } else { "false" },
+                        )
+                    }),
+            );
             return;
         }
         let forward = super::hose::horizontal(context.yaw);
@@ -1191,9 +1210,42 @@ fn face(d: Direction) -> &'static str {
     }
 }
 
+const TATAMI: &str = "farmersdelight:tatami";
 const MAT: &str = "farmersdelight:full_tatami_mat";
 
 impl Game<'_> {
+    fn fd_facing(&self, pos: Pos) -> Option<Direction> {
+        let facing = self.fd_property(pos, "facing")?;
+        Direction::ALL.into_iter().find(|d| face(*d) == facing)
+    }
+
+    /// TatamiBlock.setPlacedBy turns the existing block toward the new one.
+    pub(in crate::game) fn fd_pair_tatami(&mut self, pos: BlockPos) {
+        let p = [pos.x, pos.y, pos.z];
+        if !self.is_logical_server() || self.fd_block(p) != TATAMI {
+            return;
+        }
+        let Some(direction) = self.fd_facing(p) else {
+            return;
+        };
+        let [x, y, z] = direction.normal();
+        let next = [pos.x + x, pos.y + y, pos.z + z];
+        let registry = self.pack.assets.registry;
+        let old = self.world.block(next[0], next[1], next[2]);
+        if self.fd_block(next) == TATAMI
+            && self.fd_property(next, "paired") == Some("false")
+            && let Some(mut partner) = registry.state(old).cloned()
+        {
+            partner.properties.insert("paired".into(), "true".into());
+            partner
+                .properties
+                .insert("facing".into(), face(direction.opposite()).into());
+            if let Ok(id) = registry.resolve(&partner) {
+                let _ = self.level_set(next, id);
+            }
+        }
+    }
+
     pub(in crate::game) fn fd_place_mat_head(&mut self, pos: BlockPos) {
         let p = [pos.x, pos.y, pos.z];
         if self.remote.is_some()
@@ -1202,10 +1254,7 @@ impl Game<'_> {
         {
             return;
         }
-        let Some(d) = Direction::ALL
-            .into_iter()
-            .find(|d| self.fd_property(p, "facing") == Some(face(*d)))
-        else {
+        let Some(d) = self.fd_facing(p) else {
             return;
         };
         let [x, _, z] = d.normal();
@@ -1584,6 +1633,13 @@ impl super::super::GameLevel<'_> {
                 };
             }
             "farmersdelight:rope" => *new = self.fd_rope(state, d, neighbour),
+            TATAMI
+                if s.properties.get("paired").is_some_and(|v| v == "true")
+                    && s.properties.get("facing").is_some_and(|v| v == face(d))
+                    && self.native_state_block(neighbour) != Some(TATAMI) =>
+            {
+                *new = self.native_state_with_property(state, "paired", "false");
+            }
             MAT => {
                 let foot = s.properties.get("part").is_some_and(|v| v == "foot");
                 let other = if foot { d } else { d.opposite() };

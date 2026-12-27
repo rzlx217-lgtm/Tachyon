@@ -33,7 +33,7 @@ Gunakan klien yang dibangun dari `port/farmers-delight-1.3.4` dan satu
 paket hasil konversi dari revisi yang sama. Untuk menguji dunia kreatif
 Pantry, salin `lab/saves/Pantry` ke profil sementara lalu jalankan EXE
 dengan `--world Pantry` dan `--dev-mod` yang menunjuk ke
-`FarmersDelight-1.3.4-20261227-bale-v2.hmod`. Dapur berada di sekitar `0 106 0`.
+`FarmersDelight-1.3.4-20261227-tatami.hmod`. Dapur berada di sekitar `0 106 0`.
 Simpan cadangan jika memindahkan dunia ke profil lain. Hindari memuat JAR dan paket yang sama
 secara bersamaan.
 
@@ -215,6 +215,31 @@ python tools/farmersdelight/net_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_
 python tools/farmersdelight/net_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --lan --bales
 python tools/farmersdelight/net_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --signal
 python tools/farmersdelight/net_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --lan --signal
+```
+
+### Blok tatami
+
+Letakkan `farmersdelight:tatami` pada sisi blok tatami tunggal. Keduanya
+menghadap satu sama lain dan membentuk pasangan, termasuk bila ditumpuk
+vertikal. Jongkok saat memasang untuk mempertahankan dua blok terpisah.
+Blok ketiga tidak mengambil alih pasangan. Saat satu blok diganti dengan
+batu atau udara, pasangannya tetap di tempat dan kembali menjadi tunggal.
+
+`TatamiBlock.getStateForPlacement` membaca tetangga dari posisi akhir
+pemasangan. `setPlacedBy` memutar tetangga di server dan `updateShape`
+melepas sambungan hanya jika tetangga di arah hadap sudah bukan tatami.
+`/setblock` tanpa properti memakai `facing=down,paired=false`. Sifat dasar
+blok mengikuti wol putih. Kedua jenis tikar penuh dan setengah memakai
+bentuk selebar blok dengan tebal dua piksel seperti Java, meskipun template
+Minecraft berupa karpet. Paket `FarmersDelight-1.3.4-20261227-tatami.hmod`
+memiliki SHA-256 `0d8327314ff1e33a3ca6ac1945bc8246e535ff9ceb1ad7ada39b39b60bdbdc82`.
+
+Untuk memeriksa kedua sisi pasangan dari dunia solo dan dari klien tamu,
+jalankan dua perintah ini secara bergantian.
+
+```powershell
+python tools/farmersdelight/tatami_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD
+python tools/farmersdelight/tatami_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --lan
 ```
 
 ### Air pada peralatan dan tali
@@ -501,7 +526,7 @@ hasil konversi ke repo.
 
 ```powershell
 $env:FD_JAR = (Resolve-Path ../fd.jar).Path
-$env:FD_HMOD = Join-Path (Resolve-Path ..).Path 'FarmersDelight-1.3.4-20261227-bale-v2.hmod'
+$env:FD_HMOD = Join-Path (Resolve-Path ..).Path 'FarmersDelight-1.3.4-20261227-tatami.hmod'
 $env:FD_RESOURCES = (Resolve-Path ../runtime/Tachyon/resources).Path
 python tools/farmersdelight/build.py $env:FD_JAR $env:FD_HMOD
 cargo test -j 1 --locked -p mod-farmers-delight -- --include-ignored --test-threads=1 --nocapture

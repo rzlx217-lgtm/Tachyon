@@ -35,6 +35,9 @@ impl Game<'_> {
         if &*stack.item == "farmersdelight:full_tatami_mat" {
             self.fd_place_mat_head(pos);
         }
+        if &*stack.item == "farmersdelight:tatami" && !ctx.sneaking {
+            self.fd_pair_tatami(pos);
+        }
         if !mod_api::__private::item_listens(mod_api::HookId::OnBlockPlacedBy, &stack.item) {
             return;
         }

@@ -327,6 +327,36 @@ fn verify_tachyon_models() {
         Some(&serde_json::json!({}))
     );
     assert_eq!(rice.default_state["facing"], "up");
+    let tatami = content
+        .blocks
+        .iter()
+        .find(|b| b.id == "farmersdelight:tatami")
+        .unwrap();
+    assert_eq!(tatami.template, "minecraft:white_wool");
+    assert_eq!(tatami.default_state["facing"], "down");
+    assert_eq!(tatami.default_state["paired"], "false");
+    for id in [
+        "farmersdelight:full_tatami_mat",
+        "farmersdelight:half_tatami_mat",
+    ] {
+        let mat = content.blocks.iter().find(|b| b.id == id).unwrap();
+        let expected = [pixels([0., 0., 0., 16., 2., 16.])];
+        assert_eq!(
+            mat.shapes.as_ref().unwrap().default.as_deref().unwrap(),
+            expected,
+            "{id}"
+        );
+        assert_eq!(
+            mat.collision_shapes
+                .as_ref()
+                .unwrap()
+                .default
+                .as_deref()
+                .unwrap(),
+            expected,
+            "{id}"
+        );
+    }
     assert_eq!(salad.shapes, salad.collision_shapes);
     assert_eq!(
         salad.shapes.as_ref().unwrap().default.as_deref().unwrap(),
