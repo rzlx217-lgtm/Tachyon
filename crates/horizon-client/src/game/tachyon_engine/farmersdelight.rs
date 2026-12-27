@@ -1658,11 +1658,11 @@ impl super::super::GameLevel<'_> {
             MAT => {
                 let foot = s.properties.get("part").is_some_and(|v| v == "foot");
                 let other = if foot { d } else { d.opposite() };
+                // TatamiMatBlock.updateShape uses our facing to find the other
+                // cell, then checks only the block and part at that position.
                 if s.properties.get("facing").is_some_and(|v| v == face(other))
                     && !self.registry.state(neighbour).is_some_and(|n| {
-                        n.name == MAT
-                            && n.properties.get("part") != s.properties.get("part")
-                            && n.properties.get("facing") == s.properties.get("facing")
+                        n.name == MAT && n.properties.get("part") != s.properties.get("part")
                     })
                 {
                     *new = self.registry.default_state("minecraft:air");

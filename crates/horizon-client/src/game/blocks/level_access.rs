@@ -642,6 +642,9 @@ impl LevelAccess for GameLevel<'_> {
     fn before_can_survive(&self, pos: BlockPos, state: BlockStateId, survives: &mut Option<bool>) {
         if self.fd_is_board(state) {
             *survives = Some(self.fd_board_supported(pos));
+        } else if self.native_state_block(state) == Some("farmersdelight:canvas_rug") {
+            // CanvasRugBlock inherits plain Block survival despite its carpet shape.
+            *survives = Some(true);
         } else if self.fd_portions(state).is_some() {
             let below = self.world.block(pos.x, pos.y - 1, pos.z);
             *survives = Some(self.behaviours.is_face_sturdy_rigid(below, Direction::Up));

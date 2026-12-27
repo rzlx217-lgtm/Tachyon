@@ -33,7 +33,7 @@ Gunakan klien yang dibangun dari `port/farmers-delight-1.3.4` dan satu
 paket hasil konversi dari revisi yang sama. Untuk menguji dunia kreatif
 Pantry, salin `lab/saves/Pantry` ke profil sementara lalu jalankan EXE
 dengan `--world Pantry` dan `--dev-mod` yang menunjuk ke
-`FarmersDelight-1.3.4-20261227-tatami.hmod`. Dapur berada di sekitar `0 106 0`.
+`FarmersDelight-1.3.4-20261227-rugs.hmod`. Dapur berada di sekitar `0 106 0`.
 Simpan cadangan jika memindahkan dunia ke profil lain. Hindari memuat JAR dan paket yang sama
 secara bersamaan.
 
@@ -256,6 +256,21 @@ salju di posisi kepala menghalangi pemasangan dan salju di kaki tetap utuh.
 Uji `tatami_test.py` memeriksa penolakan ini, menipiskan salju di kepala
 menjadi satu lapis, lalu memeriksa arah, posisi kedua bagian dan hilangnya
 kaki saat kepala dibongkar.
+
+Kedua ukuran tikar memerlukan blok penyangga dan memiliki kekerasan serta
+ketahanan ledakan 0,3. Piston memecahkan tikar setengah. Tikar penuh
+memeriksa bagian yang berlawanan di posisi pasangannya. Bagian kaki tetap
+ada jika perintah memutar bagian kepala di tempat, lalu terlepas jika
+bagian kepala diganti kaki kedua. Karpet kanvas memiliki kekerasan dan
+ketahanan ledakan 0,2, memakai suara rumput dan tetap di tempat saat
+penyangganya hilang, sesuai `CanvasRugBlock`.
+
+Paket `FarmersDelight-1.3.4-20261227-rugs.hmod` memiliki SHA-256
+`ad030d40faf9ddbf2c954ee0eb2dd2ff11b592f31e4db6f9e8105f587be54800`.
+Sebanyak 49 uji logika dan uji impor lulus. Pemeriksaan mencakup 2.579
+keadaan blok dan 8.174 bidang model tanpa selisih. Pratinjau HTML lulus
+56 simulasi panci, 44 porsi hidangan dan sepuluh kondisi kosong. Skenario
+salju, penyangga, piston dan perubahan arah kepala masih menunggu uji EXE.
 
 Untuk memeriksa kedua sisi pasangan dari dunia solo dan dari klien tamu,
 jalankan dua perintah ini secara bergantian.
@@ -552,7 +567,7 @@ hasil konversi ke repo.
 
 ```powershell
 $env:FD_JAR = (Resolve-Path ../fd.jar).Path
-$env:FD_HMOD = Join-Path (Resolve-Path ..).Path 'FarmersDelight-1.3.4-20261227-tatami.hmod'
+$env:FD_HMOD = Join-Path (Resolve-Path ..).Path 'FarmersDelight-1.3.4-20261227-rugs.hmod'
 $env:FD_RESOURCES = (Resolve-Path ../runtime/Tachyon/resources).Path
 python tools/farmersdelight/build.py $env:FD_JAR $env:FD_HMOD
 cargo test -j 1 --locked -p mod-farmers-delight -- --include-ignored --test-threads=1 --nocapture

@@ -297,8 +297,17 @@ def declare_block(name, state):
         inherit.update(["facing", "open", "in_wall"])
     elif name == "rope":
         props.update({k: ["false", "true"] for k in ("north", "east", "south", "west", "tied_to_bell")})
-    elif name == "canvas_rug" or name.endswith("_mat"):
+    elif name == "canvas_rug":
         template = "white_carpet"
+        block["properties"] = dict(hardness=0.2, explosion_resistance=0.2, sounds=MC+"grass_block")
+    elif name in ("full_tatami_mat", "half_tatami_mat"):
+        # Surface support and wool sounds come from carpet. ModBlocks gives
+        # both mats the same strength, but only the half mat breaks on push.
+        template = "white_carpet"
+        block["properties"] = dict(hardness=0.3, explosion_resistance=0.3,
+                                   push_reaction="POPPED" if name == "half_tatami_mat" else "PUSH_PULL")
+        mat_shape = {"default": [box(0, 0, 0, 16, 2, 16)]}
+        block["shapes"] = block["collision_shapes"] = mat_shape
     boxes = {"cutting_board": (1, 0, 1, 15, 1, 15), "cooking_pot": (2, 0, 2, 14, 10, 14),
              "skillet": (1, 0, 1, 15, 4, 15), "rope": (6.5, 0, 6.5, 9.5, 16, 9.5),
              "safety_net": (0, 7, 0, 16, 9, 16)}
@@ -313,11 +322,6 @@ def declare_block(name, state):
             support = "true" if name == "skillet" else "tray"
             block["collision_shapes"] = dict(property="support", default=shape["default"],
                                    values={support: shape["default"] + [box(0, -1, 0, 16, 0, 16)]})
-    if name in ("full_tatami_mat", "half_tatami_mat"):
-        # Both Java mat blocks expose a shared 16x2x16 VoxelShape. Carpet's
-        # inherited one-pixel shape is not the block's interaction shape.
-        mat_shape = {"default": [box(0, 0, 0, 16, 2, 16)]}
-        block["shapes"] = block["collision_shapes"] = mat_shape
     if name in boxes:
         # Inherit SimpleWaterloggedBlock for buckets and water ticks without
         # adding the chain axis or replacing the custom shapes above.

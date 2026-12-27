@@ -335,11 +335,29 @@ fn verify_tachyon_models() {
     assert_eq!(tatami.template, "minecraft:white_wool");
     assert_eq!(tatami.default_state["facing"], "down");
     assert_eq!(tatami.default_state["paired"], "false");
-    for id in [
-        "farmersdelight:full_tatami_mat",
-        "farmersdelight:half_tatami_mat",
+    let rug = content
+        .blocks
+        .iter()
+        .find(|b| b.id == "farmersdelight:canvas_rug")
+        .unwrap();
+    assert_eq!(
+        rug.properties.sounds.as_deref(),
+        Some("minecraft:grass_block")
+    );
+    assert_eq!(rug.properties.hardness, Some(0.2));
+    assert_eq!(rug.properties.explosion_resistance, Some(0.2));
+    for (id, reaction) in [
+        ("farmersdelight:full_tatami_mat", "PUSH_PULL"),
+        ("farmersdelight:half_tatami_mat", "POPPED"),
     ] {
         let mat = content.blocks.iter().find(|b| b.id == id).unwrap();
+        assert_eq!(mat.properties.hardness, Some(0.3), "{id}");
+        assert_eq!(mat.properties.explosion_resistance, Some(0.3), "{id}");
+        assert_eq!(
+            mat.properties.push_reaction.unwrap().name(),
+            reaction,
+            "{id}"
+        );
         let expected = [pixels([0., 0., 0., 16., 2., 16.])];
         assert_eq!(
             mat.shapes.as_ref().unwrap().default.as_deref().unwrap(),

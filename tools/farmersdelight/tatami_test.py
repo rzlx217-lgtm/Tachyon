@@ -92,8 +92,9 @@ def check_full_mat(host, observer):
     host("setblock 3 104 1 minecraft:stone")
     host("setblock 3 105 0 minecraft:snow[layers=1]")
     host("setblock 3 105 1 minecraft:snow[layers=2]")
-    host("command tp @s 3.5 105 -3.5 0 24")
-    host("look 0 24")
+    # Aim through the top face of the snow at the centre of the foot cell.
+    host("command tp @s 3.5 105 -3.5 0 20.5")
+    host("look 0 20.5")
     equip(host, "farmersdelight:full_tatami_mat", 2)
 
     # A second snow layer blocks placement. Wait for a subsequent server
@@ -119,6 +120,43 @@ def check_full_mat(host, observer):
     print("PASS full mat replaces snow at both ends and removes its paired half", flush=True)
 
 
+def check_rugs(host, observer):
+    rug = "farmersdelight:canvas_rug"
+    half = "farmersdelight:half_tatami_mat"
+    full = "farmersdelight:full_tatami_mat"
+    # Carpet-shaped canvas inherits plain Block survival. Half mats do not.
+    host(f"setblock -3 105 0 {rug}")
+    host(f"setblock -2 105 0 {half}")
+    expect(observer, (-3, 105, 0), rug)
+    expect(observer, (-2, 105, 0), half)
+    host("fill -3 104 0 -2 104 0 minecraft:air")
+    expect(observer, (-3, 104, 0), "minecraft:air")
+    expect(observer, (-2, 105, 0), "minecraft:air")
+    expect(observer, (-3, 105, 0), rug)
+    print("PASS removing the floor preserves canvas and breaks the half mat", flush=True)
+
+    # An extended piston occupies the original mat cell. The next cell
+    # distinguishes a broken mat from one merely pushed along the floor.
+    host("setblock -3 105 3 minecraft:piston[facing=east]")
+    host(f"setblock -2 105 3 {half}")
+    expect(observer, (-2, 105, 3), half)
+    host("setblock -4 105 3 minecraft:redstone_block")
+    expect(observer, (-2, 105, 3), "minecraft:piston_head")
+    expect(observer, (-1, 105, 3), "minecraft:air")
+    print("PASS piston breaks the half mat", flush=True)
+
+    # A command may rotate just the head. The foot checks the adjacent
+    # part, then breaks when a second foot replaces that head.
+    host(f"setblock 3 105 0 {full}[part=foot,facing=south]")
+    host(f"setblock 3 105 1 {full}[part=head,facing=east]")
+    expect(observer, (3, 105, 1), full, "part=head", "facing=east")
+    expect(observer, (3, 105, 0), full, "part=foot", "facing=south")
+    host(f"setblock 3 105 1 {full}[part=foot,facing=east]")
+    expect(observer, (3, 105, 1), full, "part=foot", "facing=east")
+    expect(observer, (3, 105, 0), "minecraft:air")
+    print("PASS mat checks the opposite part independently of its facing", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("exe", "resources", "hmod"):
@@ -129,8 +167,12 @@ def main():
         host("fill -5 104 -5 5 104 5 minecraft:stone")
         host("fill -5 105 -5 5 111 5 minecraft:air")
         with observe(args, host) as observer:
+            if args.lan:
+                # Keep the observer out of the ray aimed at the snow.
+                host("command tp PantryGuest 4.5 105 -2.5 45 20")
             check_blocks(host, observer)
             check_full_mat(host, observer)
+            check_rugs(host, observer)
 
 
 if __name__ == "__main__":
