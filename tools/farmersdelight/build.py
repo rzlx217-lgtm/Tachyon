@@ -244,10 +244,23 @@ def declare_block(name, state):
         block["wood_type"] = FD+"canvas"+("_"+color if color else "")
         if not wall:
             block["wall_block"] = FD+name.replace("canvas_sign", "canvas_wall_sign") if not hanging else FD+name.replace("hanging_", "wall_hanging_")
+    elif name.endswith("_crate") or name == "rice_bag":
+        # The storage blocks copy block properties, not the template item's fuel.
+        if name == "rice_bag":
+            template = "white_wool"
+        else:
+            block["properties"] = dict(explosion_resistance=3.0)
+        block.setdefault("components", {})["!"+MC+"cooking_fuel"] = {}
     elif name.endswith(("_cabinet", "_basket")):
         template = "barrel"
         inherit.update(["facing", "open"])
-        if name.endswith("_cabinet"):
+        wood = name.rsplit("_", 1)[0]
+        if name.endswith("_basket"):
+            block["properties"] = dict(hardness=1.5, explosion_resistance=1.5,
+                                       sounds=MC+("bamboo_planks" if wood == "bamboo" else "oak_planks"))
+        else:
+            if wood in ("cherry", "bamboo", "crimson", "warped"):
+                block["properties"] = dict(sounds=MC+wood+"_planks")
             for side in ("up", "down"):
                 for v in ("true", "false"):
                     state["variants"][f"facing={side},open={v}"] = state["variants"][f"facing=north,open={v}"]
@@ -649,9 +662,13 @@ def build(jar):
     fuels = read(jar, "data/neoforge/data_maps/item/furnace_fuels.json")
     for key, value in fuels["values"].items():
         for id in tags[key[1:]] if key.startswith("#") else [key]:
-            if id not in fuels["remove"]:
-                components(id)[MC+"cooking_fuel"] = dict(burn_time=value["burn_time"],
-                                                         speed_multiplier=MC+"cooking/speed_default")
+            components(id)[MC+"cooking_fuel"] = dict(burn_time=value["burn_time"],
+                                                     speed_multiplier=MC+"cooking/speed_default")
+    # NeoForge removals override the wooden cabinet tag and inherited barrel fuel.
+    for id in fuels["remove"]:
+        item = components(id)
+        item.pop(MC+"cooking_fuel", None)
+        item["!"+MC+"cooking_fuel"] = {}
     providers = {0.3: "low", 0.5: "low_medium", 0.65: "medium", 0.85: "medium_high", 1: "always_add_one"}
     compost = read(jar, "data/neoforge/data_maps/item/compostables.json")
     for id, value in compost["values"].items():

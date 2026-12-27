@@ -280,6 +280,24 @@ python tools/farmersdelight/tatami_test.py .\Tachyon.exe $env:FD_RESOURCES $env:
 python tools/farmersdelight/tatami_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --lan
 ```
 
+### Penyimpanan dan bahan bakar tungku
+
+Paket `FarmersDelight-1.3.4-20261227-storage.hmod` memiliki SHA-256
+`736da8ab4c59b5d43e01225fe6bef7bb9e2c63b8f0e5d52cee1240ed40b488fb`. Data
+bahan bakar paket cocok dengan seluruh data-map JAR pada 184 item. Dua puluh
+empat item dapat dibakar. Seratus enam puluh item lainnya tidak dapat dipakai
+sebagai bahan bakar.
+
+Uji tungku headless LAN dua proses memakai EXE Windows build 52051143987
+(`2858ac44`) dan memeriksa isi dari klien tamu. Enam peti hasil bumi, tas padi,
+bale padi, serta lemari crimson dan warped tetap berada di tungku padam.
+Sembilan lemari kayu lain dan kedua keranjang masing-masing memasak satu bijih
+besi menjadi ingot.
+
+```powershell
+python tools/farmersdelight/storage_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --headless --lan
+```
+
 ### Air pada peralatan dan tali
 
 Panci, wajan, talenan, tali, dan jaring menampung air saat dipasang di blok sumber.

@@ -202,7 +202,8 @@ def instance(args, port=None):
         shutil.copytree(source, home / "horizon-mods" / "create")
     endpoint = home / "control.json"
     command = [args.exe.resolve(strict=True), "--resources", resources, "--game-dir", home,
-               "--offscreen", "--width", "640", "--height", "400", "--no-pause", "--render-distance", "2",
+               "--headless" if getattr(args, "headless", False) else "--offscreen",
+               "--width", "640", "--height", "400", "--no-pause", "--render-distance", "2",
                "--name", "PantryGuest" if port else "HeatTest", "--control-socket", endpoint,
                "--dev-mod", args.hmod.resolve(strict=True), "--timeout-seconds", "420"]
     if port:

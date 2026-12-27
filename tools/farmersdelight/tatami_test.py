@@ -162,6 +162,7 @@ def main():
     for name in ("exe", "resources", "hmod"):
         parser.add_argument(name, type=Path)
     parser.add_argument("--lan", action="store_true", help="Check states on a second loopback client")
+    parser.add_argument("--headless", action="store_true", help="Run placement checks without a renderer")
     args = parser.parse_args()
     with instance(args) as (host, _):
         host("fill -5 104 -5 5 104 5 minecraft:stone")

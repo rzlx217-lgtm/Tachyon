@@ -201,6 +201,72 @@ fn verify_tachyon_models() {
     }
     assert_eq!(counts, [182, 428, 14]);
     println!("Unchanged from JAR: 182 block models, 428 PNGs and 14 sounds");
+
+    // Resolve the release's item fuel data map against its own source tag and
+    // compare all declared package items. In particular, data-map removals
+    // beat the wooden-cabinet tag and inherited barrel components.
+    let mut fuel_data_map = Vec::new();
+    source
+        .by_name("data/neoforge/data_maps/item/furnace_fuels.json")
+        .unwrap()
+        .read_to_end(&mut fuel_data_map)
+        .unwrap();
+    let fuel_data_map: Value = serde_json::from_slice(&fuel_data_map).unwrap();
+    let mut expected_fuels = BTreeMap::new();
+    for (key, value) in fuel_data_map["values"].as_object().unwrap() {
+        let items = if let Some(tag) = key.strip_prefix('#') {
+            let (namespace, path) = tag.split_once(':').unwrap();
+            let mut bytes = Vec::new();
+            source
+                .by_name(&format!("data/{namespace}/tags/item/{path}.json"))
+                .unwrap()
+                .read_to_end(&mut bytes)
+                .unwrap();
+            let tag: Value = serde_json::from_slice(&bytes).unwrap();
+            tag["values"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|id| id.as_str().unwrap().to_owned())
+                .collect::<Vec<_>>()
+        } else {
+            vec![key.to_owned()]
+        };
+        for id in items {
+            expected_fuels.insert(id, value["burn_time"].as_u64().unwrap());
+        }
+    }
+    for id in fuel_data_map["remove"].as_array().unwrap() {
+        expected_fuels.remove(id.as_str().unwrap());
+    }
+    let actual_fuels: BTreeMap<_, _> = content
+        .blocks
+        .iter()
+        .filter(|block| block.item)
+        .map(|block| (&block.id, &block.components))
+        .chain(
+            content
+                .items
+                .iter()
+                .map(|item| (&item.id, &item.components)),
+        )
+        .filter_map(|(id, components)| {
+            components
+                .get("minecraft:cooking_fuel")
+                .map(|fuel| (id.to_string(), fuel["burn_time"].as_u64().unwrap()))
+        })
+        .collect();
+    assert_eq!(actual_fuels, expected_fuels, "JAR furnace fuel data map");
+    assert_eq!(actual_fuels.len(), 24);
+    for id in [
+        "farmersdelight:crimson_cabinet",
+        "farmersdelight:warped_cabinet",
+    ] {
+        assert!(
+            !actual_fuels.contains_key(id),
+            "the JAR removes {id} from the wooden cabinet fuel tag"
+        );
+    }
     let bytes = mod_farmers_delight::import::convert(&jar).unwrap().unwrap();
     let mut direct = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
     assert_eq!(files.len(), direct.len());
