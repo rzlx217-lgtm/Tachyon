@@ -103,7 +103,7 @@ def check_comparator_and_full(host, observer):
     basket = (12, 105, 0)
     bx, by, bz = basket
     host(f"setblock {bx} {by} {bz} {BASKET}[facing=north,enabled=true,waterlogged=false]")
-    host("setblock 11 105 0 minecraft:comparator[facing=west")
+    host("setblock 11 105 0 minecraft:comparator[facing=west]")
     host("setblock 10 105 0 minecraft:redstone_wire")
 
     def signal(expected):
