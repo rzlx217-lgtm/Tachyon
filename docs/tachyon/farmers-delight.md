@@ -105,6 +105,20 @@ Untuk pengujian dengan paket Create terpasang, folder sumber daya harus
 memuat `tachyon-mods/horizon_quests` dan `tachyon-mods/tachyon_aeronautics`.
 Skrip menyalin paket Create ke profil sementara milik setiap proses.
 
+Untuk menguji transfer tanpa aset Create, `create_fixture.py` menyalin
+deklarasi dari `tachyon/content/_create_decl` ke direktori baru. Salinan
+uji menyesuaikan empat entri `place_block` dan deklarasi sprite madu dan
+cokelat dengan parser desktop. Mesin tetap dijalankan oleh kode native EXE.
+Uji ini tidak memeriksa tampilan, cairan atau impor paket Create lengkap.
+Gunakan salinan sumber daya uji yang berisi kedua mod bawaan di atas.
+
+```powershell
+$fixture = Join-Path (Resolve-Path ..).Path ("create-test-" + [guid]::NewGuid())
+python tools/farmersdelight/create_fixture.py $fixture
+python tools/farmersdelight/pot_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --headless --create --create-package $fixture
+python tools/farmersdelight/pot_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --headless --create --create-package $fixture --lan
+```
+
 Pratinjau offline `../Pratinjau-Panci-FarmersDelight.html` memakai seluruh
 28 resep dan waktu masak dalam indeks port. `../Pratinjau-Hidangan-FarmersDelight.html`
 memperagakan empat pie, lima hidangan berwadah, medley sushi, komparator,
