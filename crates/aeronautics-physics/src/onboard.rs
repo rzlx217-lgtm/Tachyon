@@ -77,7 +77,34 @@ fn is_linked_receiver(id: &str) -> bool {
     )
 }
 
+fn is_face_source(id: &str) -> bool {
+    matches!(
+        id,
+        "simulated:gimbal_sensor"
+            | "simulated:navigation_table"
+            | "simulated:optical_sensor"
+            | "simulated:laser_sensor"
+    )
+}
+
+/// Index of an outward face in a projected machine's power array.
+pub const fn face_index(face: Dir) -> usize {
+    face as usize
+}
+
+fn outgoing(cell: &BlockCell, face: Dir, scalar: u8) -> u8 {
+    cell.machine
+        .as_deref()
+        .and_then(|m| m.face_power)
+        .map_or(scalar, |power| power[face_index(face)])
+        .min(15)
+}
+
 fn source_redstone_power(cell: &BlockCell, world_y: f64, speed_mps: f64) -> u8 {
+    // A sensor's maximum only seeds the queue. Consumers always sample a single face.
+    if let Some(power) = cell.machine.as_deref().and_then(|m| m.face_power) {
+        return power.into_iter().max().unwrap_or(0).min(15);
+    }
     match cell.id.as_str() {
         "minecraft:redstone_block"
         | "minecraft:redstone_torch"
@@ -135,6 +162,7 @@ fn is_potential_redstone_source(id: &str) -> bool {
             | "simulated:linked_typewriter"
     ) || id.ends_with("_button")
         || is_linked_receiver(id)
+        || is_face_source(id)
 }
 
 fn mechanical(id: &str) -> bool {
@@ -230,6 +258,14 @@ pub(crate) fn evaluate_with_bearing(
             let power = supports.entry(pos).or_default();
             *power = (*power).max(s);
         }
+        if cell.id == "simulated:navigation_table"
+            && !matches!(cell.facing, crate::Facing::Up | crate::Facing::Down)
+        {
+            // Only the top block receives strong power from a horizontal table.
+            let [x, y, z] = cell.local;
+            let power = supports.entry([x, y + 1, z]).or_default();
+            *power = (*power).max(outgoing(cell, Dir::Up, 0));
+        }
         if s > 0 {
             signal[sparse_idx] = s;
             rqueue.push_back(sparse_idx);
@@ -275,15 +311,18 @@ pub(crate) fn evaluate_with_bearing(
             if !conductor || next_sig == 0 {
                 continue;
             }
-            for d in DIRS {
-                if output.is_some_and(|input| d != input.opposite().normal()) {
+            for face in Dir::ALL {
+                let d = face.normal();
+                let next_sig = outgoing(&blocks[orig_idx], face, next_sig);
+                if next_sig == 0 || output.is_some_and(|input| face != input.opposite()) {
                     continue;
                 }
                 let np = [pos[0] + d[0], pos[1] + d[1], pos[2] + d[2]];
                 if let Some(&n_sparse) = index_by_pos.get(&np)
                     && !diodes.contains_key(&n_sparse)
-                    // Receiver output depends exclusively on radio input.
+                    // Sensor and receiver outputs cannot be raised by a nearby source.
                     && !is_linked_receiver(&blocks[active_indices[n_sparse]].id)
+                    && !is_face_source(&blocks[active_indices[n_sparse]].id)
                     && signal[n_sparse] < next_sig
                 {
                     signal[n_sparse] = next_sig;
@@ -328,7 +367,7 @@ pub(crate) fn evaluate_with_bearing(
         } else if !is_redstone_wire(&source.id) && !is_potential_redstone_source(&source.id) {
             return 0;
         }
-        signal[j].min(15)
+        outgoing(source, dir.opposite(), signal[j])
     };
     let mut gearshift_inputs = std::collections::BTreeMap::new();
     let mut wheel_inputs = std::collections::BTreeMap::new();
@@ -435,6 +474,94 @@ pub(crate) fn evaluate_with_bearing(
 mod tests {
     use super::*;
     use crate::math::Facing;
+
+    fn sensor(id: &str, power: [u8; 6]) -> BlockCell {
+        let mut cell = BlockCell::new([0; 3], id, Facing::North);
+        cell.machine = Some(Box::new(crate::mass::Machine {
+            face_power: Some(power),
+            ..Default::default()
+        }));
+        cell
+    }
+
+    #[test]
+    fn directional_sources_feed_six_independent_weak_outputs() {
+        let powers = [0, 1, 5, 7, 9, 20];
+        for id in [
+            "simulated:optical_sensor",
+            "simulated:laser_sensor",
+            "simulated:gimbal_sensor",
+        ] {
+            let mut cells = vec![sensor(id, powers)];
+            cells.extend(
+                Dir::ALL.map(|face| {
+                    BlockCell::new(face.normal(), "aeronautics:steam_vent", Facing::Up)
+                }),
+            );
+            for _ in 0..2 {
+                let net = evaluate_onboard(&cells, 64., 0.);
+                for (face, expected) in Dir::ALL.into_iter().zip(powers) {
+                    assert_eq!(
+                        net.signals.get(&face.normal()).copied().unwrap_or_default(),
+                        expected.min(15)
+                    );
+                }
+                cells.reverse();
+            }
+        }
+    }
+
+    #[test]
+    fn outgoing_face_drives_machines_diodes_and_wire_without_backfeed() {
+        for powers in [[0, 0, 3, 6, 0, 11], [0; 6]] {
+            let mut cells = [
+                sensor("simulated:gimbal_sensor", powers),
+                BlockCell::new([-1, 0, 0], "minecraft:redstone_block", Facing::Up),
+                BlockCell::new([1, 0, 0], "minecraft:redstone_wire", Facing::Up),
+                BlockCell::new([2, 0, 0], "create:clutch", Facing::Up),
+                BlockCell::new([0, 0, -1], "simulated:redstone_inductor", Facing::South),
+                BlockCell::new([0, 0, 1], "minecraft:comparator", Facing::North),
+                BlockCell::new([0, 0, 2], "create:clutch", Facing::Up),
+                BlockCell::new([0, 1, 0], "aeronautics:steam_vent", Facing::Up),
+            ];
+            for _ in 0..2 {
+                let net = evaluate_onboard(&cells, 64., 0.);
+                let at = |pos| net.signals.get(&pos).copied().unwrap_or_default();
+                assert_eq!(at([2, 0, 0]), powers[5].saturating_sub(1));
+                assert_eq!(net.redstone_inputs[&[0, 0, -1]], powers[2]);
+                assert_eq!(at([0, 0, 2]), powers[3]);
+                assert_eq!(at([0, 1, 0]), 0);
+                cells.reverse();
+            }
+        }
+    }
+
+    #[test]
+    fn only_horizontal_navigation_table_conducts_upward() {
+        let mut cells = [
+            sensor("simulated:navigation_table", [3, 9, 0, 0, 5, 5]),
+            BlockCell::new([0, 1, 0], "minecraft:stone", Facing::Up),
+            BlockCell::new([0, 2, 0], "aeronautics:steam_vent", Facing::Up),
+            BlockCell::new([0, -1, 0], "minecraft:stone", Facing::Up),
+            BlockCell::new([0, -2, 0], "aeronautics:steam_vent", Facing::Up),
+        ];
+        cells[1].comparator_conductor = true;
+        cells[3].comparator_conductor = true;
+        for (id, facing, expected) in [
+            ("simulated:navigation_table", Facing::North, 9),
+            ("simulated:navigation_table", Facing::Up, 0),
+            ("simulated:optical_sensor", Facing::North, 0),
+        ] {
+            cells[0].id = id.into();
+            cells[0].facing = facing;
+            let net = evaluate_onboard(&cells, 64., 0.);
+            assert_eq!(
+                net.signals.get(&[0, 2, 0]).copied().unwrap_or_default(),
+                expected
+            );
+            assert!(!net.signals.contains_key(&[0, -2, 0]));
+        }
+    }
 
     #[test]
     fn redstone_lever_powers_burner_and_steam_vent_over_wire() {

@@ -134,6 +134,11 @@ impl CargoBlock {
         }
         let mut data = self.data()?;
         if let Some(nbt) = &mut data {
+            super::server::sensors::rotate(
+                self.state.split('[').next().unwrap_or_default(),
+                nbt,
+                transform,
+            );
             let rotate = |tag: &mut Tag| {
                 if let Tag::IntArray(v) = tag
                     && v.len() == 3

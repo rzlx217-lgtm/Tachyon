@@ -2,6 +2,12 @@
 
 **27 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 18 — Gimbal dan Navigation Table mengeluarkan redstone per sisi
+
+- **Gimbal.** Data enam muka tersimpan di kargo dan diproyeksikan ke jaringan redstone kapal. Nilai tiap muka dibatasi 0–15, orientasi sensor mengikuti quaternion kapal, dan pembacaan terakhir ikut berputar ketika kapal mendarat.
+- **Navigation Table.** Compass, recovery compass, peta bertanda dan magnet menentukan sasaran. Meja memperbarui sudut serta keluaran keenam muka di darat maupun kapal. Slot native dibawa sebagai kargo. Meja mengeluarkan daya kuat ke blok di atas hanya saat dipasang mendatar.
+- **Verifikasi.** [M18](aeronautics-playtest-followup.md#milestone-18-verification) mencatat 152 tes `aeronautics-physics` lulus dan satu benchmark diabaikan, serta 356 tes `mod-aeronautics` lulus. Sensing optik dan laser, penunjuk laser, pengaturan Gimbal di UI, uji bundle nyata dan playtest masih terbuka.
+
 ## Milestone 17 — Slider ValueBox pada layar kecil dan pembatalan sentuh
 
 - **Create.** Rel menghitung ulang lebar berdasarkan layar pendek dan menyediakan ruang bagi sentuhan. Panel melepas judul atau petunjuk saat ruang vertikal sempit, sambil menjaga slider serta tombol dalam layar. Posisi seret tetap tersampel saat melewati rel. Pembatalan Android berhenti di posisi terakhir yang valid.

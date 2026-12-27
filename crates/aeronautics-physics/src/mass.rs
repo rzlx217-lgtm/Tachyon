@@ -16,6 +16,9 @@ pub struct Machine {
     pub outline: Option<Vec<[f32; 6]>>,
     pub target: Option<i32>,
     pub signal: u8,
+    /// Outgoing weak power per local face, ordered like `create_kinetics::Dir::ALL`.
+    /// A zero on one face is independent of neighbouring sources and of the other faces.
+    pub face_power: Option<[u8; 6]>,
     pub crank_ticks: i32,
     pub backwards: bool,
     pub modifier: i32,

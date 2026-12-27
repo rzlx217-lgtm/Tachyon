@@ -1,5 +1,15 @@
 # Aeronautics Playtest Follow-up Plan
 
+## Milestone 18 verification
+
+The focused Rust run passed 152 `aeronautics-physics` tests with one benchmark ignored and 356 `mod-aeronautics` tests. Added coverage checks independent gimbal and navigation outputs on six faces, vessel landing rotation, and the navigation table's strong top output. No bundle-based or live-world sensor comparison was run. Optical sensing, the laser pointer/receiver path, gimbal UI settings and mobile playtests remain open.
+
+| Area | Check on the matching build | Evidence to record |
+| --- | --- | --- |
+| Gimbal | Tilt, roll and yaw a vessel with the Gimbal Sensor on each axis. Land and reassemble it. | Six independent outputs, threshold settings, persistence and the exact face powered after landing. |
+| Navigation Table | Test compass, recovery compass, marked map and magnet on ground and in a rotating vessel. Put a conductor above and wire at each side. | Needle angle, per-face strength, strong top output on horizontal placement, inventory preservation and recovery-compass owner data. |
+| Optical and laser sensors | Use block and fluid filters, occlusion, dye opacity, inverter, range and rotated vessels. | First obstruction, beam colour and power, side outputs, receiver pulse timing and saved hit position. |
+
 ## Playtest on 26 December 2026
 
 ### Automated checks on 26 December 2026

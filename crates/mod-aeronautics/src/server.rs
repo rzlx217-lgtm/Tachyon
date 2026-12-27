@@ -7,16 +7,19 @@ pub(crate) mod cannon;
 pub(crate) mod dock;
 mod dye;
 pub(crate) mod gearshift;
+mod gimbal;
 pub(crate) mod gust;
 mod honey;
 pub(crate) mod inductor;
 pub(crate) mod items;
 pub(crate) mod nameplate;
+mod navigation;
 mod pilot;
 mod plunger;
 pub(crate) mod receiver;
 mod rope;
 mod sails;
+pub(crate) mod sensors;
 mod smart;
 mod spring;
 mod sublevel;
@@ -351,6 +354,7 @@ fn save_path() -> mod_api::ConfigPath {
 pub(crate) fn load(host: &dyn ServerHost) {
     inductor::clear();
     receiver::clear();
+    sensors::clear();
     gust::clear();
     burner::clear();
     items::clear();
@@ -454,6 +458,7 @@ fn lock() -> MutexGuard<'static, State> {
 pub(crate) fn clear() {
     inductor::clear();
     receiver::clear();
+    sensors::clear();
     gust::clear();
     burner::clear();
     items::clear();
@@ -854,6 +859,7 @@ fn assemble(
     let mut plates = Vec::new();
     let mut inductors = Vec::new();
     let mut receivers = Vec::new();
+    let mut instruments = Vec::new();
     // A full collision cube need not conduct redstone (glass, for example).
     // Record conduction at comparator inputs and the back of a linked receiver.
     let conductor_positions: HashSet<Pos> = contraption
@@ -861,6 +867,10 @@ fn assemble(
         .iter()
         .filter_map(|cell| {
             let side = match cell.id.as_str() {
+                navigation::BLOCK if !matches!(cell.facing, Facing::Up | Facing::Down) => {
+                    let [x, y, z] = cell.local;
+                    return Some([x, y + 1, z]);
+                }
                 "minecraft:comparator" => 1,
                 id if receiver::is_receiver(id) => -1,
                 _ => return None,
@@ -894,6 +904,8 @@ fn assemble(
             inductors.push((pos, before.state));
         } else if receiver::is_receiver(&cell.id) {
             receivers.push((pos, before.state));
+        } else if sensors::handles(&cell.id) {
+            instruments.push((pos, before.state));
         }
         let mut packed = before.pack(host)?;
         if cell.id == dock::BASE {
@@ -1011,11 +1023,13 @@ fn assemble(
         lock().landed_names.extend(plates);
         inductor::transferred(host, level, &inductors);
         receiver::transferred(host, level, &receivers);
+        sensors::transferred(host, level, &instruments);
         return Err(err);
     }
     *lock() = next;
     inductor::transferred(host, level, &inductors);
     receiver::transferred(host, level, &receivers);
+    sensors::transferred(host, level, &instruments);
     if let Some(uuid) = pilot_uuid {
         release_grab(host, uuid);
     }
@@ -1089,6 +1103,7 @@ pub(crate) fn disassemble_vessel(
     let count = vessel.cargo.len();
     let mut inductors = Vec::new();
     let mut receivers = Vec::new();
+    let mut instruments = Vec::new();
     let mut edits = Vec::with_capacity(count + 1);
     let transform = if let Some(mount) = vessel.bearing {
         edits.push(mount.edit(host, level, false)?);
@@ -1133,6 +1148,8 @@ pub(crate) fn disassemble_vessel(
             inductors.push((pos, after.state));
         } else if receiver::is_receiver(&cell.id) {
             receivers.push((pos, after.state));
+        } else if sensors::handles(&cell.id) {
+            instruments.push((pos, after.state));
         }
         if cell.id == dock::BASE {
             dock::land(host, &vessel.dimension, pos, &mut after, &mut next)?;
@@ -1173,6 +1190,7 @@ pub(crate) fn disassemble_vessel(
     *lock() = next;
     inductor::transferred(host, level, &inductors);
     receiver::transferred(host, level, &receivers);
+    sensors::transferred(host, level, &instruments);
 
     for (pos, uuid) in landed_seats {
         if host
@@ -2354,6 +2372,13 @@ pub(crate) fn right_click_block(
         }
     }
 
+    if block_id == navigation::BLOCK
+        && !sneaking
+        && navigation::ground(host, player, level, pos, event.click.hand)
+    {
+        *event.cancellation_result = InteractionResult::Consume;
+        return Flow::Cancel;
+    }
     if receiver::is_receiver(&block_id) && receiver::interact_world(host, player, level, pos, event)
     {
         *event.cancellation_result = InteractionResult::Consume;
@@ -2704,6 +2729,9 @@ fn try_interact_vessel(
         if let Err(message) = result {
             tell_error(host, player_uuid, message);
         }
+        return true;
+    }
+    if !sneaking && navigation::onboard(host, player, &dim, &hit) {
         return true;
     }
     if receiver::onboard(host, player, &dim, &hit) {

@@ -131,7 +131,7 @@ pub(super) fn solve(
                     "minecraft:redstone_wire" | "minecraft:redstone_block"
                 ) || (matches!(port, Port::Rear) && is_potential_redstone_source(&source.id)))
             {
-                ports.receive(port, signal[j]);
+                ports.receive(port, super::outgoing(source, dir.opposite(), signal[j]));
             }
         };
         if !timed(gate) {
