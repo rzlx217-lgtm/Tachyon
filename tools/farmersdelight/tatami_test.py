@@ -27,7 +27,15 @@ def expect(send, pos, name, *properties):
 
 def click(host, pos):
     host("wait 6")
-    wait_for(lambda: (host("status").get("target") or {}).get("pos") == list(pos))
+
+    def targeted():
+        target = host("status").get("target") or {}
+        return target.get("pos") == list(pos)
+
+    try:
+        wait_for(targeted)
+    except TimeoutError as exc:
+        raise AssertionError((pos, host("status").get("target"))) from exc
     host("mouse right click")
 
 
@@ -79,6 +87,23 @@ def check_blocks(host, observer):
     print("PASS vertical pair and removal of lower partner", flush=True)
 
 
+def check_full_mat(host, observer):
+    host("setblock 3 104 0 minecraft:stone")
+    host("setblock 3 104 1 minecraft:stone")
+    host("setblock 3 105 0 minecraft:snow[layers=1]")
+    host("setblock 3 105 1 minecraft:snow[layers=1]")
+    host("command tp @s 3.5 105 -3.5 0 24")
+    host("look 0 24")
+    equip(host, "farmersdelight:full_tatami_mat", 2)
+    click(host, (3, 105, 0))
+    expect(observer, (3, 105, 0), "farmersdelight:full_tatami_mat", "part=foot", "facing=south")
+    expect(observer, (3, 105, 1), "farmersdelight:full_tatami_mat", "part=head", "facing=south")
+    host("setblock 3 105 1 minecraft:air")
+    expect(observer, (3, 105, 0), "minecraft:air")
+    expect(observer, (3, 105, 1), "minecraft:air")
+    print("PASS full mat replaces one snow layer and removes its paired half", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("exe", "resources", "hmod"):
@@ -90,6 +115,7 @@ def main():
         host("fill -5 105 -5 5 111 5 minecraft:air")
         with observe(args, host) as observer:
             check_blocks(host, observer)
+            check_full_mat(host, observer)
 
 
 if __name__ == "__main__":

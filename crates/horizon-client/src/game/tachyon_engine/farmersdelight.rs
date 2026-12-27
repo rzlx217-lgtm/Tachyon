@@ -1156,9 +1156,11 @@ impl super::super::GameLevel<'_> {
             let [x, _, z] = forward.offset();
             let other = self.world.block(p.x + x, p.y, p.z + z);
             let below = self.world.block(p.x + x, p.y - 1, p.z + z);
-            if self.native_state_block(other) != Some("minecraft:air")
-                || self.native_state_block(below) == Some("minecraft:air")
-            {
+            // BlockState.canBeReplaced permits snow, while refusing another identical mat.
+            let head_replaceable = self.registry.state(other).is_some_and(|candidate| {
+                candidate.name != MAT && self.res.facts().get(other).replaceable
+            });
+            if !head_replaceable || self.native_state_block(below) == Some("minecraft:air") {
                 *answer = Some(None);
                 return;
             }
