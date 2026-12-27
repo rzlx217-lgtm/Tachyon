@@ -55,7 +55,7 @@ enum ContainerTarget<'a> {
     Part(Capability<dyn ResourceHandler<ItemResource>>),
 }
 
-/// `HopperBlockEntity` transient state (`TransferCooldown`, `tickedGameTime`).
+/// Hopper and basket transfer state (`TransferCooldown`, `tickedGameTime`).
 #[derive(Clone, Copy, Debug)]
 pub(super) struct HopperState {
     pub(super) cooldown: i32,
@@ -79,11 +79,13 @@ impl HopperState {
         }
     }
 
-    /// `HopperBlockEntity.loadAdditional`: only the cooldown is saved; the
-    /// last tick time starts at zero for the new block entity.
+    /// Hopper and basket tags save only the cooldown; the last tick time starts at zero.
     pub(super) fn load(tag: &horizon_core::nbt::Tag) -> Self {
         let canonical = horizon_client::block_entity_nbt::canonical(tag);
-        let cooldown = match canonical.as_ref().and_then(|t| t.get("TransferCooldown")) {
+        let cooldown = match tag
+            .get("TransferCooldown")
+            .or_else(|| canonical.as_ref().and_then(|t| t.get("TransferCooldown")))
+        {
             Some(horizon_core::nbt::Tag::Int(value)) => *value,
             _ => -1,
         };
@@ -107,6 +109,21 @@ impl Game<'_> {
     }
 }
 
+#[cfg(test)]
+mod hopper_state_tests {
+    use super::HopperState;
+    use horizon_core::nbt::Tag;
+
+    #[test]
+    fn basket_cooldown_loads_from_the_shulker_factory_tag() {
+        let tag = Tag::compound([
+            ("id", Tag::String("minecraft:shulker_box".into())),
+            ("TransferCooldown", Tag::Int(6)),
+        ]);
+        assert_eq!(HopperState::load(&tag).cooldown, 6);
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
     Generic,
@@ -115,6 +132,8 @@ enum Kind {
     /// `AbstractFurnaceBlockEntity` (a `WorldlyContainer`).
     Furnace,
     Hopper,
+    /// Farmer's Delight's six-way collector with a 27-slot item handler.
+    Basket,
     /// `CrafterBlockEntity`: disabled slots and the smallest-stack-first rule.
     Crafter,
     /// `BrewingStandBlockEntity` (a `WorldlyContainer`).
@@ -339,6 +358,7 @@ impl Containers<'_> {
             (BlockEntity::ChiseledBookshelf(_), _) => Kind::Bookshelf,
             (BlockEntity::Jukebox(_), _) => Kind::Jukebox,
             (_, "minecraft:hopper") => Kind::Hopper,
+            (_, n) if mod_farmers_delight::is_basket(n) && size == 27 => Kind::Basket,
             (_, n) if is_shulker_box(n) => Kind::Shulker,
             _ => Kind::Generic,
         };
@@ -1068,13 +1088,20 @@ impl Game<'_> {
             let input = furnace.items[0].take();
             furnace.set_input(&self.loop_context, recipes, input);
         }
-        if success && was_empty && view.kind == Kind::Hopper {
+        if success && was_empty {
             let dest = view.parts[0].0;
-            let from_ticked = from_hopper.and_then(|p| self.hoppers.get(&p).map(|h| h.ticked));
-            let state = self.hoppers.entry(dest).or_default();
-            if state.cooldown <= 8 {
-                let skip = i32::from(from_ticked.is_some_and(|t| state.ticked >= t));
-                state.cooldown = 8 - skip;
+            if view.kind == Kind::Hopper {
+                let from_ticked = from_hopper.and_then(|p| self.hoppers.get(&p).map(|h| h.ticked));
+                let state = self.hoppers.entry(dest).or_default();
+                if state.cooldown <= 8 {
+                    let skip = i32::from(from_ticked.is_some_and(|t| state.ticked >= t));
+                    state.cooldown = 8 - skip;
+                }
+            } else if view.kind == Kind::Basket {
+                let state = self.hoppers.entry(dest).or_default();
+                if state.cooldown <= 8 {
+                    state.cooldown = 8;
+                }
             }
         }
         ((stack.count > 0).then_some(stack), success)
@@ -1172,6 +1199,45 @@ impl Game<'_> {
             }
         }
     }
+    /// BasketBlockEntity.pushItemsTick: collect from the basket and the block
+    /// in front. A partial merge leaves the remainder in the world and lets
+    /// the same tick try the next entity, just like Basket.collectItems.
+    pub(super) fn tick_basket(&mut self, pos: Pos) {
+        let state = self.hoppers.entry(pos).or_default();
+        state.cooldown = state.cooldown.wrapping_sub(1).max(0);
+        if state.cooldown > 0 || self.dropped.is_empty() {
+            return;
+        }
+        let block = self.world.block(pos.0, pos.1, pos.2);
+        let containers = self.containers();
+        if containers.prop(block, "enabled") != Some("true") {
+            return;
+        }
+        let Some(facing) = containers.prop(block, "facing").and_then(dir_from_name) else {
+            return;
+        };
+        let front = offset(pos, facing);
+        if let Some(columns) = self.item_columns.as_mut()
+            && !columns.may_reach(&self.dropped, pos.0, pos.2)
+            && !columns.may_reach(&self.dropped, front.0, front.2)
+        {
+            return;
+        }
+        let Some(view) = self.containers().view(pos, false) else {
+            return;
+        };
+        if self.hopper_is_stacked(&view) {
+            return;
+        }
+        let min = [pos.0.min(front.0), pos.1.min(front.1), pos.2.min(front.2)].map(f64::from);
+        let max = [pos.0.max(front.0), pos.1.max(front.1), pos.2.max(front.2)]
+            .map(|v| f64::from(v) + 1.0);
+        if self.suck_item_entities(None, &view, min, max) {
+            self.hoppers.entry(pos).or_default().cooldown = 8;
+            self.container_changed(pos);
+        }
+    }
+
     /// `HopperBlockEntity.pushItemsTick` of the hopper at `pos`, if its block
     /// is still a hopper (`BlockEntityType.isValid`).
     pub(super) fn tick_hopper(&mut self, pos: Pos) {
@@ -1202,11 +1268,15 @@ impl Game<'_> {
         let state = self.world.block(pos.0, pos.1, pos.2);
         self.hopper_try_move_items_with_state(pos, state);
     }
-    /// Drops the cooldowns of hoppers whose block entity is gone.
+    /// Discard transfer state left behind by removed hoppers and baskets.
     pub(super) fn forget_gone_hoppers(&mut self) {
-        let entities = &self.world.block_entities;
+        let world = &self.world;
+        let facts = self.res.facts();
         self.hoppers.retain(|p, _| {
-            matches!(entities.get(p), Some(BlockEntity::Chest(items)) if items.len() == HOPPER_SLOTS)
+            matches!(world.block_entities.get(p), Some(BlockEntity::Chest(items))
+                if items.len() == HOPPER_SLOTS
+                    || items.len() == 27 && mod_farmers_delight::is_basket(
+                        &facts.get(world.block(p.0, p.1, p.2)).name))
         });
     }
     /// `HopperBlockEntity.tryMoveItems` with `suckInItems`.
@@ -1583,32 +1653,42 @@ impl Game<'_> {
             let Some(one) = self.tachyon_chute_peek(at, 1) else {
                 return Some(false);
             };
-            if self.preview_item(hopper, one, Some(Direction::Down)).is_some() {
+            if self
+                .preview_item(hopper, one, Some(Direction::Down))
+                .is_some()
+            {
                 return Some(false);
             }
             let one = self.tachyon_chute_take(at, 1)?;
-            return Some(match self.add_item(None, hopper, one, Some(Direction::Down)) {
-                None => true,
-                Some(rest) => {
-                    self.tachyon_chute_put_back(at, rest);
-                    false
-                }
-            });
+            return Some(
+                match self.add_item(None, hopper, one, Some(Direction::Down)) {
+                    None => true,
+                    Some(rest) => {
+                        self.tachyon_chute_put_back(at, rest);
+                        false
+                    }
+                },
+            );
         }
         if self.fd_is_pot(at) {
             let Some((remaining, one)) = self.fd_pot_split(at, Direction::Down, 1, None) else {
                 return Some(false);
             };
-            if self.preview_item(hopper, one.clone(), Some(Direction::Down)).is_some() {
+            if self
+                .preview_item(hopper, one.clone(), Some(Direction::Down))
+                .is_some()
+            {
                 return Some(false);
             }
-            return Some(match self.add_item(None, hopper, one, Some(Direction::Down)) {
-                None => {
-                    self.fd_store_pot(at, remaining);
-                    true
-                }
-                Some(_) => false,
-            });
+            return Some(
+                match self.add_item(None, hopper, one, Some(Direction::Down)) {
+                    None => {
+                        self.fd_store_pot(at, remaining);
+                        true
+                    }
+                    Some(_) => false,
+                },
+            );
         }
         if !self.tachyon_machine(at) {
             return None;
@@ -1635,10 +1715,16 @@ impl Game<'_> {
             || self.containers().view(at, false).is_some()
     }
     /// The remainder of `add_item` without editing slots or cooldowns.
-    fn preview_item(&self, view: &View, mut stack: ItemStack, face: Option<Direction>) -> Option<ItemStack> {
+    fn preview_item(
+        &self,
+        view: &View,
+        mut stack: ItemStack,
+        face: Option<Direction>,
+    ) -> Option<ItemStack> {
         if let Kind::Composter(level) = view.kind {
             let (x, y, z) = view.parts[0].0;
-            if level < 7 && face == Some(Direction::Up)
+            if level < 7
+                && face == Some(Direction::Up)
                 && self.composter_takes([x, y, z], Some(&stack))
             {
                 stack.count = stack.count.saturating_sub(1);
@@ -1654,7 +1740,9 @@ impl Game<'_> {
                 // add_item places the whole remainder in an empty slot.
                 None => return None,
                 Some(current) if current.same_item_same_components(&stack) => {
-                    let count = stack.count.min(c.max_stack(&stack).saturating_sub(current.count));
+                    let count = stack
+                        .count
+                        .min(c.max_stack(&stack).saturating_sub(current.count));
                     stack.count -= count;
                     if stack.count == 0 {
                         return None;
@@ -1667,7 +1755,12 @@ impl Game<'_> {
     }
     /// A chute's midpoint check: the same sided insertion as its end,
     /// on copies of machine state and without changing block containers.
-    pub(super) fn tachyon_container_preview(&self, at: Pos, stack: ItemStack, face: Direction) -> Option<ItemStack> {
+    pub(super) fn tachyon_container_preview(
+        &self,
+        at: Pos,
+        stack: ItemStack,
+        face: Direction,
+    ) -> Option<ItemStack> {
         let pos = [at.0, at.1, at.2];
         if self.tachyon_chute(pos).is_some() {
             return self.tachyon_chute_preview(pos, stack);
@@ -1721,7 +1814,12 @@ impl Game<'_> {
     /// Tachyon: up to `most` of one item out of the container at `at`
     /// through its `face`, for a funnel or chute: from the first slot that gives
     /// through it, or what a machine of the content engine's made.
-    pub(super) fn tachyon_container_take(&mut self, at: Pos, face: Direction, most: u32) -> Option<ItemStack> {
+    pub(super) fn tachyon_container_take(
+        &mut self,
+        at: Pos,
+        face: Direction,
+        most: u32,
+    ) -> Option<ItemStack> {
         if most == 0 {
             return None;
         }
@@ -1846,7 +1944,11 @@ impl Game<'_> {
             if !c.can_place(&view, slot, &stack) {
                 continue;
             }
-            let limit = if view.kind == Kind::Bookshelf { 1 } else { c.max_stack(&stack).min(64) };
+            let limit = if view.kind == Kind::Bookshelf {
+                1
+            } else {
+                c.max_stack(&stack).min(64)
+            };
             let n = stack.count.min(arm_room(c.get(&view, slot), &stack, limit));
             if n == 0 {
                 continue;
@@ -1857,7 +1959,12 @@ impl Game<'_> {
                 };
                 match cell {
                     Some(current) => current.count += n,
-                    None => *cell = Some(ItemStack { count: n, ..stack.clone() }),
+                    None => {
+                        *cell = Some(ItemStack {
+                            count: n,
+                            ..stack.clone()
+                        })
+                    }
                 }
             }
             stack.count -= n;
@@ -1866,10 +1973,10 @@ impl Game<'_> {
             }
         }
         if !simulate && stack.count < count {
-            if was_empty && view.kind == Kind::Hopper {
-                let hopper = self.hoppers.entry(view.parts[0].0).or_default();
-                if hopper.cooldown <= 8 {
-                    hopper.cooldown = 8;
+            if was_empty && matches!(view.kind, Kind::Hopper | Kind::Basket) {
+                let state = self.hoppers.entry(view.parts[0].0).or_default();
+                if state.cooldown <= 8 {
+                    state.cooldown = 8;
                 }
             }
             self.view_changed(&view);
@@ -2303,7 +2410,11 @@ impl Game<'_> {
                 && lo.z < max[2]
                 && hi.z > min[2];
             // Tachyon: not what crushing wheels hold in their gap.
-            if inside && !self.tachyon_crushing(&self.dropped[i]) {
+            if inside
+                && !self.tachyon_crushing(&self.dropped[i])
+                && (hopper.kind != Kind::Basket
+                    || (self.dropped[i].health > 0 && self.dropped[i].stack.count > 0))
+            {
                 let stack = self.dropped[i].stack.clone();
                 let allowed = hopper_pos.is_none_or(|pos| {
                     self.with_level(|_, level, _| {

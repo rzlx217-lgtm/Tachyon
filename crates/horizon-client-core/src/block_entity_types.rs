@@ -310,6 +310,37 @@ mod tests {
     }
 
     #[test]
+    fn only_registered_shulker_templates_get_the_container_factory() {
+        let mut types =
+            BlockEntityTypes::new(BTreeMap::new(), vec!["minecraft:shulker_box".into()]);
+        types.template(
+            "farmersdelight:wooden_basket".into(),
+            "minecraft:shulker_box".into(),
+            "minecraft:shulker_box".into(),
+        );
+        assert_eq!(
+            types.template_for("farmersdelight:wooden_basket"),
+            Some("minecraft:shulker_box")
+        );
+        assert_eq!(
+            types.factory_valid("farmersdelight:wooden_basket"),
+            Some(false)
+        );
+        types
+            .add_valid("farmersdelight:wooden_basket", "minecraft:shulker_box")
+            .unwrap();
+        assert_eq!(
+            types.factory_valid("farmersdelight:wooden_basket"),
+            Some(true)
+        );
+        assert_eq!(
+            types.valid("farmersdelight:wooden_basket", "minecraft:shulker_box"),
+            Some(true)
+        );
+        assert_eq!(types.type_for("farmersdelight:wooden_basket"), None);
+    }
+
+    #[test]
     fn shared_membership_and_wire_ids_are_frozen_together() {
         let slot = OnceLock::new();
         let types = || {

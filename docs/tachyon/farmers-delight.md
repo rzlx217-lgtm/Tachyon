@@ -33,7 +33,7 @@ Gunakan klien yang dibangun dari `port/farmers-delight-1.3.4` dan satu
 paket hasil konversi dari revisi yang sama. Untuk menguji dunia kreatif
 Pantry, salin `lab/saves/Pantry` ke profil sementara lalu jalankan EXE
 dengan `--world Pantry` dan `--dev-mod` yang menunjuk ke
-`FarmersDelight-1.3.4-20261227-baskets.hmod`. Dapur berada di sekitar `0 106 0`.
+`FarmersDelight-1.3.4-20261228-collector.hmod`. Dapur berada di sekitar `0 106 0`.
 Simpan cadangan jika memindahkan dunia ke profil lain. Hindari memuat JAR dan paket yang sama
 secara bersamaan.
 
@@ -286,17 +286,27 @@ python tools/farmersdelight/tatami_test.py .\Tachyon.exe $env:FD_RESOURCES $env:
 
 ### Keranjang kayu dan bambu
 
-Paket `FarmersDelight-1.3.4-20261227-baskets.hmod` memiliki SHA-256
-`6fbd5e94be538e3f62a59e8c2fb6570dcf0a12f306e2d07a35d12221fc9c52b1`.
+Paket `FarmersDelight-1.3.4-20261228-collector.hmod` memiliki SHA-256
+`4032789aa51c7c6d0cd33c4de5a81e13d43c411950e1ca191bf7e25f8c8b2a1b`.
 Setiap keranjang memiliki 24 keadaan dari enam arah bukaan, status aktif
 dan air. Bukaan menghadap pemain, termasuk saat pemain melihat lurus ke atas
 atau ke bawah. Tanpa arah eksplisit, `/setblock` memberi bukaan di atas.
 
-Uji impor memeriksa rongga `BasketBlock` di setiap arah, termasuk dinding
-dua piksel dan bentuk interaksi satu kubus. Importer Rust cocok dengan paket
-Python. Sebanyak 49 uji logika lulus, 2.603 keadaan blok terikat pada model
-dan 8.174 bidang model sesuai referensi Java. Uji air pada EXE, inventaris
-dan pengumpulan item masih perlu diverifikasi.
+Klik kanan membuka tiga baris penyimpanan. Keranjang mengambil item lepas di
+selnya dan satu blok di depan bukaan. Setelah mengambil satu entitas item
+secara penuh, keranjang menunggu delapan tick. Sinyal redstone menghentikan
+pengumpulan hingga daya dilepas. Komparator membaca isi 27 slot, dari 0
+saat kosong hingga 15 saat penuh. Untuk menguras atau mengisi air, gunakan
+ember sambil berjongkok.
+
+Importer Rust cocok dengan paket yang dibuat ulang dari JAR. Uji konten
+membandingkan 473 transformasi model dan 8.174 bidang dengan Java tanpa
+perbedaan. Skrip `basket_test.py` mencakup enam arah bukaan kayu, kolektor
+bambu, menu 27 slot, komparator, penguncian redstone, serta penempatan,
+pengurasan dan pengisian air. Jalankan skrip solo dan dengan `--lan` pada
+EXE Windows terbaru untuk mengukur perilaku lokal. Pratinjau offline memakai tekstur paket.
+Uji diagram mencakup 24 kombinasi arah, bahan dan daya. Hasil tersebut
+hanya memeriksa pratinjau. Uji EXE dengan paket kolektor masih menunggu build.
 
 ### Penyimpanan dan bahan bakar tungku
 
@@ -603,9 +613,12 @@ hasil konversi ke repo.
 
 ```powershell
 $env:FD_JAR = (Resolve-Path ../fd.jar).Path
-$env:FD_HMOD = Join-Path (Resolve-Path ..).Path 'FarmersDelight-1.3.4-20261227-baskets.hmod'
+$env:FD_HMOD = Join-Path (Resolve-Path ..).Path 'FarmersDelight-1.3.4-20261228-collector.hmod'
 $env:FD_RESOURCES = (Resolve-Path ../runtime/Tachyon/resources).Path
 python tools/farmersdelight/build.py $env:FD_JAR $env:FD_HMOD
+python tools/farmersdelight/basket_preview.py $env:FD_HMOD ../Pratinjau-Keranjang-FarmersDelight.html
+python tools/farmersdelight/basket_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD
+python tools/farmersdelight/basket_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --lan
 cargo test -j 1 --locked -p mod-farmers-delight -- --include-ignored --test-threads=1 --nocapture
 cargo test -j 1 --locked -p horizon-client-lib --lib -- cooking_pot_ skillet_ stove_ milk_cures_survive --test-threads=1
 cargo check -j 1 --locked -p horizon-client --no-default-features --bin tachyon-desktop

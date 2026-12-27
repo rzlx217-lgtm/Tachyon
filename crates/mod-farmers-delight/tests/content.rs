@@ -496,7 +496,12 @@ fn verify_tachyon_models() {
             states = next;
         }
         if b.id.ends_with("_basket") {
+            assert_eq!(b.template, "minecraft:shulker_box");
             assert_eq!(states.len(), 24);
+            assert_eq!(
+                states[0].keys().map(String::as_str).collect::<Vec<_>>(),
+                ["enabled", "facing", "waterlogged"]
+            );
             assert_eq!(b.default_state["facing"], "up");
             assert_eq!(b.default_state["enabled"], "true");
             assert_eq!(b.default_state["waterlogged"], "false");

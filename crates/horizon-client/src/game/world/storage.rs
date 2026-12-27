@@ -12,6 +12,14 @@ use horizon_core::random::RandomSource;
 pub(super) fn is_shulker_box(name: &str) -> bool {
     name.ends_with("shulker_box")
 }
+pub(super) fn container_name_key(name: &str) -> Option<&'static str> {
+    if mod_farmers_delight::is_basket(name) {
+        Some(mod_farmers_delight::BASKET_TITLE)
+    } else {
+        horizon_client::containers::default_name_key(name)
+    }
+}
+
 impl Game<'_> {
     /// `ServerPlayerGameMode.useItemOn` for a spectator: the block's menu
     /// (`BlockState.getMenuProvider`) opens, and nothing else happens. The
@@ -34,6 +42,7 @@ impl Game<'_> {
             .name
             .clone();
         let container = is_shulker_box(&name)
+            || mod_farmers_delight::is_basket(&name)
             || matches!(
                 name.trim_start_matches("minecraft:"),
                 "chest"
@@ -97,7 +106,7 @@ impl Game<'_> {
         if self.world.carrier_fences.locks_cell(&[key.0, key.1, key.2]) {
             return true;
         }
-        let Some(default_key) = horizon_client::containers::default_name_key(name) else {
+        let Some(default_key) = container_name_key(name) else {
             return false;
         };
         // `LockCode.canUnlock` reads `Player.getMainHandItem`, whichever
@@ -489,6 +498,7 @@ impl Game<'_> {
         }
         let generic = match self.container_block().as_deref() {
             Some("minecraft:barrel" | "minecraft:ender_chest") => true,
+            Some(n) if mod_farmers_delight::is_basket(n) => true,
             Some(n) if is_chest_block(n) => true,
             _ => self.open_cart_kind() == Some(super::minecarts::CartKind::Chest),
         };
@@ -500,6 +510,10 @@ impl Game<'_> {
             return title;
         }
         let (key, fallback) = match self.container_block().as_deref() {
+            Some(n) if mod_farmers_delight::is_basket(n) => {
+                let title = Text::translate(mod_farmers_delight::BASKET_TITLE, &[]).plain();
+                return Text::literal(self.container_title(title)).resolve_legacy();
+            }
             Some("minecraft:barrel") => ("container.barrel", "Barrel"),
             Some("minecraft:ender_chest") => ("container.enderchest", "Ender Chest"),
             _ if self.open_cart_kind().is_some() => {

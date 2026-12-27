@@ -264,11 +264,12 @@ def declare_block(name, state):
             block["properties"] = dict(explosion_resistance=3.0)
         block.setdefault("components", {})["!"+MC+"cooking_fuel"] = {}
     elif name.endswith("_basket"):
-        # Inherit SimpleWaterloggedBlock without the barrel's OPEN or the
-        # hopper's five-direction restriction. The server owns the inventory.
-        template = "waxed_copper_grate"
-        inherit.add("waterlogged")
+        # Shulker supplies the 27-slot factory and six-way facing. Keep the
+        # basket's own enabled and waterlogged state, without a barrel open state.
+        template = "shulker_box"
+        inherit.add("facing")
         props["enabled"] = ["true", "false"]
+        props["waterlogged"] = ["false", "true"]
         block["shapes"] = block["collision_shapes"] = basket_shapes()
         block["interaction_shapes"] = {"default": [box(0, 0, 0, 16, 16, 16)]}
         wood = "bamboo" if name == "bamboo_basket" else "oak"

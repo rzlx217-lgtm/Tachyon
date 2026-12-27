@@ -925,7 +925,9 @@ impl Game<'_> {
         let lock_changed = self.world.block_lock(key) != tag.get("lock");
         // So is the custom name.
         let name_changed = self.load_block_name(key, &new, &tag);
-        let cooldown_changed = if name == "minecraft:hopper" {
+        let cooldown_changed = if name == "minecraft:hopper"
+            || mod_farmers_delight::is_basket(&name)
+        {
             let state = super::super::machines::HopperState::load(&tag);
             let changed = self.hoppers.get(&key).map_or(-1, |s| s.cooldown) != state.cooldown;
             self.hoppers.insert(key, state);
@@ -1212,7 +1214,7 @@ impl Game<'_> {
         let name = self.data_block_name(p);
         let e = self.world.block_entities.get(&key)?;
         let mut tag = save::block_entity_data(key, e, &name, self.world.block_lock(key));
-        if name == "minecraft:hopper" {
+        if name == "minecraft:hopper" || mod_farmers_delight::is_basket(&name) {
             set_key(
                 &mut tag,
                 "TransferCooldown",

@@ -11,6 +11,15 @@ pub mod loot;
 pub const SAFETY_NET: &str = "farmersdelight:safety_net";
 pub const RICE_BALE: &str = "farmersdelight:rice_bale";
 
+pub const BASKET_TITLE: &str = "container.farmersdelight.basket";
+
+pub fn is_basket(block: &str) -> bool {
+    matches!(
+        block,
+        "farmersdelight:bamboo_basket" | "farmersdelight:wooden_basket"
+    )
+}
+
 /// SafetyNetBlock.bounceEntity reflects the incoming speed directly, before
 /// the entity applies its own gravity and drag for the next tick.
 pub fn net_rebound(block: &str, y: f64, living: bool) -> Option<f64> {

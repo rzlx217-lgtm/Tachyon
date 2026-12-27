@@ -36,6 +36,10 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
         if self.level.template_suppressed(state) {
             return;
         }
+        if self.level.uses_hopper_power(state) {
+            self.hopper_check_powered(pos, state);
+            return;
+        }
         let b = self.b;
         let block = b.block(state);
         let chain = &b.data(state).chain;

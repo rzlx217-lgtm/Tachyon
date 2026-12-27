@@ -1211,6 +1211,10 @@ fn register_block_entity_types(
     for block in mods.iter().flat_map(|m| &m.content.blocks) {
         if let Some(kind) = horizon_client::lan::chunks::block_entity_type(&block.template) {
             types.template(block.id.clone(), block.template.clone(), kind.to_owned());
+            // Only the two FD collectors opt in to this vanilla inventory factory.
+            if kind == "minecraft:shulker_box" && mod_farmers_delight::is_basket(&block.id) {
+                types.add_valid(&block.id, kind)?;
+            }
         }
     }
     mod_api::__private::resolve_block_entity_types(types.names(), |id| types.key(id))

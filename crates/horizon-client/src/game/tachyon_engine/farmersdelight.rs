@@ -411,7 +411,7 @@ impl Game<'_> {
                             .cook(&self.loop_context, "minecraft:campfire_cooking", s)
                             .is_some())
             }),
-            "cutting_board" | "cooking_pot" => true,
+            "cutting_board" | "cooking_pot" | "bamboo_basket" | "wooden_basket" => true,
             "budding_tomatoes" | "tomatoes" | "tomatoes_on_rope"
                 if hand == "minecraft:bone_meal" =>
             {
@@ -553,6 +553,10 @@ impl Game<'_> {
         }
         let held = self.held().cloned();
         let hand = held.as_ref().map(|s| &*s.item);
+        if mod_farmers_delight::is_basket(self.fd_block(pos)) {
+            self.open_block_effect_menu(pos);
+            return true;
+        }
         let block = self.fd_block(pos).to_owned();
         let above = [pos[0], pos[1] + 1, pos[2]];
         if block.starts_with("minecraft:")

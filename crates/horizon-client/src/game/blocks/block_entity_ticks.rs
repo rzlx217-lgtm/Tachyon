@@ -22,6 +22,8 @@ use horizon_world::registry::BlockStateId;
 pub(crate) enum TickedKind {
     /// `HopperBlockEntity` (its transfer state is `Game::hoppers[pos]`).
     Hopper,
+    /// Farmer's Delight `BasketBlockEntity`, a barrel-shaped 27-slot collector.
+    Basket,
     /// `CrafterBlockEntity`.
     Crafter,
     /// `JukeboxBlockEntity`, while it holds a record.
@@ -88,6 +90,18 @@ impl TickedKind {
             _ => None,
         };
         Some((kind, mod_type))
+    }
+
+    fn at_block<'a>(
+        entity: &BlockEntity,
+        block: impl FnOnce() -> &'a str,
+    ) -> Option<(Self, Option<u32>)> {
+        if let BlockEntity::Chest(items) = entity
+            && mod_farmers_delight::is_basket(block())
+        {
+            return (items.len() == 27).then_some((Self::Basket, None));
+        }
+        Self::with_type(entity)
     }
 }
 
@@ -373,7 +387,7 @@ impl Game<'_> {
                 .world
                 .block_entities
                 .get(&pos)
-                .and_then(TickedKind::with_type)
+                .and_then(|entity| TickedKind::at_block(entity, || this.fd_block(pos.into())))
             else {
                 continue;
             };
@@ -391,12 +405,9 @@ impl Game<'_> {
             // mod's of another type.
             if S::RECHECK
                 && (!this.world.block_entities.is_live(ticker)
-                    || this
-                        .world
-                        .block_entities
-                        .get(&pos)
-                        .and_then(TickedKind::with_type)
-                        != Some((kind, mod_type)))
+                    || this.world.block_entities.get(&pos).and_then(|entity| {
+                        TickedKind::at_block(entity, || this.fd_block(pos.into()))
+                    }) != Some((kind, mod_type)))
             {
                 continue;
             }
@@ -415,6 +426,7 @@ impl Game<'_> {
                 // template's own: it waits while the block's mod is off. The slots still run.
                 _ if suppressed => {}
                 TickedKind::Hopper => this.tick_hopper(pos),
+                TickedKind::Basket => this.tick_basket(pos),
                 TickedKind::Crafter => this.tick_crafter(pos),
                 TickedKind::Jukebox => this.tick_jukebox(pos),
                 TickedKind::Beacon => this.tick_beacon_at(pos),
@@ -545,6 +557,9 @@ impl Game<'_> {
                 let state = BlockStateId(i as u32);
                 let name: &str = &self.res.facts().get(state).name;
                 let factory = horizon_client::block_entity_types::factory_block(name);
+                if mod_farmers_delight::is_basket(name) {
+                    return Ticking::Yes;
+                }
                 match factory {
                     "minecraft:hopper"
                     | "minecraft:crafter"
@@ -1870,5 +1885,32 @@ mod own_block_entity_tests {
             assert_eq!(ticks_of(game, a), [2]);
             assert_eq!(ticks_of(game, c), [1, 1]);
         });
+    }
+}
+
+#[cfg(test)]
+mod basket_ticker_tests {
+    use super::TickedKind;
+    use horizon_client::containers::BlockEntity;
+
+    #[test]
+    fn only_a_27_slot_farmers_delight_basket_uses_the_collector_ticker() {
+        let basket = BlockEntity::Chest(vec![None; 27]);
+        assert_eq!(
+            TickedKind::at_block(&basket, || "farmersdelight:wooden_basket"),
+            Some((TickedKind::Basket, None))
+        );
+        assert_eq!(TickedKind::at_block(&basket, || "minecraft:barrel"), None);
+        assert_eq!(
+            TickedKind::at_block(&BlockEntity::Chest(vec![None; 5]), || "minecraft:hopper"),
+            Some((TickedKind::Hopper, None))
+        );
+        assert_eq!(
+            TickedKind::at_block(
+                &BlockEntity::Chest(vec![None; 5]),
+                || "farmersdelight:wooden_basket"
+            ),
+            None
+        );
     }
 }

@@ -612,17 +612,18 @@ impl Game<'_> {
         // transfer phase lives in Game. The snapshot's source overlay preserves
         // the remaining NBT without changing the live source compound.
         for (p, state) in &self.hoppers {
-            if (p.0 >> 4, p.2 >> 4) != (chunk.x, chunk.z)
-                || self
-                    .res
-                    .facts()
-                    .get(chunk.block(p.0 & 15, p.1, p.2 & 15))
-                    .name
-                    .as_ref()
-                    != "minecraft:hopper"
-            {
+            if (p.0 >> 4, p.2 >> 4) != (chunk.x, chunk.z) {
                 continue;
             }
+            let block = &self.res.facts().get(chunk.block(p.0 & 15, p.1, p.2 & 15)).name;
+            let basket = mod_farmers_delight::is_basket(block);
+            let transfer_id = if basket {
+                horizon_client::block_entity_types::factory_block(block)
+            } else if block.as_ref() == "minecraft:hopper" {
+                "minecraft:hopper"
+            } else {
+                continue;
+            };
             let index = extras.block_entity_sources.iter().position(|(q, _)| q == p);
             let tag = match index {
                 Some(i) => &mut extras.block_entity_sources[i].1,
@@ -630,7 +631,7 @@ impl Game<'_> {
                     extras.block_entity_sources.push((
                         *p,
                         Tag::compound([
-                            ("id", Tag::String("minecraft:hopper".into())),
+                            ("id", Tag::String(transfer_id.into())),
                             ("x", Tag::Int(p.0)),
                             ("y", Tag::Int(p.1)),
                             ("z", Tag::Int(p.2)),
@@ -639,9 +640,9 @@ impl Game<'_> {
                     &mut extras.block_entity_sources.last_mut().unwrap().1
                 }
             };
-            if text(tag.get("id")).as_deref() != Some("minecraft:hopper") {
+            if text(tag.get("id")).as_deref() != Some(transfer_id) {
                 *tag = Tag::compound([
-                    ("id", Tag::String("minecraft:hopper".into())),
+                    ("id", Tag::String(transfer_id.into())),
                     ("x", Tag::Int(p.0)),
                     ("y", Tag::Int(p.1)),
                     ("z", Tag::Int(p.2)),
@@ -714,9 +715,15 @@ impl Game<'_> {
                 }
             }
             for (p, tag) in &saved.block_entity_sources {
-                if text(tag.get("id")).as_deref() == Some("minecraft:hopper")
-                    && self.data_block_name([p.0, p.1, p.2]) == "minecraft:hopper"
+                let block = self.data_block_name([p.0, p.1, p.2]);
+                let expected = if block == "minecraft:hopper"
+                    || mod_farmers_delight::is_basket(&block)
                 {
+                    Some(horizon_client::block_entity_types::factory_block(&block))
+                } else {
+                    None
+                };
+                if expected.is_some_and(|id| text(tag.get("id")).as_deref() == Some(id)) {
                     self.hoppers
                         .insert(*p, super::machines::HopperState::load(tag));
                 }

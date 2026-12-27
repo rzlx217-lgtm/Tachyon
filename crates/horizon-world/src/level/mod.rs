@@ -678,6 +678,10 @@ pub trait LevelAccess: BlockEntityNeighbors {
     fn neighbor_notify(&self, _pos: BlockPos, _skipped: Option<Direction>) -> bool {
         false
     }
+    /// Additional containers whose `enabled` property follows hopper redstone rules.
+    fn uses_hopper_power(&self, _state: BlockStateId) -> bool {
+        false
+    }
     /// Observe `BlockState.handleNeighborChanged` before the block handles it,
     /// with the level's `ticks`, as vanilla's `neighborChanged` gets the level
     /// itself (a diode schedules its tick there). The default does nothing;

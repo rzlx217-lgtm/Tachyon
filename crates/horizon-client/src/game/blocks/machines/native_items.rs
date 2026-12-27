@@ -197,7 +197,7 @@ impl Game<'_> {
             // State beside the slot: filling an empty input restarts a furnace's cooking; an
             // insert into an empty hopper sets its cooldown; a jukebox's disc starts its song;
             // a bookshelf's books are in its block state and last slot.
-            Kind::Furnace | Kind::Hopper | Kind::Jukebox | Kind::Bookshelf => false,
+            Kind::Furnace | Kind::Hopper | Kind::Basket | Kind::Jukebox | Kind::Bookshelf => false,
             // Not shown to change only the slot (a crafter's disabled slots, a brewing stand's
             // brew), so kept whole as before.
             Kind::Crafter | Kind::Brewing => false,

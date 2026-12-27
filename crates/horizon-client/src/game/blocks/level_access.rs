@@ -530,12 +530,19 @@ impl LevelAccess for GameLevel<'_> {
             }
         })
     }
+    fn uses_hopper_power(&self, state: BlockStateId) -> bool {
+        self.native_authoritative
+            && self
+                .native_state_block(state)
+                .is_some_and(mod_farmers_delight::is_basket)
+    }
     fn adjust_has_analog_output(&self, state: BlockStateId, vanilla: bool) -> bool {
         let mut output = vanilla;
         if self.native_authoritative {
             output |= self.fd_is_board(state)
                 || self.fd_is_pot(state)
-                || self.fd_portions(state).is_some();
+                || self.fd_portions(state).is_some()
+                || self.uses_hopper_power(state);
             self.native_has_analog_output(state, &mut output);
         }
         output

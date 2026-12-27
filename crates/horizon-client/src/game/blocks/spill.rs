@@ -41,6 +41,19 @@ pub(super) struct Pending {
     pub(super) copied: HashMap<[i32; 3], (String, Compound)>,
 }
 impl Pending {
+    /// A Farmer's Delight basket drops its 27 contents like a barrel, even
+    /// though its vanilla factory template is the shulker box.
+    fn block_pre_remove(name: &str) -> PreRemove {
+        if mod_farmers_delight::is_basket(name) {
+            PreRemove::Contents {
+                slots: 27,
+                furnace: false,
+            }
+        } else {
+            removal::pre_remove(name)
+        }
+    }
+
     /// `record` for the block entity at `pos` while it is still in `world`:
     /// its custom name and lock come from there.
     pub(super) fn record_from(
@@ -902,7 +915,7 @@ impl GameLevel<'_> {
                     furnace: false,
                 }
             }
-            _ => removal::pre_remove(&name),
+            _ => Pending::block_pre_remove(&name),
         };
         let mut neighbour_updates = 0;
         if side_effects {
@@ -1062,7 +1075,7 @@ impl GameLevel<'_> {
             return true;
         }
         let name = self.facts.get(old).name.clone();
-        let items = match removal::pre_remove(&name) {
+        let items = match Pending::block_pre_remove(&name) {
             PreRemove::Contents { slots, .. } if &*name == "minecraft:decorated_pot" => {
                 // Containers.dropContents reads getTheItem, which unpacks the loot table.
                 let mut tag = tag;
