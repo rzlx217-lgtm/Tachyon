@@ -1097,11 +1097,6 @@ impl Game<'_> {
                     let skip = i32::from(from_ticked.is_some_and(|t| state.ticked >= t));
                     state.cooldown = 8 - skip;
                 }
-            } else if view.kind == Kind::Basket {
-                let state = self.hoppers.entry(dest).or_default();
-                if state.cooldown <= 8 {
-                    state.cooldown = 8;
-                }
             }
         }
         ((stack.count > 0).then_some(stack), success)
@@ -1973,7 +1968,7 @@ impl Game<'_> {
             }
         }
         if !simulate && stack.count < count {
-            if was_empty && matches!(view.kind, Kind::Hopper | Kind::Basket) {
+            if was_empty && view.kind == Kind::Hopper {
                 let state = self.hoppers.entry(view.parts[0].0).or_default();
                 if state.cooldown <= 8 {
                     state.cooldown = 8;
