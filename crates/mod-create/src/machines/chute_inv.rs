@@ -18,7 +18,7 @@
 
 use create_kinetics::rules::chute::{self as rules, Amount, Mode, Plan, Slot};
 use create_kinetics::{Dir, Pos};
-use crate::compat::{Compound, Hooks, Host, ItemStack, Tag, Text};
+use crate::compat::{Compound, Direction, Hooks, Host, ItemStack, Tag, Text};
 
 use crate::{int, util};
 
@@ -255,7 +255,53 @@ pub fn is_inventory(host: &mut dyn Host, pos: Pos) -> bool {
     match host.block(pos).as_str() {
         crate::belt::ID | crate::depot::ID => true,
         block if CONTAINERS.contains(&block) || super::postbox::is_postbox(block) => true,
-        _ => items_of(host, pos).is_some() || host.container_items(pos, None).is_some(),
+        _ => {
+            items_of(host, pos).is_some()
+                || host.container_items(pos, None).is_some()
+                || [
+                    Direction::Down,
+                    Direction::Up,
+                    Direction::North,
+                    Direction::South,
+                    Direction::West,
+                    Direction::East,
+                ]
+                .into_iter()
+                .any(|face| host.container_items(pos, Some(face)).is_some())
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Default)]
+    struct SidedInventory {
+        exposed_face: Option<Direction>,
+    }
+
+    impl Host for SidedInventory {
+        fn block(&self, _: Pos) -> String {
+            "test:sided_inventory".to_owned()
+        }
+
+        fn container_items(
+            &mut self,
+            _: Pos,
+            face: Option<Direction>,
+        ) -> Option<Vec<Option<ItemStack>>> {
+            (face.is_some() && face == self.exposed_face).then(|| vec![None])
+        }
+    }
+
+    #[test]
+    fn recognizes_inventories_that_only_expose_a_sided_item_capability() {
+        let mut host = SidedInventory::default();
+        assert!(!is_inventory(&mut host, [0; 3]));
+
+        host.exposed_face = Some(Direction::North);
+        assert!(is_inventory(&mut host, [0; 3]));
     }
 }
 

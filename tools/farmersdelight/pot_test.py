@@ -217,7 +217,16 @@ def main():
         parser.add_argument(name, type=Path)
     parser.add_argument("--lan", action="store_true", help="Read the comparator from a second loopback client")
     parser.add_argument("--create", action="store_true", help="Also test Create funnel and chute transfers")
+    parser.add_argument(
+        "--create-package",
+        type=Path,
+        help="Staged Create native package directory to copy into the isolated game profile",
+    )
     args = parser.parse_args()
+    if args.create and args.create_package is None:
+        parser.error("--create requires --create-package with a staged Create package directory")
+    if args.create_package is not None and not args.create:
+        parser.error("--create-package is only used with --create")
     with instance(args) as (host, home):
         with observe(args, host) as observer:
             check_automation(host, observer, home)

@@ -349,9 +349,8 @@ progres atau wadah lewat jalur sinkronisasi mesin Tachyon. Paket menyalin enam
 tag integrasi Create dan Create Crafts & Additions dari JAR, mencakup kompor
 sebagai sumber panas pasif, jaring pengaman yang transparan bagi kipas, benda
 rapuh, penyajian tegak di belt, dan bahan tanaman. Uji impor memeriksa keenam
-berkas terhadap JAR. Uji pemindahan panci melalui funnel dan chute tersedia
-lewat `pot_test.py --create`; hasil uji game untuk perubahan capability ini
-masih menunggu.
+berkas terhadap JAR. Paket native Create hasil staging diperlukan untuk uji
+pemindahan panci melalui funnel dan chute dengan `pot_test.py --create`.
 Tomat menyimpan asal tali Farmer’s Delight, Quark, atau Supplementaries
 agar jenis tali bisa dikembalikan saat penyangga hilang. Pemrosesan
 Immersive Engineering masih membutuhkan mesin pendamping yang sesuai.
@@ -509,8 +508,8 @@ Uji panci secara bergantian dengan satu pemain dan dua proses lokal.
 ```powershell
 python tools/farmersdelight/pot_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD
 python tools/farmersdelight/pot_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --lan
-python tools/farmersdelight/pot_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --create
-python tools/farmersdelight/pot_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --create --lan
+python tools/farmersdelight/pot_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --create --create-package C:\Tachyon\horizon-mods\create
+python tools/farmersdelight/pot_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --create --lan --create-package C:\Tachyon\horizon-mods\create
 ```
 
 Untuk menguji perbedaan sumber panas pada EXE Windows, jalankan dari root

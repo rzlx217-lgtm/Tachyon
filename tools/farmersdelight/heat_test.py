@@ -5,6 +5,7 @@ from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
+import shutil
 import socket
 import subprocess
 import tempfile
@@ -193,6 +194,12 @@ def instance(args, port=None):
     resources = args.resources.resolve(strict=True)
     env.update(HORIZON_TEST_LOOPBACK="1", HORIZON_LAUNCHER_NO_SELF_UPDATE="1", HORIZON_NO_AUDIO="1", HORIZON_NO_DISCORD="1",
                HORIZON_NO_HEARTBEAT="1", TACHYON_GAME="1", TACHYON_RESOURCES=str(resources))
+    create_package = getattr(args, "create_package", None)
+    if create_package is not None:
+        source = create_package.resolve(strict=True)
+        if not source.is_dir():
+            raise ValueError(f"Create package must be a staged directory: {source}")
+        shutil.copytree(source, home / "horizon-mods" / "create")
     endpoint = home / "control.json"
     command = [args.exe.resolve(strict=True), "--resources", resources, "--game-dir", home,
                "--offscreen", "--width", "640", "--height", "400", "--no-pause", "--render-distance", "2",
