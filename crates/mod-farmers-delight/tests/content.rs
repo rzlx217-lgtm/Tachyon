@@ -99,6 +99,89 @@ impl SpriteLookup for Assets {
     }
 }
 
+// Sample the occupied pixels, independent of how the converter splits each union.
+fn check_rope_shapes(content: &Content) {
+    let block = |id: &str| content.blocks.iter().find(|b| b.id == id).unwrap();
+    let rope = block("farmersdelight:rope");
+    let fence = block("farmersdelight:rope_fence");
+    let gate = block("farmersdelight:rope_fence_gate");
+    assert_eq!(
+        rope.properties.sounds.as_deref(),
+        Some("minecraft:brown_carpet")
+    );
+    for b in [rope, fence, gate] {
+        let strength = if b.id == rope.id { 0.2 } else { 1.0 };
+        assert_eq!(b.properties.hardness, Some(strength));
+        assert_eq!(b.properties.explosion_resistance, Some(strength));
+    }
+    let outline = rope.shapes.as_ref().unwrap();
+    let collision = fence.collision_shapes.as_ref().unwrap();
+    assert_eq!(rope.shapes, fence.shapes);
+    assert!(
+        rope.collision_shapes
+            .as_ref()
+            .unwrap()
+            .default
+            .as_ref()
+            .unwrap()
+            .is_empty()
+    );
+    for (table, height) in [(outline, 16.), (collision, 24.)] {
+        assert_eq!(table.property_names(), ["north", "east", "south", "west"]);
+        for mask in 0..16 {
+            let [n, e, s, w] = [1, 2, 4, 8].map(|bit| mask & bit != 0);
+            let key = format!("{n},{e},{s},{w}");
+            let parts = &table.values[&key];
+            assert!(parts.iter().all(|b| b[1] == 0. && b[4] == height / 16.));
+            for x in 0..16 {
+                for z in 0..16 {
+                    let occupied = parts.iter().any(|b| {
+                        let [px, pz] = [x, z].map(|v| (v as f64 + 0.5) / 16.);
+                        b[0] <= px && px < b[3] && b[2] <= pz && pz < b[5]
+                    });
+                    let post_x = matches!(x, 7 | 8);
+                    let post_z = matches!(z, 7 | 8);
+                    let expected = post_x && post_z
+                        || post_x && (if z < 7 { n } else { s })
+                        || post_z && (if x < 7 { w } else { e });
+                    assert_eq!(occupied, expected, "{key} at {x},{z}");
+                }
+            }
+        }
+    }
+    assert_eq!(
+        gate.open_sound.as_deref(),
+        Some("farmersdelight:block.rope_fence_gate.open")
+    );
+    assert_eq!(
+        gate.close_sound.as_deref(),
+        Some("farmersdelight:block.rope_fence_gate.close")
+    );
+    let outline = gate.shapes.as_ref().unwrap();
+    let collision = gate.collision_shapes.as_ref().unwrap();
+    assert_eq!(outline.property_names(), ["facing"]);
+    assert_eq!(collision.property_names(), ["facing", "open"]);
+    for face in ["north", "south", "east", "west"] {
+        let bounds = |h| {
+            match face {
+                "north" | "south" => [0., 0., 7., 16., h, 9.],
+                _ => [7., 0., 0., 9., h, 16.],
+            }
+            .map(|v| v / 16.)
+        };
+        assert_eq!(outline.values[face], [bounds(14.)]);
+        assert_eq!(collision.values[&format!("{face},false")], [bounds(24.)]);
+        assert!(
+            collision
+                .values
+                .get(&format!("{face},true"))
+                .or(collision.default.as_ref())
+                .unwrap()
+                .is_empty()
+        );
+    }
+}
+
 #[test]
 #[ignore = "requires FD_JAR, the generated FD_HMOD and the prepared FD_RESOURCES directory"]
 fn verify_tachyon_models() {
@@ -118,6 +201,7 @@ fn verify_tachyon_models() {
         );
     }
     assert_eq!(content.blocks.len(), 132);
+    check_rope_shapes(&content);
     assert_eq!(
         content.blocks.iter().filter(|b| b.item).count() + content.items.len(),
         184
@@ -162,8 +246,11 @@ fn verify_tachyon_models() {
             .unwrap_or_else(|| panic!("missing integration tag {name}"));
         assert_eq!(*imported, original, "changed integration tag {name}");
     }
-    // Campfire supports, stove damage and its nested panic tag come from the JAR.
+    // The sound map, fence tags, campfire supports and stove damage come from the JAR.
     for name in [
+        "assets/farmersdelight/sounds.json",
+        "data/minecraft/tags/block/fences.json",
+        "data/minecraft/tags/block/fence_gates.json",
         "data/farmersdelight/tags/block/campfire_signal_smoke.json",
         "data/farmersdelight/damage_type/stove_burn.json",
         "data/minecraft/tags/damage_type/burn_from_stepping.json",

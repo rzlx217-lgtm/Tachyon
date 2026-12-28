@@ -153,6 +153,97 @@ def check_extension(host, observer):
     print("PASS a sneaking side click joins the rope and a sturdy face", flush=True)
 
 
+def check_lead(host, observer):
+    lead = "minecraft:lead"
+    fence = ROPE + "_fence"
+    host("command gamemode survival @s")
+    host("command tp @s 0.5 105 -2 0 0")
+    host("command clear @s")
+    host("command summon minecraft:cow 2 105 -0.5 {NoAI:1b,PersistenceRequired:1b}")
+    host("setblock 0 105 0 " + fence)
+    expect(observer, 105, fence)
+    equip(host, lead)
+    wait_for(lambda: len(host("entities 5 minecraft:cow")["entities"]) == 1)
+    cow, = host("entities 5 minecraft:cow")["entities"]
+    host(f"look-at entity {cow['id']}")
+    host("wait 6")
+    host("mouse right click")
+    host("wait 6")
+    wait_for(lambda: count(host, lead) == 0)
+    assert drops(observer, lead) == 0
+    host("look 0 23")
+    wait_for(lambda: (host("status").get("target") or {}).get("pos") == [0, 105, 0])
+    host("mouse right click")
+    host("wait 8")
+    # The guest can see command results in the world without operator rights.
+    knot = "@e[type=minecraft:leash_knot,x=0.5,y=105.375,z=0.5,distance=..0.01]"
+    host(f"command execute if entity {knot} run setblock 0 109 0 minecraft:gold_block")
+    expect(observer, 109, "minecraft:gold_block")
+    print("PASS empty hand transfers the cow's lead to a knot on the rope fence", flush=True)
+    host("setblock 0 105 0 minecraft:air")
+    expect(observer, 105, "minecraft:air")
+    wait_for(lambda: drops(observer, lead) == 1)
+    host(f"command execute unless entity {knot} run setblock 0 109 0 minecraft:air")
+    expect(observer, 109, "minecraft:air")
+    assert count(host, lead) == 0 and drops(observer, lead) == 1
+    print("PASS removing the rope fence removes the knot and drops a single lead", flush=True)
+
+
+def check_shapes(host, player):
+    target = "@s" if player is host else "PantryGuest"
+    fence = ROPE + "_fence"
+    gate = fence + "_gate"
+    host("fill 0 105 1 0 106 1 minecraft:stone")
+    host(f"command gamemode survival {target}")
+    wait_for(lambda: not player("status")["creative"])
+
+    def aim_at(x, pitch, z):
+        # Integer coordinates would centre the player at -1.5 instead of -2.
+        host(f"command tp {target} {x} 105 -2.0 0 {pitch}")
+        wait_for(lambda: all(abs(a-b) < 0.001 for a, b in zip(
+            player("status")["player"]["position"], (x, 105, -2))))
+        player(f"look 0 {pitch}")
+        player("wait 3")
+        hit = player("status").get("target") or {}
+        assert hit.get("pos") == [0, 105, z], (x, pitch, hit, player("block 0 105 0"))
+
+    for block in (ROPE, fence):
+        host(f"setblock 0 105 0 {block}")
+        expect(player, 105, block, "east=false")
+        aim_at(0.5, 23, 0)
+        aim_at(0.42, 23, 1)
+        host(f"setblock 1 105 0 {block}")
+        expect(player, 105, block, "east=true")
+        aim_at(0.9, 23, 0)
+        host("setblock 1 105 0 minecraft:air")
+        expect(player, 105, block, "east=false")
+        aim_at(0.9, 23, 1)
+        print("PASS two-pixel post and removable east arm", block, flush=True)
+
+    # At z=0.5 the ray crosses y=105.81 or 105.95, straddling 14/16.
+    for opened in ("false", "true"):
+        host(f"setblock 0 105 0 {gate}[facing=north,open={opened}]")
+        expect(player, 105, gate, "open=" + opened)
+        aim_at(0.5, 18, 0)
+        aim_at(0.5, 15, 1)
+    print("PASS open and closed gates both select up to 14/16", flush=True)
+
+    host("fill 0 105 1 0 106 1 minecraft:air")
+    for block, state, top in ((fence, "", 106.5), (gate, "open=false", 106.5),
+                              (gate, "open=true", 105), (ROPE, "", 105)):
+        suffix = f"[{state}]" if state else ""
+        host(f"setblock 0 105 0 {block}{suffix}")
+        expect(player, 105, block, state)
+        host(f"command tp {target} 0.5 108 0.5 0 0")
+        wait_for(lambda: player("status")["player"]["position"][1] > 107)
+        player("wait 22")
+        state = player("status")["player"]
+        assert state["on_ground"] and abs(state["position"][1] - top) < 0.001, (block, state)
+        host(f"command tp {target} 0.5 105 -2 0 0")
+        player("wait 5")
+    print("PASS landing on 24/16 fence and gate, passing through open gate and rope", flush=True)
+
+
 def check_fences(host, observer):
     fence = ROPE + "_fence"
     gate = fence + "_gate"
@@ -298,6 +389,8 @@ def main():
     parser.add_argument("--lan", action="store_true", help="Observe the dispenser and rope from a loopback guest")
     parser.add_argument("--headless", action="store_true", help="Run without a renderer")
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--lead", action="store_true", help="Tie a cow to a rope fence and remove it")
+    mode.add_argument("--shapes", action="store_true", help="Check rope picking and player collisions")
     mode.add_argument("--fences", action="store_true", help="Check fence and gate connections and redstone")
     mode.add_argument("--extend", action="store_true", help="Check downward and sideways placement")
     mode.add_argument("--pull", action="store_true", help="Check reeling and ringing a ceiling bell")
@@ -310,6 +403,12 @@ def main():
             host("fill -5 105 -5 5 112 5 minecraft:air")
             host("command tp @s 0.5 105 -3.5")
             with observe(args, host) as observer:
+                if args.lead:
+                    check_lead(host, observer)
+                    return
+                if args.shapes:
+                    check_shapes(host, observer)
+                    return
                 if args.fences:
                     check_fences(host, observer)
                     return

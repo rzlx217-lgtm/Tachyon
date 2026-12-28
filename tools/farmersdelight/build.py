@@ -5,6 +5,7 @@ Run with --update-recipes when intentionally rebuilding the Rust recipe index.
 """
 import argparse
 import hashlib
+from itertools import product
 import json
 from pathlib import Path
 import zipfile
@@ -197,6 +198,32 @@ def food_shapes(name):
         for n, parts in enumerate(dishes) for i, d in enumerate(directions)})
 
 
+def rope_shapes(height):
+    # RopeBlock inherits the outline from IronBarsBlock. RopeFenceBlock uses
+    # the same two-pixel post and arms, but its collision extends above them.
+    values = {}
+    for north, east, south, west in product((False, True), repeat=4):
+        key = ",".join(str(v).lower() for v in (north, east, south, west))
+        parts = [box(7, 0, 0 if north else 7, 9, height, 16 if south else 9)]
+        if west:
+            parts.append(box(0, 0, 7, 7, height, 9))
+        if east:
+            parts.append(box(9, 0, 7, 16, height, 9))
+        values[key] = parts
+    return dict(properties=["north", "east", "south", "west"], values=values)
+
+
+def rope_gate_shapes():
+    # Even an open or wall-mounted gate keeps its full selection outline.
+    outline = {}
+    collision = {}
+    for i, face in enumerate(("north", "east", "south", "west")):
+        outline[face] = rotated([(0, 0, 7, 16, 14, 9)], i)
+        collision[face+",false"] = rotated([(0, 0, 7, 16, 24, 9)], i)
+    return (dict(property="facing", values=outline),
+            dict(properties=["facing", "open"], values=collision, default=[]))
+
+
 def basket_shapes():
     # A cube minus a 12 x 12 x 14 opening. Each face except the mouth
     # has a two-pixel wall. Overlap at the corners is part of the union.
@@ -335,6 +362,14 @@ def declare_block(name, state):
     elif name in ("rope_fence", "rope_fence_gate"):
         template = name.replace("rope_", "oak_")
         inherit.update(["facing", "open", "in_wall"])
+        block["properties"] = dict(hardness=1.0, explosion_resistance=1.0)
+        if name == "rope_fence":
+            block["shapes"] = rope_shapes(16)
+            block["collision_shapes"] = rope_shapes(24)
+        else:
+            block["shapes"], block["collision_shapes"] = rope_gate_shapes()
+            block["open_sound"] = FD+"block.rope_fence_gate.open"
+            block["close_sound"] = FD+"block.rope_fence_gate.close"
     elif name == "rope":
         props.update({k: ["false", "true"] for k in ("north", "east", "south", "west", "tied_to_bell")})
     elif name == "canvas_rug":
@@ -349,7 +384,7 @@ def declare_block(name, state):
         mat_shape = {"default": [box(0, 0, 0, 16, 2, 16)]}
         block["shapes"] = block["collision_shapes"] = mat_shape
     boxes = {"cutting_board": (1, 0, 1, 15, 1, 15), "cooking_pot": (2, 0, 2, 14, 10, 14),
-             "skillet": (1, 0, 1, 15, 4, 15), "rope": (6.5, 0, 6.5, 9.5, 16, 9.5),
+             "skillet": (1, 0, 1, 15, 4, 15),
              "safety_net": (0, 7, 0, 16, 9, 16)}
     food = name.endswith(("_block", "_pie")) or name == "sweet_berry_cheesecake"
     if food or name in boxes:
@@ -362,7 +397,7 @@ def declare_block(name, state):
             support = "true" if name == "skillet" else "tray"
             block["collision_shapes"] = dict(property="support", default=shape["default"],
                                    values={support: shape["default"] + [box(0, -1, 0, 16, 0, 16)]})
-    if name in boxes:
+    if name in boxes or name == "rope":
         # Inherit SimpleWaterloggedBlock for buckets and water ticks without
         # adding the chain axis or replacing the custom shapes above.
         template = "waxed_copper_grate"
@@ -372,6 +407,9 @@ def declare_block(name, state):
         # handles SafetyNetBlock's landing separately from the grate template.
         block["properties"].update(hardness=0.2, sounds=MC+"brown_carpet")
     if name == "rope":
+        block["properties"] = dict(occludes=False, hardness=0.2, explosion_resistance=0.2,
+                                   sounds=MC+"brown_carpet")
+        block["shapes"] = rope_shapes(16)
         block["collision_shapes"] = {"default": []}
     for key in state.get("variants", {}):
         for pair in filter(bool, key.split(",")):

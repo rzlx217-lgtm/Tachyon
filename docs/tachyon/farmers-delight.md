@@ -33,7 +33,7 @@ Gunakan klien yang dibangun dari `port/farmers-delight-1.3.4` dan satu
 paket hasil konversi dari revisi yang sama. Untuk menguji dunia kreatif
 Pantry, salin `lab/saves/Pantry` ke profil sementara lalu jalankan EXE
 dengan `--world Pantry` dan `--dev-mod` yang menunjuk ke
-`FarmersDelight-1.3.4-20261228-soil.hmod`. Dapur berada di sekitar `0 106 0`.
+`FarmersDelight-1.3.4-20261228-fence.hmod`. Dapur berada di sekitar `0 106 0`.
 Simpan cadangan jika memindahkan dunia ke profil lain. Hindari memuat JAR dan paket yang sama
 secara bersamaan.
 
@@ -450,7 +450,9 @@ dua proses dengan paket `144e057a`. Kedua pendaratan mengurangi 3 HP.
 Pada susunan awal, buah sulur gua menaikkan cahaya ketujuh petak kontrol
 dari 8 menjadi 9 sehingga gandum tumbuh alami. Penghalang batu kini menjaga
 kedua baris pada cahaya 8. Uji memeriksanya sebelum dan sesudah 240 tick.
-Hanya gandum di lahan terhidrasi yang tumbuh.
+Hanya gandum di lahan terhidrasi yang tumbuh. Uji ulang `soil_test.py`
+tanpa `--farmland` pada EXE `7e0a8f42` dari build 52263538903 dengan paket
+`144e057a` juga lulus kelima skenario di solo dan LAN dua pemain.
 
 ```powershell
 python tools/farmersdelight/soil_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --headless
@@ -826,6 +828,58 @@ baru, dan tambahkan `--lan` untuk mengamati hasil dari klien kedua.
 python tools/farmersdelight/rope_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --headless --fences
 ```
 
+### Bidikan dan tabrakan tali
+
+Tiang tali dan pagar tali lebarnya 2/16 blok. Bidikan mengikuti sambungan
+ke utara, timur, selatan, dan barat. Tali biasa dapat dilewati. Pagar tali
+menahan pemain sampai ketinggian 24/16 blok meskipun batas bidikannya hanya
+16/16 blok. Gerbang selebar satu blok dan setebal 2/16 blok dapat dibidik
+sampai 14/16 blok, termasuk ketika terbuka atau diapit dinding. Gerbang
+tertutup menahan pemain sampai 24/16 blok. Saat terbuka, pemain bisa lewat.
+
+Kekuatan tali biasa 0,2 dengan suara wol, sedangkan pagar dan gerbang 1,0.
+Gerbang memakai `farmersdelight:block.rope_fence_gate.open` saat dibuka dan
+`farmersdelight:block.rope_fence_gate.close` saat ditutup. `sounds.json`
+dari JAR mengarahkannya ke suara simpul dilepas dan dipasang. Pengujian
+berjalan dengan audio dimatikan sehingga pemutaran belum didengar.
+
+Paket `FarmersDelight-1.3.4-20261228-fence.hmod` berisi 2.447 berkas dengan
+SHA-256 `7d64a0897fc680fae187093d5470e3778cca2670b1853cd5bfafbb4c02b6792d`.
+Dibandingkan paket `144e057a`, hanya deklarasi ketiga blok di atas yang berubah.
+Uji berikut memeriksa bidikan dan posisi kaki pemain setelah jatuh. Tambahkan
+`--lan` agar pemain yang diuji adalah tamu.
+
+```powershell
+python tools/farmersdelight/rope_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --headless --shapes
+```
+
+Pada EXE `34c15e14` dari build 52260987113, paket `144e057a` masih
+menangkap bidikan pada X 0,42 di luar tiang. Dengan `7d64a089`, uji
+`--shapes` lulus di solo dan LAN. Pemain bisa membidik bagian tengah dan
+cabang timur sampai cabangnya dilepas. Di atas lantai Y 105, pemain mendarat
+di Y 106,5 pada pagar dan gerbang tertutup, serta di Y 105 ketika gerbang
+terbuka atau hanya ada tali. Gerbang tetap bisa dibidik saat terbuka.
+Uji impor mencakup 16 kombinasi sambungan dan empat arah gerbang. Seluruh
+54 uji logika dan uji konten lulus, termasuk perbandingan 8.174 bidang Java.
+
+Uji `--lead` pada pasangan EXE dan paket yang sama lulus di solo dan LAN.
+Pemain mengikat sapi ke pagar tali dengan tangan kosong. Pelepasan pagar
+menghilangkan simpul dan menjatuhkan tepat satu tali penuntun. Dalam mode
+LAN, tamu mengamati hasil pemeriksaan simpul di server dan item jatuh.
+
+```powershell
+python tools/farmersdelight/rope_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --headless --lead
+```
+
+Pratinjau pagar membaca bentuk bidikan dan tabrakan dari `.hmod`. Pilih
+sambungan atau arah gerbang untuk membandingkan tampak atas dan samping.
+Di Edge, 40 kombinasi lulus pada masing-masing lebar 320, 390, 492 dan
+1.150 piksel. Pemeriksaan ini terpisah dari pengujian game.
+
+```powershell
+python tools/farmersdelight/fence_preview.py $env:FD_HMOD ../Pratinjau-Pagar-FarmersDelight.html
+```
+
 ### Pratinjau tali
 
 Pratinjau HTML memakai tekstur blok dan item dari paket `144e057a` serta
@@ -1017,7 +1071,7 @@ hasil konversi ke repo.
 
 ```powershell
 $env:FD_JAR = (Resolve-Path ../fd.jar).Path
-$env:FD_HMOD = Join-Path (Resolve-Path ..).Path 'FarmersDelight-1.3.4-20261228-extend.hmod'
+$env:FD_HMOD = Join-Path (Resolve-Path ..).Path 'FarmersDelight-1.3.4-20261228-fence.hmod'
 $env:FD_RESOURCES = (Resolve-Path ../runtime/Tachyon/resources).Path
 python tools/farmersdelight/build.py $env:FD_JAR $env:FD_HMOD
 python tools/farmersdelight/basket_preview.py $env:FD_HMOD ../Pratinjau-Keranjang-FarmersDelight.html
