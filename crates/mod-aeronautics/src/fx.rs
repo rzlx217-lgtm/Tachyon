@@ -1,6 +1,7 @@
 //! Server-side particles and positional one-shots. Client loops mix ground and moving sources.
 
 pub(crate) mod burner;
+pub(crate) mod engine;
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU8, AtomicU32, Ordering};

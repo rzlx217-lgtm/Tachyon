@@ -1,6 +1,6 @@
 # Inventaris registrasi Create Aeronautics 1.3.3
 
-Audit awal pada `f5e49decf9`, diperbarui 29 Desember 2026 hingga M24 (importer v28). Inventaris ini memecah [issue #10](https://github.com/rzlx217-lgtm/Tachyon/issues/10) per registrasi Java. Setiap tabel memisahkan konten yang dibentuk importer, perilaku Rust yang ditemukan, bukti yang tersedia, dan pekerjaan yang belum selesai. Entri dengan status parsial masih memerlukan perbandingan perilaku dengan referensi. Kolom bukti menunjukkan cakupan kode uji. Lihat [catatan validasi](aeronautics-port.md) untuk hasil eksekusi.
+Audit awal pada `f5e49decf9`, diperbarui 29 Desember 2026 hingga M25 (importer v28). Inventaris ini memecah [issue #10](https://github.com/rzlx217-lgtm/Tachyon/issues/10) per registrasi Java. Setiap tabel memisahkan konten yang dibentuk importer, perilaku Rust yang ditemukan, bukti yang tersedia, dan pekerjaan yang belum selesai. Entri dengan status parsial masih memerlukan perbandingan perilaku dengan referensi. Kolom bukti menunjukkan cakupan kode uji. Lihat [catatan validasi](aeronautics-port.md) untuk hasil eksekusi.
 
 ## Cara mengulang audit
 
@@ -61,6 +61,8 @@ Hitung `sounds.json` di setiap namespace JAR dalam bundle 1.3.3 dan berkas di `s
 [`aeronautics_sounds.rs`](../../crates/horizon-client/src/tachyon/aeronautics_sounds.rs) mempertahankan alias ke Create dan Minecraft. Importer memberi nama lokal untuk bunyi pegas, Plunger Launcher, mesin ketik, motor Docking Connector dan diagram. Tujuh entri musik `aeronautics` dikecualikan dari hitungan. Di luar hitungan efek, importer v22 memulihkan satu rekaman jukebox, `music/cloud_skipper.ogg`, dari bundle lokal pemain. Uji memeriksa nama event, pemutaran secara streaming, ukuran 6.824.849 byte dan penolakan sampel hilang atau tanpa header Ogg. Rekaman lain dilewati. Aset tetap di instalasi lokal. Untuk memeriksa 52 event, 102 sampel serta ukuran lembar HUD 32 × 32, arahkan `TACHYON_AERO_BUNDLE` ke JAR **bundle** dan jalankan tes importer `local_bundle_effects_and_assembler_sheet_are_complete` dengan `--ignored`.
 
 Pada Milestone 10, Plunger Launcher memicu suara saat menembak, menempel dan melepas. Docking Connector memicu suara ketika memanjang, memendek dan berpasangan. Di kapal, tombol Linked Typewriter memicu suara saat ditekan dan dilepas. Burner aktif dalam radius sepuluh blok berbagi satu suara berulang dengan posisi rata-rata. Sumber panas masih dihitung per kapal. Pemutaran di darat, jarak dengar dan keseimbangan volume perlu diperiksa.
+
+M25 menambahkan `simulated:block.portable_engine.activate` dan dua partikel api di belakang mesin saat menyala. Uji host memeriksa emisi tunggal, penolakan perubahan blok dan orientasi di kapal miring. Bunyi saat berputar dan animasi masih terbuka.
 
 Pendaftaran sebuah event belum menjamin permainan memicunya. [Skenario uji suara](aeronautics-playtest-followup.md#playtest-on-26-december-2026) mencakup tarikan dan hasil perakitan, putaran propeler dan bearing di kapal, winch, pegas, meriam, slider dan Honey Glue. Meriam memakai `create:fwoomp` dan slider memakai `create:scroll_value`. Rotor di darat serta mesin lain tetap perlu dibandingkan dengan referensi.
 

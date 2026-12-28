@@ -206,12 +206,15 @@ fn cake_behind_an_engine_provides_seven_bites_and_starts_the_shaft_on_the_next_t
             sublevel::number(&data, "BurnTime").unwrap_or(0),
             (bites * 100 - (tick - 60).max(0)) as i32
         );
-        assert_eq!(w.sounds.len(), bites as usize);
+        assert_eq!(w.sounds.len(), bites as usize + usize::from(tick > 60));
     }
-    assert!(
+    assert_eq!(w.sounds[1], "simulated:block.portable_engine.activate");
+    assert_eq!(
         w.sounds
             .iter()
-            .all(|sound| sound == "minecraft:entity.generic.eat")
+            .filter(|s| s.as_str() == "minecraft:entity.generic.eat")
+            .count(),
+        7
     );
     assert_eq!(w.synced.len(), 14);
     assert!(fuel.is_none());
@@ -425,5 +428,56 @@ fn onboard_cake_shrinks_survives_reload_and_disappears_before_landing() {
         sublevel::number(&w.contents[&engine], "BurnTime"),
         Some(140)
     );
+    clear();
+}
+
+#[test]
+fn only_successful_ignition_emits_a_roar_and_two_rear_flames_even_on_a_banked_vessel() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let _ = crate::fx::FLAME.set(api::__private::parts_installation::particle_key(1));
+    let mut w = World::default();
+    clear();
+    let p = [10, 65, 10];
+    w.blocks.insert(p, state(129));
+    let mut data = Compound::from([("BurnTime".into(), Tag::Int(5))]);
+    w.refuse_block = Some(p);
+    assert!(!portable_engine::tick_world(
+        &mut w, p, &mut data, &mut None
+    ));
+    assert!(w.sounds.is_empty() && w.particles.is_empty());
+    w.refuse_block = None;
+    for _ in 0..6 {
+        portable_engine::tick_world(&mut w, p, &mut data, &mut None);
+    }
+    assert_eq!(w.sounds, ["simulated:block.portable_engine.activate"]);
+    let (at, src, volume, pitch) = w.sound_params[0];
+    assert_eq!((at, src), ([10.5, 65.5, 10.5], SoundSource::Blocks));
+    assert!((0.125..0.25).contains(&volume) && (0.5..=0.75).contains(&pitch));
+    assert_eq!(w.particles.len(), 2);
+    for &(at, velocity, speed, count) in &w.particles {
+        assert!((at[0] - 9.97).abs() < 1e-8 && velocity[0] < 0.);
+        assert_eq!((speed, count), (1., 0));
+    }
+    w.contents
+        .insert(p, Compound::from([("BurnTime".into(), Tag::Int(20))]));
+    load(&w);
+    let (id, _) = assemble_at(&mut w, DIM, p, None).unwrap();
+    let mut v = lock().vessels.remove(&id).unwrap();
+    v.body.orientation = aeronautics_physics::quat_from_euler(0.3, 1.2, -0.5);
+    for _ in 0..2 {
+        sublevel::Batch::capture(&v)
+            .tick(&mut w, &mut v.body)
+            .unwrap()
+            .apply(&mut v);
+    }
+    assert_eq!(w.sounds.len(), 2);
+    let center = v.body.local_to_world([0.5; 3]);
+    assert_eq!(w.sound_params[1].0, center);
+    assert_eq!(w.particles.len(), 4);
+    let axis = v_sub(v.body.local_to_world([1.5, 0.5, 0.5]), center);
+    for &(at, velocity, _, _) in &w.particles[2..] {
+        assert!((aeronautics_physics::math::v_dot(v_sub(at, center), axis) + 0.53).abs() < 1e-8);
+        assert!(aeronautics_physics::math::v_dot(velocity, axis) < 0.);
+    }
     clear();
 }

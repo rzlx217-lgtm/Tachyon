@@ -505,6 +505,26 @@ impl Batch {
             })
             .collect::<Result<Vec<_>, Text>>()?;
         for (index, machine, powered) in projected {
+            let block = &body.blocks[index];
+            if super::portable_engine::handles(&block.id) {
+                let lit = |m: &Machine| {
+                    m.properties
+                        .iter()
+                        .any(|(key, value)| key == "lit" && value == "true")
+                };
+                if machine.as_deref().is_some_and(lit)
+                    && !block.machine.as_deref().is_some_and(lit)
+                    && let Some(level) = host.level(&dimension)
+                {
+                    crate::fx::engine::activate(
+                        host,
+                        level,
+                        body.local_to_world(block.local.map(|n| f64::from(n) + 0.5)),
+                        aeronautics_physics::quat_rotate(body.orientation, block.facing.unit()),
+                        aeronautics_physics::quat_rotate(body.orientation, [0., 1., 0.]),
+                    );
+                }
+            }
             body.blocks[index].powered = powered;
             body.blocks[index].machine = machine;
         }

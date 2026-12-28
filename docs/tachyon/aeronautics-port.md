@@ -2,6 +2,12 @@
 
 **29 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 25 — penyalaan Portable Engine
+
+Perubahan `lit=false` ke `lit=true` memicu satu `simulated:block.portable_engine.activate` di pusat mesin dan dua partikel api dari belakang, 0,53 blok dari pusat dan 0,1 blok ke bawah sebelum sebaran acak. Arah dan posisi ikut berputar bersama kapal. Volume berada di kisaran 0,125–0,25 dan pitch 0,5–0,75. Sebaran api memakai RNG lokal yang diturunkan dari dua hasil acak suara. Acuan membuat sumber acak tersendiri untuk partikel.
+
+Pada 29 Desember, 12 tes mesin dan seluruh 420 tes `mod-aeronautics --lib` lulus dengan `--offline -j 1`. Host uji menangkap parameter suara dan partikel pada mesin darat serta kapal miring, termasuk penolakan perubahan blok. Uji dengar dan tampilan langsung, bunyi mesin berjalan, asap dan animasi masih terbuka.
+
 ## Milestone 24 — integrasi ballast Create Submarines
 
 Saat `create_submarine` tersedia, port `FLUIDS` tangki ballast menerima air biasa di keenam muka. Satu tangki menampung 8.000 mB. Penulisan menyamakan `Tank.Fluid` pada tangki impor dengan `fluids[0]` native dan mengikuti transaksi host. Dua volume positif yang bertentangan menutup port sampai data diperbaiki. Setelah tangki dikuras, pengangkatan ulang tidak mengembalikan air lama.

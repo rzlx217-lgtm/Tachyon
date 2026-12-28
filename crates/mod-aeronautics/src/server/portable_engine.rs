@@ -447,6 +447,15 @@ pub(super) fn tick_world(
         if level.set_block(host, pos, next, mod_api::BlockUpdateFlags::CLIENTS) != Ok(true) {
             return false;
         }
+        if speed != 0 {
+            crate::fx::engine::activate(
+                host,
+                level,
+                pos.map(|n| f64::from(n) + 0.5),
+                face.normal().map(f64::from),
+                [0., 1., 0.],
+            );
+        }
     }
     mod_create::report_kinetic_node(
         dim,

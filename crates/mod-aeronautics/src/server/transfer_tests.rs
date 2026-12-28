@@ -232,6 +232,7 @@ struct World {
     random: Option<api::LegacyRandom>,
     sounds: Vec<String>,
     sound_params: Vec<(Vec3, api::SoundSource, f32, f32)>,
+    particles: Vec<(Vec3, Vec3, f64, i32)>,
     pushes: Vec<(u32, Vec3)>,
     creative: bool,
     deny_build: bool,
@@ -865,6 +866,19 @@ impl api::LevelHost for World {
 impl LevelsBackendMut for World {
     fn level_set_random(&mut self, _: LevelRef, random: api::LegacyRandom) -> bool {
         self.random = Some(random);
+        true
+    }
+    fn level_send_particles(
+        &mut self,
+        _: LevelRef,
+        _: &api::ParticleOptions,
+        _: Option<BlockState>,
+        at: Vec3,
+        spread: Vec3,
+        speed: f64,
+        count: i32,
+    ) -> bool {
+        self.particles.push((at, spread, speed, count));
         true
     }
     fn level_play_sound(
