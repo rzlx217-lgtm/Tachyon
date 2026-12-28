@@ -31,6 +31,7 @@ pub(crate) fn register(r: &mut dyn mod_api::Registrar) {
     fluids.inputs = vec![0];
     fluids.outputs = vec![1];
     r.block_fluids(&key, fluids);
+    r.block_entity_capability_before_game(&mod_api::ITEMS, &kind, super::items::provide);
     r.block_entity_capability_before_game(&mod_api::FLUIDS, &kind, super::fluids::provide);
     r.block_entity_capability_before_game(&mod_api::ENERGY, &kind, energy::provide);
     r.block_entity_part(&kind, Storage)
@@ -63,32 +64,16 @@ impl BlockEntityPart for Storage {
 #[derive(Default, Clone, PartialEq)]
 struct Buffer {
     battery: energy::Battery,
-    items: [Option<ItemStack>; 2],
+    items: items::Inventory,
     tanks: fluids::Tanks,
 }
 impl Buffer {
     fn read(host: &dyn ServerHost, data: &Compound) -> Result<Self, Text> {
-        let mut buffer = Self {
+        Ok(Self {
+            items: items::Inventory::read(host, data)?,
             battery: energy::Battery::read(data).ok_or_else(|| error("cargo"))?,
-            ..Self::default()
-        };
-        if let Some(tag) = data.get(&"Items".into()) {
-            let Tag::List(items) = tag else {
-                return Err(error("cargo"));
-            };
-            for tag in items {
-                let Tag::Compound(item) = tag else {
-                    return Err(error("cargo"));
-                };
-                let i = sublevel::saved_slot(item).ok_or_else(|| error("cargo"))? as usize;
-                if i >= 2 || buffer.items[i].is_some() {
-                    return Err(error("cargo"));
-                }
-                buffer.items[i] = Some(sublevel::decode_stack(host, item)?);
-            }
-        }
-        buffer.tanks = fluids::Tanks::read(data)?;
-        Ok(buffer)
+            tanks: fluids::Tanks::read(data)?,
+        })
     }
     fn send(
         &mut self,
@@ -96,29 +81,13 @@ impl Buffer {
         address: Address,
         other: &mut Self,
     ) -> Result<(), Text> {
-        if let Some(stack) = &self.items[0] {
-            let (combined, remainder) = auger::insert_stack(host, other.items[1].as_ref(), stack)?;
-            self.items[0] = remainder;
-            other.items[1] = combined;
-        }
+        self.items.send(host, address, &mut other.items)?;
         self.tanks.send(address, &mut other.tanks);
         Ok(())
     }
     fn store(&self, host: &dyn ServerHost, data: &mut Compound) -> Result<(), Text> {
         self.battery.store(data);
-        let mut items = Vec::new();
-        for (i, item) in self.items.iter().enumerate() {
-            if let Some(stack) = item {
-                let mut nbt = stack.to_nbt(host).ok_or_else(|| error("cargo"))?;
-                nbt.insert("Slot".into(), Tag::Byte(i as i8));
-                items.push(Tag::Compound(nbt));
-            }
-        }
-        if items.is_empty() {
-            data.remove(&"Items".into());
-        } else {
-            data.insert("Items".into(), Tag::List(items));
-        }
+        self.items.store(host, data)?;
         self.tanks.store(data);
         Ok(())
     }
@@ -187,7 +156,7 @@ pub(super) fn migrate(host: &dyn ServerHost, data: &Compound) -> Option<Compound
     let native = Buffer::read(host, data).ok()?;
     let mut output = data.clone();
     if let Some((raw, stack)) = item {
-        match &native.items[1] {
+        match &native.items.slots[1] {
             Some(other) if *other != stack => return None,
             Some(_) => {}
             None => {

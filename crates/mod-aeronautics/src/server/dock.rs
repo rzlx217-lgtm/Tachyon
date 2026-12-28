@@ -10,6 +10,7 @@ use mod_api::{
 
 pub(super) mod energy;
 pub(super) mod fluids;
+pub(super) mod items;
 mod storage;
 pub(crate) use storage::register;
 
@@ -326,6 +327,44 @@ fn write(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, text: &str) -> bo
     let flags = BlockUpdateFlags::CLIENTS | BlockUpdateFlags::NEIGHBORS;
     level.set_block(host, pos, state, flags) == Ok(true)
         && level.block_state(&*host, pos) == Some(state)
+}
+
+// The game journal owns ground writes but cannot commit a vessel save. Keep
+// an undelivered stack or fluid bound to the receiving ship and local position.
+fn read_target(data: &Compound, key: &str) -> Result<Option<Address>, Text> {
+    let Some(Tag::Compound(tag)) = data.get(&key.into()) else {
+        return if data.contains_key(&key.into()) {
+            Err(error("cargo"))
+        } else {
+            Ok(None)
+        };
+    };
+    let (Some(Tag::Long(grid)), Some(Tag::IntArray(pos))) =
+        (tag.get(&"Vessel".into()), tag.get(&"Pos".into()))
+    else {
+        return Err(error("cargo"));
+    };
+    if *grid == 0 {
+        return Err(error("cargo"));
+    }
+    Ok(Some((
+        *grid as u64,
+        pos.as_slice().try_into().map_err(|_| error("cargo"))?,
+    )))
+}
+
+fn write_target(data: &mut Compound, key: &str, target: Option<Address>) {
+    if let Some((grid, pos)) = target {
+        data.insert(
+            key.into(),
+            Tag::Compound(Compound::from([
+                ("Vessel".into(), Tag::Long(grid as i64)),
+                ("Pos".into(), Tag::IntArray(pos.to_vec())),
+            ])),
+        );
+    } else {
+        data.remove(&key.into());
+    }
 }
 
 struct Port {

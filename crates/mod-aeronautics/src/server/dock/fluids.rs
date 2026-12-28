@@ -43,22 +43,9 @@ impl Tanks {
                 }
             }
         }
-        if let Some(tag) = data.get(&TARGET.into()) {
-            let Tag::Compound(tag) = tag else {
-                return Err(error("cargo"));
-            };
-            let (Some(Tag::Long(grid)), Some(Tag::IntArray(pos))) =
-                (tag.get(&"Vessel".into()), tag.get(&"Pos".into()))
-            else {
-                return Err(error("cargo"));
-            };
-            if *grid == 0 || buffer.slots[0].is_none() {
-                return Err(error("cargo"));
-            }
-            buffer.target = Some((
-                *grid as u64,
-                pos.as_slice().try_into().map_err(|_| error("cargo"))?,
-            ));
+        buffer.target = read_target(data, TARGET)?;
+        if buffer.target.is_some() && buffer.slots[0].is_none() {
+            return Err(error("cargo"));
         }
         Ok(buffer)
     }
@@ -80,17 +67,7 @@ impl Tanks {
                 .collect();
             data.insert("fluids".into(), Tag::List(tanks));
         }
-        if let Some((grid, pos)) = self.target {
-            data.insert(
-                TARGET.into(),
-                Tag::Compound(Compound::from([
-                    ("Vessel".into(), Tag::Long(grid as i64)),
-                    ("Pos".into(), Tag::IntArray(pos.to_vec())),
-                ])),
-            );
-        } else {
-            data.remove(&TARGET.into());
-        }
+        write_target(data, TARGET, self.target);
     }
 
     pub(super) fn send(&mut self, address: Address, other: &mut Self) {

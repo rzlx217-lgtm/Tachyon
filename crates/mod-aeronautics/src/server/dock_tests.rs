@@ -937,6 +937,226 @@ fn unlocked_ground_pair_keeps_queued_items_until_lock_and_never_recirculates() {
     clear();
 }
 
+fn item_port(w: &mut World, pos: Pos) -> Box<dyn api::ResourceHandler<api::ItemResource>> {
+    let level = w.level(DIM).unwrap();
+    dock::items::provide(
+        w,
+        api::BlockSide {
+            level,
+            pos,
+            side: None,
+        },
+    )
+    .unwrap()
+}
+
+fn potato(w: &World, name: &str) -> api::ItemResource {
+    let stack = Compound::from([
+        ("id".into(), Tag::String("minecraft:potato".into())),
+        ("count".into(), Tag::Int(1)),
+        (
+            "components".into(),
+            Tag::Compound(Compound::from([(
+                "minecraft:custom_name".into(),
+                Tag::String(name.into()),
+            )])),
+        ),
+    ]);
+    api::ItemResource::of(&sublevel::decode_stack(w, &stack).unwrap())
+}
+
+#[test]
+fn item_ports_switch_from_local_receipts_to_a_directional_pair_only_at_lock() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut w = setup();
+    let a = item_port(&mut w, BASE);
+    let b = item_port(&mut w, OTHER);
+    let seed = potato(&w, "Seed");
+    let food = potato(&w, "Food");
+    w.contents.insert(OTHER, battery(518));
+    advance(&mut w, 10);
+    assert_eq!(a.size(&mut w), 1);
+    assert!(!a.is_valid(&mut w, 0, &seed));
+    w.transaction(|h, tx| {
+        assert_eq!(a.insert_any(h, tx, &seed, 40), 0);
+        Ok::<_, ()>(())
+    })
+    .unwrap();
+    tick(&mut w);
+    assert_eq!(a.size(&mut w), 2);
+    assert!(a.is_valid(&mut w, 0, &seed));
+    assert!(!a.is_valid(&mut w, 1, &seed));
+    assert_eq!(a.capacity(&mut w, 2, &food), 0);
+    let aborted = w.transaction(|h, tx| {
+        assert_eq!(a.insert(h, tx, 1, &seed, 9), 0);
+        assert_eq!(a.insert_any(h, tx, &seed, 40), 40);
+        assert_eq!(a.insert_any(h, tx, &food, 3), 0);
+        assert_eq!(a.insert_any(h, tx, &seed, u32::MAX), 24);
+        assert_eq!(a.resource(h, 0), Some(seed.clone()));
+        assert_eq!(b.amount(h, 1), 64);
+        assert_eq!(a.extract_any(h, tx, &seed, 10), 0);
+        h.transaction(|h, inner| {
+            assert_eq!(b.extract(h, tx, 1, &seed, 1), 0);
+            assert_eq!(b.extract(h, inner, 1, &food, 1), 0);
+            assert_eq!(b.extract(h, inner, 1, &seed, 10), 10);
+            assert_eq!(b.insert_any(h, inner, &food, 7), 7);
+            Ok::<_, ()>(())
+        })?;
+        assert_eq!(a.amount(h, 0), 54);
+        assert_eq!(a.resource(h, 1), Some(food.clone()));
+        Err::<(), _>(())
+    });
+    assert!(aborted.is_err());
+    assert_eq!(w.contents[&OTHER], battery(518));
+    assert_eq!(a.amount(&mut w, 1), 0);
+    w.transaction(|h, tx| {
+        assert_eq!(a.insert_any(h, tx, &seed, 19), 19);
+        Ok::<_, ()>(())
+    })
+    .unwrap();
+    place(&mut w, TIP, 0);
+    assert_eq!(b.size(&mut w), 1);
+    assert_eq!(b.resource(&mut w, 0), Some(seed.clone()));
+    w.transaction(|h, tx| {
+        assert_eq!(b.insert_any(h, tx, &food, 5), 0);
+        assert_eq!(b.extract(h, tx, 1, &seed, 19), 0);
+        assert_eq!(b.extract(h, tx, 0, &seed, 20), 19);
+        Ok::<_, ()>(())
+    })
+    .unwrap();
+    assert_eq!(w.contents[&OTHER], battery(518));
+    place(&mut w, OTHER, 0);
+    place(&mut w, OTHER, 67);
+    assert_eq!(b.size(&mut w), 0);
+    clear();
+}
+
+#[test]
+fn item_reservations_count_free_space_once_and_avoid_a_replacement_peer() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    for deliver in [false, true] {
+        let mut w = setup();
+        advance(&mut w, 11);
+        let seed = potato(&w, "Seed");
+        let food = potato(&w, "Food");
+        let port = item_port(&mut w, BASE);
+        let other = item_port(&mut w, OTHER);
+        w.transaction(|h, tx| {
+            assert_eq!(port.insert_any(h, tx, &seed, 15), 15);
+            assert_eq!(other.insert_any(h, tx, &food, 3), 3);
+            Ok::<_, ()>(())
+        })
+        .unwrap();
+        let power = [14, 65, 10];
+        place(&mut w, power, 72);
+        lock().glued_boxes.insert(DIM.into(), vec![[OTHER, power]]);
+        let (ship, _) = assemble(&mut w, DIM, OTHER, None, None).unwrap();
+        tick(&mut w);
+        assert!(
+            w.transaction(|h, tx| {
+                assert_eq!(port.insert_any(h, tx, &seed, 29), 29);
+                Err::<(), _>(())
+            })
+            .is_err()
+        );
+        assert_eq!(port.amount(&mut w, 0), 15);
+        w.transaction(|h, tx| {
+            assert_eq!(port.insert_any(h, tx, &food, 3), 0);
+            assert_eq!(port.insert_any(h, tx, &seed, 42), 42);
+            assert_eq!(port.insert_any(h, tx, &seed, 8), 7);
+            assert_eq!(port.amount(h, 0), 64);
+            assert_eq!(port.extract_any(h, tx, &food, 3), 3);
+            assert_eq!(port.extract_any(h, tx, &seed, 50), 0);
+            Ok::<_, ()>(())
+        })
+        .unwrap();
+        let queued = w.contents[&BASE].clone();
+        w.refuse_save = true;
+        tick(&mut w);
+        assert_eq!(w.contents[&BASE], queued);
+        w.refuse_save = false;
+        if deliver {
+            advance(&mut w, 2);
+            load(&w);
+        }
+        disassemble_vessel(&mut w, ship, None).unwrap();
+        advance(&mut w, 2);
+        let landed = item_port(&mut w, OTHER);
+        assert_eq!(reading(&w), 15);
+        assert_eq!(landed.amount(&mut w, 1), if deliver { 64 } else { 15 });
+        assert_eq!(port.amount(&mut w, 1), if deliver { 0 } else { 49 });
+        w.transaction(|h, tx| {
+            if !deliver {
+                assert_eq!(port.extract_any(h, tx, &seed, 10), 10);
+            }
+            let total = landed.extract_any(h, tx, &seed, 64) + port.extract_any(h, tx, &seed, 64);
+            assert_eq!(total, if deliver { 64 } else { 54 });
+            Ok::<_, ()>(())
+        })
+        .unwrap();
+        tick(&mut w);
+        assert_eq!(port.amount(&mut w, 0) + port.amount(&mut w, 1), 0);
+    }
+    clear();
+}
+
+#[test]
+fn lifting_the_sender_preserves_a_pending_stack_against_menu_edits_until_delivery() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut w = setup();
+    advance(&mut w, 10);
+    let power = [14, 65, 10];
+    let motor = [9, 65, 10];
+    place(&mut w, power, 72);
+    place(&mut w, motor, 72);
+    lock()
+        .glued_boxes
+        .insert(DIM.into(), vec![[OTHER, power], [motor, BASE]]);
+    let (target, _) = assemble(&mut w, DIM, OTHER, None, None).unwrap();
+    tick(&mut w);
+    let seed = potato(&w, "Seed");
+    let port = item_port(&mut w, BASE);
+    w.transaction(|h, tx| {
+        assert_eq!(port.insert_any(h, tx, &seed, 22), 22);
+        Ok::<_, ()>(())
+    })
+    .unwrap();
+    let (source, _) = assemble(&mut w, DIM, BASE, None, None).unwrap();
+    let player =
+        api::__private::game::player_ref(api::EntityRef::new(api::WorldEpoch::new(1), 1), 1);
+    w.held = seed.to_stack(2);
+    let cargo = |id| {
+        let s = lock();
+        let v = &s.vessels[&id];
+        let i = v
+            .body
+            .blocks
+            .iter()
+            .position(|b| b.id == dock::BASE)
+            .unwrap();
+        v.cargo[i].clone()
+    };
+    let mut queued = cargo(source);
+    for (put, slot) in [(false, 0), (true, 3)] {
+        assert!(
+            sublevel::move_stack(&w, player, &mut queued, dock::BASE, put, slot, false).is_none()
+        );
+    }
+    tick(&mut w);
+    load(&w);
+    tick(&mut w);
+    let mut received = cargo(target);
+    let Some(sublevel::Move::Give(stack)) =
+        sublevel::move_stack(&w, player, &mut received, dock::BASE, false, 1, false)
+    else {
+        panic!()
+    };
+    assert_eq!(Some(stack), seed.to_stack(22));
+    let mut empty = cargo(source);
+    assert!(sublevel::move_stack(&w, player, &mut empty, dock::BASE, true, 3, false).is_some());
+    clear();
+}
+
 fn fluid_port(w: &mut World, pos: Pos) -> Box<dyn api::ResourceHandler<api::FluidResource>> {
     let level = w.level(DIM).unwrap();
     dock::fluids::provide(

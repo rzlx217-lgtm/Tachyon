@@ -78,6 +78,14 @@ pub(super) fn move_stack(
     half: bool,
 ) -> Option<Move> {
     let mut data = cargo.data().ok()??;
+    // A pipe reservation may have lifted with its sender. The target and
+    // outgoing slot must survive together until delivery or ground recovery.
+    if id == super::dock::BASE
+        && (from_player || slot == 0)
+        && data.contains_key(&super::dock::items::TARGET.into())
+    {
+        return None;
+    }
     let single = crate::placement::auger::is_auger(id)
         || super::optics::handles(id)
         || super::portable_engine::handles(id);

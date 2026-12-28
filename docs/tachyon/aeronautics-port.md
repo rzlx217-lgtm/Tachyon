@@ -2,6 +2,14 @@
 
 **29 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 55 — port item Docking Connector
+
+Kapabilitas `ITEMS` pada pangkal darat mengikuti `DockingConnectorSoloInventory` dan `DockingConnectorDuoInventory`. Saat terlepas, slot 0 hanya mengeluarkan barang lokal. Saat terkunci, slot 0 menunjukkan isi penerima di seberang dan menerima kiriman, sedangkan slot 1 mengeluarkan barang lokal. Transaksi antarport darat langsung memperbarui kedua tampilan dan membedakan komponen pada item sejenis.
+
+Untuk kapal, pengirim mencadangkan barang sesuai ruang tersisa di tujuan. Jika pengirim ikut terangkat, menu kapal melindungi slot keluar sampai terkirim. Pengirim di darat dapat mengambil kembali cadangan setelah pasangan lepas. Antrean lama tanpa alamat tetap berfungsi.
+
+Pada 29 Desember, `cargo check` dan 465 tes `mod-aeronautics --lib` lulus dengan `--offline -j 1`. Tiga uji baru mencakup pergantian slot saat terkunci, pembatalan transaksi bertingkat, pembatasan kapasitas, kepala yang dilepas, penggantian pangkal, gagal simpan, pendaratan dan pengiriman antarkapal setelah pengirim terangkat. Hopper nyata, rotasi sisi, waktu pengiriman dan inisiasi otomatis dari kapal masih perlu diuji.
+
 ## Milestone 54 — port cairan Docking Connector
 
 Kapabilitas `FLUIDS` pada dock darat menampilkan satu tangki lokal 1.000 mB. Mengikuti `DockingConnectorTank`, pengisian membutuhkan pasangan terkunci dan pengurasan mengambil cairan lokal sekalipun sambungan lepas. Di antara dua pangkal darat, transaksi host langsung memperbarui sisi penerima. Antrean lama masih dapat dikirim.
