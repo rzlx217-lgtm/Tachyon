@@ -12,7 +12,7 @@ pub(super) mod energy;
 mod storage;
 pub(crate) use storage::register;
 
-pub(super) const HEAD: &str = "simulated:paired_docking_connector";
+pub(crate) const HEAD: &str = "simulated:paired_docking_connector";
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) enum Part {
@@ -648,7 +648,7 @@ pub(super) fn append_heads(snapshot: &mut crate::net::VesselSnapshot, body: &Rig
         }
         let motion = body.blocks[i].dock.unwrap_or_default();
         if !motion.head {
-            block.shape = block.dock_shape(motion.step);
+            block.shape = crate::net::dock_shape(block.facing, motion.step);
             continue;
         }
         block.shape = None;

@@ -56,7 +56,7 @@ pub(crate) fn aboard_at(
             (
                 b.local,
                 b.block_id.as_str(),
-                b.shape.as_deref(),
+                b.shape.as_deref().map(std::borrow::Cow::Borrowed),
                 b.state.as_deref(),
             )
         });
@@ -70,9 +70,24 @@ pub(crate) fn aboard_at(
             &rotors,
             blocks,
         );
-        if let Some(hit) = &best
+        if let Some(hit) = &mut best
             && hit.vessel_id == v.id
         {
+            // A separate tip is only a snapshot block. Keep the actual surface
+            // point but address the same cargo slot as the server ray.
+            if hit.block_id == crate::server::dock::HEAD {
+                let back = v.blocks[hit.block_index].facing.unit();
+                let parent = [0, 1, 2].map(|k| hit.local[k].saturating_add(back[k] as i32));
+                if let Some((i, base)) = v.blocks.iter().enumerate().find(|(_, b)| {
+                    b.local == parent
+                        && b.block_id == aeronautics_physics::docking::CONNECTOR
+                        && b.facing.unit() == back.map(|n| -n)
+                }) {
+                    hit.block_index = i;
+                    hit.local = parent;
+                    hit.block_id.clone_from(&base.block_id);
+                }
+            }
             rotor = rotors.get(&hit.block_index).copied();
         }
     }

@@ -228,6 +228,55 @@ fn landing_restores_the_partial_stroke_without_replaying_the_extension_sound() {
 }
 
 #[test]
+fn rays_on_a_banked_ship_hit_the_same_dock_surface_and_cargo_slot_throughout_travel() {
+    use crate::{guide, interact, solid};
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let _client = solid::SOLID_TEST_LOCK
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    solid::clear();
+    let mut w = setup();
+    advance(&mut w, 5);
+    let power = [14, 65, 10];
+    place(&mut w, power, 72);
+    lock().glued_boxes.insert(DIM.into(), vec![[OTHER, power]]);
+    let (id, _) = assemble(&mut w, DIM, OTHER, None, None).unwrap();
+    let mut ship = lock().vessels[&id].clone();
+    ship.body.orientation = aeronautics_physics::quat_from_euler(0.25, -0.4, 0.15);
+    let eye = ship.body.local_to_world([-3., 0.5, 0.5]);
+    let dir = aeronautics_physics::math::quat_rotate(ship.body.orientation, [1., 0., 0.]);
+    for (step, head, expected) in [
+        (5, false, 2.5),
+        (10, false, 2.),
+        (10, true, 2.),
+        (0, false, 3.),
+    ] {
+        let travel = ship.body.blocks[0].dock.as_mut().unwrap();
+        travel.step = step;
+        travel.head = head;
+        solid::apply_snapshot(ship.snapshot(None));
+        let frame = solid::render_vessels(DIM, 1.);
+        let cast = |reach| interact::raycast_vessel_blocks(&[(id, &ship.body)], eye, dir, reach);
+        assert!(cast(expected - 0.01).is_none());
+        assert!(guide::aboard(&frame, eye, dir, expected - 0.01).is_none());
+        for hit in [
+            cast(4.).unwrap(),
+            guide::aboard(&frame, eye, dir, 4.).unwrap(),
+        ] {
+            assert_eq!(
+                (hit.block_id.as_str(), hit.local, hit.block_index),
+                (dock::BASE, [0; 3], 0)
+            );
+            assert_eq!(hit.hit_face, Some(create_kinetics::Dir::West));
+            assert!((hit.distance - expected).abs() < 1e-6);
+            assert!((hit.local_point[0] + 3. - expected).abs() < 1e-6);
+        }
+    }
+    solid::clear();
+    clear();
+}
+
+#[test]
 fn onboard_travel_survives_lift_and_reload_without_premature_snapshot_heads() {
     let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
     let mut w = setup();

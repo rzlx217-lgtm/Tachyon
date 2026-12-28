@@ -447,7 +447,7 @@ pub(crate) fn apply_dock_motion(dimension: &str, steps: &[crate::net::DockMotion
             let Ok(k) = batch.binary_search_by_key(&block.local, |&((_, pos), _, _)| pos) else {
                 continue;
             };
-            let shape = block.dock_shape(batch[k].2);
+            let shape = crate::net::dock_shape(block.facing, batch[k].2);
             if block.shape != shape {
                 block.shape = shape;
                 Arc::make_mut(&mut v.blocks)[i]

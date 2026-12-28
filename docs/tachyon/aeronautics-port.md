@@ -2,6 +2,12 @@
 
 **29 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 48 — bidikan piston pada kapal miring
+
+Server menguji bidikan pada seluruh panjang piston kapal. Klien memetakan kepala yang terpisah ke posisi dan indeks kargo pangkal yang menghadapnya, sambil mempertahankan muka dan titik tumbukan di ujung piston. Ini juga memengaruhi pemeriksaan jarak dan halangan yang memakai bidikan kapal.
+
+Pada 29 Desember, 451 tes `mod-aeronautics --lib` lulus dengan `--offline -j 1`. Uji membandingkan hasil server dan klien di kapal miring saat setengah langkah, saat langkah penuh sebelum dan sesudah kepala terpasang, serta saat sudah ditarik. Kedua sisi menolak jangkauan yang kurang 0,01 blok. Pengalihan kepala ke slot pangkal adalah pilihan port. Periksa pemasangan benda di sisi yang bergerak, Pick Block dan pembongkaran kepala di game.
+
 ## Milestone 47 — piston darat mendorong kapal
 
 Rapier menerima bagian piston darat yang memasuki sel udara selama pemanjangan atau penarikan. Perubahan langkah membangunkan lambung di dekat muka piston, termasuk pada langkah terakhir penarikan. Data tumbukan sementara tidak mengganti blok dunia. Kepala dan magnet tetap menunggu tick ke-11.

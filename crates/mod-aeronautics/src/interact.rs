@@ -4,6 +4,7 @@ use aeronautics_physics::math::{Pos, Vec3, v_add, v_scale, v_sub};
 use aeronautics_physics::{RigidContraption, is_seat};
 use create_kinetics::rules::nixie_tube::look_vector;
 use mod_api::{Host, PlayerRef};
+use std::borrow::Cow;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct VesselHit {
@@ -189,8 +190,18 @@ pub(crate) fn raycast_vessel_blocks(
         let local_eye = body.world_to_local(eye);
         let local_far = body.world_to_local(far);
         let blocks = body.blocks.iter().map(|b| {
-            let outline = b.machine.as_ref().and_then(|m| m.outline.as_deref());
-            (b.local, b.id.as_str(), outline.or(b.shape.as_deref()), None)
+            let shape = if b.id == aeronautics_physics::docking::CONNECTOR {
+                b.dock
+                    .and_then(|d| crate::net::dock_shape(b.facing, d.step))
+                    .map(Cow::Owned)
+            } else {
+                b.machine
+                    .as_ref()
+                    .and_then(|m| m.outline.as_deref())
+                    .or(b.shape.as_deref())
+                    .map(Cow::Borrowed)
+            };
+            (b.local, b.id.as_str(), shape, None)
         });
         raycast_rotors(
             &mut best,
@@ -248,7 +259,7 @@ pub(crate) fn raycast_rotors<'a>(
     far: Vec3,
     reach: f64,
     rotors: &std::collections::HashMap<usize, crate::solid::RotorTransform>,
-    blocks: impl Iterator<Item = (Pos, &'a str, Option<&'a [[f32; 6]]>, Option<&'a str>)>,
+    blocks: impl Iterator<Item = (Pos, &'a str, Option<Cow<'a, [[f32; 6]]>>, Option<&'a str>)>,
 ) {
     let dir = v_sub(far, eye);
     for (block_index, (local, id, shape, state)) in blocks.enumerate() {
@@ -260,7 +271,7 @@ pub(crate) fn raycast_rotors<'a>(
             .and_then(|text| crate::shapes::vessel_outline(id, text));
         for b in outline
             .as_deref()
-            .or(shape)
+            .or(shape.as_deref())
             .unwrap_or(&[[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]])
         {
             let min = [0, 1, 2].map(|i| f64::from(local[i]) + f64::from(b[i]));
