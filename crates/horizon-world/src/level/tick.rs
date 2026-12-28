@@ -1111,29 +1111,7 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
     fn farmland_random_tick(&mut self, state: BlockStateId, pos: BlockPos) {
         let b = self.b;
         let moisture = b.table.int(state, b.props.moisture);
-        let mut near_water = self.level.has_water_ticket(pos);
-        // IBlockExtension.canBeHydrated: the farmland's parts, looked up once.
-        let asks = !near_water && self.level.asks_can_be_hydrated(state);
-        if !near_water {
-            'search: for x in -4..=4 {
-                for y in 0..=1 {
-                    for z in -4..=4 {
-                        let at = pos.offset(x, y, z);
-                        let fluid = self.fluid_at(at);
-                        let mut hydrates = None;
-                        if asks && fluid.kind() != FluidKind::Empty {
-                            self.level
-                                .before_can_be_hydrated(state, pos, fluid, at, &mut hydrates);
-                        }
-                        if hydrates.unwrap_or_else(|| b.is_water_fluid(fluid.kind())) {
-                            near_water = true;
-                            break 'search;
-                        }
-                    }
-                }
-            }
-        }
-        if !near_water && !self.level.is_raining_at(above(pos)) {
+        if !b.farmland_is_hydrated(self.level, state, pos) {
             if moisture > 0 {
                 if self
                     .level
@@ -1905,6 +1883,36 @@ pub struct Precipitation {
 }
 
 impl Behaviours {
+    /// `FarmBlock.isNearWater` and rain, shared by regular and modded farmland.
+    /// The caller decides what to do with dry soil and with a fully wet field.
+    pub fn farmland_is_hydrated<L: LevelAccess + ?Sized>(
+        &self,
+        level: &L,
+        state: BlockStateId,
+        pos: BlockPos,
+    ) -> bool {
+        if level.has_water_ticket(pos) {
+            return true;
+        }
+        let asks = level.asks_can_be_hydrated(state);
+        for x in -4..=4 {
+            for y in 0..=1 {
+                for z in -4..=4 {
+                    let at = pos.offset(x, y, z);
+                    let fluid = self.fluid(level.block_state(at));
+                    let mut hydrates = None;
+                    if asks && fluid.kind() != FluidKind::Empty {
+                        level.before_can_be_hydrated(state, pos, fluid, at, &mut hydrates);
+                    }
+                    if hydrates.unwrap_or_else(|| self.is_water_fluid(fluid.kind())) {
+                        return true;
+                    }
+                }
+            }
+        }
+        level.is_raining_at(above(pos))
+    }
+
     /// Run due scheduled ticks for the level's current game time, in vanilla
     /// order: block ticks then fluid ticks (65536 each at most). The caller
     /// runs them inside the level tick's `handlingTick`

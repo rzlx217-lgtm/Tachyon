@@ -1,6 +1,7 @@
 """Verify rich soil, its farmland, and automated bone meal on a scratch Tachyon server."""
 
 import argparse
+import re
 from pathlib import Path
 
 from board_test import observe
@@ -57,6 +58,45 @@ def check_dispenser(host, observer):
     expect(observer, 106, VINE, "age=3")
     expect(observer, 107, HANGING, "age=0", "rope_source=farmersdelight")
     print("PASS dispenser sprouts rice and grows ripe tomatoes onto rope without harvesting", flush=True)
+
+
+def check_compost(host, observer):
+    # The signal decreases at each stage. Let the last conversion happen on
+    # the server so a client must also see the comparator turn off by itself.
+    host("fill -2 105 -1 2 108 2 minecraft:air")
+    host("setblock 1 105 0 minecraft:comparator[facing=west]")
+    host("setblock 2 105 0 minecraft:redstone_wire")
+
+    def signal(expected):
+        def read():
+            wire = observer("block 2 105 0")["state"]
+            match = re.search(r"power=(\d+)", wire)
+            return int(match[1]) if match else None
+
+        try:
+            wait_for(lambda: read() == expected, 5)
+        except TimeoutError as exc:
+            raise AssertionError((observer("block 0 105 0"), expected, read())) from exc
+
+    for stage, power in enumerate((8, 7, 6, 5, 4, 3, 2, 1)):
+        host(f"setblock 0 105 0 farmersdelight:organic_compost[composting={stage}]")
+        signal(power)
+    host("fill -1 104 -1 1 104 1 minecraft:mycelium")
+    # Seagrass supplies water even though it has no waterlogged property.
+    host("fill -5 105 -1 -3 106 1 minecraft:stone")
+    host("setblock -4 106 0 minecraft:seagrass")
+    host(f"setblock -2 106 0 {FIELD}[moisture=0]")
+    host("wait 8")
+    assert observer("block -4 106 0")["block"] == "minecraft:seagrass"
+    host("command gamerule random_tick_speed 1024")
+    try:
+        host("wait 200")
+    finally:
+        host("command gamerule random_tick_speed 0")
+    expect(observer, 105, RICH)
+    signal(0)
+    assert observer("block -2 106 0")["state"] == FIELD + "[moisture=7]"
+    print("PASS compost signals 8 through 1 then clears, and submerged plants hydrate rich farmland", flush=True)
 
 
 def check_boost(host, observer):
@@ -126,6 +166,7 @@ def main():
         with observe(args, host) as observer:
             check_support(host, observer)
             check_dispenser(host, observer)
+            check_compost(host, observer)
             check_boost(host, observer)
 
 

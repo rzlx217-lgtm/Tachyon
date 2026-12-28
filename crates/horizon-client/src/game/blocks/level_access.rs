@@ -541,7 +541,7 @@ impl LevelAccess for GameLevel<'_> {
         if self.native_authoritative {
             output |= self.fd_is_board(state)
                 || self.fd_is_pot(state)
-                || self.fd_portions(state).is_some()
+                || self.fd_analog_output(state).is_some()
                 || self.uses_hopper_power(state);
             self.native_has_analog_output(state, &mut output);
         }
@@ -556,7 +556,7 @@ impl LevelAccess for GameLevel<'_> {
     ) -> i32 {
         let mut output = vanilla;
         if self.native_authoritative {
-            output = self.fd_portions(state).unwrap_or(output);
+            output = self.fd_analog_output(state).unwrap_or(output);
             self.native_analog_output(self.dimension, pos, state, direction, &mut output);
         }
         output.clamp(0, 15)

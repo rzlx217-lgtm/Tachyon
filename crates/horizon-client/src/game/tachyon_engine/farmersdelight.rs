@@ -1327,13 +1327,13 @@ impl Game<'_> {
 }
 
 impl super::super::GameLevel<'_> {
-    fn fd_water(&self, x: i32, y: i32, z: i32) -> bool {
-        self.registry
-            .state(self.world.block(x, y, z))
-            .is_some_and(|s| {
-                s.name == "minecraft:water"
-                    || s.properties.get("waterlogged").is_some_and(|v| v == "true")
-            })
+    pub(in crate::game) fn fd_analog_output(&self, state: BlockStateId) -> Option<i32> {
+        let block = self.registry.state(state)?;
+        if block.name == "farmersdelight:organic_compost" {
+            // OrganicCompostBlock emits 8 at stage zero, down to 1 before conversion.
+            return Some(8 - block.properties.get("composting")?.parse::<i32>().ok()?);
+        }
+        self.fd_portions(state)
     }
 
     /// Runs from the world's normal random tick schedule, including its game rule.
@@ -1513,23 +1513,19 @@ impl super::super::GameLevel<'_> {
                 for dz in z - 1..=z + 1 {
                     for dy in y - 1..=y + 1 {
                         for dx in x - 1..=x + 1 {
-                            if matches!(
-                                self.native_state_block(self.world.block(dx, dy, dz)),
-                                Some(
-                                    "minecraft:brown_mushroom"
-                                        | "minecraft:red_mushroom"
-                                        | "minecraft:podzol"
-                                        | "minecraft:mycelium"
-                                        | "farmersdelight:organic_compost"
-                                        | "farmersdelight:rich_soil"
-                                        | "farmersdelight:rich_soil_farmland"
-                                        | "farmersdelight:red_mushroom_colony"
-                                        | "farmersdelight:brown_mushroom_colony"
-                                )
-                            ) {
+                            if self
+                                .native_state_block(self.world.block(dx, dy, dz))
+                                .is_some_and(|name| {
+                                    self.items
+                                        .block_in_tag("farmersdelight:compost_activators", name)
+                                })
+                            {
                                 count += 1;
                             }
-                            water |= self.fd_water(dx, dy, dz);
+                            water |= self
+                                .behaviours
+                                .signals(self, ticks)
+                                .is_water_at(BlockPos::new(dx, dy, dz));
                             sky = sky.max(self.world.light(dx, dy + 1, dz) >> 4);
                         }
                     }
@@ -1560,11 +1556,7 @@ impl super::super::GameLevel<'_> {
                     .get("moisture")
                     .and_then(|v| v.parse::<u8>().ok())
                     .unwrap_or_default();
-                let wet = self.is_raining_at(BlockPos::new(x, y + 1, z))
-                    || (x - 4..=x + 4).any(|dx| {
-                        (z - 4..=z + 4)
-                            .any(|dz| self.fd_water(dx, y, dz) || self.fd_water(dx, y + 1, dz))
-                    });
+                let wet = self.behaviours.farmland_is_hydrated(self, state, p);
                 let next = if wet { 7 } else { moisture.saturating_sub(1) };
                 if next != moisture
                     && let Some(id) =

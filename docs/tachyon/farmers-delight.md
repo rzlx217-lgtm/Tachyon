@@ -374,6 +374,31 @@ python tools/farmersdelight/colony_test.py .\Tachyon.exe $env:FD_RESOURCES $env:
 python tools/farmersdelight/colony_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --headless --lan
 ```
 
+### Kompos organik
+
+Komparator membaca sinyal 8 pada tahap 0 dan turun satu poin untuk setiap
+kenaikan tahap. Pada tahap 7 sinyalnya 1. Setelah kompos berubah menjadi
+`rich_soil`, sinyal padam. Pada EXE `f8a2ad0f`, pengukuran di tahap 0, 3,
+dan 7 selalu menghasilkan nol. Komposter biasa pada tingkat 5 menghasilkan
+sinyal 5 pada rangkaian yang sama.
+
+Setiap tick acak, kompos menghitung blok dalam tag `compost_activators`
+di ruang 3 ? 3 ? 3 yang berpusat pada dirinya sendiri. Setiap pengaktif
+menambah dua poin persentase. Cahaya langit tertinggi di atas masing-masing
+blok menyumbang sepuluh poin jika melebihi 12 atau lima poin jika lebih
+rendah atau sama. Adanya air menambah sepuluh poin, termasuk air di dalam
+tanaman terendam. Uji `soil_test.py` membaca sinyal semua tahap melalui
+kawat redstone, menunggu perubahan menjadi rich soil, dan memeriksa apakah
+lamun mengairi lahan di dekatnya.
+
+Pratinjau memuat delapan tahap dan hasil akhir dari paket. Sebanyak 45
+kombinasi tahap, pengaktif, cahaya, dan air lulus di Edge pada masing-masing
+lebar tampilan 492 dan 1.150 piksel.
+
+```powershell
+python tools/farmersdelight/compost_preview.py $env:FD_HMOD ../Pratinjau-Kompos-FarmersDelight.html
+```
+
 ### Rich soil dan tepung tulang
 
 Gunakan cangkul pada `rich_soil` dengan ruang kosong di atasnya untuk
