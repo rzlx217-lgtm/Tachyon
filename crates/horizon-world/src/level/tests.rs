@@ -4293,6 +4293,7 @@ fn the_level_chooses_the_state_a_block_is_placed_in() {
         /// What it answers for that block.
         answer: Option<Option<BlockStateId>>,
         asked: RefCell<Vec<Asked>>,
+        target: Option<(BlockPos, Direction)>,
     }
     impl crate::level::BlockEntityNeighbors for Placer {}
     impl LevelAccess for Placer {
@@ -4313,6 +4314,9 @@ fn the_level_chooses_the_state_a_block_is_placed_in() {
         }
         fn emit(&mut self, event: LevelEvent) {
             self.inner.emit(event);
+        }
+        fn placement_target(&self, context: &PlacementContext) -> Option<(BlockPos, Direction)> {
+            Some(self.target.unwrap_or((context.pos, context.face)))
         }
         fn before_state_for_placement(
             &self,
@@ -4379,6 +4383,7 @@ fn the_level_chooses_the_state_a_block_is_placed_in() {
         block: furnace_block,
         answer: Some(Some(facing("east"))),
         asked: RefCell::new(Vec::new()),
+        target: None,
     };
     let mut ticks = Ticks::new(0);
     ticks.add_empty_chunk(ChunkPos::new(0, 0)).unwrap();
@@ -4496,6 +4501,31 @@ fn the_level_chooses_the_state_a_block_is_placed_in() {
         b.state_for_placement(&mut level, &mut ticks, furnace_block, &ctx),
         Some(furnace)
     );
+    // An extended placement must check the destination, not the replaceable
+    // water at the click. The preview and the actual write agree on the cell.
+    level.target = Some((front, Direction::Down));
+    assert!(b.placement_preview(&mut level, &mut ticks, &ctx).is_none());
+    assert_eq!(
+        b.place_block(&mut level, &mut ticks, &ctx),
+        PlaceOutcome::Failed
+    );
+    assert_eq!(level.block_state(front), facing("east"));
+    let target = front.offset(0, -1, 0);
+    level.target = Some((target, Direction::Down));
+    level.answer = Some(Some(facing("west")));
+    level.asked.borrow_mut().clear();
+    let preview = b.placement_preview(&mut level, &mut ticks, &ctx).unwrap();
+    assert_eq!(preview.pos, target);
+    let (_, pos, clicked, face, ..) = asked(&level);
+    assert_eq!((pos, clicked, face), (target, target, Direction::Down));
+    assert_eq!(
+        b.place_block(&mut level, &mut ticks, &ctx),
+        PlaceOutcome::Placed {
+            pos: target,
+            state: facing("west"),
+        }
+    );
+    assert_eq!(level.block_state(ctx.clicked_pos), water);
 }
 
 #[test]

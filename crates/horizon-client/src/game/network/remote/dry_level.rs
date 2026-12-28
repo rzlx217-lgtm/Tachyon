@@ -116,15 +116,17 @@ impl horizon_world::level::LevelAccess for DryLevel<'_> {
         neighbour: BlockStateId,
         new: &mut Option<BlockStateId>,
     ) {
-        self.base.before_update_shape(
-            ticks,
-            pos,
-            state,
-            direction,
-            neighbour_pos,
-            neighbour,
-            new,
-        );
+        self.base
+            .before_update_shape(ticks, pos, state, direction, neighbour_pos, neighbour, new);
+    }
+    fn placement_target(
+        &self,
+        context: &horizon_world::level::PlacementContext,
+    ) -> Option<(
+        horizon_core::position::BlockPos,
+        horizon_core::geometry::Direction,
+    )> {
+        self.base.placement_target(context)
     }
     #[allow(clippy::option_option)]
     fn before_state_for_placement(

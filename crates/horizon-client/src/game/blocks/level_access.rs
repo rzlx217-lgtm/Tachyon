@@ -641,6 +641,12 @@ impl LevelAccess for GameLevel<'_> {
             self.tachyon_fluid_update_shape(pos, state, direction, neighbour, new);
         }
     }
+    fn placement_target(&self, context: &PlacementContext) -> Option<(BlockPos, Direction)> {
+        if context.item == mod_farmers_delight::ROPE {
+            return self.fd_rope_target(context);
+        }
+        Some((context.pos, context.face))
+    }
     #[allow(clippy::option_option)]
     fn before_state_for_placement(
         &self,

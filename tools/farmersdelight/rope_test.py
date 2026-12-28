@@ -1,4 +1,4 @@
-"""Check tomato supports, reeling and bell pulls on a scratch server."""
+"""Check tomato supports, rope placement, reeling and bell pulls on a scratch server."""
 
 import argparse
 import json
@@ -103,6 +103,56 @@ def pull(host, *, sneak=False, upper=False):
             host("key shift up")
 
 
+def check_extension(host, observer):
+    host("command gamemode survival @s")
+    wait_for(lambda: not host("status")["creative"])
+    host("command clear @s")
+    equip(host, ROPE, 8)
+    host("fill 0 102 0 0 107 0 " + ROPE)
+    host("setblock 0 101 0 minecraft:air")
+    host("setblock 1 101 0 minecraft:stone")
+    host("setblock -1 101 0 minecraft:iron_bars")
+    expect(observer, 102, ROPE)
+    pull(host)
+    expect(observer, 101, ROPE, "east=false", "west=true", "waterlogged=false")
+    wait_for(lambda: count(host, ROPE) == 7)
+    assert observer("block 0 106 -1")["block"] == "minecraft:air"
+    print("PASS a side click extends the bottom beyond reach with vertical connections", flush=True)
+
+    # A closed well keeps both fluid sources stable. Its floor also supports snow.
+    host("fill -1 99 -1 1 100 1 minecraft:stone")
+    for block in ("minecraft:stone", "minecraft:lava", "minecraft:snow[layers=2]"):
+        host("setblock 0 100 0 " + block)
+        expect(observer, 100, block.split("[")[0])
+        pull(host)
+        expect(observer, 100, block.split("[")[0])
+        assert count(host, ROPE) == 7
+        assert observer("block 0 106 -1")["block"] == "minecraft:air"
+    print("PASS stone, lava and two snow layers block extension without consuming rope", flush=True)
+
+    host("setblock 0 100 0 minecraft:snow[layers=1]")
+    expect(observer, 100, "minecraft:snow", "layers=1")
+    pull(host)
+    expect(observer, 100, ROPE, "waterlogged=false")
+    wait_for(lambda: count(host, ROPE) == 6)
+    host("setblock 0 100 0 minecraft:water")
+    expect(observer, 100, "minecraft:water", "level=0")
+    pull(host)
+    expect(observer, 100, ROPE, "waterlogged=true")
+    wait_for(lambda: count(host, ROPE) == 5)
+    print("PASS a single snow layer is replaceable and a water source is retained", flush=True)
+
+    host("setblock 1 106 -1 minecraft:stone")
+    pull(host, sneak=True)
+    wait_for(lambda: observer("block 0 106 -1")["block"] == ROPE)
+    side = observer("block 0 106 -1")["state"]
+    assert "south=true" in side and "east=true" in side, side
+    expect(observer, 106, ROPE, "north=true")
+    wait_for(lambda: count(host, ROPE) == 4)
+    assert drops(observer, ROPE) == 0
+    print("PASS a sneaking side click joins the rope and a sturdy face", flush=True)
+
+
 def check_reeling(host, observer):
     host("command clear @s")
     host("fill 0 105 0 0 107 0 " + ROPE)
@@ -189,7 +239,9 @@ def main():
         parser.add_argument(name, type=Path)
     parser.add_argument("--lan", action="store_true", help="Observe the dispenser and rope from a loopback guest")
     parser.add_argument("--headless", action="store_true", help="Run without a renderer")
-    parser.add_argument("--pull", action="store_true", help="Check reeling and ringing a ceiling bell")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--extend", action="store_true", help="Check downward and sideways placement")
+    mode.add_argument("--pull", action="store_true", help="Check reeling and ringing a ceiling bell")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="KitchenRopes-") as scratch:
         args.extra_packages = [rope_fixture(Path(scratch), ns) for ns in ("quark", "supplementaries", "ropetest")]
@@ -199,6 +251,9 @@ def main():
             host("fill -5 105 -5 5 112 5 minecraft:air")
             host("command tp @s 0.5 105 -3.5")
             with observe(args, host) as observer:
+                if args.extend:
+                    check_extension(host, observer)
+                    return
                 if args.pull:
                     check_reeling(host, observer)
                     check_bell(host, observer)

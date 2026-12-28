@@ -59,7 +59,7 @@ cargo build -j 1 --locked -p horizon-client --bin tachyon-desktop --profile fast
 | Hidangan | Ambil satu porsi dari hidangan besar dengan mangkuk. Sushi dapat diambil dengan tangan kosong. Potong pie menjadi empat bagian. |
 | Koloni jamur | Gunakan gunting untuk memanen satu jamur atau pisau untuk mengambil semua jamur yang siap dipanen. Sisakan koloninya agar bisa tumbuh kembali di rich soil. |
 | Padi | Tanam pada sumber air di atas tanah yang sesuai. Sisakan satu blok kosong untuk malai. Gunakan tepung tulang untuk mempercepat pertumbuhan. |
-| Tali | Klik kanan untuk membunyikan lonceng di atas tali. Jongkok dengan kedua tangan kosong untuk menggulung satu ruas dari ujung bawah. |
+| Tali | Klik kanan sambil memegang tali untuk memperpanjang ujung bawah. Saat jongkok dengan tali, ruas baru mengikuti sisi yang diklik. Klik kanan dengan tangan kosong untuk membunyikan lonceng di atas tali. Jongkok dengan kedua tangan kosong untuk menggulung satu ruas dari ujung bawah. |
 | Tomat | Letakkan tali di atas tanaman. Sulur dapat memanjat hingga tiga blok tali di atas tanaman dasar. Tanaman muda tumbuh dengan tepung tulang. Klik kanan tomat matang untuk menjatuhkan satu atau dua buah, termasuk saat tepung tulang di tangan. |
 
 Dalam mode bertahan hidup, bahan tertentu membuka resep untuk pemain yang
@@ -763,6 +763,23 @@ python tools/farmersdelight/rope_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD
 python tools/farmersdelight/rope_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --headless --lan
 ```
 
+### Memperpanjang tali
+
+Saat memegang `farmersdelight:rope`, klik kanan pada tali untuk memasang satu
+ruas di bawah deretan yang tersambung. Jarak 24 blok hanya berlaku untuk
+lonceng. Saat jongkok, arah pemasangan mengikuti sisi yang diklik. Hanya arah
+bawah yang bisa melewati ruas lain. Tali baru bisa menggantikan selapis salju
+dan menampung sumber air. Lava, dua lapis salju, blok padat atau batas dunia
+menggagalkan perpanjangan tanpa memakai item.
+
+Uji Rust memeriksa bahwa pratinjau dan penempatan memeriksa blok tujuan yang
+sama. Untuk memeriksa klik dan pemakaian item pada EXE, jalankan perintah
+berikut. Tambahkan `--lan` untuk memeriksa sambungan dari klien kedua.
+
+```powershell
+python tools/farmersdelight/rope_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --headless --extend
+```
+
 ### Menggulung tali dan membunyikan lonceng
 
 Tali memeriksa hingga 24 posisi tepat di atas ruas yang diklik. Pencarian
@@ -959,7 +976,7 @@ hasil konversi ke repo.
 
 ```powershell
 $env:FD_JAR = (Resolve-Path ../fd.jar).Path
-$env:FD_HMOD = Join-Path (Resolve-Path ..).Path 'FarmersDelight-1.3.4-20261228-soil.hmod'
+$env:FD_HMOD = Join-Path (Resolve-Path ..).Path 'FarmersDelight-1.3.4-20261228-extend.hmod'
 $env:FD_RESOURCES = (Resolve-Path ../runtime/Tachyon/resources).Path
 python tools/farmersdelight/build.py $env:FD_JAR $env:FD_HMOD
 python tools/farmersdelight/basket_preview.py $env:FD_HMOD ../Pratinjau-Keranjang-FarmersDelight.html

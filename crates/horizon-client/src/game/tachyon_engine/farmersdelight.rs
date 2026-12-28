@@ -1137,6 +1137,50 @@ impl super::super::GameLevel<'_> {
             .is_some_and(|name| rice_soil(self.items, name))
     }
 
+    /// RopeBlock accepts its own item even when the ordinary placement
+    /// context would move to the neighbour. RopeItem then extends that run.
+    pub(in crate::game) fn fd_rope_target(
+        &self,
+        context: &horizon_world::level::PlacementContext,
+    ) -> Option<(BlockPos, Direction)> {
+        use horizon_world::fluid::FluidKind;
+
+        let is_rope =
+            |p: BlockPos| self.native_state_block(self.world.block(p.x, p.y, p.z)) == Some(ROPE);
+        let start = if is_rope(context.hit_pos) {
+            context.hit_pos
+        } else if is_rope(context.pos) {
+            context.pos
+        } else {
+            return Some((context.pos, context.face));
+        };
+        let face = if context.sneaking {
+            context.face
+        } else {
+            Direction::Down
+        };
+        let target = if face == Direction::Down {
+            let min = self.world.shape.min_y;
+            let bottom = mod_farmers_delight::rope_bottom(start.y, min, |y| {
+                is_rope(BlockPos::new(start.x, y, start.z))
+            });
+            if bottom == min {
+                return None;
+            }
+            BlockPos::new(start.x, bottom - 1, start.z)
+        } else {
+            let [dx, dy, dz] = face.normal();
+            let next = start.offset(dx, dy, dz);
+            if is_rope(next) {
+                return None;
+            }
+            next
+        };
+        let state = self.world.block(target.x, target.y, target.z);
+        let fluid = self.behaviours.fluid(state).kind();
+        (fluid == FluidKind::Empty || fluid.same_family(FluidKind::Water)).then_some((target, face))
+    }
+
     pub(in crate::game) fn fd_place(
         &self,
         state: horizon_world::registry::BlockStateId,

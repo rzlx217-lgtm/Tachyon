@@ -169,6 +169,24 @@ fn rotation_segment_of(direction: Direction) -> i32 {
 }
 
 impl PlacementContext {
+    /// `BlockPlaceContext.at` aims at the centre of the given face.
+    fn at(&self, pos: BlockPos, face: Direction) -> Self {
+        let [dx, dy, dz] = face.normal();
+        Self {
+            pos,
+            hit_pos: pos,
+            face,
+            hit: Vec3::new(
+                f64::from(pos.x) + 0.5 + f64::from(dx) * 0.5,
+                f64::from(pos.y) + 0.5 + f64::from(dy) * 0.5,
+                f64::from(pos.z) + 0.5 + f64::from(dz) * 0.5,
+            ),
+            inside: false,
+            replace_clicked: true,
+            ..self.clone()
+        }
+    }
+
     fn horizontal_direction(&self) -> Direction {
         from_y_rot(f64::from(self.yaw))
     }
@@ -1638,7 +1656,13 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
         if !ctx.replace_clicked {
             ctx.pos = rel(input.clicked_pos, input.face);
         }
-        if !ctx.replace_clicked && !self.can_be_replaced(self.state(ctx.pos), &ctx) {
+        let (target, face) = self.level.placement_target(&ctx)?;
+        if (target, face) != (ctx.pos, ctx.face) {
+            if !self.is_in_valid_bounds(target) || !self.can_be_replaced(self.state(target), &ctx) {
+                return None;
+            }
+            ctx = ctx.at(target, face);
+        } else if !ctx.replace_clicked && !self.can_be_replaced(self.state(ctx.pos), &ctx) {
             return None;
         }
         if binding.kind == ItemKind::Scaffolding {
@@ -1763,20 +1787,7 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
             let replaced = self.state(placement);
             if !b.is_block(replaced, block) {
                 if self.can_be_replaced(replaced, ctx) {
-                    let [dx, dy, dz] = direction.normal();
-                    return Some(PlacementContext {
-                        pos: placement,
-                        hit_pos: placement,
-                        face: direction,
-                        hit: Vec3::new(
-                            f64::from(placement.x) + 0.5 + f64::from(dx) * 0.5,
-                            f64::from(placement.y) + 0.5 + f64::from(dy) * 0.5,
-                            f64::from(placement.z) + 0.5 + f64::from(dz) * 0.5,
-                        ),
-                        inside: false,
-                        replace_clicked: true,
-                        ..ctx.clone()
-                    });
+                    return Some(ctx.at(placement, direction));
                 }
                 break;
             }

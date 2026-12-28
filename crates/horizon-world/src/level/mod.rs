@@ -787,6 +787,12 @@ pub trait LevelAccess: BlockEntityNeighbors {
         _new: &mut Option<BlockStateId>,
     ) {
     }
+    /// `BlockItem.updatePlacementContext` for items that extend an existing
+    /// block. The proposed cell can be occupied by the block being extended.
+    /// Return `None` to refuse, or a cell and face for normal placement checks.
+    fn placement_target(&self, context: &PlacementContext) -> Option<(BlockPos, Direction)> {
+        Some((context.pos, context.face))
+    }
     /// `Block.getStateForPlacement(BlockPlaceContext)` for the block whose
     /// default state is `state`, before the block computes the state it is
     /// placed in: a native mod chooses it for its own blocks (a block that
