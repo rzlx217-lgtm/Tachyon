@@ -144,6 +144,12 @@ def check_boost(host, observer):
     host("command weather clear")
     host("fill -6 105 -6 6 110 6 minecraft:air")
     host("fill -13 111 -13 13 111 13 minecraft:stone")
+    # Ripe glow berries emit light 14. Shield both rows, including their
+    # ends, so the control cannot start growing naturally during the run.
+    for z in (-3, 3):
+        host(f"fill -6 107 {z - 1} 6 107 {z + 1} minecraft:stone")
+    host("fill -6 108 -2 6 110 -2 minecraft:stone")
+    host("fill -6 108 2 6 110 2 minecraft:stone")
     host("fill -1 106 4 1 107 6 minecraft:stone")
     host("setblock 0 107 5 minecraft:water")
     for z in (-3, 3):
@@ -155,12 +161,13 @@ def check_boost(host, observer):
     host("fill -3 108 0 3 108 0 minecraft:short_grass")
     for z in (0, 1, -3, 3):
         host(f"fill -3 106 {z} 3 106 {z} {VINES}")
-    for z in (-3, 3):
-        def ready():
-            light = host(f"light -3 108 {z} 3 108 {z}")
-            return light["block"] == "8" * 7 and max(int(n, 16) for n in light["sky"]) < 9
 
-        wait_for(ready)
+    def controlled_light(z):
+        light = host(f"light -3 108 {z} 3 108 {z}")
+        return light["block"] == "8" * 7 and max(int(n, 16) for n in light["sky"]) < 9
+
+    for z in (-3, 3):
+        wait_for(lambda: controlled_light(z))
         host(f"fill -3 108 {z} 3 108 {z} minecraft:wheat[age=0]")
     host("wait 10")
 
@@ -177,6 +184,8 @@ def check_boost(host, observer):
     finally:
         host("command gamerule random_tick_speed 0")
     host("wait 10")
+    for z in (-3, 3):
+        assert controlled_light(z), host(f"light -3 108 {z} 3 108 {z}")
     assert row(108, 0) == ["minecraft:short_grass"] * 7, row(108, 0)
     assert row(106, 1) == [VINES] * 7, row(106, 1)
     assert all("berries=true" in v for v in row(106, 0)), row(106, 0)

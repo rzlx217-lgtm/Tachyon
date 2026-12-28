@@ -444,6 +444,14 @@ pada EXE itu tetap tanpa buah setelah 240 tick dengan `random_tick_speed`
 1024. Uji membandingkannya dengan sulur di bawah tanah biasa dan memeriksa
 gandum pada cahaya 8 di dua baris lahan basah dan kering.
 
+Pada [build Windows 52245727362](https://github.com/rzlx217-lgtm/Tachyon/actions/runs/52245727362)
+untuk `6478a4d7`, uji tanah biasa dan `--farmland` lulus di solo serta LAN
+dua proses dengan paket `144e057a`. Kedua pendaratan mengurangi 3 HP.
+Pada susunan awal, buah sulur gua menaikkan cahaya ketujuh petak kontrol
+dari 8 menjadi 9 sehingga gandum tumbuh alami. Penghalang batu kini menjaga
+kedua baris pada cahaya 8. Uji memeriksanya sebelum dan sesudah 240 tick.
+Hanya gandum di lahan terhidrasi yang tumbuh.
+
 ```powershell
 python tools/farmersdelight/soil_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --headless
 python tools/farmersdelight/soil_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --headless --lan
