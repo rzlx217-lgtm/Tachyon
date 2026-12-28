@@ -6,7 +6,7 @@ use mod_api::{self as api, Compound, ConfigFileError, ConfigFiles, ConfigPath, L
 use std::cell::RefCell;
 
 const DIM: &str = "minecraft:overworld";
-const STATES: [&str; 139] = [
+const STATES: [&str; 141] = [
     "minecraft:air",
     "minecraft:stone",
     "minecraft:oak_planks",
@@ -146,6 +146,8 @@ const STATES: [&str; 139] = [
     "simulated:auger_cog[axis=z,encased=false,section=single]",
     "simulated:redstone_magnet[facing=east,powered=false]",
     "simulated:redstone_magnet[facing=east,powered=true]",
+    "simulated:analog_transmission[axis=x,powered=false]",
+    "simulated:analog_transmission[axis=x,powered=true]",
 ];
 
 fn state(i: u32) -> BlockState {
@@ -715,7 +717,7 @@ impl BlockStatesBackend for World {
                 .chain(83..=84)
                 .chain(90..=93)
                 .chain(99..=114)
-                .chain(119..=138)
+                .chain(119..=140)
                 .any(|i| s == state(i)),
         )
     }
@@ -1879,6 +1881,9 @@ mod smart_tests;
 
 #[path = "portable_engine_tests.rs"]
 mod portable_engine_tests;
+
+#[path = "analog_tests.rs"]
+mod analog_tests;
 
 #[path = "auger_tests.rs"]
 mod auger_tests;

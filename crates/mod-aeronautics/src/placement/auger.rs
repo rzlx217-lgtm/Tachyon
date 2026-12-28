@@ -16,14 +16,25 @@ pub(super) fn place(
     face: Dir,
 ) -> Option<BlockState> {
     let pos = [ctx.pos.x, ctx.pos.y, ctx.pos.z];
+    let aligned = place_pillar(level, state, ctx, face)?;
+    refresh(level, pos, aligned, None)
+}
+
+/// Both the analog transmission and the augers inherit RotatedPillarKineticBlock.
+pub(super) fn place_pillar(
+    level: &dyn LevelHost,
+    state: BlockState,
+    ctx: &PlacementContext,
+    face: Dir,
+) -> Option<BlockState> {
+    let pos = [ctx.pos.x, ctx.pos.y, ctx.pos.z];
     let axis = placement_axis(
         super::nearby_axle(level, pos),
         face,
         ctx.sneaking,
         funnel::nearest_looking(ctx.yaw, ctx.pitch)[0].axis(),
     );
-    let aligned = level.state_with_property(state, "axis", axis.name())?;
-    refresh(level, pos, aligned, None)
+    level.state_with_property(state, "axis", axis.name())
 }
 
 pub(super) fn update(level: &dyn LevelHost, event: &UpdateShapeEvent) -> Option<BlockState> {
@@ -151,6 +162,8 @@ mod tests {
         COG,
         AIR,
         "create:shaft",
+        crate::server::analog::BLOCK,
+        "simulated:black_portable_engine",
         "create:chute",
         "create:smart_chute",
         "create:brass_funnel",
@@ -292,6 +305,33 @@ mod tests {
         let unchanged = level.change(cog, Direction::West, crosswise).unwrap();
         assert_eq!(level.read(unchanged), barrel(COG, "x"));
         assert_eq!(level.change(axle, Direction::Down, shaft), None);
+    }
+
+    #[test]
+    fn analog_and_auger_placement_share_the_axis_of_a_motor_or_transmission() {
+        let mut level = Level::default();
+        let west = Direction::West.normal();
+        let start = level.store(State::parse(
+            "simulated:analog_transmission[axis=y,powered=false]",
+        ));
+        let mut ctx = PlacementContext::new(BlockPos::new(0, 0, 0), Direction::Up, None);
+        let placed = |level: &Level, ctx: &PlacementContext| {
+            let block = place_pillar(level, start, ctx, Dir::Up).unwrap();
+            level.read(block)
+        };
+        assert_eq!(placed(&level, &ctx).get("axis"), Some("z"));
+        for text in [
+            "simulated:black_portable_engine[facing=east,lit=true]",
+            "simulated:analog_transmission[axis=x,powered=true]",
+        ] {
+            let block = level.store(State::parse(text));
+            level.blocks.insert(west, block);
+            assert_eq!(placed(&level, &ctx).get("axis"), Some("x"));
+            assert!(!placed(&level, &ctx).flag("powered"));
+            ctx.sneaking = true;
+            assert_eq!(placed(&level, &ctx).get("axis"), Some("y"));
+            ctx.sneaking = false;
+        }
     }
 
     #[test]

@@ -2,12 +2,20 @@
 
 **28 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 21 — Analog Transmission di darat dan kapal
+
+`server/analog.rs` membaca daya tetangga di darat dan jaringan onboard di kapal. Perubahan kekuatan antara dua nilai positif ikut memperbarui `Signal` meski `powered` tetap aktif. `Oversaturated` mencatat pelepasan roda gigi samping akibat putaran berlebih. Kedua nilai ikut tersimpan dalam data blok saat perakitan, muat ulang dan pendaratan.
+
+Kedua jalur memakai `create_kinetics::solve_with_analog_transmissions`. Sinyal 0 memberi rasio gigi 1, sinyal 1–14 memakai `(15 − sinyal) / 16`, dan 15 melepas gigi samping. Poros lurus tetap terhubung. Bila penggerak samping akan memaksa poros melampaui 256 RPM, solver melepaskan gigi itu dan menghitung ulang jaringan. Beban memakai RPM pada poros masing-masing. Konflik dua motor berlawanan tetap menghasilkan kemacetan.
+
+Pengujian serial pada 28 Desember 2026 dan verifikasi ulang pada 29 Desember dengan `--offline -j 1` meluluskan 2.653 tes `create-kinetics`, 208 tes `mod-create`, 165 tes `aeronautics-physics` dan 408 tes `mod-aeronautics`. Dua tes diabaikan. Kasus baru mencakup dua urutan posisi motor, transmisi berantai, sinyal yang berubah, arah pemasangan dan muat ulang kapal. Perbandingan stres dengan acuan, tampilan dan uji langsung masih terbuka.
+
 ## Milestone 20 — validasi crate Aeronautics
 
 Catatan ini merangkum perubahan kerja terbaru pada 28 Desember. `cargo test -p mod-aeronautics --lib` lulus dengan 405 tes, termasuk 10 tes transport auger. `aeronautics-physics` lulus 165 tes dengan satu benchmark diabaikan. Integrasi hopper langsung dan perilaku fallback capability host masih menunggu validasi.
 
 - **Auger.** Shaft dan Cog memakai node kinetik yang sesuai. Satu slot NBT mengikuti blok saat kapal diangkat atau mendarat. Di kapal, item diambil dari inventori hulu dan berpindah antar-auger menurut tanda RPM. Di darat, Shaft mengekspos slot 0 pada empat muka yang tegak lurus sumbunya. Auger kosong menarik sampai 16 item dari capability `ITEMS` hulu dengan arah muka yang cocok. Item berpindah antar-auger dan tetap di auger terminal ketika jalur berakhir di peti. Cog darat tidak memiliki port eksternal. Tes unit melewati orientasi sumbu, kedua tanda RPM, batas batch, port tertutup untuk Cog/sisi tak sah, transfer parsial, rollback dan pemulihan kapal. Tes tersebut memakai host uji. Integrasi langsung hopper serta perilaku fallback capability host belum diverifikasi.
-- **Analog Transmission.** Pada kapal, sinyal analog mengubah rasio hanya pada mesh Cog. Mesh lurus dan Shaft tetap memakai rasio biasa. Jaringan yang overspeed dapat terputus saat solver mencoba ulang. Perbandingan rinci terhadap tingkat stres Create masih menunggu validasi.
+- **Analog Transmission.** M20 memperkenalkan rasio roda gigi di kapal. M21 menambahkan blok darat dan menyatukan perhitungan keduanya.
 - **Portable Engine.** Enam belas warna memiliki slot bahan bakar dan pembaruan `BurnTime` di dunia serta kapal. Bahan bakar memakai waktu bakar item host, ember lava menyisakan ember, dan flag panas tersimpan mengubah target RPM. Komparator di darat dan di kapal membaca sisa waktu bakar beserta bahan bakar dalam antrean. Sinyalnya 0 saat kosong, 1 untuk 1–199 tick dan bertambah satu setiap 200 tick sampai 15 pada 2.800 tick. Superheat otomatis, umpan cake, efek dan siklus lengkap mesin masih terbuka.
 - **Docking Connector.** Dua kanal item dan dua tank fluida menjadi mailbox masuk/keluar untuk pasangan yang terkunci. Transfer dua arah dipulihkan bila salah satu sisi gagal disimpan. Transfer energi belum dibuat. Animasi, audio dan playtest LAN masih terbuka.
 - **Plunger Launcher.** Backtank Copper dan Netherite yang dipakai di slot punggung memasok udara untuk tembakan. Tembakan memakai 9 unit udara, termasuk sisa positif terakhir. Tidak ada pengisian otomatis Backtank dari mesin pada worktree ini.
@@ -110,7 +118,7 @@ Uji pustaka lokal mencatat 311 lulus di Aeronautics dan 202 lulus di Create, den
 
 ## Directional Gearshift (`2c73035c81`)
 
-Masukan kiri saja meneruskan putaran, kanan saja membaliknya. Kedua masukan aktif atau keduanya mati memutus keluaran. Sisi sumber tetap terhubung. Saat dipasang, Gearshift mencari poros tetangga. Berjongkok mengabaikan pilihan itu dan membalik letak terminal. Uji mencakup kedua ujung setiap sumbu, dioda terbalik, pergantian terminal di darat, data kapal dan pendaratan setelah muat ulang. Analog Transmission masih diperlakukan sebagai poros di kapal.
+Masukan kiri saja meneruskan putaran, kanan saja membaliknya. Kedua masukan aktif atau keduanya mati memutus keluaran. Sisi sumber tetap terhubung. Saat dipasang, Gearshift mencari poros tetangga. Berjongkok mengabaikan pilihan itu dan membalik letak terminal. Uji mencakup kedua ujung setiap sumbu, dioda terbalik, pergantian terminal di darat, data kapal dan pendaratan setelah muat ulang. Perilaku Analog Transmission berikutnya dicatat pada M21.
 
 Cakupan di atas berasal dari kode dan skenario uji pada kedua commit. [Skenario perangkat dan LAN](aeronautics-playtest-followup.md#crystals-rotors-and-gearshift) masih terbuka. Hasil CI Milestone 5 hanya berlaku untuk revisi sebelumnya.
 

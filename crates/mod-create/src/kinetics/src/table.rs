@@ -3,7 +3,10 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use crate::{Dir, Kind, Network, Node, Pos, ShaftSource, TurnAngle, solve_with_shaft_sources};
+use crate::{
+    Axis, Dir, Kind, Network, Node, Pos, ShaftSource, TurnAngle, analog_cog_ratio,
+    solve_with_analog_transmissions,
+};
 
 /// `Direction.getNearest` of a player's look (`getNearestLookingDirection`).
 pub fn looking(yaw: f32, pitch: f32) -> Dir {
@@ -28,6 +31,11 @@ pub fn looking(yaw: f32, pitch: f32) -> Dir {
     }
 }
 
+struct Transmission {
+    power: u8,
+    disconnected: bool,
+}
+
 struct Output {
     command: ShaftSource,
     seen: u64,
@@ -45,6 +53,7 @@ pub struct Networks {
     /// The chains of each Chain Conveyor that reported them (world positions of the conveyors
     /// they reach), with the tick it last reported in.
     links: HashMap<&'static str, BTreeMap<Pos, (Vec<Pos>, u64)>>,
+    transmissions: HashMap<&'static str, BTreeMap<Pos, Transmission>>,
     outputs: HashMap<&'static str, BTreeMap<Pos, Output>>,
     speeds: HashMap<&'static str, BTreeMap<Pos, f32>>,
     /// The speeds as they would be without overstress (`Solution::theoretical`).
@@ -61,6 +70,45 @@ pub struct Networks {
 impl Networks {
     /// A block entity's tick: records the block and answers its speed and whether it breaks.
     pub fn report(&mut self, dimension: &'static str, pos: Pos, node: Node) -> (f32, bool) {
+        // An ordinary cog may replace a transmission without changing Kind.
+        if let Some(parts) = self.transmissions.get_mut(dimension) {
+            self.dirty |= parts.remove(&pos).is_some();
+        }
+        self.report_node(dimension, pos, node)
+    }
+
+    /// A side cog with an adjustable ratio. A changed signal or axis needs a
+    /// fresh solve before a previous overspeed indication can be used.
+    pub fn report_analog_transmission(
+        &mut self,
+        dimension: &'static str,
+        pos: Pos,
+        axis: Axis,
+        power: u8,
+    ) -> bool {
+        let power = power.min(15);
+        let kind = Kind::Cogwheel(axis);
+        let same_axis = self.kind_at(dimension, pos) == Some(kind);
+        self.report_node(dimension, pos, Node::passive(kind));
+        let parts = self.transmissions.entry(dimension).or_default();
+        if same_axis
+            && let Some(part) = parts.get(&pos)
+            && part.power == power
+        {
+            return part.disconnected;
+        }
+        parts.insert(
+            pos,
+            Transmission {
+                power,
+                disconnected: false,
+            },
+        );
+        self.dirty = true;
+        false
+    }
+
+    fn report_node(&mut self, dimension: &'static str, pos: Pos, node: Node) -> (f32, bool) {
         let tick = self.tick;
         let nodes = self.nodes.entry(dimension).or_default();
         if nodes.insert(pos, (node, tick)).map(|(old, _)| old) != Some(node) {
@@ -211,7 +259,17 @@ impl Networks {
                 .filter(|(_, o)| o.command.rpm != 0.)
                 .map(|(&pos, o)| (pos, o.command))
                 .collect();
-            let solution = solve_with_shaft_sources(&nodes, &links, &sources);
+            let parts = self.transmissions.entry(dimension).or_default();
+            parts.retain(|pos, _| self.nodes[dimension].contains_key(pos));
+            let ratios = parts
+                .iter()
+                .map(|(&pos, part)| (pos, analog_cog_ratio(part.power)))
+                .collect();
+            let (solution, disconnected) =
+                solve_with_analog_transmissions(&nodes, &links, &sources, &ratios);
+            for (pos, part) in parts {
+                part.disconnected = disconnected.contains(pos);
+            }
             for (&pos, output) in outputs {
                 output.solved = Some((
                     output.command.solved_speed(pos, &nodes, &solution),
@@ -327,6 +385,135 @@ mod tests {
         assert_eq!(looking(-90.0, 0.0), Dir::East);
         assert_eq!(looking(45.0, 80.0), Dir::Down);
         assert_eq!(looking(45.0, -80.0), Dir::Up);
+    }
+
+    #[test]
+    fn transmission_updates_the_mesh_and_expires_on_replacement_or_unload() {
+        let mut table = Networks::default();
+        let dim = "test:analog";
+        let pos = [1, 0, 0];
+        let side = [1, 1, 0];
+        let shaft = [2, 0, 0];
+        let cog = Node::passive(Kind::Cogwheel(Axis::X));
+        for (power, expected) in [(0, -16.), (1, -14.), (7, -8.), (14, -1.), (15, 0.)] {
+            table.report(dim, [0; 3], motor());
+            assert!(!table.report_analog_transmission(dim, pos, Axis::X, power));
+            table.report(dim, side, Node { impact: 3., ..cog });
+            table.report(dim, shaft, Node::passive(Kind::Shaft(Axis::X)));
+            table.advance();
+            assert_eq!(table.speed_at(dim, shaft), Some(16.));
+            assert_eq!(table.speed_at(dim, side), Some(expected));
+            assert_eq!(
+                table.network_at(dim, pos).unwrap().stress,
+                3. * expected.abs()
+            );
+        }
+        table.report(dim, [0; 3], motor());
+        table.report(dim, pos, cog);
+        table.report(dim, side, cog);
+        table.advance();
+        assert_eq!(table.speed_at(dim, side), Some(-16.));
+        table.report_analog_transmission(dim, pos, Axis::X, 7);
+        table.advance();
+        table.advance();
+        assert!(table.transmissions[dim].is_empty());
+        assert!(table.speed_at(dim, pos).is_none());
+    }
+
+    #[test]
+    fn reciprocal_overspeed_recovers_without_breaking_an_unrelated_mesh() {
+        let mut table = Networks::default();
+        let pos = [1, 0, 0];
+        let side = [1, 1, 0];
+        let motor_pos = [0, 1, 0];
+        let cog = Node::passive(Kind::Cogwheel(Axis::X));
+        for rpm in [32., 32., 16., 16.] {
+            for (dim, power) in [("test:fast", 14), ("test:slow", 7)] {
+                table.report(
+                    dim,
+                    motor_pos,
+                    Node {
+                        generated: rpm,
+                        ..motor()
+                    },
+                );
+                table.report(dim, side, cog);
+                table.report_analog_transmission(dim, pos, Axis::X, power);
+            }
+            table.advance();
+            let disconnected = rpm > 16.;
+            assert_eq!(table.speed_at("test:fast", side), Some(rpm));
+            assert_eq!(
+                table.speed_at("test:fast", pos),
+                Some(if disconnected { 0. } else { -256. })
+            );
+            assert_eq!(table.speed_at("test:slow", pos), Some(-2. * rpm));
+            assert_eq!(
+                table.report_analog_transmission("test:fast", pos, Axis::X, 14),
+                disconnected
+            );
+            assert!(!table.report_analog_transmission("test:slow", pos, Axis::X, 7));
+            assert!(table.breaks["test:fast"].is_empty());
+        }
+    }
+
+    #[test]
+    fn a_faster_side_motor_can_drive_back_toward_the_first_motor() {
+        for side_y in [-1, 1] {
+            let mut table = Networks::default();
+            let dim = "test:two_motors";
+            let pos = [1, 0, 0];
+            let side = [1, side_y, 0];
+            table.report(dim, [0; 3], motor());
+            table.report_analog_transmission(dim, pos, Axis::X, 14);
+            table.report(dim, side, Node::passive(Kind::Cogwheel(Axis::X)));
+            table.report(
+                dim,
+                [0, side_y, 0],
+                Node {
+                    generated: -32.,
+                    ..motor()
+                },
+            );
+            table.advance();
+            assert!(table.report_analog_transmission(dim, pos, Axis::X, 14));
+            assert!(table.breaks[dim].is_empty());
+            assert_eq!(table.speed_at(dim, pos), Some(16.));
+            assert_eq!(table.speed_at(dim, side), Some(-32.));
+        }
+    }
+
+    #[test]
+    fn a_chain_retains_the_first_reduction_when_only_the_second_overspeeds() {
+        let mut table = Networks::default();
+        let dim = "test:chain";
+        let first = [1, 1, 0];
+        let second = [2, 2, 0];
+        let cog = Node::passive(Kind::Cogwheel(Axis::X));
+        table.report(dim, [0; 3], motor());
+        table.report(dim, [1, 0, 0], cog);
+        table.report_analog_transmission(dim, first, Axis::X, 7);
+        table.report(dim, [2, 1, 0], cog);
+        table.report_analog_transmission(dim, second, Axis::X, 14);
+        table.advance();
+        assert!(!table.report_analog_transmission(dim, first, Axis::X, 7));
+        assert!(table.report_analog_transmission(dim, second, Axis::X, 14));
+        assert_eq!(table.speed_at(dim, first), Some(-32.));
+        assert_eq!(table.speed_at(dim, second), Some(0.));
+        assert!(table.breaks[dim].is_empty());
+    }
+
+    #[test]
+    fn opposing_motors_still_jam_with_an_adjustable_cog() {
+        let mut table = Networks::default();
+        let dim = "test:jam";
+        table.report(dim, [0; 3], motor());
+        table.report_analog_transmission(dim, [1, 0, 0], Axis::X, 7);
+        table.report(dim, [1, 1, 0], Node::passive(Kind::Cogwheel(Axis::X)));
+        table.report(dim, [0, 1, 0], motor());
+        table.advance();
+        assert_eq!(table.breaks[dim].len(), 1);
+        assert!(!table.report_analog_transmission(dim, [1, 0, 0], Axis::X, 7));
     }
 
     fn motor() -> Node {

@@ -1,5 +1,6 @@
 //! Authoritative 20 TPS server simulation, assembly/disassembly, interactions, and `/aero` commands.
 
+pub(crate) mod analog;
 pub(crate) mod auger;
 pub(crate) mod ballast;
 mod borehead;

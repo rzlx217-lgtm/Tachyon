@@ -47,6 +47,8 @@ pub struct OnboardNetworkState {
     /// Absence means a legacy craft. A zero entry means an undriven actuator.
     pub drives: std::collections::BTreeMap<Pos, f32>,
     pub signals: std::collections::BTreeMap<Pos, u8>,
+    /// Side cogs disengaged by the solver during the current tick.
+    pub oversaturated: std::collections::BTreeSet<Pos>,
     /// Rear input sampled by each onboard inductor or accumulator.
     pub redstone_inputs: std::collections::BTreeMap<Pos, u8>,
     /// Accumulators receiving discharge power from either lateral face.

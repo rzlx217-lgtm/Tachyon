@@ -272,7 +272,7 @@ pub(super) fn project(cell: &mut BlockCell, cargo: &CargoBlock) -> Result<(), Te
         id if aeronautics_physics::handle::is_handle(id) => {
             aeronautics_physics::handle::project(&mut m);
         }
-        super::magnet::BLOCK => cell.powered = powered,
+        super::magnet::BLOCK | super::analog::BLOCK => cell.powered = powered,
         super::gimbal::BLOCK => super::gimbal::project(&mut m, &data),
         super::navigation::BLOCK => super::navigation::project(&mut m, &data),
         id if super::receiver::is_receiver(id) => {
@@ -369,6 +369,7 @@ pub(super) fn restore(
                 | super::navigation::BLOCK
                 | super::gimbal::BLOCK
                 | super::magnet::BLOCK
+                | super::analog::BLOCK
                 | super::optics::OPTICAL
                 | super::optics::LASER
                 | super::optics::POINTER
@@ -376,6 +377,8 @@ pub(super) fn restore(
         {
             let data = if super::optics::handles(&cell.id) {
                 super::optics::initial(&cell.id)
+            } else if cell.id == super::analog::BLOCK {
+                super::analog::initial()
             } else if cell.id == super::magnet::BLOCK {
                 super::magnet::initial()
             } else {
@@ -453,6 +456,7 @@ impl Batch {
                             | super::inductor::ACCUMULATOR
                             | super::gearshift::BLOCK
                             | super::magnet::BLOCK
+                            | super::analog::BLOCK
                     ))
                 .then(|| (i, v.cargo[i].clone()))
             })
@@ -574,6 +578,14 @@ impl Batch {
             if cell.id == super::magnet::BLOCK {
                 let signal = body.onboard.signals.get(&cell.local).copied().unwrap_or(0);
                 if let Some(update) = super::magnet::tick_vessel(cargo, signal)? {
+                    updates.push((index, update));
+                }
+                continue;
+            }
+            if cell.id == super::analog::BLOCK {
+                let signal = body.onboard.signals.get(&cell.local).copied().unwrap_or(0);
+                let oversaturated = body.onboard.oversaturated.contains(&cell.local);
+                if let Some(update) = super::analog::tick_vessel(cargo, signal, oversaturated)? {
                     updates.push((index, update));
                 }
                 continue;

@@ -198,12 +198,7 @@ pub(super) fn solve(
         if cell.id == "simulated:analog_transmission" {
             // Its straight shaft never changes speed. Only the side cog is
             // reduced by the redstone input, or disengaged at full power.
-            let ratio = match power {
-                0 => 1.0,
-                1..=14 => f32::from(15 - power) / 16.0,
-                _ => 0.0,
-            };
-            cog_ratios.insert(pos, ratio);
+            cog_ratios.insert(pos, create_kinetics::analog_cog_ratio(power));
         }
         if !m.links.is_empty() {
             links.insert(pos, m.links.clone());
@@ -246,29 +241,9 @@ pub(super) fn solve(
         );
         wired = true;
     }
-    let mut solution =
-        create_kinetics::solve_with_cog_ratios(&nodes, &links, &sources, &cog_ratios);
-    // When the side cog is driving, the reciprocal ratio can overspeed
-    // the through shaft. Isolate this mesh and leave the driver running.
-    if !solution.breaks.is_empty() && !cog_ratios.is_empty() {
-        let mut retry = false;
-        for (pos, ratio) in &mut cog_ratios {
-            if *ratio > 0.0
-                && *ratio < 1.0
-                && solution
-                    .breaks
-                    .iter()
-                    .any(|at| solution.network_of.get(at) == solution.network_of.get(pos))
-            {
-                *ratio = 0.0;
-                retry = true;
-            }
-        }
-        if retry {
-            solution =
-                create_kinetics::solve_with_cog_ratios(&nodes, &links, &sources, &cog_ratios);
-        }
-    }
+    let (solution, disconnected) =
+        create_kinetics::solve_with_analog_transmissions(&nodes, &links, &sources, &cog_ratios);
+    net.oversaturated = disconnected;
     for (pos, source) in sources {
         let rpm = source.solved_speed(pos, &nodes, &solution);
         net.spring_outputs.insert(pos, rpm);
@@ -384,6 +359,7 @@ mod tests {
             let net = evaluate_onboard(&blocks, 64., 0.);
             assert_eq!(net.solution.speeds[&[1, 1, 0]], target as f32);
             assert_eq!(net.solution.speeds[&[2, 0, 0]], out);
+            assert_eq!(net.oversaturated.contains(&[1, 0, 0]), power == 14);
             assert!(net.solution.breaks.is_empty());
         }
     }

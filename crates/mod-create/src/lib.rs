@@ -113,6 +113,17 @@ pub fn report_kinetic_node(dimension: &'static str, pos: [i32; 3], node: Node) -
     }
 }
 
+/// Report a world transmission and return whether its side gear disconnected
+/// on the most recent solve for this axis and signal.
+pub fn report_analog_transmission(
+    dimension: &'static str,
+    pos: [i32; 3],
+    axis: Axis,
+    signal: u8,
+) -> bool {
+    networks().report_analog_transmission(dimension, pos, axis, signal)
+}
+
 /// A stationary Simulated gearshift reports the same split shaft as a moving one.
 pub fn report_directional_gearshift(
     dimension: &'static str,

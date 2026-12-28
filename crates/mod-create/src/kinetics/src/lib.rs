@@ -658,6 +658,8 @@ pub struct Solution {
     /// or past [`MAX_SPEED`]) and break, as Create's do. At most one per network: the caller
     /// removes it and solves again.
     pub breaks: Vec<Pos>,
+    /// Reduced cogs driven through the teeth whose own shaft would exceed the limit.
+    pub overspeed_cogs: BTreeSet<Pos>,
     /// The network each block is in, as an index into `networks`.
     pub network_of: BTreeMap<Pos, usize>,
     pub networks: Vec<Network>,
@@ -810,6 +812,41 @@ pub fn solve_with_shaft_sources(
     solve_with_cog_ratios(nodes, links, sources, &BTreeMap::new())
 }
 
+/// Simulated's adjustable cog leaves both shaft ends connected at every input.
+pub fn analog_cog_ratio(power: u8) -> f32 {
+    match power {
+        0 => 1.0,
+        1..=14 => f32::from(15 - power) / 16.0,
+        _ => 0.0,
+    }
+}
+
+/// Disengage the side gear if driving it would overspeed the through shaft.
+/// Keep ordinary jams and unrelated gears intact. Return the disconnected
+/// positions so both world block entities and vessel cargo can show the fault.
+pub fn solve_with_analog_transmissions(
+    nodes: &BTreeMap<Pos, Node>,
+    links: &BTreeMap<Pos, Vec<Pos>>,
+    sources: &BTreeMap<Pos, ShaftSource>,
+    cog_ratios: &BTreeMap<Pos, f32>,
+) -> (Solution, BTreeSet<Pos>) {
+    let mut solution = solve_with_cog_ratios(nodes, links, sources, cog_ratios);
+    let mut disconnected = BTreeSet::new();
+    if !solution.overspeed_cogs.is_empty() {
+        let mut retry = cog_ratios.clone();
+        // Splitting the network may let a second motor drive another mesh.
+        // Each pass removes at least one enabled cog, bounding the retries.
+        while !solution.overspeed_cogs.is_empty() {
+            for &pos in &solution.overspeed_cogs {
+                retry.insert(pos, 0.0);
+            }
+            disconnected.append(&mut solution.overspeed_cogs);
+            solution = solve_with_cog_ratios(nodes, links, sources, &retry);
+        }
+    }
+    (solution, disconnected)
+}
+
 /// The RPM at an adjustable cog's teeth relative to its through shaft. The
 /// solution reports shaft speeds. Only meshing teeth use the multiplier, in
 /// either direction, so the load on the far shaft uses its actual speed.
@@ -915,6 +952,9 @@ fn solve_driven(
         let mut factors = BTreeMap::from([(root, 1.0f32)]);
         let mut queue = VecDeque::from([root]);
         let mut jammed = None;
+        // Keep the traversal tree only when a transmission may need to
+        // disengage. The first motor in position order need not be the driver.
+        let mut drive_edges = Vec::new();
         // The end each Sequenced Gearshift was first reached by: its input, the end its block
         // speed (the factor) is that of. Create's is the end of its source.
         let mut inputs: BTreeMap<Pos, Dir> = BTreeMap::new();
@@ -970,6 +1010,7 @@ fn solve_driven(
                 let Some(mut ratio) = found else {
                     continue;
                 };
+                let mut reduced = None;
                 if !cog_ratios.is_empty()
                     && !chain
                     && kind.cog().is_some()
@@ -982,6 +1023,11 @@ fn solve_driven(
                     let to = cog_ratios.get(&next).copied().unwrap_or(1.0);
                     if from == 0.0 || to == 0.0 || !from.is_finite() || !to.is_finite() {
                         continue;
+                    }
+                    if to > 0.0 && to < 1.0 && to < from {
+                        reduced = Some(next);
+                    } else if from > 0.0 && from < 1.0 && from < to {
+                        reduced = Some(pos);
                     }
                     ratio *= from / to;
                     if !ratio.is_finite() {
@@ -1033,6 +1079,9 @@ fn solve_driven(
                     }
                     Some(_) => {}
                     None => {
+                        if !cog_ratios.is_empty() {
+                            drive_edges.push((pos, next, reduced));
+                        }
                         factors.insert(next, wanted);
                         seen.insert(next);
                         queue.push_back(next);
@@ -1089,6 +1138,27 @@ fn solve_driven(
                 .iter()
                 .find(|(_, factor)| (*factor * root_speed).abs() > MAX_SPEED + 1e-3)
                 .map(|(pos, _)| *pos);
+            if jammed.is_some()
+                && let Some((mut driver, _)) = fastest
+            {
+                // Reverse just the path to the winning motor. Other branches
+                // keep their original direction. A shaft-driven transmission
+                // cannot fix an upstream overspeed by opening its side cog.
+                for (parent, child, reduced) in drive_edges.into_iter().rev() {
+                    let (from, to) = if child == driver {
+                        driver = parent;
+                        (child, parent)
+                    } else {
+                        (parent, child)
+                    };
+                    if reduced == Some(to)
+                        && (root_speed * factors[&from]).abs() <= MAX_SPEED + 1e-3
+                        && (root_speed * factors[&to]).abs() > MAX_SPEED + 1e-3
+                    {
+                        solution.overspeed_cogs.insert(to);
+                    }
+                }
+            }
         }
         if let Some(pos) = jammed {
             solution.breaks.push(pos);

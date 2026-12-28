@@ -599,6 +599,7 @@ impl Hooks for Mod {
             server::torsion::register(r);
             server::inductor::register(r);
             server::gearshift::register(r);
+            server::analog::register(r);
             server::auger::register(r);
             server::dock::register(r);
             server::portable_engine::register(r);

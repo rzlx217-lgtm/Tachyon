@@ -711,7 +711,10 @@ pub(crate) fn preferred_axis(
         if block.name.starts_with("minecraft:") {
             return None;
         }
-        if auger::is_auger(&block.name) {
+        if crate::server::portable_engine::handles(&block.name) {
+            return Some(create_kinetics::Kind::Motor(block.dir("facing")?));
+        }
+        if auger::is_auger(&block.name) || block.name == crate::server::analog::BLOCK {
             return Some(create_kinetics::Kind::Shaft(Axis::from_name(
                 block.get("axis")?,
             )?));
@@ -858,6 +861,9 @@ impl BlockPart for Mount {
         let mut state = event.state;
         if auger::is_auger(id) {
             return Some(auger::place(level, state, ctx, face));
+        }
+        if id == crate::server::analog::BLOCK {
+            return Some(auger::place_pillar(level, state, ctx, face));
         }
         if id == crate::server::gearshift::BLOCK {
             let preferred = (!ctx.sneaking)
