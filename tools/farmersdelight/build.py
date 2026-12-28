@@ -371,7 +371,15 @@ def declare_block(name, state):
             block["open_sound"] = FD+"block.rope_fence_gate.open"
             block["close_sound"] = FD+"block.rope_fence_gate.close"
     elif name == "rope":
-        props.update({k: ["false", "true"] for k in ("north", "east", "south", "west", "tied_to_bell")})
+        # RopeBlock extends IronBarsBlock. The neighbours use that class for
+        # their own half of the connection, even when the rope is placed last.
+        template = "iron_bars"
+        inherit.update(["north", "east", "south", "west", "waterlogged"])
+        props["tied_to_bell"] = ["false", "true"]
+        block["properties"] = dict(occludes=False, hardness=0.2, explosion_resistance=0.2,
+                                   requires_tool=False, sounds=MC+"brown_carpet")
+        block["shapes"] = rope_shapes(16)
+        block["collision_shapes"] = {"default": []}
     elif name == "canvas_rug":
         template = "white_carpet"
         block["properties"] = dict(hardness=0.2, explosion_resistance=0.2, sounds=MC+"grass_block")
@@ -397,7 +405,7 @@ def declare_block(name, state):
             support = "true" if name == "skillet" else "tray"
             block["collision_shapes"] = dict(property="support", default=shape["default"],
                                    values={support: shape["default"] + [box(0, -1, 0, 16, 0, 16)]})
-    if name in boxes or name == "rope":
+    if name in boxes:
         # Inherit SimpleWaterloggedBlock for buckets and water ticks without
         # adding the chain axis or replacing the custom shapes above.
         template = "waxed_copper_grate"
@@ -406,11 +414,6 @@ def declare_block(name, state):
         # Keep SimpleWaterloggedBlock for bucket pickup and refill. The runtime
         # handles SafetyNetBlock's landing separately from the grate template.
         block["properties"].update(hardness=0.2, sounds=MC+"brown_carpet")
-    if name == "rope":
-        block["properties"] = dict(occludes=False, hardness=0.2, explosion_resistance=0.2,
-                                   sounds=MC+"brown_carpet")
-        block["shapes"] = rope_shapes(16)
-        block["collision_shapes"] = {"default": []}
     for key in state.get("variants", {}):
         for pair in filter(bool, key.split(",")):
             k, v = pair.split("=")

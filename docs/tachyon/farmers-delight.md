@@ -33,7 +33,7 @@ Gunakan klien yang dibangun dari `port/farmers-delight-1.3.4` dan satu
 paket hasil konversi dari revisi yang sama. Untuk menguji dunia kreatif
 Pantry, salin `lab/saves/Pantry` ke profil sementara lalu jalankan EXE
 dengan `--world Pantry` dan `--dev-mod` yang menunjuk ke
-`FarmersDelight-1.3.4-20261228-fence.hmod`. Dapur berada di sekitar `0 106 0`.
+`FarmersDelight-1.3.4-20261228-bars.hmod`. Dapur berada di sekitar `0 106 0`.
 Simpan cadangan jika memindahkan dunia ke profil lain. Hindari memuat JAR dan paket yang sama
 secara bersamaan.
 
@@ -809,6 +809,31 @@ blok dengan tangan kosong atau tongkat, dan tetap diam pada 25 blok atau jika
 jalurnya terputus oleh udara atau blok uji `quark:rope`. Uji menempatkan
 lonceng sesudah `/fill` agar ruas teratas menerima pembaruan tetangga.
 
+### Sambungan tali dan jeruji
+
+Paket `FarmersDelight-1.3.4-20261228-bars.hmod` memiliki SHA-256
+`1585ade382ad7ab21e56d8c32cccda843325bdef9d6bff224755affc6aa69ed4`.
+Tali memakai kelas jeruji besi seperti di JAR. Saat tali dipasang terakhir,
+pagar kayu di sebelah timur kini tetap `west=false`. Paket `7d64a089`
+sebelumnya membuat lengan pagar di sisi itu. Bentuk bidik khusus tali dan
+kemampuan menampung air tetap dipertahankan. Seluruh 54 uji logika dan uji
+konten lulus, mencakup 2.603 keadaan blok dan 8.174 bidang Java tanpa selisih.
+
+Pada EXE `819f4dfa` dari build Windows 52267239812, empat skenario
+`--extend` lulus di solo dan LAN dengan paket `144e057a` dan `1585ade3`.
+Dengan `1585ade3`, lima skenario `--pull` dan lima skenario sulur tomat
+juga lulus di kedua mode. Pada EXE ini, `--joins` di solo lulus untuk
+pagar kayu, jeruji besi, panel kaca biasa dan merah, serta dinding batu bulat.
+Uji berhenti pada jeruji tembaga karena tali tetap `east=false`. Perbaikan
+pada klien memeriksa kelas blok tetangga agar mencakup jeruji tembaga.
+
+Gunakan perintah berikut untuk memeriksa kedua urutan pemasangan dan
+pelepasan tali. Tambahkan `--lan` untuk membaca kedua sisi dari klien tamu.
+
+```powershell
+python tools/farmersdelight/rope_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --headless --joins
+```
+
 ### Pagar dan gerbang tali
 
 Pagar tali menyambung ke pagar tali lain, ke sisi kokoh yang memenuhi syarat,
@@ -1071,7 +1096,7 @@ hasil konversi ke repo.
 
 ```powershell
 $env:FD_JAR = (Resolve-Path ../fd.jar).Path
-$env:FD_HMOD = Join-Path (Resolve-Path ..).Path 'FarmersDelight-1.3.4-20261228-fence.hmod'
+$env:FD_HMOD = Join-Path (Resolve-Path ..).Path 'FarmersDelight-1.3.4-20261228-bars.hmod'
 $env:FD_RESOURCES = (Resolve-Path ../runtime/Tachyon/resources).Path
 python tools/farmersdelight/build.py $env:FD_JAR $env:FD_HMOD
 python tools/farmersdelight/basket_preview.py $env:FD_HMOD ../Pratinjau-Keranjang-FarmersDelight.html

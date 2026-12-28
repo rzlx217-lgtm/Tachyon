@@ -1788,11 +1788,14 @@ impl super::super::GameLevel<'_> {
             Direction::Up => ("tied_to_bell", name == "minecraft:bell"),
             _ => (
                 face(d),
-                matches!(
-                    name,
-                    "farmersdelight:rope" | "minecraft:iron_bars" | "minecraft:glass_pane"
-                ) || self.items.block_in_tag("minecraft:walls", name)
-                    || name.ends_with("_glass_pane")
+                // RopeBlock checks instanceof IronBarsBlock. Older converted
+                // packages used a grate template for the rope itself.
+                name == ROPE
+                    || self
+                        .behaviours
+                        .data(neighbour)
+                        .is(horizon_world::level::classes::Class::IronBars)
+                    || self.items.block_in_tag("minecraft:walls", name)
                     || (horizontal_placement
                         && !self.behaviours.is_exception_for_connection(neighbour)
                         && self.behaviours.is_face_sturdy(neighbour, d.opposite())),

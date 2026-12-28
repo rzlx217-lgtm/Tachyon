@@ -153,6 +153,34 @@ def check_extension(host, observer):
     print("PASS a sneaking side click joins the rope and a sturdy face", flush=True)
 
 
+def check_joins(host, observer):
+    # Check both halves. A full-face template can leave a fence arm behind
+    # even though the rope itself correctly reports east=false.
+    for block, east, west in (("oak_fence", "false", "false"), ("iron_bars", "true", "true"),
+                              ("glass_pane", "true", "true"), ("red_stained_glass_pane", "true", "true"),
+                              ("cobblestone_wall", "true", "low"), ("copper_bars", "true", "true"),
+                              ("waxed_oxidized_copper_bars", "true", "true")):
+        for rope_last in (True, False):
+            host("fill 0 105 0 1 105 0 minecraft:air")
+            expect(observer, 105, "minecraft:air")
+            wait_for(lambda: observer("block 1 105 0")["block"] == "minecraft:air")
+            if rope_last:
+                host(f"setblock 1 105 0 minecraft:{block}")
+            host("setblock 0 105 0 " + ROPE)
+            if not rope_last:
+                host(f"setblock 1 105 0 minecraft:{block}")
+            expect(observer, 105, ROPE, "east=" + east)
+            wait_for(lambda: observer("block 1 105 0")["block"] == "minecraft:" + block)
+            observer("wait 4")
+            state = observer("block 1 105 0")["state"]
+            assert "west=" + west in state, (block, rope_last, state)
+            host("setblock 0 105 0 minecraft:air")
+            expect(observer, 105, "minecraft:air")
+            cleared = "none" if west == "low" else "false"
+            wait_for(lambda: "west=" + cleared in observer("block 1 105 0")["state"])
+        print("PASS both placement orders and disconnection", block, flush=True)
+
+
 def check_lead(host, observer):
     lead = "minecraft:lead"
     fence = ROPE + "_fence"
@@ -389,6 +417,7 @@ def main():
     parser.add_argument("--lan", action="store_true", help="Observe the dispenser and rope from a loopback guest")
     parser.add_argument("--headless", action="store_true", help="Run without a renderer")
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--joins", action="store_true", help="Check rope connections in both directions")
     mode.add_argument("--lead", action="store_true", help="Tie a cow to a rope fence and remove it")
     mode.add_argument("--shapes", action="store_true", help="Check rope picking and player collisions")
     mode.add_argument("--fences", action="store_true", help="Check fence and gate connections and redstone")
@@ -403,6 +432,9 @@ def main():
             host("fill -5 105 -5 5 112 5 minecraft:air")
             host("command tp @s 0.5 105 -3.5")
             with observe(args, host) as observer:
+                if args.joins:
+                    check_joins(host, observer)
+                    return
                 if args.lead:
                     check_lead(host, observer)
                     return
