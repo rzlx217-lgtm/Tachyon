@@ -335,7 +335,9 @@ menghasilkan tangan kosong. Pada EXE Windows `1fbba38f` dengan paket
 `316e2809`, keenam kasus lulus solo dan LAN dua proses. Tamu melihat
 blok matang tetap utuh dan tidak memperoleh salinan item. Uji konten
 membandingkan impor Rust dengan paket baru dan 8.174 bidang model Java.
-Sebanyak 52 uji logika juga lulus.
+Sebanyak 52 uji logika juga lulus. Uji enam tanaman dengan paket yang sama
+lulus lagi pada [build Windows 52223429566](https://github.com/rzlx217-lgtm/Tachyon/actions/runs/52223429566)
+untuk `f8a2ad0f`, dalam mode solo dan LAN dua proses dengan `--headless`.
 
 ```powershell
 python tools/farmersdelight/crop_pick_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --headless
@@ -410,7 +412,9 @@ python tools/farmersdelight/rice_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD
 Pratinjau offline `../Pratinjau-Padi-FarmersDelight.html` membaca model dan
 tekstur dari paket. Pilih satu dari empat umur batang atau empat umur malai,
 lalu ubah cahaya, air, tanah, dan ruang di atas batang. Pratinjau menjelaskan
-syarat pertumbuhan tanaman tunggal. Uji lokal di Edge memeriksa 1.024
+syarat pertumbuhan tanaman tunggal. Tanah digambar dengan CSS agar
+contoh tidak menyiratkan bahwa padi hanya tumbuh di rich soil.
+Uji lokal di Edge memeriksa 1.024
 kombinasi pilihan pada dua lebar layar. Hasil ini terpisah dari uji EXE.
 
 ```powershell

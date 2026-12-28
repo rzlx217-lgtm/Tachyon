@@ -43,7 +43,7 @@ figure{{--size:clamp(110px,17vw,165px);margin:0;display:flex;flex-direction:colu
 background:linear-gradient(#a5d9df,#fff2c7);position:relative;isolation:isolate;padding-top:40px}}
 figure img{{width:var(--size);height:var(--size)}}#pool{{position:relative;width:100%;display:flex;justify-content:center}}
 #pool:after{{content:'';position:absolute;inset:5% 0 0;background:linear-gradient(#228ba536,#147b8c8f),#6fbeb94f;border-top:4px solid #e0fffc}}
-#pool.dry:after{{display:none}}#soil{{background:url({texture('block/rich_soil')}) center top/var(--size);image-rendering:pixelated;height:66px;width:100%}}
+#pool.dry:after{{display:none}}#soil{{background-color:#70513c;background-image:linear-gradient(90deg,transparent 70%,#4d382c8c 70%),linear-gradient(0deg,transparent 70%,#9b6d4980 70%),repeating-linear-gradient(90deg,#795740 0 16px,#6a4934 16px 31px,#896247 31px 43px);background-size:19px 17px,17px 19px,43px 22px;background-position:0 0,5px 2px,0 0;image-rendering:pixelated;height:66px;width:100%}}
 #soil.stone{{background:#767971}}#shade{{position:absolute;inset:0;background:#11192f;pointer-events:none}}
 figcaption{{position:absolute;left:18px;top:16px;padding:6px 12px;border-radius:12px;background:#fffef8ed;font-weight:bold}}
 section{{padding:clamp(18px,3vw,32px)}}.labels{{display:grid;grid-template-columns:1fr 1fr;margin-bottom:8px}}
@@ -61,13 +61,13 @@ output{{font-weight:bold;font-variant-numeric:tabular-nums}}#note{{background:#f
 <div id="shade"></div><figcaption id="stage"></figcaption></figure>
 <section><div class="labels caption"><span>Batang</span><span>Malai</span></div>
 <nav aria-label="Pilih tahap pertumbuhan">{buttons}</nav>
-<label for="light">Cahaya di atas batang <output id="value" for="light"></output></label>
+<label for="light">Cahaya di atas batang / pada malai <output id="value" for="light"></output></label>
 <input id="light" type="range" min="0" max="15" value="9">
 <label><input id="water" type="checkbox" checked>Ada sumber air</label>
-<label><input id="fertile" type="checkbox" checked>Tanah subur di bawah air</label>
+<label><input id="fertile" type="checkbox" checked>Tanah yang sesuai</label>
 <label><input id="space" type="checkbox" checked>Ruang untuk malai</label>
 <div id="note" role="status"><strong id="title"></strong><p id="detail"></p></div></section></article>
-<footer>Pilih umur batang atau malai untuk melihat tekstur paket. Panduan ini menunjukkan syarat tanam dan pertumbuhan alami pada satu tanaman. Waktu tumbuh bergantung pada tick acak.</footer>
+<footer>Pilih umur untuk melihat tekstur asli paket. Sumber air menempati ruang batang tepat di atas tanah. Tanaman nyata menerima cahaya dari atas batang, sedangkan malai memeriksa cahayanya sendiri. Waktu tumbuh bergantung pada tick acak.</footer>
 </main><script>
 const el = id => document.getElementById(id);
 const stages = [...document.querySelectorAll('button[data-step]')];
@@ -86,7 +86,7 @@ function draw() {{
   el('top').style.visibility = sprouted ? 'visible' : 'hidden';
   el('stage').textContent = !planted ? 'Belum ditanam' : sprouted ? 'Malai umur ' + (step-4) : 'Batang umur ' + Math.min(step, 3);
   let title, detail;
-  if (!soil) [title,detail] = ['Tanah tidak cocok', 'Ganti batu dengan tanah, lumpur, lumut, atau lahan pertanian biasa.'];
+  if (!soil) [title,detail] = ['Tanah tidak cocok', 'Ganti batu dengan tanah, rumput, podzol, miselium, lumut, lumpur, atau lahan pertanian biasa.'];
   else if (!water) [title,detail] = ['Air terlalu sedikit', 'Tanam beras di sumber air sedalam satu blok di atas tanah.'];
   else if (step < 3) [title,detail] = light < 6 ? ['Pertumbuhan berhenti', 'Batang muda perlu cahaya minimal 6 di atasnya.'] : ['Batang dapat tumbuh', 'Setiap tick acak memberi peluang 1 dari 3 untuk naik satu umur.'];
   else if (!space) [title,detail] = ['Ruang terhalang', 'Kosongkan satu blok di atas batang agar malai dapat muncul.'];
