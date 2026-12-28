@@ -242,12 +242,10 @@ pub(super) fn exchange(
     let original = left.clone();
     left.send(host, &mut right)?;
     right.send(host, &mut left)?;
-    if a.address.0 == 0 {
-        left.battery.send(b.address, &mut right.battery);
-    }
-    if b.address.0 == 0 {
-        right.battery.send(a.address, &mut left.battery);
-    }
+    // A sender can lift between a successful FE insert and the next exchange.
+    // Only its reservation for the exact locked peer may cross the joint.
+    left.battery.send(b.address, &mut right.battery);
+    right.battery.send(a.address, &mut left.battery);
     if original == left {
         return Ok(());
     }

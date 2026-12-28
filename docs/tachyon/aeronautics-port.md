@@ -2,6 +2,12 @@
 
 **29 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 32 — pengiriman FE saat pengirim ikut terangkat
+
+Jika konektor darat ikut menjadi kapal setelah menerima FE tetapi sebelum pertukaran, kedua kapal sekarang dapat menyelesaikan pengiriman saat terkunci kembali. Hanya cadangan dengan ID kapal dan posisi lokal tujuan yang cocok yang dikirim. Energi yang sebelumnya sudah tersimpan tetap di masing-masing konektor. Ini memperbaiki antrean M23. Mesin yang sudah berada di kapal masih belum bisa memulai pengiriman baru melalui port FE.
+
+Pada 29 Desember, 11 tes Docking Connector dan 428 tes `mod-aeronautics --lib` lulus dengan `--offline -j 1`. Tes merakit kedua kapal, menolak penyimpanan, mencoba ulang dan memuat ulang. Pengirim tetap memiliki 120 FE dan penerima berubah dari 700 ke 8.700 FE tepat sekali. Transfer langsung dan uji LAN masih terbuka.
+
 ## Milestone 31 — statistik gigitan terakhir
 
 Ketika Portable Engine menghabiskan kue, setiap pemain yang tubuhnya memotong kotak 17 × 17 × 17 berpusat di mesin mendapat satu poin. Kapal memakai pusat mesin setelah transformasi ke koordinat dunia. Gigitan sebelumnya dan penolakan penghapusan blok di darat tidak memberi poin. Pada 29 Desember, 21 tes terfokus dan 427 tes `mod-aeronautics --lib` lulus dengan `--offline -j 1`. Host uji memeriksa dua penerima sekaligus, batas kotak, dimensi lain, entitas nonpemain, kegagalan menulis dan kapal yang berpindah setelah dimuat ulang.

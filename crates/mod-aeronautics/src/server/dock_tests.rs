@@ -464,3 +464,56 @@ fn dock_fe_can_be_recovered_if_the_vessel_leaves_before_delivery() {
     assert_eq!(port.amount(&mut w), 0);
     clear();
 }
+
+#[test]
+fn lifting_a_sender_keeps_its_reserved_fe_for_the_same_ship_across_a_failed_save() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut w = setup();
+    let source_power = [9, 65, 10];
+    let target_power = [14, 65, 10];
+    place(&mut w, source_power, 72);
+    place(&mut w, target_power, 72);
+    w.contents.insert(BASE, battery(120));
+    w.contents.insert(OTHER, battery(700));
+    lock().glued_boxes.insert(
+        DIM.into(),
+        vec![[OTHER, target_power], [source_power, BASE]],
+    );
+    let (target, _) = assemble(&mut w, DIM, OTHER, None, None).unwrap();
+    tick(&mut w);
+    let port = energy_port(&mut w, BASE);
+    w.transaction(|h, tx| {
+        assert_eq!(port.insert(h, tx, 8_000), 8_000);
+        Ok::<_, ()>(())
+    })
+    .unwrap();
+    let queued = w.contents[&BASE].clone();
+    let (source, _) = assemble(&mut w, DIM, BASE, None, None).unwrap();
+    assert_eq!(port.amount(&mut w), 0);
+    let contents = |id| {
+        let s = lock();
+        let v = &s.vessels[&id];
+        let index = v
+            .body
+            .blocks
+            .iter()
+            .position(|b| b.id == dock::BASE)
+            .unwrap();
+        v.cargo[index].data().unwrap().unwrap()
+    };
+    w.refuse_save = true;
+    tick(&mut w);
+    assert_eq!(lock().dock_locks[DIM].len(), 1);
+    assert_eq!(contents(source), queued);
+    assert_eq!(contents(target), battery(700));
+    w.refuse_save = false;
+    tick(&mut w);
+    tick(&mut w);
+    assert_eq!(contents(source), battery(120));
+    assert_eq!(contents(target), battery(8_700));
+    load(&w);
+    tick(&mut w);
+    assert_eq!(contents(source), battery(120));
+    assert_eq!(contents(target), battery(8_700));
+    clear();
+}
