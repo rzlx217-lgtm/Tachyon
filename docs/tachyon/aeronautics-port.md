@@ -2,6 +2,12 @@
 
 **29 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 42 — waktu pemanjangan Docking Connector di darat
+
+Piston darat menempuh 0,1 blok per tick selama muka bebas dan pangkal menerima daya. Sesuai urutan `DockingConnectorBlockEntity.tick`, `extended` aktif pada tick ke-10. Kepala, pencarian pasangan dan kontak tersedia mulai tick ke-11. Pemutusan daya langsung melepas kontak. Suara dipicu saat tujuan gerak berubah. Kemajuan di tengah langkah tersimpan per dimensi, posisi dan arah.
+
+Pada 29 Desember, 444 tes `mod-aeronautics --lib` lulus dengan `--offline -j 1`, termasuk 14 tes server dock. Uji baru membalik gerak sesudah enam tick, menyimpan setelah dua tick mundur, lalu memeriksa waktu kontak dan suara sesudah muat ulang. Piston kapal saat ini masih langsung memanjang. Animasi utama, tumbukan selama gerak dan pemeriksaan LAN masih terbuka.
+
 ## Milestone 41 — lengan dock terbuka di darat
 
 Klien memasukkan pangkal Docking Connector ke indeks blok sekitar kamera yang juga dipakai burner dan Portable Engine. Lengan tetap terlihat saat tidak bertenaga atau belum berpasangan. Sudut kunci dari server tetap didahulukan. Pemindaian berbagi batas 512 posisi per tick, dengan jangkauan dasar sepuluh blok di setiap sumbu. Dock yang terkunci tetap memakai data M40 sampai jarak render 256 blok bila chunk tersedia.

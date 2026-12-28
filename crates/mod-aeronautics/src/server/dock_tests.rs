@@ -16,6 +16,11 @@ fn tick(w: &mut World) {
     let level = w.level(DIM).unwrap();
     level_tick(w, level);
 }
+fn advance(w: &mut World, ticks: usize) {
+    for _ in 0..ticks {
+        tick(w);
+    }
+}
 fn setup() -> World {
     let mut w = World {
         signal: 15,
@@ -38,6 +43,44 @@ fn reading(w: &World) -> i32 {
     event.output
 }
 #[test]
+fn ground_stroke_reverses_resumes_after_reload_and_only_pairs_after_full_extension() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut w = setup();
+    advance(&mut w, 6);
+    assert_eq!(w.blocks[&BASE], state(65));
+    assert!(!w.blocks.contains_key(&TIP));
+    w.signal = 0;
+    advance(&mut w, 2);
+    assert_eq!(w.blocks[&BASE], state(64));
+    save(&w);
+    load(&w);
+    w.signal = 15;
+    advance(&mut w, 5);
+    assert_eq!(w.blocks[&BASE], state(65));
+    assert_eq!(reading(&w), 0);
+    tick(&mut w);
+    assert_eq!(w.blocks[&BASE], state(66));
+    assert!(!w.blocks.contains_key(&TIP));
+    assert_eq!(reading(&w), 0);
+    tick(&mut w);
+    assert_eq!(w.blocks[&TIP], state(70));
+    assert_eq!(reading(&w), 15);
+    w.signal = 0;
+    tick(&mut w);
+    assert_eq!(reading(&w), 0);
+    assert_eq!(w.blocks[&TIP], state(0));
+    assert_eq!(
+        w.sounds.iter().filter(|s| s.ends_with(".extend")).count(),
+        4
+    );
+    assert_eq!(
+        w.sounds.iter().filter(|s| s.ends_with(".retract")).count(),
+        4
+    );
+    clear();
+}
+
+#[test]
 fn sounds_follow_verified_extensions_and_only_new_joints() {
     let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
     let mut w = setup();
@@ -53,7 +96,7 @@ fn sounds_follow_verified_extensions_and_only_new_joints() {
         ([13.5, 65.5, 10.5], SoundSource::Blocks, 0.75, 1.)
     );
     place(&mut w, TIP, 0);
-    tick(&mut w);
+    advance(&mut w, 11);
     tick(&mut w);
     assert_eq!(w.sounds, [EXTEND, EXTEND, DOCK]);
     let (at, source, volume, pitch) = w.sound_params[2];
@@ -79,7 +122,7 @@ fn blocked_extension_retries_locks_and_cleans_only_its_own_tip() {
     assert_eq!(w.blocks[&BASE], state(65));
     assert_eq!(reading(&w), 0);
     place(&mut w, TIP, 0);
-    tick(&mut w);
+    advance(&mut w, 11);
     assert_eq!(w.blocks[&TIP], state(70));
     assert_eq!(w.blocks[&FAR_TIP], state(71));
     assert_eq!(reading(&w), 15);
@@ -103,7 +146,7 @@ fn blocked_extension_retries_locks_and_cleans_only_its_own_tip() {
 fn lift_and_landing_commit_together_with_the_extension_index() {
     let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
     let mut w = setup();
-    tick(&mut w);
+    advance(&mut w, 11);
     w.refuse_save = true;
     assert!(assemble(&mut w, DIM, OTHER, None, None).is_err());
     assert_eq!(w.blocks[&OTHER], state(69));
@@ -122,7 +165,7 @@ fn lift_and_landing_commit_together_with_the_extension_index() {
     w.refuse_save = false;
     disassemble_vessel(&mut w, id, None).unwrap();
     load(&w);
-    tick(&mut w);
+    advance(&mut w, 11);
     assert_eq!(reading(&w), 15);
     assert_eq!(w.blocks[&FAR_TIP], state(71));
     clear();
@@ -131,11 +174,19 @@ fn lift_and_landing_commit_together_with_the_extension_index() {
 fn ship_relocks_after_reload_shows_the_tip_to_a_late_joiner_and_falls_when_released() {
     let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
     let mut w = setup();
+    advance(&mut w, 10);
     let power = [14, 65, 10];
     place(&mut w, power, 72);
     lock().glued_boxes.insert(DIM.into(), vec![[OTHER, power]]);
     let (id, n) = assemble(&mut w, DIM, OTHER, None, None).unwrap();
     assert_eq!(n, 2);
+    assert_eq!(
+        w.sounds
+            .iter()
+            .filter(|s| *s == "simulated:block.docking_connector.extend")
+            .count(),
+        2
+    );
     w.sounds.clear();
     tick(&mut w);
     assert_eq!(reading(&w), 15);
@@ -144,7 +195,7 @@ fn ship_relocks_after_reload_shows_the_tip_to_a_late_joiner_and_falls_when_relea
             .iter()
             .filter(|s| *s == "simulated:block.docking_connector.extend")
             .count(),
-        2
+        1
     );
     assert_eq!(
         w.sounds
@@ -295,6 +346,7 @@ fn assert_received(data: &Compound, id: &str, count: i32, fluid: &str, amount: i
 fn locked_docks_exchange_both_ways_once_and_rollback_when_vessel_save_fails() {
     let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
     let mut w = setup();
+    advance(&mut w, 10);
     let power = [14, 65, 10];
     place(&mut w, power, 72);
     let shore = payload("minecraft:potato", 21, "minecraft:water", 600);
@@ -349,7 +401,7 @@ fn unlocked_ground_pair_keeps_queued_items_until_lock_and_never_recirculates() {
     tick(&mut w);
     assert_eq!(w.contents[&BASE], payload);
     w.signal = 15;
-    tick(&mut w);
+    advance(&mut w, 11);
     tick(&mut w);
     assert_received(
         &w.contents[&OTHER],
@@ -398,7 +450,7 @@ fn dock_fe_goes_only_to_the_locked_peer_and_extracts_locally_after_release() {
         Ok::<_, ()>(())
     })
     .unwrap();
-    tick(&mut w);
+    advance(&mut w, 11);
     let aborted = w.transaction(|h, tx| {
         assert_eq!(a.insert(h, tx, 500), 400);
         assert_eq!(b.amount(h), 10_000);
@@ -450,6 +502,7 @@ fn dock_fe_goes_only_to_the_locked_peer_and_extracts_locally_after_release() {
 fn dock_fe_reservation_rolls_back_retries_once_and_survives_landing() {
     let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
     let mut w = setup();
+    advance(&mut w, 10);
     let power = [14, 65, 10];
     place(&mut w, power, 72);
     w.contents.insert(OTHER, battery(550));
@@ -489,6 +542,7 @@ fn dock_fe_reservation_rolls_back_retries_once_and_survives_landing() {
 fn dock_fe_can_be_recovered_if_the_vessel_leaves_before_delivery() {
     let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
     let mut w = setup();
+    advance(&mut w, 10);
     let power = [14, 65, 10];
     place(&mut w, power, 72);
     lock().glued_boxes.insert(DIM.into(), vec![[OTHER, power]]);
@@ -518,6 +572,7 @@ fn dock_fe_can_be_recovered_if_the_vessel_leaves_before_delivery() {
 fn lifting_a_sender_keeps_its_reserved_fe_for_the_same_ship_across_a_failed_save() {
     let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
     let mut w = setup();
+    advance(&mut w, 10);
     let source_power = [9, 65, 10];
     let target_power = [14, 65, 10];
     place(&mut w, source_power, 72);
@@ -571,7 +626,7 @@ fn lifting_a_sender_keeps_its_reserved_fe_for_the_same_ship_across_a_failed_save
 fn head_pick_returns_the_base_and_only_the_powered_matching_parent_supports_it() {
     let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
     let mut w = setup();
-    tick(&mut w);
+    advance(&mut w, 11);
     let mut event = api::CloneItemStackEvent {
         dimension: api::LevelDimension::Overworld,
         pos: api::BlockPos::new(11, 65, 10),
@@ -628,6 +683,7 @@ fn breaking_a_head_in_creative_removes_only_its_own_ground_connector() {
         api::EntityRef::new(api::WorldEpoch::new(1), 7),
         7,
     ));
+    advance(&mut w, 10);
     for creative in [false, true] {
         tick(&mut w);
         w.creative = creative;

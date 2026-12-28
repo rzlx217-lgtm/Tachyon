@@ -334,6 +334,12 @@ struct State {
         skip_serializing_if = "HashMap::is_empty"
     )]
     docks: HashMap<(String, Pos), dock::Part>,
+    #[serde(
+        default,
+        with = "position_map",
+        skip_serializing_if = "HashMap::is_empty"
+    )]
+    dock_strokes: HashMap<(String, Pos), dock::Stroke>,
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     dock_locks: HashMap<String, aeronautics_physics::docking::Locks>,
     #[serde(skip)]

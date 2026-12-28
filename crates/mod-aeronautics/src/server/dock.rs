@@ -19,6 +19,33 @@ pub(super) enum Part {
     Head,
 }
 
+/// Tenths of a block. Settled endpoints are already represented by EXTENDED.
+#[derive(Clone, Copy, Serialize, Deserialize)]
+pub(super) struct Stroke {
+    face: Facing,
+    step: u8,
+    extending: bool,
+}
+
+impl Stroke {
+    fn settled(face: Facing, extended: bool) -> Self {
+        Self {
+            face,
+            step: if extended { 10 } else { 0 },
+            extending: extended,
+        }
+    }
+
+    fn advance(&mut self, target: bool) {
+        self.extending = target;
+        self.step = if target {
+            (self.step + 1).min(10)
+        } else {
+            self.step.saturating_sub(1)
+        };
+    }
+}
+
 pub(crate) struct Connector;
 
 #[mod_api::horizon_part]
@@ -84,6 +111,10 @@ impl BlockPart for Connector {
             [event.pos.x, event.pos.y, event.pos.z],
         );
         let mut s = lock();
+        if level.state_block(event.new) != Some(BASE) || level.state_block(event.old) != Some(BASE)
+        {
+            s.dock_strokes.remove(&key);
+        }
         match level.state_block(event.new) {
             Some(BASE) => {
                 s.docks.insert(key, Part::Base);
@@ -250,6 +281,7 @@ pub(super) fn prepare(host: &mut dyn ServerHost, level: LevelRef, dimension: &st
             let key = (dimension.to_owned(), pos);
             s.docks.remove(&key);
             s.dock_outputs.remove(&key);
+            s.dock_strokes.remove(&key);
             continue;
         }
         let Some(face) = direction(&state) else {
@@ -268,8 +300,21 @@ pub(super) fn prepare(host: &mut dyn ServerHost, level: LevelRef, dimension: &st
             other.name.as_str(),
             "minecraft:air" | "minecraft:cave_air" | "minecraft:void_air"
         );
-        let extended = powered && (free || own);
-        if extended && !own && !write(host, level, extension, &head(face)) {
+        let target = powered && (free || own);
+        let facing = Facing::from_name(face.name()).expect("cardinal axis");
+        let key = (dimension.to_owned(), pos);
+        let mut stroke = lock()
+            .dock_strokes
+            .get(&key)
+            .copied()
+            .filter(|s| s.face == facing && (1..10).contains(&s.step))
+            .unwrap_or_else(|| Stroke::settled(facing, state.flag("extended")));
+        // DockingConnectorBlockEntity searches for a partner before tickChaser.
+        // Reaching full travel sets EXTENDED, then the next tick installs the tip.
+        let contact = target && stroke.step == 10;
+        let reversing = target != stroke.extending;
+        stroke.advance(target);
+        if contact && !own && !write(host, level, extension, &head(face)) {
             continue;
         }
         if !powered && own && !write(host, level, extension, "minecraft:air") {
@@ -279,17 +324,19 @@ pub(super) fn prepare(host: &mut dyn ServerHost, level: LevelRef, dimension: &st
         if read(host, level, pos).is_none_or(|b| b.name != BASE || direction(&b) != Some(face)) {
             continue;
         }
-        if !write(host, level, pos, &base(face, powered, extended)) {
+        if !write(host, level, pos, &base(face, powered, stroke.step == 10)) {
             continue;
         }
-        if extended {
-            if !read(host, level, extension).is_some_and(|s| owned(&s, face)) {
-                continue;
-            }
-            docks.extend(pos, Facing::from_name(face.name()).expect("cardinal axis"));
+        if (1..10).contains(&stroke.step) {
+            lock().dock_strokes.insert(key, stroke);
+        } else {
+            lock().dock_strokes.remove(&key);
         }
-        if extended != state.flag("extended") {
-            extension_sound(host, level, center(pos), extended);
+        if contact && read(host, level, extension).is_some_and(|s| owned(&s, face)) {
+            docks.extend(pos, facing);
+        }
+        if reversing {
+            extension_sound(host, level, center(pos), target);
         }
     }
     docks
@@ -459,6 +506,7 @@ pub(super) fn lift(
     }
     let key = (dim, pos);
     next.docks.remove(&key);
+    next.dock_strokes.remove(&key);
     next.dock_outputs.remove(&key);
     cargo.state = base(face, false, false);
     Ok(())
@@ -480,6 +528,7 @@ pub(super) fn land(
     cell.state = host
         .block_state_id(&base(face, false, false))
         .ok_or_else(|| error("state"))?;
+    next.dock_strokes.remove(&(dim.to_owned(), pos));
     next.docks.insert((dim.to_owned(), pos), Part::Base);
     Ok(())
 }
