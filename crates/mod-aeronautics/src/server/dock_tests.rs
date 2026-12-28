@@ -227,12 +227,12 @@ fn lift_and_landing_commit_together_with_the_extension_index() {
     assert_eq!(w.blocks[&FAR_TIP], state(71));
     clear();
 }
-fn java_dock(value: f32, target: f32) -> Compound {
+fn java_dock(value: f32, target: f32, feet: f32) -> Compound {
     Compound::from([
         ("Extension".into(), Tag::Float(value.to_bits())),
         ("Target".into(), Tag::Float(target.to_bits())),
         ("IsPowered".into(), Tag::Byte(i8::from(target == 1.0))),
-        ("Feet".into(), Tag::Float(0.45f32.to_bits())),
+        ("Feet".into(), Tag::Float(feet.to_bits())),
         (
             "Battery".into(),
             Tag::Compound(Compound::from([("Energy".into(), Tag::Int(518))])),
@@ -246,25 +246,25 @@ fn imported_ground_dock_resumes_once_and_does_not_replay_after_retraction() {
     let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
     let mut w = World::default();
     w.blocks.insert(BASE, state(65));
-    w.contents.insert(BASE, java_dock(0.70000005, 1.));
+    w.contents.insert(BASE, java_dock(0.70000005, 1., 0.4));
     let holder = w.block_entity(w.level(DIM).unwrap(), BASE).unwrap();
     load(&w);
     dock::loaded(&mut w, holder);
     tick(&mut w);
-    assert_eq!(w.contents[&BASE], java_dock(0.6, 0.));
+    assert_eq!(w.contents[&BASE], java_dock(0.6, 0., 0.25));
     assert_eq!(w.sounds, ["simulated:block.docking_connector.retract"]);
     save(&w);
     load(&w);
     // Simulate an older chunk snapshot accompanying the newer native save.
-    w.contents.insert(BASE, java_dock(0.8, 1.));
+    w.contents.insert(BASE, java_dock(0.8, 1., 0.75));
     dock::loaded(&mut w, holder);
     advance(&mut w, 6);
-    assert_eq!(w.contents[&BASE], java_dock(0., 0.));
+    assert_eq!(w.contents[&BASE], java_dock(0., 0., 0.));
     assert_eq!(w.sounds.len(), 1);
     dock::loaded(&mut w, holder);
     w.signal = 15;
     tick(&mut w);
-    assert_eq!(w.contents[&BASE], java_dock(0.1, 1.));
+    assert_eq!(w.contents[&BASE], java_dock(0.1, 1., 0.));
     assert_eq!(w.sounds.len(), 2);
     clear();
 }
@@ -275,7 +275,7 @@ fn java_lift_reverses_aboard_and_lands_only_the_committed_motion() {
     let mut w = World::default();
     load(&w);
     place(&mut w, BASE, 65);
-    w.contents.insert(BASE, java_dock(0.7, 1.));
+    w.contents.insert(BASE, java_dock(0.7, 1., 0.4));
     let (id, _) = assemble(&mut w, DIM, BASE, None, None).unwrap();
     // A vessel saved before the native travel field existed has just the chaser.
     lock().vessels.get_mut(&id).unwrap().body.blocks[0].dock = None;
@@ -290,12 +290,12 @@ fn java_lift_reverses_aboard_and_lands_only_the_committed_motion() {
     assert!(!w.contents.contains_key(&BASE));
     w.refuse_save = false;
     disassemble_vessel(&mut w, id, None).unwrap();
-    assert_eq!(w.contents[&BASE], java_dock(0.5, 0.));
+    assert_eq!(w.contents[&BASE], java_dock(0.5, 0., 0.25 - 0.15));
     advance(&mut w, 5);
-    assert_eq!(w.contents[&BASE], java_dock(0., 0.));
+    assert_eq!(w.contents[&BASE], java_dock(0., 0., 0.));
     let (id, _) = assemble(&mut w, DIM, BASE, None, None).unwrap();
     disassemble_vessel(&mut w, id, None).unwrap();
-    assert_eq!(w.contents[&BASE], java_dock(0., 0.));
+    assert_eq!(w.contents[&BASE], java_dock(0., 0., 0.));
     clear();
 }
 
@@ -312,7 +312,7 @@ fn malformed_java_chasers_leave_payload_intact_and_fall_back_to_the_base_state()
         let mut w = World::default();
         load(&w);
         place(&mut w, BASE, 64);
-        let original = java_dock(value, target);
+        let original = java_dock(value, target, 0.45);
         w.contents.insert(BASE, original.clone());
         let (id, _) = assemble(&mut w, DIM, BASE, None, None).unwrap();
         tick(&mut w);
@@ -322,6 +322,104 @@ fn malformed_java_chasers_leave_payload_intact_and_fall_back_to_the_base_state()
         advance(&mut w, 9);
         assert_eq!(w.blocks[&BASE], state(65));
         assert_eq!(w.contents[&BASE], original);
+    }
+    clear();
+}
+
+#[test]
+fn imported_feet_move_with_the_connector_only_on_committed_transfers() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut w = World::default();
+    load(&w);
+    place(&mut w, BASE, 65);
+    w.contents.insert(BASE, java_dock(0.7, 1., 0.92));
+    let holder = w.block_entity(w.level(DIM).unwrap(), BASE).unwrap();
+    dock::loaded(&mut w, holder);
+    let check = |w: &mut World, address, expected: f32| {
+        let feet = login_feet(w);
+        assert_eq!(feet.len(), 1);
+        assert_eq!(feet[0].0, address);
+        assert!((feet[0].1 - expected).abs() < 1e-6);
+        assert!(!feet[0].2);
+    };
+    check(&mut w, (0, BASE), 0.92);
+    tick(&mut w);
+    w.refuse_save = true;
+    assert!(assemble(&mut w, DIM, BASE, None, None).is_err());
+    check(&mut w, (0, BASE), 0.77);
+    w.refuse_save = false;
+    let (ship, _) = assemble(&mut w, DIM, BASE, None, None).unwrap();
+    check(&mut w, (ship, [0; 3]), 0.77);
+    let player =
+        api::__private::game::player_ref(api::EntityRef::new(api::WorldEpoch::new(1), 9), 9);
+    w.online.push(player);
+    w.sent.clear();
+    tick(&mut w);
+    w.online.pop();
+    assert!(w.sent.iter().any(|(uuid, bytes)| *uuid == 9 && matches!(ServerMsg::decode(&bytes.0),
+        Some(ServerMsg::DockFeet { feet, .. }) if feet.len() == 2 && feet[0] == ((0, BASE), 0., false)
+            && feet[1].0 == (ship, [0;3]) && (feet[1].1 - 0.62).abs() < 1e-6
+    )));
+    // An older save has only the Java field in the vessel's block entity.
+    lock().dock_feet.clear();
+    save(&w);
+    load(&w);
+    check(&mut w, (ship, [0; 3]), 0.62);
+    w.refuse_save = true;
+    assert!(disassemble_vessel(&mut w, ship, None).is_err());
+    check(&mut w, (ship, [0; 3]), 0.62);
+    w.refuse_save = false;
+    disassemble_vessel(&mut w, ship, None).unwrap();
+    check(&mut w, (0, BASE), 0.62);
+    advance(&mut w, 5);
+    let landed = w.block_entity(w.level(DIM).unwrap(), BASE).unwrap();
+    dock::loaded(&mut w, landed);
+    assert!(login_feet(&mut w).is_empty());
+    assert_eq!(w.contents[&BASE], java_dock(0., 0., 0.));
+    clear();
+}
+
+#[test]
+fn settled_feet_follow_an_unpowered_lift_and_release_at_the_new_address() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut w = setup();
+    advance(&mut w, 18);
+    assert!(login_feet(&mut w).is_empty());
+    assert_eq!(reading(&w), 15);
+    let (ship, _) = assemble(&mut w, DIM, OTHER, None, None).unwrap();
+    save(&w);
+    load(&w);
+    tick(&mut w);
+    let feet = login_feet(&mut w);
+    assert_eq!(
+        feet,
+        [((0, BASE), 0.85, false), ((ship, [0; 3]), 0.85, false)]
+    );
+    advance(&mut w, 7);
+    assert!(login_feet(&mut w).is_empty());
+    clear();
+}
+
+#[test]
+fn bad_java_feet_cannot_animate_a_replacement_or_corrupt_the_piston() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    for feet in [f32::NAN, -0.01, 1.01] {
+        let mut w = World::default();
+        load(&w);
+        place(&mut w, BASE, 65);
+        w.contents.insert(BASE, java_dock(0.7, 1., feet));
+        let holder = w.block_entity(w.level(DIM).unwrap(), BASE).unwrap();
+        dock::loaded(&mut w, holder);
+        tick(&mut w);
+        assert!(login_feet(&mut w).is_empty());
+        assert_eq!(w.contents[&BASE], java_dock(0.6, 0., feet));
+        w.contents.insert(BASE, java_dock(0.6, 0., 0.75));
+        dock::loaded(&mut w, holder);
+        place(&mut w, BASE, 0);
+        place(&mut w, BASE, 64);
+        tick(&mut w);
+        assert!(login_feet(&mut w).is_empty());
+        assert!(w.contents[&BASE].is_empty());
     }
     clear();
 }

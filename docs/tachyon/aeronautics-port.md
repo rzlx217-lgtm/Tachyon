@@ -2,6 +2,12 @@
 
 **29 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 58 — pemulihan `Feet` dan perpindahan pangkal
+
+Saat `Extension` dan `Target` valid, dock membaca `Feet` linear 0–1 dari NBT Simulated. Posisi native tersimpan didahulukan. Perubahan nilai kaki juga memperbarui kolom Java yang semula valid. Perakitan dan pendaratan memindahkan posisi gerak ke alamat baru di dalam transaksi penyimpanan. Klien menerima koreksi untuk alamat lama dan baru setelah perubahan berhasil. Alamat pasangan Java belum dipakai untuk mengunci sambungan.
+
+Pada 29 Desember, `cargo check` dan 473 tes `mod-aeronautics --lib` lulus dengan `--offline -j 1`. Uji simpan tepat setelah kapal terangkat awalnya gagal karena kaki sisi darat kehilangan posisi tertutup penuh. Setelah perbaikan, kedua ujung membuka dari 1,0 ke 0,85 pada tick pertama. Uji lain memeriksa NBT lama, kaki di luar rentang, penggantian blok, gagal simpan dan pemulihan setelah pendaratan. Masih perlu membandingkan animasi dua klien dengan dunia Java.
+
 ## Milestone 57 — kaki pengunci saat pemain masuk
 
 Server mencatat posisi linear keempat kaki dock selama bergerak. Nilai berubah 0,15 per tick dan berbalik dari posisi terakhir saat sambungan lepas. Pemain yang masuk menerima status kunci lalu posisi dan arah kaki yang masih bergerak melalui `DockFeet`. Klien menggunakan nilai linear untuk membuka dan menguadratkan nilai untuk menutup, sesuai `getFeetRotation`. Paket tambahan hanya diperlukan untuk posisi antara saat pemain masuk. Gerak piston utama tetap terpisah.

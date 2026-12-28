@@ -349,6 +349,8 @@ struct State {
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     dock_feet: HashMap<String, Vec<crate::net::DockFoot>>,
     #[serde(skip)]
+    dock_foot_updates: HashMap<String, dock::Clamps>,
+    #[serde(skip)]
     torsion_outputs: HashMap<(String, Pos), (Dir, u8)>,
     #[serde(skip)]
     engine_outputs: HashMap<(String, Pos), u8>,
@@ -1047,7 +1049,13 @@ fn assemble(
         let packed = before.pack(host)?;
         if cell.id == dock::BASE {
             cell.dock = Some(dock::lift(
-                host, level, dimension, pos, &packed, &mut edits, &mut next,
+                host,
+                level,
+                dimension,
+                (pos, (id, cell.local)),
+                &packed,
+                &mut edits,
+                &mut next,
             )?);
         }
         cargo.push(packed);
@@ -1287,6 +1295,7 @@ pub(crate) fn disassemble_vessel(
             dock::land(
                 host,
                 &vessel.dimension,
+                (vessel_id, cell.local),
                 pos,
                 &mut after,
                 cell.dock.unwrap_or_default(),

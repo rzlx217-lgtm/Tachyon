@@ -9,6 +9,7 @@ use mod_api::{
 };
 
 pub(super) mod energy;
+mod feet;
 pub(super) mod fluids;
 pub(super) mod items;
 mod storage;
@@ -122,6 +123,9 @@ pub(super) fn loaded(host: &mut dyn ServerHost, entity: mod_api::BlockEntityRef)
     let key = (level.dimension_id().to_owned(), pos);
     let mut s = lock();
     s.docks.insert(key.clone(), Part::Base);
+    if let Some(value) = data.as_ref().and_then(feet::imported_value) {
+        feet::seed(&mut s, &key.0, (0, pos), value);
+    }
     if let Some(travel) = motion {
         // A saved native stroke is newer than the imported block entity.
         s.dock_strokes.entry(key).or_insert(Stroke { face, travel });
@@ -215,6 +219,9 @@ impl BlockPart for Connector {
         if level.state_block(event.new) != Some(BASE) || level.state_block(event.old) != Some(BASE)
         {
             s.dock_strokes.remove(&key);
+            if level.state_block(event.old) == Some(BASE) {
+                feet::remove(&mut s, &key.0, (0, key.1));
+            }
         }
         match level.state_block(event.new) {
             Some(BASE) => {
@@ -578,6 +585,7 @@ pub(super) fn restore_clamps(state: &mut State) {
         .iter()
         .map(|(dim, locks)| (dim.clone(), endpoints(locks)))
         .collect();
+    feet::restore_vessels(state);
 }
 
 fn packets(
@@ -664,32 +672,11 @@ fn foot_packets<'a>(
     })
 }
 
-// Track only moving feet. Settled values are implicit in the locks. A
-// reversal must start from the last linear value, before the render easing.
-fn advance_feet(state: &mut State, dimension: &str, previous: &Clamps, current: &Clamps) {
-    let mut feet = state.dock_feet.remove(dimension).unwrap_or_default();
-    let saved = feet.len();
-    for &end in previous.symmetric_difference(current) {
-        if feet[..saved].binary_search_by_key(&end, |f| f.0).is_err() {
-            let locked = current.contains(&end);
-            feet.push((end, if locked { 0. } else { 1. }, locked));
-        }
-    }
-    feet.retain_mut(|(end, value, locked)| {
-        *locked = current.contains(end);
-        *value = crate::net::advance_foot(*value, *locked);
-        *value > 0. && *value < 1.
-    });
-    if !feet.is_empty() {
-        feet.sort_unstable_by_key(|f| f.0);
-        state.dock_feet.insert(dimension.into(), feet);
-    }
-}
-
-fn sync_clamps(host: &mut dyn ServerHost, dimension: &str, locks: &Locks) {
+fn sync_clamps(host: &mut dyn ServerHost, level: LevelRef, dimension: &str, locks: &Locks) {
     let current = endpoints(locks);
     let mut state = lock();
     if !state.dock_feet.contains_key(dimension)
+        && !state.dock_foot_updates.contains_key(dimension)
         && state
             .dock_clamps
             .get(dimension)
@@ -698,15 +685,17 @@ fn sync_clamps(host: &mut dyn ServerHost, dimension: &str, locks: &Locks) {
         return;
     }
     let previous = state.dock_clamps.remove(dimension).unwrap_or_default();
-    advance_feet(&mut state, dimension, &previous, &current);
+    let (ground, updates) = feet::advance(&mut state, dimension, &previous, &current);
     let opened: Vec<_> = previous.difference(&current).copied().collect();
     let closed: Vec<_> = current.difference(&previous).copied().collect();
     if !current.is_empty() {
         state.dock_clamps.insert(dimension.to_owned(), current);
     }
     drop(state);
-    for msg in
-        packets(dimension, &opened, false, false).chain(packets(dimension, &closed, true, false))
+    feet::write_ground(host, level, dimension, &ground);
+    for msg in packets(dimension, &opened, false, false)
+        .chain(packets(dimension, &closed, true, false))
+        .chain(foot_packets(dimension, &updates))
     {
         broadcast_msg(host, &msg);
     }
@@ -718,7 +707,7 @@ pub(super) fn publish(
     dimension: &str,
     docks: &mut Docks,
 ) {
-    sync_clamps(host, dimension, &docks.locks);
+    sync_clamps(host, level, dimension, &docks.locks);
     for &pair in &docks.locks {
         if storage::exchange(host, level, dimension, pair).is_err() {
             log::debug!("Aeronautics: dock transfer deferred in {dimension} at {pair:?}");
@@ -789,13 +778,14 @@ pub(super) fn lift(
     host: &dyn ServerHost,
     level: LevelRef,
     dimension: &str,
-    pos: Pos,
+    (pos, aboard): (Pos, Address),
     cargo: &CargoBlock,
     edits: &mut Vec<Edit>,
     next: &mut State,
 ) -> Result<Travel, Text> {
     let state = CreateState::parse(&cargo.state);
     let face = direction(&state).ok_or_else(|| error("state"))?;
+    feet::transfer(next, dimension, (0, pos), aboard, cargo.data()?.as_ref());
     let tip = front(pos, face);
     let other = read(host, level, tip).ok_or_else(|| error("unloaded"))?;
     let dim = dimension.to_owned();
@@ -828,6 +818,7 @@ pub(super) fn lift(
 pub(super) fn land(
     host: &dyn ServerHost,
     dim: &str,
+    aboard: Address,
     pos: Pos,
     cell: &mut Cell,
     motion: Travel,
@@ -839,9 +830,13 @@ pub(super) fn land(
             .ok_or_else(|| error("state"))?,
     );
     let face = direction(&state).ok_or_else(|| error("state"))?;
+    let value = feet::transfer(next, dim, aboard, (0, pos), cell.data_mut().as_deref());
     if let Some(data) = cell.data_mut()
         && imported(data).is_some()
     {
+        if feet::imported_value(data).is_some() {
+            data.insert("Feet".into(), Tag::Float(value.to_bits()));
+        }
         data.extend(motion_tags(motion));
     }
     let key = (dim.to_owned(), pos);
