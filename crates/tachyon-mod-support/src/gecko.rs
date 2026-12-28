@@ -13,21 +13,21 @@ pub struct Transform {
     pub scale: [f64; 3],
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Clip {
     duration: f64,
     repeating: bool,
     bones: BTreeMap<String, Bone>,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 struct Bone {
     position: Track,
     rotation: Track,
     scale: Track,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 struct Track(Vec<(f64, [f64; 3])>);
 
 impl Clip {
@@ -56,6 +56,102 @@ impl Clip {
             rotation: bone.rotation.at(t, [0.0; 3]),
             scale: bone.scale.at(t, [1.0; 3]),
         })
+    }
+}
+
+/// Runtime state for a GeckoLib clip. The client can keep one player beside a
+/// model and advance it every frame without re-reading animation JSON.
+#[derive(Debug, Clone, Default)]
+pub struct AnimationPlayer {
+    clips: BTreeMap<String, Clip>,
+    active: Option<String>,
+    elapsed: f64,
+    playing: bool,
+}
+
+impl AnimationPlayer {
+    pub fn new(clips: BTreeMap<String, Clip>) -> Self {
+        Self {
+            clips,
+            ..Self::default()
+        }
+    }
+
+    pub fn clip_names(&self) -> impl Iterator<Item = &str> {
+        self.clips.keys().map(String::as_str)
+    }
+
+    pub fn play(&mut self, name: &str) -> Result<(), String> {
+        if !self.clips.contains_key(name) {
+            return Err(format!("unknown GeckoLib clip {name}"));
+        }
+        self.active = Some(name.to_owned());
+        self.elapsed = 0.0;
+        self.playing = true;
+        Ok(())
+    }
+
+    pub fn stop(&mut self) {
+        self.active = None;
+        self.elapsed = 0.0;
+        self.playing = false;
+    }
+
+    pub fn active_clip(&self) -> Option<&str> {
+        self.active.as_deref()
+    }
+
+    pub fn elapsed(&self) -> f64 {
+        self.elapsed
+    }
+
+    pub fn is_playing(&self) -> bool {
+        self.playing
+    }
+
+    /// Advance the active clip by seconds. A finished one-shot remains
+    /// selected so the renderer can hold its final pose.
+    pub fn tick(&mut self, seconds: f64) -> Result<(), String> {
+        if !seconds.is_finite() || seconds < 0.0 {
+            return Err("animation delta must be finite and non-negative".into());
+        }
+        if !self.playing {
+            return Ok(());
+        }
+        let Some(name) = self.active.as_deref() else {
+            self.playing = false;
+            return Ok(());
+        };
+        let Some(clip) = self.clips.get(name) else {
+            self.stop();
+            return Ok(());
+        };
+        if clip.repeating && clip.duration > 0.0 {
+            // Reduce the incoming delta before adding it. Both inputs are
+            // finite, but their direct sum can overflow before modulo.
+            let delta = seconds % clip.duration;
+            let until_wrap = clip.duration - self.elapsed;
+            self.elapsed = if delta >= until_wrap {
+                delta - until_wrap
+            } else {
+                self.elapsed + delta
+            };
+        } else {
+            self.elapsed = (self.elapsed + seconds).min(clip.duration);
+            if !clip.repeating && self.elapsed >= clip.duration {
+                self.playing = false;
+            }
+        }
+        Ok(())
+    }
+
+    pub fn sample(&self, bone: &str) -> Option<Transform> {
+        let name = self.active.as_deref()?;
+        self.clips.get(name)?.sample(bone, self.elapsed)
+    }
+
+    pub fn sample_clip(&self, clip: &str, bone: &str, seconds: f64) -> Option<Transform> {
+        self.clips.get(clip)?.sample(bone, seconds)
     }
 }
 
@@ -213,6 +309,78 @@ mod tests {
         assert_eq!(clip.sample("axle", 12.0).unwrap().rotation[1], 0.);
         assert_eq!(clip.sample("axle", f64::NAN), None);
         assert_eq!(clip.sample("missing", 0.0), None);
+    }
+
+    #[test]
+    fn looping_player_keeps_a_finite_phase_for_a_huge_finite_delta() {
+        let clips = parse_animations(
+            br#"{
+            "format_version":"1.8.0", "animations":{
+                "spin":{"loop":true,"animation_length":12,"bones":{
+                    "arm":{"rotation":{"0":[0,0,0],"12":[0,360,0]}}
+                }}
+            }
+        }"#,
+        )
+        .unwrap();
+        let mut player = AnimationPlayer::new(clips);
+        player.play("spin").unwrap();
+        player.tick(7.0).unwrap();
+        player.tick(f64::MAX).unwrap();
+        let expected = (7.0 + f64::MAX % 12.0) % 12.0;
+        assert_eq!(player.elapsed(), expected);
+        assert!(player.elapsed().is_finite());
+        assert!(player.elapsed() >= 0.0 && player.elapsed() < 12.0);
+        assert!(player.sample("arm").unwrap().rotation[1].is_finite());
+    }
+
+    #[test]
+    fn looping_player_wraps_near_maximum_duration_without_overflow() {
+        let clips = parse_animations(
+            br#"{
+            "format_version":"1.8.0", "animations":{
+                "spin":{"loop":true,"animation_length":1.7976931348623157e308,"bones":{
+                    "arm":{"rotation":{"0":[0,0,0],"1.7976931348623157e308":[0,360,0]}}
+                }}
+            }
+        }"#,
+        )
+        .unwrap();
+        let duration = clips["spin"].duration();
+        let step = duration * 0.75;
+        let mut player = AnimationPlayer::new(clips);
+        player.play("spin").unwrap();
+        player.tick(step).unwrap();
+        player.tick(step).unwrap();
+
+        assert!(player.elapsed().is_finite());
+        assert!((player.elapsed() / duration - 0.5).abs() < 1e-15);
+        assert!((player.sample("arm").unwrap().rotation[1] - 180.0).abs() < 1e-10);
+    }
+
+    #[test]
+    fn runtime_player_advances_initial_middle_and_final_keyframes() {
+        let clips = parse_animations(
+            br#"{
+            "format_version":"1.8.0", "animations":{
+                "reach":{"animation_length":1,"bones":{
+                    "arm":{"position":{"0":[0,0,0],"0.5":[0,4,0],"1":[0,8,0]}}
+                }}
+            }
+        }"#,
+        )
+        .unwrap();
+        let mut player = AnimationPlayer::new(clips);
+        player.play("reach").unwrap();
+        assert_eq!(player.sample("arm").unwrap().position, [0., 0., 0.]);
+        player.tick(0.5).unwrap();
+        assert_eq!(player.sample("arm").unwrap().position, [0., 4., 0.]);
+        player.tick(0.5).unwrap();
+        assert_eq!(player.sample("arm").unwrap().position, [0., 8., 0.]);
+        assert!(!player.is_playing());
+        assert_eq!(player.active_clip(), Some("reach"));
+        assert!(player.tick(1.0).is_ok());
+        assert!(player.tick(f64::NAN).is_err());
     }
 
     #[test]

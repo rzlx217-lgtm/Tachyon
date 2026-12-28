@@ -205,6 +205,32 @@ impl Backpack {
         slots.resize(slots.len().max(rules.initial), None);
         Ok(Self { slots, rules })
     }
+
+    /// Load against the active item registry. The serialized stack limit is
+    /// treated as stale data and replaced with the registry value, while an
+    /// unknown item or count above its current limit rejects the snapshot.
+    pub fn load_with_item_limits(
+        bytes: &[u8],
+        rules: Rules,
+        item_max_size: impl Fn(&str) -> Option<u32>,
+    ) -> Result<Self, String> {
+        let mut slots: Vec<Option<Stack>> =
+            serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+        if slots.len() > rules.total {
+            return Err("backpack exceeds configured capacity".into());
+        }
+        for stack in slots.iter_mut().flatten() {
+            let max_size = item_max_size(&stack.id)
+                .ok_or_else(|| format!("unknown backpack item {}", stack.id))?;
+            if !(1..=99).contains(&max_size) {
+                return Err(format!("invalid registry stack size for {}", stack.id));
+            }
+            stack.max_size = max_size;
+            rules.validate(stack)?;
+        }
+        slots.resize(slots.len().max(rules.initial), None);
+        Ok(Self { slots, rules })
+    }
 }
 
 #[cfg(test)]
@@ -270,6 +296,65 @@ mod tests {
         let mut loaded = Backpack::load(&pack.save().unwrap()).unwrap();
         assert_eq!(loaded.get(0), None);
         assert_eq!(loaded.extract(1, 2), Some(Stack { count: 2, ..named }));
+    }
+
+    #[test]
+    fn default_backpack_unlocks_from_nine_to_forty_five_and_persists_capacity() {
+        let mut pack = Backpack::default();
+        assert_eq!(pack.capacity(), 9);
+        assert_eq!(pack.max_capacity(), 45);
+        for expected in 10..=45 {
+            assert!(pack.unlock_slot());
+            assert_eq!(pack.capacity(), expected);
+        }
+        assert!(!pack.unlock_slot());
+        pack.insert(stack(12)).unwrap();
+
+        let bytes = pack.save().unwrap();
+        let loaded = Backpack::load_with_item_limits(&bytes, pack.rules.clone(), |id| {
+            (id == "minecraft:stone").then_some(64)
+        })
+        .unwrap();
+        assert_eq!(loaded.capacity(), 45);
+        assert_eq!(loaded.max_capacity(), 45);
+        assert_eq!(loaded.get(0), Some(&stack(12)));
+        assert_eq!(loaded.get(44), None);
+    }
+
+    #[test]
+    fn reload_revalidates_current_bans_and_item_registry_stack_limits() {
+        let rules = Rules::new(2, 1, 1, BTreeSet::new()).unwrap();
+        let mut source = Backpack::new(rules.clone());
+        let mut stale_limit = stack(32);
+        stale_limit.max_size = 99;
+        source.insert(stale_limit).unwrap();
+        let bytes = source.save().unwrap();
+
+        let banned = Rules::new(2, 1, 1, BTreeSet::from(["minecraft:stone".to_owned()])).unwrap();
+        assert!(Backpack::load_with_item_limits(&bytes, banned, |_| Some(64)).is_err());
+        assert!(Backpack::load_with_item_limits(&bytes, rules.clone(), |_| None).is_err());
+
+        let loaded = Backpack::load_with_item_limits(&bytes, rules.clone(), |id| {
+            (id == "minecraft:stone").then_some(64)
+        })
+        .unwrap();
+        assert_eq!(loaded.get(0).unwrap().max_size, 64);
+        assert_eq!(loaded.get(0).unwrap().count, 32);
+
+        let stale_smaller_limit =
+            br#"[{"id":"minecraft:stone","count":32,"max_size":16,"components":{}}]"#;
+        assert!(
+            Backpack::load_with_item_limits(stale_smaller_limit, rules.clone(), |id| {
+                (id == "minecraft:stone").then_some(16)
+            })
+            .is_err()
+        );
+        let loaded = Backpack::load_with_item_limits(stale_smaller_limit, rules, |id| {
+            (id == "minecraft:stone").then_some(64)
+        })
+        .unwrap();
+        assert_eq!(loaded.get(0).unwrap().max_size, 64);
+        assert_eq!(loaded.get(0).unwrap().count, 32);
     }
 
     #[test]

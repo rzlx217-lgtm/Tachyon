@@ -27,6 +27,8 @@ pub(super) struct GuestStation {
     pub(super) menu: Box<Menu>,
     // A snapshot of the integrated owner's table settings for this window.
     magic: Option<tachyon_mod_support::easy_magic::Rules>,
+    /// Owns this guest's table snapshot lifecycle, including recovery-only mode.
+    table_session: Option<easy_magic::TableSession>,
     /// The data slots the client was last sent. `None` is not sent yet,
     /// which is not a cost: an anvil's signed cost may be `i32::MIN`.
     sent_data: Vec<Option<i32>>,
@@ -73,6 +75,15 @@ impl Game<'_> {
         }
         // ServerPlayer.openMenu closes the menu that was open.
         self.guest_close_all(conn);
+        // A save error can keep the previous station open for retry.
+        if self
+            .lan
+            .as_ref()
+            .and_then(|host| host.menus.get(&conn))
+            .is_some_and(|menus| menus.station.is_some())
+        {
+            return true;
+        }
         let title = horizon_protocol::text::translatable(station.kind.title_key(), &[]);
         let Some(window) = self
             .lan
@@ -109,26 +120,67 @@ impl Game<'_> {
         if kind == Kind::Beacon {
             menu.data = self.beacon_data(station.pos).to_vec();
         }
+        let Some(gi) = self.guest_index(conn) else {
+            return true;
+        };
+        let Some(host) = self.lan.as_ref() else {
+            return true;
+        };
+        let g = &host.hub.guests[gi];
+        let magic = station
+            .magic
+            .filter(|_| host.hub.singleplayer_owner == Some(g.uuid));
+        let mut restored = false;
+        // The host enables persistence for each player. Only its integrated
+        // owner gets the reroll controls carried in `magic` above.
+        let table_session = if kind == Kind::Enchanting && !g.spectator() {
+            let (session, saved) = easy_magic::TableSession::open(
+                g.saved.as_ref(),
+                self.dim.id(),
+                station.pos,
+                station.magic.is_some(),
+            );
+            if let Some(inputs) = saved {
+                for (slot, stack) in inputs.into_iter().enumerate() {
+                    menu.load_slot(slot, stack);
+                }
+                restored = true;
+            }
+            session
+        } else {
+            None
+        };
+        let mut gs = GuestStation {
+            magic,
+            table_session,
+            window,
+            state: 0,
+            kind: station.kind,
+            pos: station.pos,
+            menu,
+            sent_data: Vec::new(),
+            last_sound: 0,
+        };
+        if restored {
+            // Costs and clues depend on today's shelves, the registry and the player's seed.
+            self.lan_enchant_offers(gi, &mut gs);
+        }
         if let Some(host) = self.lan.as_mut() {
-            let magic = station.magic.filter(|_| {
-                host.hub
-                    .guest(conn)
-                    .is_some_and(|g| host.hub.singleplayer_owner == Some(g.uuid))
-            });
-            *host.menus.entry(conn).or_default().station = Some(GuestStation {
-                magic,
-                window,
-                state: 0,
-                kind: station.kind,
-                pos: station.pos,
-                menu,
-                sent_data: Vec::new(),
-                last_sound: 0,
-            });
+            *host.menus.entry(conn).or_default().station = Some(gs);
         }
         self.lan_send_station(conn);
         self.player_menu_opening(conn);
         true
+    }
+
+    /// Update the save record on each change, including while the menu stays open.
+    fn persist_guest_enchanting(&mut self, conn: u32, gs: &GuestStation) {
+        if gs.table_session.is_some()
+            && let Some(host) = self.lan.as_mut()
+            && let Some(Err(error)) = host.hub.update_guest(conn, |g| gs.save_table(&mut g.saved))
+        {
+            log::warn!("Horizon: Easy Magic table for LAN guest {conn} was not saved: {error}");
+        }
     }
 
     /// Runs `op` on the guest's open station (window `window`, any when
@@ -302,6 +354,7 @@ impl Game<'_> {
                 self.lan_enchant_offers(gi, &mut gs);
             }
         }
+        self.persist_guest_enchanting(conn, &gs);
         if let Some(host) = self.lan.as_mut() {
             *host.menus.entry(conn).or_default().station = Some(gs);
         }
@@ -657,6 +710,7 @@ impl Game<'_> {
             self.audio
                 .play("minecraft:block.enchantment_table.use", Some(at), 1.0, 1.0);
         }
+        self.persist_guest_enchanting(conn, &gs);
         if let Some(host) = self.lan.as_mut() {
             *host.menus.entry(conn).or_default().station = Some(gs);
         }
@@ -982,6 +1036,23 @@ impl Game<'_> {
         else {
             return true;
         };
+        let inputs = self
+            .lan
+            .as_mut()
+            .unwrap()
+            .hub
+            .guests
+            .update(gi, |g| gs.returned_inputs(&mut g.saved));
+        let inputs = match inputs {
+            Ok(inputs) => inputs,
+            Err(_) => {
+                // Keep the open menu and every stack available for a retry.
+                if let Some(host) = self.lan.as_mut() {
+                    *host.menus.entry(conn).or_default().station = Some(gs);
+                }
+                return false;
+            }
+        };
         // AbstractContainerMenu.removed: the carried stack first, then the inputs.
         let mut back: Vec<ItemStack> = self
             .lan
@@ -990,7 +1061,6 @@ impl Game<'_> {
             .unwrap_or_default()
             .into_iter()
             .collect();
-        let inputs = station_inputs(&gs);
         if gs.kind == StationKind::Beacon {
             // BeaconMenu.removed drops the payment (player.drop).
             if !back.is_empty() {
@@ -1155,8 +1225,7 @@ impl Game<'_> {
             };
             let (window, beacon, pos) = (gs.window, gs.kind == StationKind::Beacon, gs.pos);
             let invalid = !self.lan_station_valid(g, gs);
-            if invalid {
-                self.lan_station_closed(conn, Some(window));
+            if invalid && self.lan_station_closed(conn, Some(window)) {
                 if let Some(host) = self.lan.as_mut() {
                     host.hub.send_to(
                         conn,
@@ -1233,8 +1302,7 @@ impl Game<'_> {
             }
             if self.lan_lectern_valid(g, key) {
                 self.lan_send_lectern(conn, false);
-            } else {
-                self.lan_station_closed(conn, Some(window));
+            } else if self.lan_station_closed(conn, Some(window)) {
                 if let Some(host) = self.lan.as_mut() {
                     host.hub.send_to(
                         conn,
@@ -1246,9 +1314,186 @@ impl Game<'_> {
     }
 }
 
-/// What `clearContainer` gives back from a station's menu.
-pub(super) fn station_inputs(gs: &GuestStation) -> Vec<ItemStack> {
-    menu_of(gs.kind)
-        .map(|(_, _, inputs)| inputs.filter_map(|s| gs.menu.slot(s).cloned()).collect())
-        .unwrap_or_default()
+impl GuestStation {
+    fn save_table(&self, saved: &mut Option<horizon_core::nbt::Tag>) -> Result<(), String> {
+        let Some(session) = self.table_session.as_ref() else {
+            return Ok(());
+        };
+        let inputs = [self.menu.slot(0).cloned(), self.menu.slot(1).cloned()];
+        session.save(saved, &inputs)
+    }
+
+    /// Refund a detached table whose snapshot could not be saved or cleared.
+    /// The live menu is the last owner, so discard its stale record first.
+    pub(super) fn refund_after_failed_save(
+        &self,
+        saved: &mut Option<horizon_core::nbt::Tag>,
+    ) -> Vec<ItemStack> {
+        let Some(session) = self.table_session.as_ref() else {
+            return Vec::new();
+        };
+        session.clear_for_disconnect(saved);
+        (0..2)
+            .filter_map(|slot| self.menu.slot(slot).cloned())
+            .collect()
+    }
+
+    /// The normal close and the detached disconnect path must agree about ownership.
+    pub(super) fn returned_inputs(
+        &self,
+        saved: &mut Option<horizon_core::nbt::Tag>,
+    ) -> Result<Vec<ItemStack>, String> {
+        if let Some(session) = self.table_session.as_ref() {
+            let inputs = [self.menu.slot(0).cloned(), self.menu.slot(1).cloned()];
+            return session.close(saved, inputs).map(|inputs| {
+                inputs
+                    .map(|inputs| inputs.into_iter().flatten().collect())
+                    .unwrap_or_default()
+            });
+        }
+        Ok(menu_of(self.kind)
+            .map(|(_, _, inputs)| inputs.filter_map(|s| self.menu.slot(s).cloned()).collect())
+            .unwrap_or_default())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn easy_magic_disconnect_keeps_only_the_live_inputs_at_the_opening_location() {
+        let dim = "minecraft:overworld";
+        let pos = [3, 64, 5];
+        let (table_session, restored) = easy_magic::TableSession::open(None, dim, pos, true);
+        assert!(restored.is_none());
+        let mut gs = GuestStation {
+            magic: None,
+            table_session,
+            window: 4,
+            state: 1,
+            kind: StationKind::Enchanting,
+            pos,
+            menu: Box::new(Menu::new(Kind::Enchanting)),
+            sent_data: Vec::new(),
+            last_sound: 0,
+        };
+        let mut saved = None;
+        let sword = ItemStack::new("minecraft:diamond_sword", 1);
+        let lapis = ItemStack::new("minecraft:lapis_lazuli", 2);
+        gs.menu.load_slot(0, Some(sword.clone()));
+        gs.menu.load_slot(1, Some(lapis.clone()));
+        assert!(gs.save_table(&mut saved).is_ok());
+        gs.menu.load_slot(0, None);
+        assert!(gs.returned_inputs(&mut saved).unwrap().is_empty());
+        assert_eq!(
+            easy_magic::load_table(saved.as_ref(), "minecraft:overworld", gs.pos),
+            Some([None, Some(lapis.clone())])
+        );
+        assert!(easy_magic::load_table(saved.as_ref(), "minecraft:the_nether", gs.pos).is_none());
+        gs.menu.load_slot(1, None);
+        assert!(gs.returned_inputs(&mut saved).unwrap().is_empty());
+        assert!(easy_magic::load_table(saved.as_ref(), "minecraft:overworld", gs.pos).is_none());
+        gs.menu.load_slot(1, Some(lapis.clone()));
+        assert!(gs.save_table(&mut saved).is_ok());
+        let (session, restored) = easy_magic::TableSession::open(saved.as_ref(), dim, pos, false);
+        assert_eq!(restored, Some([None, Some(lapis.clone())]));
+        gs.table_session = session;
+        assert_eq!(gs.returned_inputs(&mut saved).unwrap(), vec![lapis]);
+        assert!(easy_magic::load_table(saved.as_ref(), dim, gs.pos).is_none());
+        gs.menu.load_slot(1, None);
+        gs.table_session = None;
+        gs.menu.load_slot(0, Some(sword.clone()));
+        assert_eq!(gs.returned_inputs(&mut saved).unwrap(), vec![sword]);
+    }
+
+    #[test]
+    fn easy_magic_detached_failed_save_refunds_live_menu_without_stale_copy() {
+        let dim = "minecraft:overworld";
+        let pos = [3, 64, 5];
+        let (table_session, _) = easy_magic::TableSession::open(None, dim, pos, true);
+        let mut gs = GuestStation {
+            magic: None,
+            table_session,
+            window: 4,
+            state: 1,
+            kind: StationKind::Enchanting,
+            pos,
+            menu: Box::new(Menu::new(Kind::Enchanting)),
+            sent_data: Vec::new(),
+            last_sound: 0,
+        };
+        let mut saved = None;
+        let book = ItemStack::new("minecraft:book", 1);
+        let unrelated = [Some(book.clone()), None];
+        easy_magic::store_table(&mut saved, dim, [0; 3], &unrelated).unwrap();
+        gs.menu.load_slot(0, Some(book));
+        gs.save_table(&mut saved).unwrap();
+        // A live input that cannot be represented by the table snapshot codec.
+        let live = ItemStack::new("minecraft:book", 2);
+        gs.menu.load_slot(0, Some(live.clone()));
+        assert!(gs.returned_inputs(&mut saved).is_err());
+        assert_eq!(gs.refund_after_failed_save(&mut saved), vec![live]);
+        assert!(easy_magic::load_table(saved.as_ref(), dim, pos).is_none());
+        assert_eq!(
+            easy_magic::load_table(saved.as_ref(), dim, [0; 3]),
+            Some(unrelated)
+        );
+    }
+
+    #[test]
+    #[ignore = "daily"]
+    fn easy_magic_guest_reopens_own_table_only_and_preserves_xp() {
+        crate::game::native_guest_turn_tests::with_guests(|game| {
+            let mut station = Station::new_kind(StationKind::Enchanting, [3, 64, 5]);
+            station.magic = Some(Default::default());
+            game.lan.as_mut().unwrap().hub.singleplayer_owner = Some(13);
+            assert!(game.lan_open_station(12, &station));
+            let lapis = ItemStack::new("minecraft:lapis_lazuli", 2);
+            let host = game.lan.as_mut().unwrap();
+            let xp = host.hub.guest(12).unwrap().xp_total;
+            let gs = host.menus.get_mut(&12).unwrap().station.as_mut().unwrap();
+            gs.menu.load_slot(1, Some(lapis.clone()));
+            assert!(game.lan_station_closed(12, None));
+            for conn in [13, 12] {
+                assert!(game.lan_open_station(conn, &station));
+                let host = game.lan.as_ref().unwrap();
+                let gs = host.menus.get(&conn).unwrap().station.as_ref().unwrap();
+                assert_eq!(gs.menu.slot(1), (conn == 12).then_some(&lapis));
+                assert!(gs.table_session.is_some());
+                assert_eq!(gs.magic.is_some(), conn == 13);
+                assert!(
+                    host.hub
+                        .guest(conn)
+                        .unwrap()
+                        .inventory
+                        .iter()
+                        .all(Option::is_none)
+                );
+                assert!(game.lan_station_closed(conn, None));
+            }
+            station.magic = None;
+            assert!(game.lan_open_station(12, &station));
+            assert!(game.lan_station_op(12, None, |menu, _| {
+                menu.load_slot(1, Some(ItemStack::new("minecraft:lapis_lazuli", 1)));
+            }));
+            let host = game.lan.as_ref().unwrap();
+            let guest = host.hub.guest(12).unwrap();
+            let half = ItemStack::new("minecraft:lapis_lazuli", 1);
+            assert_eq!(
+                easy_magic::load_table(guest.saved.as_ref(), game.dim.id(), station.pos),
+                Some([None, Some(half.clone())])
+            );
+            assert!(game.lan_station_closed(12, None));
+            let guest = game.lan.as_ref().unwrap().hub.guest(12).unwrap();
+            assert!(
+                easy_magic::load_table(guest.saved.as_ref(), game.dim.id(), station.pos).is_none()
+            );
+            assert_eq!(
+                guest.inventory.iter().flatten().collect::<Vec<_>>(),
+                vec![&half]
+            );
+            assert_eq!(guest.xp_total, xp);
+        });
+    }
 }

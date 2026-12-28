@@ -9,4 +9,5 @@ pub mod easy_magic;
 pub mod gecko;
 pub mod idas;
 pub mod industry;
+pub mod machines;
 pub mod slicer;

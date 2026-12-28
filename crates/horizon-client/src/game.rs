@@ -710,6 +710,8 @@ struct WorldCore {
 
 struct WorldRest {
     items: Items,
+    curios_slots: Vec<tachyon_mod_support::curios::Slot>,
+    machine_recipes: tachyon_mod_support::machines::Recipes,
     recipes: Recipes,
     transformers: horizon_client::block_transform::Transformers,
     mob_types: HashMap<String, Arc<MobType>>,
@@ -744,6 +746,8 @@ struct WorldTables {
     /// them), for the advancement tree reload and the loot data.
     files: Vec<(String, Vec<Vec<u8>>)>,
     items: Arc<Items>,
+    curios_slots: Vec<tachyon_mod_support::curios::Slot>,
+    machine_recipes: tachyon_mod_support::machines::Recipes,
     recipes: Recipes,
     stations: horizon_client::stations::StationData,
     reload_sources: Option<Arc<horizon_client::crafting::ResolvedSources>>,
@@ -1386,6 +1390,9 @@ struct Game<'a> {
     /// the fields above. Nothing in the game reads these yet; they are kept
     /// for mods and saves.
     equipment: horizon_items::equipment::Equipment,
+    /// Synthetic slot layouts for the server menu fixture.
+    #[cfg(test)]
+    curios_slots_override: Option<Vec<tachyon_mod_support::curios::Slot>>,
     /// `ItemStack.popTime` of the nine hotbar stacks, then the off hand: set to 5
     /// when a slot gains items, counted down each tick.
     hotbar_pop: [u8; 10],
@@ -11407,6 +11414,8 @@ impl<'a> Game<'a> {
             armor: [None, None, None, None],
             offhand: None,
             equipment: Default::default(),
+            #[cfg(test)]
+            curios_slots_override: None,
             hotbar_pop: [0; 10],
             hand: Hand::Main,
             shield_cooldown: 0,

@@ -31,11 +31,22 @@ pub(super) fn load_world_rest(
         .into_iter()
         .collect::<Vec<_>>();
     let inventory = horizon_mod_package::enabled::EnabledMods::read(root)?;
+    let enabled_server_mods = inventory
+        .server_ids()
+        .map(str::to_owned)
+        .collect::<std::collections::BTreeSet<_>>();
     let conditions = horizon_world::conditions::LoadConditions::new(inventory.server_ids());
     let overlay = &horizon_world::loot::PackOverlay {
         conditions: &conditions,
         files: &files,
     };
+    let (machine_recipes, diagnostics) =
+        tachyon_mod_support::machines::Recipes::from_resolved_files(&files, |id| {
+            enabled_server_mods.contains(id)
+        });
+    for (path, error) in diagnostics {
+        log::warn!("Horizon: skipped priority machine recipe {path}: {error}");
+    }
     progress.set(6);
     // Independent tables load together, within the worker budget the settings
     // allow. Only the recipes and the stations read another table: the items.
@@ -281,6 +292,8 @@ pub(super) fn load_world_rest(
         )
     };
     let (items, recipes, stations) = items?;
+    let curios_slots =
+        resource_loader::load_curios_slots([resource_root.data()], |id| items.get(id).is_some())?;
     let (animate, fog) = animate?;
     let (mob_types, mob_data) = mobs?;
     let (transformers, (player_type, player_arm, player_arm_slim, spin_attack)) = transformers?;
@@ -297,6 +310,8 @@ pub(super) fn load_world_rest(
     progress.set(8);
     Ok(WorldRest {
         stations,
+        curios_slots,
+        machine_recipes,
         items,
         recipes,
         transformers,

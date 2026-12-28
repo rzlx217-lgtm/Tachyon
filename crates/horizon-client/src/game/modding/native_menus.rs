@@ -370,12 +370,16 @@ impl Game<'_> {
                     button,
                     mode,
                 } => {
+                    if self.priority_inventory_click(uuid, window, slot, button, mode) {
+                        continue;
+                    }
                     // A click a mod's backed slots answer (arismoko/horizon#3385); any other goes to the mods.
                     if !self.place_menu_click(uuid, window, slot, button, mode) {
                         self.native_menu_clicked(uuid, window, slot, button, mode);
                     }
                 }
                 NativeMenuEvent::Closed { uuid, window } => {
+                    self.close_priority_inventory(uuid, window);
                     self.menu_places_closed(uuid, window);
                     self.native_menu_closed(uuid, window);
                 }

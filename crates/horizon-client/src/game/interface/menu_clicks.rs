@@ -4,7 +4,11 @@
 use super::*;
 
 /// `ArmorSlot.mayPlace`: the stack's own `equippable` slot is the slot's.
-fn armor_slot_accepts(items: &horizon_client::items::Items, stack: &ItemStack, slot: usize) -> bool {
+fn armor_slot_accepts(
+    items: &horizon_client::items::Items,
+    stack: &ItemStack,
+    slot: usize,
+) -> bool {
     let wanted = ["head", "chest", "legs", "feet"][slot - 500];
     horizon_client::item_sync::equippable_slot(stack, items).as_deref() == Some(wanted)
 }
@@ -629,6 +633,14 @@ impl Game<'_> {
         // On a server the clicks only predict: the server drops, crafts and
         // makes maps itself.
         let predicting = self.remote.is_some();
+        if kind == Kind::Enchanting && !predicting {
+            // The menu still owns the proposed inventory, cursor, offhand and
+            // drops. Reject all of them together if either input cannot save.
+            let inputs = [menu.slot(0).cloned(), menu.slot(1).cloned()];
+            if before[..2] != inputs && !self.persist_enchanting_transfer(&inputs) {
+                return true;
+            }
+        }
         if !predicting {
             self.register_exploration_maps(made);
             for (item, count) in std::mem::take(&mut menu.crafted_counts) {
@@ -1047,9 +1059,10 @@ mod stack_component_click_tests {
             .data_mut()
             .set_other("minecraft:max_stack_size", Some(Tag::Int(16)));
         assert_eq!(merge_max(&items, &stone), 16);
-        stone
-            .data_mut()
-            .set_other("!minecraft:max_stack_size", Some(Tag::compound(Vec::<(&str, Tag)>::new())));
+        stone.data_mut().set_other(
+            "!minecraft:max_stack_size",
+            Some(Tag::compound(Vec::<(&str, Tag)>::new())),
+        );
         assert_eq!(merge_max(&items, &stone), 1);
     }
 }

@@ -1,6 +1,6 @@
 //! Slice & Dice 4.3.4 converts Farmer's Delight 1.3.4 cutting-board results
 //! into Create outputs. This adapter handles one plain input per completed cut.
-//! The host checks rotation, the mounted item's tags and destination space.
+//! The host supplies the mounted item's tags, speed and per-item stack limits.
 use serde::Deserialize;
 
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
@@ -22,7 +22,7 @@ fn certain() -> f32 {
     1.0
 }
 
-#[derive(Deserialize)]
+#[derive(Debug, Deserialize)]
 #[serde(untagged, deny_unknown_fields)]
 enum Ingredient {
     Item { item: String },
@@ -57,7 +57,7 @@ struct Recipe {
 
 #[derive(Debug)]
 pub struct Cut {
-    input: String,
+    input: Ingredient,
     tool_tag: String,
     result: Vec<ResultEntry>,
 }
@@ -78,6 +78,11 @@ impl Cut {
     /// Input scope: `data/farmersdelight/recipe/cutting/*.json`. Skip an
     /// unresolved ingredient tag or a tool outside the pack's allowed_tools.
     pub fn parse(bytes: &[u8]) -> Result<Option<Self>, String> {
+        Ok(Self::parse_with_tags(bytes)?.filter(|r| matches!(r.input, Ingredient::Item { .. })))
+    }
+
+    /// Keep ingredient tags for runtime resolution against the active pack.
+    pub fn parse_with_tags(bytes: &[u8]) -> Result<Option<Self>, String> {
         let recipe: Recipe = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
         let (ability, tool) = recipe.tool;
         if recipe.kind != "farmersdelight:cutting" || ability.kind != "farmersdelight:item_ability"
@@ -90,11 +95,11 @@ impl Cut {
         ) {
             return Ok(None);
         }
-        let input = match recipe.ingredients {
-            [Ingredient::Item { item }] if valid_id(&item) => item,
-            [Ingredient::Tag { tag }] if valid_id(&tag) => return Ok(None),
-            _ => return Err("invalid cutting input".into()),
-        };
+        let [input] = recipe.ingredients;
+        let (Ingredient::Item { item: id } | Ingredient::Tag { tag: id }) = &input;
+        if !valid_id(id) {
+            return Err("invalid cutting input".into());
+        }
         if !(1..=3).contains(&recipe.result.len())
             || recipe.result.iter().any(|r| {
                 !valid_id(&r.item.id)
@@ -111,11 +116,27 @@ impl Cut {
         }))
     }
 
+    /// The item or tag id. Use `matches_input` to check an actual stack.
     pub fn input(&self) -> &str {
-        &self.input
+        match &self.input {
+            Ingredient::Item { item } => item,
+            Ingredient::Tag { tag } => tag,
+        }
+    }
+    pub fn matches_input(&self, id: &str, tag_matches: impl Fn(&str, &str) -> bool) -> bool {
+        match &self.input {
+            Ingredient::Item { item } => item == id,
+            Ingredient::Tag { tag } => valid_id(id) && tag_matches(tag, id),
+        }
     }
     pub fn tool_tag(&self) -> &str {
         &self.tool_tag
+    }
+    /// Potential outputs and their independent roll chances.
+    pub fn outputs(&self) -> impl Iterator<Item = (&str, u32, f32)> {
+        self.result
+            .iter()
+            .map(|entry| (entry.item.id.as_str(), entry.item.count, entry.chance))
     }
     /// Reserve space for every possible unit before drawing a single roll.
     pub fn max_outputs(&self) -> impl Iterator<Item = &Product> {
@@ -130,9 +151,22 @@ impl Cut {
         count: &mut u32,
         tool_tag: &str,
         durability: &mut u32,
+        draw: impl FnMut() -> f32,
+    ) -> Result<Vec<Product>, String> {
+        if !self.matches_input(input_id, |_, _| false) {
+            return Err("wrong or empty slicer input".into());
+        }
+        self.process_matched(count, tool_tag, durability, draw)
+    }
+
+    fn process_matched(
+        &self,
+        count: &mut u32,
+        tool_tag: &str,
+        durability: &mut u32,
         mut draw: impl FnMut() -> f32,
     ) -> Result<Vec<Product>, String> {
-        if input_id != self.input || !(1..=64).contains(&*count) {
+        if !(1..=64).contains(&*count) {
             return Err("wrong or empty slicer input".into());
         }
         if tool_tag != self.tool_tag || *durability == 0 {
@@ -164,6 +198,90 @@ impl Cut {
     }
 }
 
+/// State at a processing boundary. Components on non-plain input stacks must
+/// be handled by the host rather than discarded during conversion to Product.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Slicer {
+    pub input: Product,
+    pub tool_tag: String,
+    pub durability: u32,
+    pub outputs: Vec<Option<Product>>,
+}
+
+fn insert(slots: &mut [Option<Product>], product: &Product, limit: u32) -> Result<(), String> {
+    if !(1..=99).contains(&limit) {
+        return Err("unavailable slicer product".into());
+    }
+    let mut left = product.count;
+    for stack in slots.iter_mut().flatten().filter(|s| s.id == product.id) {
+        let moved = limit.saturating_sub(stack.count).min(left);
+        stack.count += moved;
+        left -= moved;
+        if left == 0 {
+            return Ok(());
+        }
+    }
+    for slot in slots.iter_mut().filter(|s| s.is_none()) {
+        let moved = limit.min(left);
+        *slot = Some(Product {
+            id: product.id.clone(),
+            count: moved,
+        });
+        left -= moved;
+        if left == 0 {
+            return Ok(());
+        }
+    }
+    Err("slicer output blocked".into())
+}
+
+impl Slicer {
+    /// Complete one cut after the rotation timer fires. Reserve every possible
+    /// output before rolling chance units, then commit all changes together.
+    pub fn complete(
+        &mut self,
+        cut: &Cut,
+        rpm: f32,
+        stack_limit: impl Fn(&str) -> u32,
+        draw: impl FnMut() -> f32,
+    ) -> Result<(), String> {
+        self.complete_with_tags(cut, rpm, |_, _| false, stack_limit, draw)
+    }
+
+    /// Resolve the ingredient again when completing a cut. The host supplies
+    /// the current mounted tool's tag in `self.tool_tag`.
+    pub fn complete_with_tags(
+        &mut self,
+        cut: &Cut,
+        rpm: f32,
+        tag_matches: impl Fn(&str, &str) -> bool,
+        stack_limit: impl Fn(&str) -> u32,
+        draw: impl FnMut() -> f32,
+    ) -> Result<(), String> {
+        if !rpm.is_finite() || rpm == 0.0 {
+            return Err("slicer stopped".into());
+        }
+        if !cut.matches_input(&self.input.id, tag_matches) {
+            return Err("wrong or empty slicer input".into());
+        }
+        let mut outputs = self.outputs.clone();
+        for product in cut.max_outputs() {
+            insert(&mut outputs, product, stack_limit(&product.id))?;
+        }
+        let mut count = self.input.count;
+        let mut durability = self.durability;
+        let actual = cut.process_matched(&mut count, &self.tool_tag, &mut durability, draw)?;
+        outputs.clone_from(&self.outputs);
+        for product in actual {
+            insert(&mut outputs, &product, stack_limit(&product.id))?;
+        }
+        self.input.count = count;
+        self.durability = durability;
+        self.outputs = outputs;
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -175,6 +293,55 @@ mod tests {
         "result":[{"item":{"id":"example:leaf","count":2}},
                   {"item":{"id":"example:seed","count":2},"chance":0.5}]
     }"#;
+
+    #[test]
+    fn stopped_and_blocked_slicer_preserves_tool_and_inputs_before_any_roll() {
+        let cut = Cut::parse(RECIPE.as_bytes()).unwrap().unwrap();
+        let mut machine = Slicer {
+            input: Product {
+                id: "example:plant".into(),
+                count: 2,
+            },
+            tool_tag: "c:tools/knife".into(),
+            durability: 1,
+            outputs: vec![
+                Some(Product {
+                    id: "example:leaf".into(),
+                    count: 3,
+                }),
+                None,
+            ],
+        };
+        let before = machine.clone();
+        for rpm in [0.0, f32::NAN, 32.0] {
+            assert!(
+                machine
+                    .complete(&cut, rpm, |_| 4, || panic!("draw on failed operation"))
+                    .is_err()
+            );
+            assert_eq!(machine, before);
+        }
+        machine.outputs.push(None);
+        let mut rolls = [0.6, 0.2].into_iter();
+        machine
+            .complete(&cut, -32.0, |_| 4, || rolls.next().unwrap())
+            .unwrap();
+        assert_eq!((machine.input.count, machine.durability), (1, 0));
+        let stored: Vec<_> = machine
+            .outputs
+            .iter()
+            .flatten()
+            .map(|p| (p.id.as_str(), p.count))
+            .collect();
+        assert_eq!(
+            stored,
+            [
+                ("example:leaf", 4),
+                ("example:leaf", 1),
+                ("example:seed", 1)
+            ]
+        );
+    }
 
     #[test]
     fn filter_uses_the_mounted_tool_and_declines_unresolved_ingredients() {

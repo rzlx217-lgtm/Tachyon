@@ -408,7 +408,10 @@ impl Game<'_> {
                 .guests
                 .update(gi, |g| (g.yaw, g.pitch) = (yaw, pitch));
         }
-        let g = &host.hub.guests[gi];
+        if self.try_priority_inventory(conn, hand == Hand::Off) {
+            return Ok(true);
+        }
+        let g = &self.lan.as_ref().ok_or(ActionRefused::Stale)?.hub.guests[gi];
         // SpawnEggItem.use calls ServerLevel.mayInteract at its own
         // fluid ray's position, unlike useOn's packet-supplied block.
         let held = if hand == Hand::Off {

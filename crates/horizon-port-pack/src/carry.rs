@@ -3,6 +3,9 @@
 //! upgraded from 1.21.1 to 26.3, item models get their `items/` client
 //! definitions, and each blockstate gets a vanilla template guessed from its
 //! properties until the oracle's facts replace the guess.
+mod idas;
+mod masonry;
+
 use crate::{jar::JarInfo, oracle::Facts};
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -68,6 +71,104 @@ pub fn renamed_in_1_21(name: &str) -> Option<String> {
     })
 }
 
+/// CreateFood's direct Farmer's Delight overrides use a foreign namespace in
+/// their JAR. Give these plain cutting files an owned path so the game can
+/// layer them over Farmer's Delight's same-named native recipes.
+fn createfood_cutting_bridge(mod_id: &str, name: &str) -> Option<String> {
+    if mod_id != "createfood" {
+        return None;
+    }
+    let file = name
+        .strip_prefix("data/farmersdelight/recipe/cutting/")?
+        .strip_suffix(".json")?;
+    if file.is_empty()
+        || file.contains('/')
+        || matches!(file, "." | "..")
+        || !file
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"_.-".contains(&b))
+    {
+        return None;
+    }
+    Some(format!(
+        "data/createfood/recipe/tachyon/farmersdelight/cutting/{file}.json"
+    ))
+}
+
+/// NeoForge records a successful CreateFood replacement under its *original*
+/// Farmer's Delight recipe id. Keep a disabled winner in the bridge too, or
+/// the original recipe would become visible when the condition fails.
+fn resolve_createfood_cut(
+    path: &str,
+    bytes: &mut Vec<u8>,
+    facts: &Facts,
+    convention: &mut BTreeSet<String>,
+) {
+    let Some(name) = path
+        .strip_prefix("data/createfood/recipe/tachyon/farmersdelight/cutting/")
+        .and_then(|s| s.strip_suffix(".json"))
+    else {
+        return;
+    };
+    let Some(winner) = facts
+        .recipes
+        .get(&format!("farmersdelight:cutting/{name}"))
+        .and_then(Option::as_deref)
+    else {
+        return;
+    };
+    let Ok(mut recipe) = serde_json::from_slice::<Value>(bytes) else {
+        return;
+    };
+    // Limit this conversion to the paired conditions on the four item-gated
+    // replacements in CreateFood 3.0.0. In particular, beef is neoforge:false.
+    let Some(subject) = recipe["result"][0]["item"]["id"].as_str() else {
+        return;
+    };
+    // Another pack can win under the same ID. Compare all fields exposed by
+    // the oracle. Its `c` tags and expanded ingredient IDs are sorted sets.
+    let Some(members) = recipe["ingredients"][0]["tag"]
+        .as_str()
+        .filter(|id| id.starts_with("c:"))
+        .and_then(|id| facts.tags.item.get(id))
+    else {
+        return;
+    };
+    if members.is_empty()
+        || &winner.ingredients[0] != members
+        || winner.kind != "farmersdelight:cutting"
+        || winner.serializer != "farmersdelight:cutting"
+        || winner.result != subject
+        || recipe["result"][0]["item"]["count"] != winner.count
+        || recipe["type"] != "farmersdelight:cutting"
+        || recipe["neoforge:conditions"]
+            != json!([
+                {"type":"neoforge:mod_loaded", "modid":"farmersdelight"},
+                {"type":"createfood:enabled", "id":subject}
+            ])
+        || recipe["fabric:load_conditions"]
+            != json!([
+                {"condition":"fabric:all_mods_loaded", "values":["farmersdelight"]},
+                {"condition":"createfood:enabled", "id":subject}
+            ])
+    {
+        return;
+    }
+    let Some(object) = recipe.as_object_mut() else {
+        return;
+    };
+    object.remove("neoforge:conditions");
+    object.remove("fabric:load_conditions");
+    // Only a successful native decode may replace the original bytes. The
+    // server checks the three mod owners again every time it loads the pack.
+    if let Ok(resolved) = serde_json::to_vec(&recipe)
+        && let Ok(Some(_)) = tachyon_mod_support::slicer::Cut::parse_with_tags(&resolved)
+    {
+        tags_used(&recipe, convention);
+        *bytes = resolved;
+    }
+}
+
 /// A recipe result naming its item as `item`, as before 1.20.5; 26.3 reads only `id`
 /// (or a bare id) and skips the recipe.
 pub fn result_before_1_20_5(recipe: &Value) -> bool {
@@ -112,6 +213,9 @@ pub struct Report {
     pub loot_tables_added: usize,
     /// Worldgen and structure files (`data/<id>/worldgen/`, `structure/`).
     pub worldgen: usize,
+    /// Conditional structures and sets left outside, with the reason for each.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub structures_off: BTreeMap<String, String>,
     /// Recipes left as they were: custom types, NeoForge conditions, results before 1.20.5.
     pub recipes_kept: Vec<String>,
     /// Of those, the recipes whose result names its item as `item` ([`result_before_1_20_5`]).
@@ -224,6 +328,28 @@ pub fn block_template(name: &str, blockstate: &Value) -> Option<&'static str> {
     } else {
         t
     })
+}
+
+/// Deep Seas uses Java to choose the stacked tank and pipe skins. A plain
+/// block template can still use the JAR's stand-alone tank and vent core.
+/// Only collapse the two recognized state layouts for the no-oracle import.
+fn ballast_model(name: &str, state: &Value) -> Option<Value> {
+    let (entry, suffix) = match name {
+        "ballast_tank" => (
+            &state["variants"]["bottom=true,top=true"],
+            "ballast_tank/single",
+        ),
+        "ballast_vent" => {
+            let core = state["multipart"]
+                .as_array()?
+                .iter()
+                .find(|e| e.get("when").is_none())?;
+            (&core["apply"], "ballast_vent_core")
+        }
+        _ => return None,
+    };
+    (entry["model"] == format!("create_submarine:block/{suffix}"))
+        .then(|| json!({"variants":{"":entry}}))
 }
 
 /// The values a blockstate file tests a property for.
@@ -945,7 +1071,9 @@ fn split(name: &str) -> Option<(&str, &str, &str)> {
 
 /// Additions to vanilla and convention tags, which every mod may hold.
 fn shared_tag(root: &str, ns: &str, rest: &str) -> bool {
-    root == "data" && (ns == "minecraft" || ns == "c") && rest.starts_with("tags/")
+    root == "data"
+        && ((ns == "minecraft" || ns == "c") && rest.starts_with("tags/")
+            || ns == "curios" && rest.starts_with("tags/item/"))
 }
 
 /// Sources a mod adds to vanilla's atlases, which the game appends to vanilla's as a reload does.
@@ -1271,6 +1399,10 @@ pub fn carry(
     let mut convention = BTreeSet::new();
     let mut block_loot = BTreeSet::new();
     let mut biome_conventions = BTreeSet::new();
+    let submarine = facts.is_none() && id == "create_submarine" && info.version == "3.4.8";
+    let masonry = masonry::Masonry::read(jar, info);
+    let idas = (id == "idas" && info.version == "1.14.0+1.21.1-neoforge")
+        .then(|| idas::Starts::read(&mut zip, &present, loaded));
     let set_tags = crate::worldgen::structure_set_tags(&mut zip);
     let piece_counts = crate::worldgen::piece_counts(&mut zip);
     let mut java_carvers = crate::worldgen::java_carvers(&mut zip);
@@ -1291,6 +1423,9 @@ pub fn carry(
             Some(new) => (new, true),
             None => (name, false),
         };
+        let bridge = createfood_cutting_bridge(id, &name);
+        let bridged = bridge.is_some();
+        let name = bridge.unwrap_or(name);
         let Some(keep) = place(&name, &owned) else {
             continue;
         };
@@ -1301,8 +1436,13 @@ pub fn carry(
         }
         report.folders_renamed += usize::from(renamed);
         let declared = entry.size();
+        let cap = if bridged {
+            4 << 20
+        } else {
+            crate::entry::MAX_FILE
+        };
         let mut bytes = budget
-            .read(&mut entry, declared, crate::entry::MAX_FILE)
+            .read(&mut entry, declared, cap)
             .map_err(|e| format!("{name}: {e}"))?;
         let unreadable = if keep {
             unreadable(&name, &mut bytes)
@@ -1310,7 +1450,14 @@ pub fn carry(
         } else {
             None
         };
-        let off = keep && recipe_off(&name, &bytes, facts, loaded);
+        if keep
+            && bridged
+            && info.version == "3.0.0"
+            && let Some(facts) = facts
+        {
+            resolve_createfood_cut(&name, &mut bytes, facts, &mut convention);
+        }
+        let off = keep && !bridged && recipe_off(&name, &bytes, facts, loaded, masonry.as_ref());
         // An enabled channeling recipe may wrap its only input in a NeoForge
         // compound. The native Create fan accepts a single ordinary item.
         // Defer the active-mod decision to recipe_off (including oracle facts).
@@ -1324,7 +1471,15 @@ pub fn carry(
         if off {
             report.recipes_off.push(name.clone());
         }
-        let keep = keep && unreadable.is_none() && !off;
+        let mut keep = keep && unreadable.is_none() && !off;
+        if keep
+            && let Some(idas) = &idas
+            && let Err(reason) =
+                idas.rewrite(&name, &mut bytes, &mut report.worldgen_types, &set_tags)
+        {
+            report.structures_off.insert(name.clone(), reason);
+            keep = false;
+        }
         if let Some(why) = unreadable {
             report.unreadable.insert(name.clone(), why);
         }
@@ -1363,7 +1518,7 @@ pub fn carry(
             }
             if let Some(file) = rel
                 .strip_prefix("recipe/")
-                .filter(|_| name.starts_with("data/"))
+                .filter(|_| name.starts_with("data/") && !bridged)
             {
                 if let Ok(mut recipe) = serde_json::from_slice::<Value>(&bytes) {
                     tags_used(&recipe, &mut convention);
@@ -1568,7 +1723,16 @@ pub fn carry(
                 .and_then(|b| b.strip_suffix(".json"))
                 .filter(|_| own)
             {
-                if let Ok(v) = serde_json::from_slice(&bytes) {
+                if let Ok(mut v) = serde_json::from_slice(&bytes) {
+                    if submarine && let Some(single) = ballast_model(b, &v) {
+                        v = single;
+                        bytes = serde_json::to_vec_pretty(&v).unwrap_or(bytes);
+                        report
+                            .differences
+                            .entry(b.to_owned())
+                            .or_default()
+                            .push("uses the standalone model without connected skins".into());
+                    }
                     blockstates.insert(b.to_owned(), v);
                 }
             } else if let Some(m) = rel
@@ -1803,7 +1967,21 @@ pub fn carry(
         }
     } else {
         for (b, state) in &blockstates {
-            match block_template(b, state) {
+            let template = block_template(b, state).map(|guess| {
+                if submarine
+                    && matches!(b.as_str(), "ballast_tank" | "ballast_vent")
+                    && guess == "minecraft:stone"
+                    && allowed("minecraft:iron_block")
+                {
+                    return "minecraft:iron_block";
+                }
+                masonry
+                    .as_ref()
+                    .and_then(|m| m.template(b, guess))
+                    .filter(|&t| allowed(t))
+                    .unwrap_or(guess)
+            });
+            match template {
                 Some(t) if allowed(t) => {
                     write_decl("block", b, &json!({"template": t}))?;
                     report.blocks.insert(b.clone(), t.to_owned());
@@ -1839,6 +2017,13 @@ pub fn carry(
     }
     let owned: Vec<String> = owned.iter().map(|n| n.to_string()).collect();
     let owned: Vec<&str> = owned.iter().map(String::as_str).collect();
+    if id == "curios" {
+        add_fallback_translation(
+            &inside.join("assets/curios/lang/en_us.json"),
+            "curios.gui.title",
+            "Curios",
+        )?;
+    }
     unregistered_recipes(&inside, &outside, id, &owned, &mut report)?;
     let q = |s: &str| toml::Value::String(s.to_owned()).to_string();
     if folder != *id {
@@ -1875,6 +2060,24 @@ pub fn carry(
     Ok(report)
 }
 
+fn add_fallback_translation(path: &Path, key: &str, value: &str) -> Result<(), String> {
+    let mut translations = if path.is_file() {
+        let bytes = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        serde_json::from_slice::<Value>(&bytes)
+            .ok()
+            .and_then(|value| value.as_object().cloned())
+            .unwrap_or_default()
+    } else {
+        Default::default()
+    };
+    translations
+        .entry(key.to_owned())
+        .or_insert_with(|| Value::String(value.to_owned()));
+    let bytes = serde_json::to_vec_pretty(&Value::Object(translations))
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    write(path, &bytes)
+}
+
 fn normalize_channeling(bytes: &mut Vec<u8>) -> Result<(), String> {
     let mut value: Value = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
     if value["type"] != "create_aquatic_ambitions:channeling" {
@@ -1898,6 +2101,7 @@ fn recipe_off(
     bytes: &[u8],
     facts: Option<&Facts>,
     loaded: &dyn Fn(&str) -> bool,
+    masonry: Option<&masonry::Masonry>,
 ) -> bool {
     let Some(("data", ns, rest)) = split(name) else {
         return false;
@@ -1923,7 +2127,10 @@ fn recipe_off(
     };
     match facts.filter(ran) {
         Some(f) => !f.recipes.contains_key(&format!("{prefix}{path}")),
-        None => !crate::lithostitched::conditions_pass(&recipe, loaded),
+        None => {
+            !crate::lithostitched::conditions_pass(&recipe, loaded)
+                && !masonry.is_some_and(|m| m.passes(ns, &recipe))
+        }
     }
 }
 
@@ -3423,6 +3630,90 @@ mod tests {
         assert_eq!(gem, json!({"template": "minecraft:stick"}));
     }
 
+    #[test]
+    fn curios_compat_tags_and_geckolib_animations_survive_carry_import() {
+        let dir = temp_dir("curios-gecko-carry");
+        let jar = dir.join("example.jar");
+        write_jar(
+            &jar,
+            &[
+                (
+                    "assets/example/animations/linked.animation.json",
+                    br#"{"format_version":"1.8.0","animations":{"example.idle":{"animation_length":1}}}"#,
+                ),
+                (
+                    "data/example/curios/slots/linked.json",
+                    br#"{"order":20,"validators":["curios:tag"]}"#,
+                ),
+                (
+                    "data/curios/tags/item/linked.json",
+                    br#"{"values":["example:linked_item"]}"#,
+                ),
+                (
+                    "data/curios/tags/block/ignored.json",
+                    br#"{"values":["example:linked_block"]}"#,
+                ),
+            ],
+        );
+        let out = dir.join("work/mods/example");
+        let report = carry_alone(&jar, &out).unwrap();
+        assert!(
+            out.join("carry/assets/example/animations/linked.animation.json")
+                .is_file()
+        );
+        assert!(
+            out.join("carry/data/example/curios/slots/linked.json")
+                .is_file()
+        );
+        assert!(
+            out.join("carry/data/curios/tags/item/linked.json")
+                .is_file()
+        );
+        assert!(
+            out.join("outside/data/curios/tags/block/ignored.json")
+                .is_file()
+        );
+        assert_eq!(report.outside, ["data/curios/tags/block/ignored.json"]);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn curios_import_adds_missing_gui_title_without_replacing_mod_translations() {
+        let dir = temp_dir("curios-title-fallback");
+        let jar = dir.join("curios.jar");
+        write_jar(
+            &jar,
+            &[
+                (
+                    "META-INF/neoforge.mods.toml",
+                    br#"license = "MIT"
+[[mods]]
+modId = "curios"
+version = "9.6.1"
+"#,
+                ),
+                (
+                    "assets/curios/lang/en_us.json",
+                    br#"{"gui.curios.toggle":"Toggle Visibility"}"#,
+                ),
+            ],
+        );
+        let info = crate::jar::read(&jar).unwrap();
+        let pack = Pack {
+            loaded: &|_| true,
+            mods: &|_| false,
+        };
+        let out = dir.join("work/mods/curios");
+        carry(&jar, &info, &out, None, &|_| true, &pack, &BTreeMap::new()).unwrap();
+        let lang: Value = serde_json::from_slice(
+            &fs::read(out.join("carry/assets/curios/lang/en_us.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(lang["curios.gui.title"], "Curios");
+        assert_eq!(lang["gui.curios.toggle"], "Toggle Visibility");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
     /// A mod shipping its files under other names than its id: the
     /// namespaces its own files name are its, compat files for other mods
     /// and a pack mod's namespace stay outside.
@@ -4010,6 +4301,191 @@ mod tests {
     }
 
     #[test]
+    fn tachyon_ballast_import_declares_placeable_blocks_with_standalone_models() {
+        let dir = temp_dir("ballast");
+        let jar = dir.join("deep-seas.jar");
+        let tank = "assets/create_submarine/blockstates/ballast_tank.json";
+        let vent = "assets/create_submarine/blockstates/ballast_vent.json";
+        write_jar(&jar, &[
+            (tank, br#"{"variants":{"bottom=true,top=true":{"model":"create_submarine:block/ballast_tank/single"},
+                "bottom=false,top=false":{"model":"create_submarine:block/ballast_tank/middle"}}}"#),
+            (vent, br#"{"multipart":[{"apply":{"model":"create_submarine:block/ballast_vent_core"}},
+                {"when":{"up":"true"},"apply":{"model":"create_submarine:block/ballast_vent_skin_pipe"}}]}"#),
+        ]);
+        let info = JarInfo {
+            mod_id: "create_submarine".into(),
+            version: "3.4.8".into(),
+            ..Default::default()
+        };
+        let pack = Pack {
+            loaded: &|_| false,
+            mods: &|_| false,
+        };
+        let out = dir.join("out");
+        let report = carry(&jar, &info, &out, None, &|_| true, &pack, &BTreeMap::new()).unwrap();
+        for (block, file, model) in [
+            ("ballast_tank", tank, "ballast_tank/single"),
+            ("ballast_vent", vent, "ballast_vent_core"),
+        ] {
+            assert_eq!(report.blocks[block], "minecraft:iron_block");
+            let state: Value =
+                serde_json::from_slice(&fs::read(out.join("carry").join(file)).unwrap()).unwrap();
+            assert!(properties(&state).is_empty());
+            assert_eq!(
+                state["variants"][""]["model"],
+                format!("create_submarine:block/{model}")
+            );
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn tachyon_masonry_maps_stone_slabs_and_only_carries_configured_recipes() {
+        let dir = temp_dir("masonry");
+        fs::create_dir(dir.join("mods")).unwrap();
+        fs::create_dir(dir.join("config")).unwrap();
+        for (id, version, base, config, condition) in [
+            (
+                "quark",
+                "4.1-489",
+                "andesite_bricks",
+                "[categories]\nbuilding=true\n[building]\n\"More Stone Variants\"=true\n[building.more_stone_variants]\n\"Enable Bricks\"=true",
+                json!({"type":"neoforge:and","values":[{"type":"zeta:flag","flag":"andesite"},{"type":"zeta:flag","flag":"stone_bricks"}]}),
+            ),
+            (
+                "supplementaries",
+                "1.21.1-4.1.4",
+                "lapis_bricks",
+                "[building]\nlapis_bricks=true",
+                json!({"type":"supplementaries:flag", "flag":"lapis_bricks"}),
+            ),
+        ] {
+            let jar = dir.join(format!("mods/{id}.jar"));
+            let settings = dir.join(format!("config/{id}-common.toml"));
+            let slab = format!("{base}_slab");
+            let full = format!("{id}:{slab}");
+            let block = format!("assets/{id}/blockstates/{slab}.json");
+            let recipe = format!("data/{id}/recipe/stonecutting/{slab}.json");
+            let loot = format!("data/{id}/loot_table/blocks/{slab}.json");
+            let make = json!({"type":"minecraft:stonecutting", "neoforge:conditions":[condition],
+                "ingredient":{"item":format!("{id}:{base}")},"result":{"id":full,"count":2}});
+            let drop = json!({"type":"minecraft:block","pools":[{"rolls":1,"entries":[{"type":"minecraft:item","name":full}]}]});
+            write_jar(
+                &jar,
+                &[
+                    (
+                        &block,
+                        br#"{"variants":{"type=bottom":{"model":"example:slab"}}}"#,
+                    ),
+                    (&recipe, &serde_json::to_vec(&make).unwrap()),
+                    (&loot, &serde_json::to_vec(&drop).unwrap()),
+                ],
+            );
+            let info = JarInfo {
+                mod_id: id.into(),
+                version: version.into(),
+                ..Default::default()
+            };
+            let pack = Pack {
+                loaded: &|_| false,
+                mods: &|_| false,
+            };
+            let out = dir.join(id);
+            let run =
+                || carry(&jar, &info, &out, None, &|_| true, &pack, &BTreeMap::new()).unwrap();
+            fs::write(&settings, config).unwrap();
+            let report = run();
+            assert_eq!(report.blocks[&slab], "minecraft:stone_brick_slab");
+            let read = |file: &str| -> Value {
+                serde_json::from_slice(&fs::read(out.join("carry").join(file)).unwrap()).unwrap()
+            };
+            let cooked = read(&recipe);
+            assert_eq!(cooked["ingredient"], format!("{id}:{base}"));
+            assert_eq!(cooked["result"]["count"], 2);
+            assert!(cooked.get("neoforge:conditions").is_none());
+            assert_eq!(read(&loot)["pools"][0]["entries"][0]["name"], full);
+            fs::write(&settings, config.replace("true", "false")).unwrap();
+            assert_eq!(run().recipes_off, [recipe]);
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn tachyon_idas_carries_selected_pool_and_filters_inactive_starts_before_placement() {
+        let dir = temp_dir("idas");
+        let jar = dir.join("idas.jar");
+        let set = "data/idas/worldgen/structure_set/ruins.json";
+        let active = "data/idas/worldgen/structure/tower.json";
+        let optional = "data/idas/worldgen/structure/castle.json";
+        let missing = "data/idas/worldgen/structure/absent.json";
+        let pool = "data/idas/worldgen/template_pool/magic.json";
+        write_jar(&jar, &[
+            (set, br##"{"structures":[{"structure":"idas:tower","weight":9},
+                    {"structure":"idas:castle","weight":3},{"structure":"idas:absent","weight":5}],
+                "placement":{"type":"integrated_api:advanced_random_spread","salt":44,"spacing":25,"separation":7,
+                    "super_exclusion_zone":{"chunk_count":2,"other_set":"#idas:avoid"}}}"##),
+            ("data/idas/tags/worldgen/structure_set/avoid.json", br#"{"values":["minecraft:villages"]}"#),
+            (active, br#"{"type":"integrated_api:mod_adaptive_structure","start_pool":"idas:plain",
+                "change_pool_mods":"magic","new_pool":"idas:magic","size":3,"start_height":{"absolute":0},
+                "valid_biome_radius_check":1,"terrain_height_radius_check":2,"allowed_terrain_height_range":9,
+                "enhanced_terrain_adaptation":{"type":"integrated_api:custom","carves":true,"beards":true,
+                    "kernel_size":12,"kernel_distance":12}}"#),
+            (optional, br#"{"type":"integrated_api:optional_dependency_structure","start_pool":"idas:magic",
+                "required_mods":"dragons","size":1,"start_height":{"absolute":0}}"#),
+            (missing, br#"{"type":"integrated_api:generic_structure","start_pool":"idas:missing",
+                "size":1,"start_height":{"absolute":0}}"#),
+            (pool, br#"{"name":"idas:obsolete","fallback":"minecraft:empty","elements":[{"weight":4,
+                "element":{"element_type":"integrated_api:integrated_api_single_pool_element",
+                    "projection":"rigid","processors":"minecraft:empty","location":"idas:gate"}}]}"#),
+            ("data/idas/structure/gate.nbt", &[10,0,0,0]),
+        ]);
+        let info = JarInfo {
+            mod_id: "idas".into(),
+            version: "1.14.0+1.21.1-neoforge".into(),
+            ..Default::default()
+        };
+        let pack = Pack {
+            loaded: &|id| id == "magic",
+            mods: &|_| false,
+        };
+        let out = dir.join("out");
+        let report = carry(&jar, &info, &out, None, &|_| true, &pack, &BTreeMap::new()).unwrap();
+        let root = out.join("carry");
+        let read = |file: &str| -> Value {
+            serde_json::from_slice(&fs::read(root.join(file)).unwrap()).unwrap()
+        };
+        let s = read(active);
+        assert_eq!(s["type"], "minecraft:jigsaw");
+        assert_eq!(s["start_pool"], "idas:magic");
+        assert_eq!(
+            s["horizon:start_checks"],
+            json!({"biome_radius":1,"terrain_radius":2,"terrain_range":9})
+        );
+        assert_eq!(s["horizon:enhanced_terrain_adaptation"]["bottom"], "bury");
+        let pool = read(pool);
+        assert_eq!(
+            pool["elements"][0]["element"]["element_type"],
+            "minecraft:single_pool_element"
+        );
+        assert_eq!(pool["elements"][0]["weight"], 4);
+        let set = read(set);
+        assert_eq!(
+            set["structures"],
+            json!([{"structure":"idas:tower","weight":9}])
+        );
+        assert_eq!(set["placement"]["type"], "minecraft:random_spread");
+        assert_eq!(set["placement"]["spacing"], 25);
+        assert_eq!(
+            set["placement"]["horizon:exclusion_zone"],
+            json!({"other_sets":["minecraft:villages"],"chunk_count":2})
+        );
+        assert_eq!(report.structures_off[optional], "requires dragons");
+        assert!(report.structures_off.contains_key(missing));
+        assert!(!root.join(optional).exists() && !root.join(missing).exists());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn tachyon_channeling_keeps_rolls_and_excludes_inactive_or_invalid_recipes() {
         let dir = temp_dir("channeling");
         let jar = dir.join("aquatic.jar");
@@ -4047,6 +4523,228 @@ mod tests {
         assert!(report.unreadable.contains_key(bad));
         assert!(!root.join(bad).exists() && !root.join(off).exists());
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn createfood_cutting_overrides_are_bridged_and_keep_inactive_winners() {
+        let dir = temp_dir("createfood-cutting-bridge");
+        let jar = dir.join("createfood.jar");
+        let source = "data/farmersdelight/recipe/cutting/beef.json";
+        let bridge = "data/createfood/recipe/tachyon/farmersdelight/cutting/beef.json";
+        let body = br#"{"type":"farmersdelight:cutting","neoforge:conditions":[{"type":"createfood:enabled","id":"beef_cuts"}],"ingredients":[{"item":"minecraft:beef"}],"tool":[{"type":"farmersdelight:item_ability","action":"knife_dig"},{"tag":"c:tools/knife"}],"result":[{"item":{"id":"createfood:beef_cuts","count":2}}]}"#;
+        write_jar(&jar, &[(source, body)]);
+        let info = JarInfo {
+            mod_id: "createfood".into(),
+            ..Default::default()
+        };
+        let pack = Pack {
+            loaded: &|_| true,
+            mods: &|id| id == "farmersdelight",
+        };
+        let out = dir.join("out");
+        let report = carry(&jar, &info, &out, None, &|_| true, &pack, &BTreeMap::new()).unwrap();
+        let root = out.join("carry");
+        let carried = fs::read(root.join(bridge)).unwrap();
+        let recipe: Value = serde_json::from_slice(&carried).unwrap();
+        assert_eq!(
+            recipe["neoforge:conditions"],
+            json!([{"type":"createfood:enabled","id":"beef_cuts"}])
+        );
+        assert!(report.recipes_off.is_empty());
+        assert!(!root.join(source).exists());
+        assert!(!out.join("outside").join(source).exists());
+
+        let base_path = "data/farmersdelight/recipe/cutting/beef.json";
+        let base = br#"{"type":"farmersdelight:cutting","ingredients":[{"item":"minecraft:beef"}],"tool":[{"type":"farmersdelight:item_ability","action":"knife_dig"},{"tag":"c:tools/knife"}],"result":[{"item":{"id":"farmersdelight:minced_beef","count":2}}]}"#;
+        for bridge_first in [false, true] {
+            let mut recipes = tachyon_mod_support::machines::Recipes::default();
+            if bridge_first {
+                assert!(!recipes.load(bridge, &carried, |_| true).unwrap());
+                assert!(!recipes.load(base_path, base, |_| true).unwrap());
+            } else {
+                assert!(recipes.load(base_path, base, |_| true).unwrap());
+                assert!(!recipes.load(bridge, &carried, |_| true).unwrap());
+            }
+            assert_eq!(recipes.cut_count(), 0);
+            assert!(
+                recipes
+                    .find_cut("minecraft:beef", "c:tools/knife")
+                    .is_none()
+            );
+        }
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn createfood_bridge_uses_only_the_oracles_loaded_foreign_recipe_ids() {
+        let dir = temp_dir("createfood-resolved");
+        let jar = dir.join("createfood.jar");
+        let condition = json!({
+            "type":"farmersdelight:cutting",
+            "ingredients":[{"tag":"c:crops/melon"}],
+            "tool":[{"type":"farmersdelight:item_ability","action":"knife_dig"},{"tag":"c:tools/knife"}],
+            "result":[{"item":{"id":"minecraft:melon_slice","count":9}}],
+            "neoforge:conditions":[{"type":"neoforge:mod_loaded","modid":"farmersdelight"},
+                {"type":"createfood:enabled","id":"minecraft:melon_slice"}],
+            "fabric:load_conditions":[{"condition":"fabric:all_mods_loaded","values":["farmersdelight"]},
+                {"condition":"createfood:enabled","id":"minecraft:melon_slice"}]
+        });
+        let mut off = condition.clone();
+        off["neoforge:conditions"] = json!([{"type":"neoforge:false"}]);
+        let enabled = serde_json::to_vec(&condition).unwrap();
+        let disabled = serde_json::to_vec(&off).unwrap();
+        write_jar(
+            &jar,
+            &[
+                ("data/farmersdelight/recipe/cutting/melon.json", &enabled),
+                ("data/farmersdelight/recipe/cutting/absent.json", &enabled),
+                ("data/farmersdelight/recipe/cutting/beef.json", &disabled),
+            ],
+        );
+        let facts: Facts = serde_json::from_value(json!({
+            "blocks":{}, "items":{},
+            "recipes": {
+                "farmersdelight:cutting/melon": {
+                    "type":"farmersdelight:cutting", "serializer":"farmersdelight:cutting",
+                    "result":"minecraft:melon_slice", "count":9, "ingredients":[["minecraft:melon"]]
+                },
+                "farmersdelight:cutting/beef":{}, "createfood:cutting/absent":{}
+            },
+            "tags":{"item":{"c:crops/melon":["minecraft:melon"]}}
+        }))
+        .unwrap();
+        let info = JarInfo {
+            mod_id: "createfood".into(),
+            version: "3.0.0".into(),
+            ..Default::default()
+        };
+        let pack = Pack {
+            loaded: &|_| true,
+            mods: &|id| id == "farmersdelight",
+        };
+        let out = dir.join("out");
+        carry(
+            &jar,
+            &info,
+            &out,
+            Some(&facts),
+            &|_| true,
+            &pack,
+            &BTreeMap::new(),
+        )
+        .unwrap();
+        let root = out.join("carry");
+        assert!(root.join("data/c/tags/item/crops/melon.json").is_file());
+        let files = ["absent", "beef", "melon"].map(|name| {
+            let path = format!("tachyon/farmersdelight/cutting/{name}");
+            let bytes = fs::read(root.join(format!("data/createfood/recipe/{path}.json"))).unwrap();
+            (format!("recipe/createfood:{path}"), vec![bytes])
+        });
+        let resolve = |missing: &str| {
+            let (recipes, errors) =
+                tachyon_mod_support::machines::Recipes::from_resolved_files(&files, |id| {
+                    id != missing
+                });
+            assert!(errors.is_empty());
+            recipes
+        };
+        let recipes = resolve("");
+        assert_eq!(recipes.cut_count(), 1);
+        let cut = recipes.cut("melon").unwrap();
+        assert_eq!(
+            cut.outputs().collect::<Vec<_>>(),
+            [("minecraft:melon_slice", 9, 1.0)]
+        );
+        assert_eq!(cut.input(), "c:crops/melon");
+        for missing in ["farmersdelight", "sliceanddice", "createfood"] {
+            assert_eq!(resolve(missing).cut_count(), 0);
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn createfood_same_id_must_match_the_oracles_input_and_primary_output() {
+        let path = "data/createfood/recipe/tachyon/farmersdelight/cutting/rice_panicle.json";
+        let source = serde_json::to_vec(&json!({
+            "type":"farmersdelight:cutting", "ingredients":[{"tag":"c:rice_panicle"}],
+            "tool":[{"type":"farmersdelight:item_ability","action":"knife_dig"},{"tag":"c:tools/knife"}],
+            "result":[{"item":{"id":"farmersdelight:rice","count":1}},
+                      {"item":{"id":"farmersdelight:straw","count":1}}],
+            "neoforge:conditions":[{"type":"neoforge:mod_loaded","modid":"farmersdelight"},
+                {"type":"createfood:enabled","id":"farmersdelight:rice"}],
+            "fabric:load_conditions":[{"condition":"fabric:all_mods_loaded","values":["farmersdelight"]},
+                {"condition":"createfood:enabled","id":"farmersdelight:rice"}]
+        })).unwrap();
+        let record = json!({
+            "type":"farmersdelight:cutting", "serializer":"farmersdelight:cutting",
+            "result":"farmersdelight:rice", "count":1,
+            "ingredients":[["example:rice_panicle", "farmersdelight:rice_panicle"]]
+        });
+        let resolve = |winner: Value| {
+            let facts: Facts = serde_json::from_value(json!({
+                "blocks":{}, "items":{}, "recipes":{"farmersdelight:cutting/rice_panicle":winner},
+                "tags":{"item":{"c:rice_panicle":["example:rice_panicle","farmersdelight:rice_panicle"]}}
+            })).unwrap();
+            let mut bytes = source.clone();
+            resolve_createfood_cut(path, &mut bytes, &facts, &mut BTreeSet::new());
+            bytes
+        };
+        let resolved = resolve(record.clone());
+        let cut = tachyon_mod_support::slicer::Cut::parse_with_tags(&resolved)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            cut.outputs().collect::<Vec<_>>(),
+            [
+                ("farmersdelight:rice", 1, 1.0),
+                ("farmersdelight:straw", 1, 1.0)
+            ]
+        );
+        assert_eq!(resolve(json!({})), source);
+        for (field, value) in [
+            ("type", json!("minecraft:crafting")),
+            ("serializer", json!("other:cutting")),
+            ("result", json!("other:rice")),
+            ("count", json!(2)),
+            ("ingredients", json!([["farmersdelight:rice_panicle"]])),
+            (
+                "ingredients",
+                json!([["farmersdelight:rice_panicle"], ["example:rice_panicle"]]),
+            ),
+        ] {
+            let mut different = record.clone();
+            different[field] = value;
+            assert_eq!(resolve(different), source, "{field}");
+        }
+    }
+
+    #[test]
+    fn createfood_cutting_bridge_has_a_small_entry_cap() {
+        let dir = temp_dir("createfood-cutting-cap");
+        let jar = dir.join("createfood.jar");
+        let source = "data/farmersdelight/recipe/cutting/beef.json";
+        let oversized = vec![b' '; (4 << 20) + 1];
+        write_jar(&jar, &[(source, &oversized)]);
+        let info = JarInfo {
+            mod_id: "createfood".into(),
+            ..Default::default()
+        };
+        let pack = Pack {
+            loaded: &|_| true,
+            mods: &|id| id == "farmersdelight",
+        };
+        let error = carry(
+            &jar,
+            &info,
+            &dir.join("out"),
+            None,
+            &|_| true,
+            &pack,
+            &BTreeMap::new(),
+        )
+        .unwrap_err();
+        assert!(error.contains("4 MiB"), "{error}");
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

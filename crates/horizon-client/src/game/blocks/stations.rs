@@ -291,6 +291,8 @@ pub(super) struct Station {
     pub(super) offers: EnchantOffers,
     bookcases: i32,
     pub(super) magic: Option<tachyon_mod_support::easy_magic::Rules>,
+    /// Local snapshot owner. The server's LAN menu handles guest snapshots.
+    table_session: Option<easy_magic::TableSession>,
     pub(super) anvil: AnvilResult,
     /// Anvil rename box text (`AnvilMenu.itemName`).
     pub(super) name: String,
@@ -336,6 +338,7 @@ impl Station {
             offers: EnchantOffers::default(),
             bookcases: 0,
             magic: None,
+            table_session: None,
             anvil: AnvilResult::default(),
             name: String::new(),
             rename: anvil::rename_box(),
@@ -507,6 +510,15 @@ impl Game<'_> {
     }
     /// Opens a workstation menu for the block; false when it is not one.
     pub(super) fn open_station(&mut self, pos: [i32; 3], name: &str) -> bool {
+        self.open_station_with_rules(pos, name, Self::local_magic_rules)
+    }
+
+    fn open_station_with_rules(
+        &mut self,
+        pos: [i32; 3],
+        name: &str,
+        magic_rules: impl FnOnce(&Self) -> Option<tachyon_mod_support::easy_magic::Rules>,
+    ) -> bool {
         let Some(kind) = Kind::from_block(name) else {
             return false;
         };
@@ -515,7 +527,19 @@ impl Game<'_> {
         }
         let mut station = Station::new(kind, pos);
         if kind == Kind::Enchanting {
-            station.magic = self.local_magic_rules();
+            station.magic = magic_rules(self);
+            if self.lan_acting.is_none() && self.remote.is_none() {
+                let (session, saved) = easy_magic::TableSession::open(
+                    self.level.player_extra.as_ref(),
+                    self.dim.id(),
+                    pos,
+                    station.magic.is_some(),
+                );
+                station.table_session = session;
+                if let Some(inputs) = saved {
+                    station.inputs = inputs.into();
+                }
+            }
         }
         self.station = Some(station);
         self.station_changed();
@@ -560,6 +584,29 @@ impl Game<'_> {
         if self.remote.is_some() && station.kind != Kind::Merchant {
             // A server's workstation: its removed() gives the inputs back.
             return;
+        }
+        if let Some(session) = station.table_session.as_ref() {
+            if station.inputs.len() != 2 {
+                self.station = Some(station);
+                return;
+            }
+            let inputs = [station.inputs[0].clone(), station.inputs[1].clone()];
+            match session.close(&mut self.level.player_extra, inputs) {
+                Ok(None) => return,
+                Ok(Some(inputs)) => {
+                    for stack in inputs.into_iter().flatten() {
+                        self.give_or_drop(stack);
+                    }
+                    return;
+                }
+                Err(error) => {
+                    log::warn!("Horizon: could not close Easy Magic table: {error}");
+                    // Keep the menu and its inputs available if ownership could
+                    // not be committed or cleared. Refunding here could duplicate.
+                    self.station = Some(station);
+                    return;
+                }
+            }
         }
         if let Some(m) = station.merchant.as_mut() {
             self.merchant_closed(m);
@@ -1067,23 +1114,26 @@ impl Game<'_> {
             return;
         };
         let pos = s.pos;
-        let enchanted_item = enchanted.clone();
-        self.enchantment_performed(lapis_needed as i32);
-        self.level.xp_seed = self.world.random.next_int();
-        if let Some(s) = self.station.as_mut() {
-            s.inputs[0] = Some(enchanted);
-            if !self.creative
-                && let Some(l) = s.inputs[1].as_mut()
-            {
-                l.count -= lapis_needed;
-                if l.count == 0 {
-                    s.inputs[1] = None;
-                }
+        let mut inputs = [Some(enchanted.clone()), s.inputs[1].clone()];
+        if !self.creative
+            && let Some(lapis) = inputs[1].as_mut()
+        {
+            lapis.count -= lapis_needed;
+            if lapis.count == 0 {
+                inputs[1] = None;
             }
         }
+        if !self.persist_enchanting_transfer(&inputs) {
+            return;
+        }
+        if let Some(s) = self.station.as_mut() {
+            s.inputs = inputs.into();
+        }
+        self.enchantment_performed(lapis_needed as i32);
+        self.level.xp_seed = self.world.random.next_int();
         let pitch = self.world.random.next_float() * 0.1 + 0.9;
         self.award_custom_stat("enchant_item", 1);
-        self.trigger_enchanted_item(&enchanted_item, lapis_needed as i32);
+        self.trigger_enchanted_item(&enchanted, lapis_needed as i32);
         self.play_at("minecraft:block.enchantment_table.use", pos, 1.0, pitch);
         self.station_changed();
     }
@@ -2914,6 +2964,141 @@ mod tests {
         }
     }
     use super::*;
+
+    #[test]
+    #[ignore = "daily"]
+    fn tachyon_table_close_reopen_and_disabled_recovery_have_one_owner() {
+        super::super::native_entity_refs::tests::with_game(|game| {
+            let pos = [0, 64, 0];
+            let dim = game.dim.id();
+            let inputs = [
+                Some(ItemStack::new("minecraft:diamond_sword", 1)),
+                Some(ItemStack::new("minecraft:lapis_lazuli", 2)),
+            ];
+            easy_magic::store_table(&mut game.level.player_extra, dim, pos, &inputs).unwrap();
+            game.inventory.fill(None);
+            game.carried = None;
+            assert!(
+                game.open_station_with_rules(pos, "minecraft:enchanting_table", |_| {
+                    Some(tachyon_mod_support::easy_magic::Rules::default())
+                })
+            );
+            assert_eq!(game.station.as_ref().unwrap().inputs[..], inputs);
+            assert!(game.click_open_inventory(
+                Some(INPUT + 1),
+                1,
+                horizon_client::menu::Input::Pickup
+            ));
+            assert_eq!(
+                game.carried,
+                Some(ItemStack::new("minecraft:lapis_lazuli", 1))
+            );
+            let saved = easy_magic::load_table(game.level.player_extra.as_ref(), dim, pos).unwrap();
+            assert_eq!(saved[1].as_ref().unwrap().count, 1);
+            assert!(game.click_open_inventory(Some(0), 0, horizon_client::menu::Input::Pickup));
+            assert!(game.carried.is_none());
+            let inventory = game.inventory.clone();
+            game.close_station();
+            assert_eq!(game.inventory, inventory);
+            assert!(game.open_station_with_rules(pos, "minecraft:enchanting_table", |_| None));
+            let station = game.station.as_mut().unwrap();
+            assert_eq!(station.inputs[..], saved);
+            game.close_station();
+            assert!(easy_magic::load_table(game.level.player_extra.as_ref(), dim, pos).is_none());
+            assert!(
+                game.inventory
+                    .iter()
+                    .flatten()
+                    .any(|stack| stack.item.as_ref() == "minecraft:diamond_sword")
+            );
+            assert!(game.open_station_with_rules(pos, "minecraft:enchanting_table", |_| None));
+            assert!(
+                game.station
+                    .as_ref()
+                    .unwrap()
+                    .inputs
+                    .iter()
+                    .all(Option::is_none)
+            );
+            game.close_station();
+        });
+    }
+
+    #[test]
+    #[ignore = "daily"]
+    fn tachyon_table_rejects_entire_click_or_enchant_then_allows_one_retry() {
+        use horizon_client::menu::Input;
+        use horizon_core::nbt::Tag;
+        super::super::native_entity_refs::tests::with_game(|game| {
+            let dim = game.dim.id();
+            let pos = [0, 64, 0];
+            let inputs = [
+                Some(ItemStack::new("minecraft:diamond_sword", 1)),
+                Some(ItemStack::new("minecraft:lapis_lazuli", 4)),
+            ];
+            game.creative = false;
+            game.inventory.fill(None);
+            game.carried = None;
+            game.offhand = None;
+            game.level.xp_seed = 42;
+            game.experience.level = 30;
+            easy_magic::store_table(&mut game.level.player_extra, dim, pos, &inputs).unwrap();
+            assert!(
+                game.open_station_with_rules(pos, "minecraft:enchanting_table", |_| {
+                    Some(tachyon_mod_support::easy_magic::Rules::default())
+                })
+            );
+            let offers = game.station.as_ref().unwrap().offers.clone();
+            let row = offers.clues.iter().position(Option::is_some).unwrap();
+            let good = game.level.player_extra.take();
+            let damaged = Some(Tag::compound([(easy_magic::TABLES_KEY, Tag::Int(5))]));
+            game.level.player_extra = damaged.clone();
+            for (button, input) in [
+                (0, Input::Pickup),
+                (0, Input::QuickMove),
+                (0, Input::Swap),
+                (40, Input::Swap),
+                (0, Input::Throw),
+            ] {
+                assert!(game.click_open_inventory(Some(INPUT), button, input));
+                assert_eq!(game.station.as_ref().unwrap().inputs[..], inputs);
+                assert!(game.inventory.iter().all(Option::is_none));
+                assert!(game.carried.is_none() && game.offhand.is_none());
+                assert_eq!(game.level.player_extra, damaged);
+            }
+            game.click_enchant(row);
+            assert_eq!(game.experience.level, 30);
+            assert_eq!(game.level.xp_seed, 42);
+            assert_eq!(game.station.as_ref().unwrap().offers, offers);
+            game.close_station();
+            assert_eq!(game.station.as_ref().unwrap().inputs[..], inputs);
+            assert!(game.inventory.iter().all(Option::is_none));
+            assert_eq!(game.level.player_extra, damaged);
+
+            game.level.player_extra = good;
+            game.click_enchant(row);
+            assert_eq!(game.experience.level, 30 - (row as i32 + 1));
+            let saved = easy_magic::load_table(game.level.player_extra.as_ref(), dim, pos).unwrap();
+            assert_eq!(game.station.as_ref().unwrap().inputs[..], saved);
+            assert_ne!(saved[0], inputs[0]);
+            assert_eq!(saved[1].as_ref().map_or(0, |s| s.count), 3 - row as u32);
+            assert!(game.click_open_inventory(Some(INPUT), 40, Input::Swap));
+            assert_eq!(game.offhand, saved[0]);
+            for _ in 0..2 {
+                assert!(game.click_open_inventory(Some(INPUT + 1), 0, Input::QuickMove));
+                assert!(
+                    easy_magic::load_table(game.level.player_extra.as_ref(), dim, pos).is_none()
+                );
+            }
+            assert_eq!(
+                game.inventory.iter().flatten().collect::<Vec<_>>(),
+                saved[1].iter().collect::<Vec<_>>()
+            );
+            game.close_station();
+            assert!(game.station.is_none());
+            assert_eq!(game.offhand, saved[0]);
+        });
+    }
 
     #[test]
     fn enchanting_book_opens_with_offers_and_turns_for_a_new_item() {

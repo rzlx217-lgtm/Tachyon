@@ -240,6 +240,10 @@ impl Recipe {
     pub fn mode(&self) -> Mode {
         self.mode
     }
+    /// The recipe's input id and whether it names a tag instead of one id.
+    pub fn input(&self) -> (&str, bool) {
+        (&self.input, self.tagged)
+    }
     pub fn energy(&self) -> u32 {
         self.energy
     }
@@ -252,6 +256,14 @@ impl Recipe {
     }
     pub fn input_amount(&self) -> u32 {
         self.amount
+    }
+
+    pub fn matches_input(&self, id: &str, tag_matches: impl Fn(&str, &str) -> bool) -> bool {
+        if self.tagged {
+            valid_id(id) && tag_matches(&self.input, id)
+        } else {
+            self.input == id
+        }
     }
 
     /// One output per fraction, in recipe order. The host supplies distinct
@@ -268,12 +280,7 @@ impl Recipe {
         if self.mode != machine {
             return Err(ProcessError::WrongMode);
         }
-        let matches = if self.tagged {
-            valid_id(&input.id) && tag_matches(&self.input, &input.id)
-        } else {
-            self.input == input.id
-        };
-        if !matches {
+        if !self.matches_input(&input.id, tag_matches) {
             return Err(ProcessError::WrongInput);
         }
         if input.amount < self.amount {

@@ -211,10 +211,30 @@ impl Game<'_> {
             None => self.synced_recipes().unwrap_or_else(|| self.res.recipes()),
         }
     }
+    pub(super) fn machine_recipes(&self) -> &tachyon_mod_support::machines::Recipes {
+        match &self.world_tables {
+            Some(tables) => &tables.machine_recipes,
+            None => self.res.rest.get().map_or_else(
+                || panic!("machine recipes requested before world resources loaded"),
+                |rest| &rest.machine_recipes,
+            ),
+        }
+    }
     pub(super) fn stations(&self) -> &horizon_client::stations::StationData {
         match &self.world_tables {
             Some(t) => &t.stations,
             None => self.res.stations(),
+        }
+    }
+
+    pub(super) fn curios_slots(&self) -> &[tachyon_mod_support::curios::Slot] {
+        #[cfg(test)]
+        if let Some(slots) = &self.curios_slots_override {
+            return slots;
+        }
+        match &self.world_tables {
+            Some(tables) => &tables.curios_slots,
+            None => self.res.rest.get().map_or(&[], |rest| &rest.curios_slots),
         }
     }
 
@@ -279,6 +299,26 @@ impl Game<'_> {
         // Item damage predicates use the same frozen registry as player hurt.
         Arc::make_mut(&mut items.enchantments).bind_damage_catalog(&health.damage);
         items.bind_component_damage_catalog(&health.damage);
+        // Passive content replaces prepared data, and selected world packs
+        // override both. Feed every Curios layer in that same priority order.
+        let curios_sources = stack
+            .builtin
+            .iter()
+            .map(|pack| pack.source())
+            .chain(std::iter::once(stack.content.source()))
+            .chain(stack.enabled_packs().map(|pack| pack.source()));
+        let curios_slots =
+            resource_loader::load_curios_slots(curios_sources, |id| items.get(id).is_some())?;
+        let enabled_server_mods = inventory
+            .server_ids()
+            .collect::<std::collections::BTreeSet<_>>();
+        let (machine_recipes, diagnostics) =
+            tachyon_mod_support::machines::Recipes::from_resolved_files(&files, |id| {
+                enabled_server_mods.contains(id)
+            });
+        for (path, error) in diagnostics {
+            log::warn!("Horizon: skipped priority machine recipe {path}: {error}");
+        }
         // The recipe tables, the stations and the recipe book read one folder:
         // hold its files so it is read once.
         let _recipe_files = horizon_client::json_folder::read(&root.join("data/minecraft/recipe"));
@@ -429,6 +469,8 @@ impl Game<'_> {
                 suffocation,
                 files,
                 items: Arc::new(items),
+                curios_slots,
+                machine_recipes,
                 recipes,
                 stations,
                 reload_sources: reload.then_some(sources),

@@ -14,7 +14,11 @@ pub struct Template {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Start {
     MissingMod(String),
-    Resolved(Vec<Template>),
+    Resolved {
+        /// The selected pool key, including any active mod substitution.
+        pool: String,
+        templates: Vec<Template>,
+    },
 }
 
 #[derive(Deserialize)]
@@ -120,7 +124,10 @@ pub fn resolve_start(
         }
         templates.push(Template { path: nbt, weight });
     }
-    Ok(Start::Resolved(templates))
+    Ok(Start::Resolved {
+        pool: pool_id,
+        templates,
+    })
 }
 
 #[cfg(test)]
@@ -154,16 +161,19 @@ mod tests {
         .unwrap();
         assert_eq!(
             start,
-            Start::Resolved(vec![
-                Template {
-                    path: "data/castle/structure/gate/large.nbt".into(),
-                    weight: 3
-                },
-                Template {
-                    path: "data/ruins/structure/gate/small.nbt".into(),
-                    weight: 1
-                },
-            ])
+            Start::Resolved {
+                pool: "castle:gate/main".into(),
+                templates: vec![
+                    Template {
+                        path: "data/castle/structure/gate/large.nbt".into(),
+                        weight: 3
+                    },
+                    Template {
+                        path: "data/ruins/structure/gate/small.nbt".into(),
+                        weight: 1
+                    },
+                ]
+            }
         );
     }
 

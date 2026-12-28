@@ -23,6 +23,11 @@ pub(super) struct GameCpuResources {
     pub(super) bee_stinger_model: Option<horizon_client::mobs::Part>,
     pub(super) trident_model: Option<horizon_client::mobs::Part>,
     pub(super) entity_models: EntityModels,
+    /// Validated GeckoLib clips indexed by their winning resource path.
+    pub(super) gecko_animations: std::collections::BTreeMap<
+        String,
+        std::collections::BTreeMap<String, tachyon_mod_support::gecko::Clip>,
+    >,
     pub(super) creative_screen: Creative,
 }
 
@@ -66,6 +71,7 @@ impl GameCpuResources {
         document: Option<&horizon_client::mobs::EntityModelDocument>,
     ) -> Result<Self> {
         let root = resources.prepared();
+        let gecko_animations = load_gecko_animations(resources)?;
         let owned_document;
         let document = match document {
             Some(document) => Some(document),
@@ -159,10 +165,105 @@ impl GameCpuResources {
             bee_stinger_model: model("minecraft:bee_stinger#main"),
             trident_model: model("minecraft:trident#main"),
             entity_models: EntityModels::load(document),
+            gecko_animations,
             creative_screen: creative_screen
                 .map_err(|error| -> Box<dyn std::error::Error> { error.into() })?,
         })
     }
+}
+
+/// Merge Curios definitions and tag values in server data-pack priority order.
+/// The item registry belongs to the same world load as these resource layers.
+pub(super) fn load_curios_slots<'a>(
+    sources: impl IntoIterator<Item = &'a horizon_assets::resource_source::ResourceSource>,
+    item_exists: impl Fn(&str) -> bool,
+) -> Result<Vec<tachyon_mod_support::curios::Slot>> {
+    use tachyon_mod_support::curios::Loader;
+
+    const MAX_RESOURCE_BYTES: u64 = 4 << 20;
+    let mut loader = Loader::default();
+    loader.assign_default_player_slots();
+    for source in sources {
+        let names = source.list_under("data", &["curios", "tags/item"]);
+        for name in names.into_iter().filter(|name| Loader::accepts(name)) {
+            let bytes = source.read_head(&name, MAX_RESOURCE_BYTES + 1)?;
+            if bytes.len() as u64 > MAX_RESOURCE_BYTES {
+                return Err(
+                    format!("Curios resource {name} exceeds {MAX_RESOURCE_BYTES} bytes").into(),
+                );
+            }
+            loader.load(&name, &bytes)?;
+        }
+    }
+    Ok(loader.player_slots_with(item_exists))
+}
+
+fn is_gecko_animation_resource(name: &str) -> bool {
+    let Some(path) = name.strip_prefix("assets/") else {
+        return false;
+    };
+    let Some((namespace, path)) = path.split_once('/') else {
+        return false;
+    };
+    let valid_segment = |segment: &str| {
+        !matches!(segment, "" | "." | "..")
+            && segment
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"._-".contains(&b))
+    };
+    let Some(path) = path.strip_prefix("animations/") else {
+        return false;
+    };
+    let Some(path) = path.strip_suffix(".animation.json") else {
+        return false;
+    };
+    valid_segment(namespace) && path.split('/').all(valid_segment)
+}
+
+pub(super) fn load_gecko_animations(
+    resources: &horizon_assets::resource_source::ResourceRoot,
+) -> Result<
+    std::collections::BTreeMap<
+        String,
+        std::collections::BTreeMap<String, tachyon_mod_support::gecko::Clip>,
+    >,
+> {
+    use horizon_assets::resource_source::read_winning_resource;
+
+    const MAX_RESOURCE_BYTES: u64 = 4 << 20;
+    let mut names = std::collections::BTreeSet::new();
+    names.extend(resources.data().list("assets/"));
+    names.extend(resources.source().list("assets/"));
+
+    let mut animations = std::collections::BTreeMap::new();
+    for name in names
+        .into_iter()
+        .filter(|name| is_gecko_animation_resource(name))
+    {
+        let bytes = read_winning_resource(
+            &[resources.data(), resources.source()],
+            &name,
+            MAX_RESOURCE_BYTES,
+        )
+        .ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                format!("could not read GeckoLib animation resource {name}"),
+            )
+        })?;
+        match tachyon_mod_support::gecko::parse_animations(&bytes) {
+            Ok(clips) => {
+                animations.insert(name, clips);
+            }
+            Err(error) => {
+                // A selected mod may contain valid GeckoLib features this
+                // native runtime does not support yet. Keep the rest of the
+                // resource generation usable and report the skipped clip.
+                log::warn!("Horizon: skipped GeckoLib animation resource {name}: {error}");
+            }
+        }
+    }
+    Ok(animations)
 }
 
 /// The data the background loader produces for `Game::new`.

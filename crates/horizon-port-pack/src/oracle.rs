@@ -18,11 +18,58 @@ pub struct Facts {
     #[serde(default)]
     pub tags: Tags,
     /// The mods' recipes NeoForge loaded: those whose `neoforge:conditions` passed.
-    #[serde(default)]
-    pub recipes: BTreeMap<String, serde::de::IgnoredAny>,
+    #[serde(default, deserialize_with = "recipe_facts")]
+    pub recipes: BTreeMap<String, Option<Box<CuttingRecipe>>>,
     /// The game's items' default components (`items.json`), so item ports leave out what their template has.
     #[serde(skip)]
     pub vanilla_items: BTreeMap<String, Value>,
+}
+
+/// CuttingBoardRecipe reports one expanded input and the first output to
+/// FactsExporter. Its tool and any secondary results are not in that export.
+#[derive(Debug, Deserialize)]
+pub struct CuttingRecipe {
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub serializer: String,
+    pub result: String,
+    pub count: u32,
+    pub ingredients: [Vec<String>; 1],
+}
+
+/// All other recipes need only an ID. Avoid retaining every expanded tag in
+/// a large modpack, and keep older ID-only facts usable for recipe_off.
+fn recipe_facts<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<BTreeMap<String, Option<Box<CuttingRecipe>>>, D::Error> {
+    struct Recipes;
+    impl<'de> serde::de::Visitor<'de> for Recipes {
+        type Value = BTreeMap<String, Option<Box<CuttingRecipe>>>;
+
+        fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            formatter.write_str("a map of recipe IDs to NeoForge facts")
+        }
+
+        fn visit_map<M: serde::de::MapAccess<'de>>(
+            self,
+            mut map: M,
+        ) -> Result<Self::Value, M::Error> {
+            let mut recipes = BTreeMap::new();
+            while let Some(id) = map.next_key::<String>()? {
+                let cutting = if id.starts_with("farmersdelight:cutting/") {
+                    serde_json::from_value::<CuttingRecipe>(map.next_value()?)
+                        .ok()
+                        .map(Box::new)
+                } else {
+                    map.next_value::<serde::de::IgnoredAny>()?;
+                    None
+                };
+                recipes.insert(id, cutting);
+            }
+            Ok(recipes)
+        }
+    }
+    deserializer.deserialize_map(Recipes)
 }
 
 #[derive(Debug, Default, Deserialize)]

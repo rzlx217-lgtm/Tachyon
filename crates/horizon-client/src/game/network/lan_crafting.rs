@@ -1612,7 +1612,16 @@ impl Game<'_> {
             }
             // A workstation's inputs too.
             if let Some(station) = play.station.take() {
-                grid.extend(super::lan_stations::station_inputs(&station));
+                match station.returned_inputs(&mut g.saved) {
+                    Ok(inputs) => grid.extend(inputs),
+                    Err(error) => {
+                        log::warn!(
+                            "Horizon: Easy Magic table for disconnecting LAN guest {} could not be saved: {error}. Returning the live inputs.",
+                            g.conn
+                        );
+                        grid.extend(station.refund_after_failed_save(&mut g.saved));
+                    }
+                }
             }
         }
         if grid.is_empty() {

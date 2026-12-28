@@ -713,6 +713,39 @@ mod tests {
         )
     }
 
+    /// Curios player data is an opaque saved-NBT field at the reusable LAN
+    /// player-data layer. Keep this round trip independent of game modules.
+    #[test]
+    fn curios_saved_nbt_survives_a_lan_player_file_round_trip() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut before = guest();
+        before.saved = Some(Tag::compound([(
+            "tachyon:curios_equipment",
+            Tag::List(vec![Tag::compound([
+                ("slot", Tag::String("head".into())),
+                ("index", Tag::Int(0)),
+                ("id", Tag::String("example:charm".into())),
+                ("count", Tag::Int(1)),
+                (
+                    "components",
+                    Tag::compound([(
+                        "minecraft:custom_data",
+                        Tag::compound([("lan_marker", Tag::Int(28))]),
+                    )]),
+                ),
+            ])]),
+        )]));
+
+        save(&before, dir.path());
+        let mut after = guest();
+        assert!(load(&mut after, dir.path()));
+        let key = "tachyon:curios_equipment";
+        assert_eq!(
+            after.saved.as_ref().and_then(|tag| tag.get(key)),
+            before.saved.as_ref().and_then(|tag| tag.get(key)),
+        );
+    }
+
     /// #9965: the owner's warden warning level and cooldown reach the file on
     /// a save, instead of the ones the file was loaded with.
     #[test]

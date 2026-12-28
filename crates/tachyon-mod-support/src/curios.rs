@@ -1,7 +1,14 @@
-//! Curios 9.6.1 data used by All of Create. The player gets only slots explicitly
-//! assigned by an entity file. Installing a slot definition alone never grants it.
-use serde::Deserialize;
+//! Curios 9.6.1 data used by All of Create. Tachyon starts players with five
+//! configured slots, and a pack player assignment can replace that default. A
+//! slot definition alone never grants it.
+use serde::de::{self, MapAccess, Visitor};
+use serde::{Deserialize, Deserializer};
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
+
+/// Curios slots granted to a player by the Tachyon modpack. Keeping this list
+/// in the native layer gives the game and save loader one canonical contract.
+pub const PLAYER_SLOT_IDS: [&str; 5] = ["head", "body", "back", "belt", "linked_typewriter"];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Slot {
@@ -150,6 +157,33 @@ impl Loader {
         resource(path).is_some()
     }
 
+    /// Assign the five Curios slots used by a Tachyon player. Definitions are
+    /// still loaded from resource packs, so a missing definition remains
+    /// unavailable instead of creating an implicit slot.
+    pub fn assign_default_player_slots(&mut self) {
+        self.assigned
+            .extend(PLAYER_SLOT_IDS.into_iter().map(str::to_owned));
+    }
+
+    /// Assign player slots after validating their identifiers. This is the
+    /// player-integration entry point used by a host after loading its packs.
+    pub fn assign_player_slots<I, S>(&mut self, slots: I) -> Result<(), String>
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<str>,
+    {
+        let mut ids = BTreeSet::new();
+        for slot in slots {
+            let id = slot.as_ref();
+            if !valid_name(id) {
+                return Err(format!("invalid player slot identifier {id}"));
+            }
+            ids.insert(id.to_owned());
+        }
+        self.assigned.extend(ids);
+        Ok(())
+    }
+
     pub fn load(&mut self, path: &str, bytes: &[u8]) -> Result<(), String> {
         let invalid = |err: serde_json::Error| format!("{path}: {err}");
         match resource(path) {
@@ -241,13 +275,97 @@ impl Loader {
     }
 }
 
+/// A decoded save snapshot which rejects duplicate JSON object keys instead of
+/// silently accepting whichever value serde_json happens to retain.
+struct EquipmentSnapshot(BTreeMap<String, BTreeMap<u16, String>>);
+
+impl<'de> Deserialize<'de> for EquipmentSnapshot {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        struct SnapshotVisitor;
+
+        impl<'de> Visitor<'de> for SnapshotVisitor {
+            type Value = EquipmentSnapshot;
+
+            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.write_str("a Curios slot-to-index equipment map")
+            }
+
+            fn visit_map<M>(self, mut map: M) -> Result<Self::Value, M::Error>
+            where
+                M: MapAccess<'de>,
+            {
+                let mut slots = BTreeMap::new();
+                while let Some((slot, items)) = map.next_entry::<String, SlotSnapshot>()? {
+                    if slots.insert(slot.clone(), items.0).is_some() {
+                        return Err(de::Error::custom(format!("duplicate Curios slot {slot}")));
+                    }
+                }
+                Ok(EquipmentSnapshot(slots))
+            }
+        }
+
+        deserializer.deserialize_map(SnapshotVisitor)
+    }
+}
+
+struct SlotSnapshot(BTreeMap<u16, String>);
+
+impl<'de> Deserialize<'de> for SlotSnapshot {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        struct SlotVisitor;
+
+        impl<'de> Visitor<'de> for SlotVisitor {
+            type Value = SlotSnapshot;
+
+            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.write_str("a Curios index-to-item map")
+            }
+
+            fn visit_map<M>(self, mut map: M) -> Result<Self::Value, M::Error>
+            where
+                M: MapAccess<'de>,
+            {
+                let mut items = BTreeMap::new();
+                while let Some((index, item)) = map.next_entry::<u16, String>()? {
+                    if items.insert(index, item).is_some() {
+                        return Err(de::Error::custom(format!(
+                            "duplicate Curios item index {index}"
+                        )));
+                    }
+                }
+                Ok(SlotSnapshot(items))
+            }
+        }
+
+        deserializer.deserialize_map(SlotVisitor)
+    }
+}
+
 /// Per-player item IDs for validation. The inventory still owns stack components.
-#[derive(Default, Debug)]
+#[derive(Default, Debug, Clone, PartialEq, Eq)]
 pub struct Equipment(BTreeMap<String, BTreeMap<u16, String>>);
+
+/// Alias used by game integrations to make ownership explicit at call sites.
+pub type PlayerEquipment = Equipment;
 
 impl Equipment {
     pub fn get(&self, slot: &str, index: u16) -> Option<&str> {
         self.0.get(slot)?.get(&index).map(String::as_str)
+    }
+
+    /// Iterate occupied destinations in deterministic slot/index order.
+    pub fn occupied(&self) -> impl Iterator<Item = (&str, u16, &str)> {
+        self.0.iter().flat_map(|(slot, items)| {
+            items
+                .iter()
+                .map(move |(index, item)| (slot.as_str(), *index, item.as_str()))
+        })
     }
 
     /// Invalid or occupied destinations leave the original equipment intact.
@@ -275,7 +393,42 @@ impl Equipment {
     }
 
     pub fn unequip(&mut self, slot: &str, index: u16) -> Option<String> {
-        self.0.get_mut(slot)?.remove(&index)
+        let item = self.0.get_mut(slot)?.remove(&index);
+        if self.0.get(slot).is_some_and(|items| items.is_empty()) {
+            self.0.remove(slot);
+        }
+        item
+    }
+
+    /// Persist only occupied Curios destinations. Slot definitions and item
+    /// components stay owned by the active pack and are revalidated on load.
+    pub fn save(&self) -> Result<Vec<u8>, String> {
+        serde_json::to_vec(&self.0).map_err(|e| format!("curios equipment save: {e}"))
+    }
+
+    /// Load a player equipment snapshot against the current pack definitions.
+    /// Invalid slots, indices and item tags are rejected atomically.
+    pub fn load(bytes: &[u8], slots: &[Slot]) -> Result<Self, String> {
+        let EquipmentSnapshot(raw) =
+            serde_json::from_slice(bytes).map_err(|e| format!("curios equipment load: {e}"))?;
+        let mut equipment = Self::default();
+        for (slot, items) in raw {
+            if !slots.iter().any(|layout| layout.id == slot) {
+                return Err(format!("curios equipment load: unknown slot {slot}"));
+            }
+            for (index, item) in items {
+                equipment
+                    .equip(slots, &slot, index, &item)
+                    .map_err(|e| format!("curios equipment load: {e}"))?;
+            }
+        }
+        Ok(equipment)
+    }
+
+    /// Compatibility spelling for hosts that use `load_with` for validated
+    /// component snapshots.
+    pub fn load_with(bytes: &[u8], slots: &[Slot]) -> Result<Self, String> {
+        Self::load(bytes, slots)
     }
 }
 
@@ -392,6 +545,79 @@ mod tests {
         assert_eq!(loader.player_slots()[0].order, 32);
         load(&mut loader, HEAD, r#"{"size":2,"operation":"REMOVE"}"#);
         assert_eq!(loader.player_slots()[0].size, 0);
+    }
+
+    #[test]
+    fn default_player_slots_are_assignable_and_equipment_round_trips_atomically() {
+        let mut loader = Loader::default();
+        loader.assign_default_player_slots();
+        for id in PLAYER_SLOT_IDS {
+            load(
+                &mut loader,
+                &format!("data/example/curios/slots/{id}.json"),
+                r#"{"size":1}"#,
+            );
+            load(
+                &mut loader,
+                &format!("data/curios/tags/item/{id}.json"),
+                &format!(r#"{{"values":["example:{id}"]}}"#),
+            );
+        }
+        let slots = loader.player_slots();
+        let mut ids = slots
+            .iter()
+            .map(|slot| slot.id.as_str())
+            .collect::<Vec<_>>();
+        ids.sort_unstable();
+        let mut expected = PLAYER_SLOT_IDS.to_vec();
+        expected.sort_unstable();
+        assert_eq!(ids, expected);
+        let mut equipment = Equipment::default();
+        equipment.equip(&slots, "head", 0, "example:head").unwrap();
+        equipment
+            .equip(&slots, "linked_typewriter", 0, "example:linked_typewriter")
+            .unwrap();
+        let bytes = equipment.save().unwrap();
+        assert_eq!(Equipment::load(&bytes, &slots).unwrap(), equipment);
+        assert!(Equipment::load(br#"{"head":{"1":"example:head"}}"#, &slots).is_err());
+        assert_eq!(equipment.get("head", 0), Some("example:head"));
+        assert_eq!(
+            equipment.unequip("head", 0).as_deref(),
+            Some("example:head")
+        );
+        assert_eq!(equipment.get("head", 0), None);
+    }
+
+    #[test]
+    fn equipment_load_rejects_unknown_empty_slots_and_duplicate_snapshot_keys() {
+        let mut loader = Loader::default();
+        load(
+            &mut loader,
+            PLAYER,
+            r#"{"entities":["player"],"slots":["head"]}"#,
+        );
+        load(&mut loader, HEAD, "{}");
+        load(&mut loader, ITEMS, r#"{"values":["example:hat"]}"#);
+        let slots = loader.player_slots();
+
+        assert!(Equipment::load(br#"{"unknown":{}}"#, &slots).is_err());
+        assert!(
+            Equipment::load(br#"{"head":{"0":"example:hat","0":"example:hat"}}"#, &slots).is_err()
+        );
+        assert!(
+            Equipment::load(
+                br#"{"head":{"0":"example:hat"},"head":{"0":"example:hat"}}"#,
+                &slots
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn custom_player_slot_assignment_rejects_invalid_ids() {
+        let mut loader = Loader::default();
+        assert!(loader.assign_player_slots(["head", "bad/id"]).is_err());
+        assert!(loader.assign_player_slots(["head", "body"]).is_ok());
     }
 
     #[test]

@@ -132,6 +132,9 @@ fn scan(root: &Path) -> Result<Report, String> {
         .collect();
     let loaded = |id: &str| present.contains(id);
     let mut loader = curios::Loader::default();
+    // Curios grants these five player slots by default. A pack assignment can
+    // still replace them while its resources are loaded below.
+    loader.assign_default_player_slots();
     let mut budget = entry::Budget::new(64 << 20);
     let mut tags = easy_magic::Catalysts::default();
     for (path, owner) in paths.into_iter().zip(owners) {
@@ -171,9 +174,9 @@ fn scan(root: &Path) -> Result<Report, String> {
                 match idas::resolve_start(&bytes, loaded, &mut read, |n| names.contains(n))
                     .map_err(context)?
                 {
-                    idas::Start::Resolved(choices) => {
+                    idas::Start::Resolved { templates, .. } => {
                         report.structure_starts += 1;
-                        report.weighted_entries += choices.len();
+                        report.weighted_entries += templates.len();
                     }
                     idas::Start::MissingMod(id) => {
                         *report.gated_structures.entry(id).or_default() += 1
@@ -328,6 +331,40 @@ mod tests {
         let extra = scan(&root).unwrap();
         assert_eq!(extra.external_cuts, 1);
         assert!(extra.slicer.is_empty());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn tachyon_report_includes_default_curios_player_slots_from_definitions() {
+        let root = std::env::temp_dir().join(format!(
+            "tachyon-curios-probe-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let dir = root.join("mods");
+        fs::create_dir_all(&dir).unwrap();
+        let mut out = zip::ZipWriter::new(fs::File::create(dir.join("curios.jar")).unwrap());
+        let options = zip::write::SimpleFileOptions::default();
+        out.start_file("META-INF/neoforge.mods.toml", options)
+            .unwrap();
+        out.write_all(b"[[mods]]\nmodId = \"curios\"\nversion = \"9.6.1\"\n")
+            .unwrap();
+        for slot in curios::PLAYER_SLOT_IDS {
+            out.start_file(format!("data/curios/curios/slots/{slot}.json"), options)
+                .unwrap();
+            out.write_all(br#"{"size":1}"#).unwrap();
+        }
+        out.finish().unwrap();
+
+        let report = scan(&root).unwrap();
+        let expected = curios::PLAYER_SLOT_IDS
+            .into_iter()
+            .map(|slot| (slot.to_owned(), 1))
+            .collect::<BTreeMap<_, _>>();
+        assert_eq!(report.player_slots, expected);
         fs::remove_dir_all(root).unwrap();
     }
 }
