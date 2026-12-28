@@ -2,6 +2,12 @@
 
 **29 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 38 — katalis Levitite Blend di tangan utama
+
+Server menelusuri sumber cairan pertama yang terlihat, memeriksa penghalang darat dan kapal, izin membangun serta chunk aktif. Fire charge berkurang satu, flint and steel memakai satu daya tahan setelah penyimpanan berhasil, sedangkan obor, api unggun dan item Creative tetap utuh. Katalis biasa atau Soul memulai pertumbuhan aktif. Blok tetangga ikut menentukan apakah hasilnya Levitite atau Pearlescent Levitite. Panas pasif tetap memakai jeda yang lebih lambat.
+
+Pada 29 Desember, 439 tes `mod-aeronautics --lib` lulus dengan `--offline -j 1`. Tiga uji baru memeriksa penghalang, air, aliran, izin, gagal simpan, pengulangan klik, alat patah, pertumbuhan sesudah muat ulang dan kedua hasil kristal. Jangkauan saat ini 4,5 blok di Survival dan 5 di Creative. Dua laporan klik pada sumber aktif tidak menghabiskan item kedua, sedangkan paket Java memproses biaya sebelum memeriksa pertumbuhan aktif. Uji atribut jangkauan, penggantian tag lewat datapack, host nyata dan LAN masih terbuka.
+
 ## Milestone 37 — replikasi dua muka Merging Glue
 
 Setelah pasangan tersimpan, kedua snapshot kapal menyertakan model `simulated:merging_glue` dengan arah dan posisi lokal masing-masing. Bentuk tumbukan kosong. Data visual berasal dari pasangan saat muat ulang, sehingga pemain yang bergabung di tengah proses juga menerima kedua muka. Penggabungan, pembatalan atau pendaratan satu kapal menghapus tampilan yang tersisa. Nama yang dipindahkan ke kapal penerima kini ikut dikirim ke klien.

@@ -696,11 +696,17 @@ fn fluid_entry_face(point: Vec3, min: Vec3, max: Vec3, direction: Vec3) -> Optio
     None
 }
 
-fn ray_fluid_hit(host: &dyn ServerHost, level: LevelRef, from: Vec3, to: Vec3) -> Option<FluidHit> {
+fn fluid_ray(
+    host: &dyn ServerHost,
+    level: LevelRef,
+    from: Vec3,
+    to: Vec3,
+    sources_only: bool,
+) -> Option<FluidHit> {
     ray_fluid_hit_by(from, to, |pos| {
         let fluid = level
             .fluid_state(host, pos)
-            .filter(|fluid| !fluid.is_empty())?;
+            .filter(|fluid| !fluid.is_empty() && (!sources_only || fluid.is_source()))?;
         let id = fluid.fluid.id(host);
         let height = f64::from(level.fluid_height(host, pos)?);
         let above = [pos[0], pos[1].checked_add(1)?, pos[2]];
@@ -710,6 +716,23 @@ fn ray_fluid_hit(host: &dyn ServerHost, level: LevelRef, from: Vec3, to: Vec3) -
             .is_some_and(|above| above.fluid.id(host) == id);
         Some((id, height, same_fluid_above))
     })
+}
+
+fn ray_fluid_hit(host: &dyn ServerHost, level: LevelRef, from: Vec3, to: Vec3) -> Option<FluidHit> {
+    fluid_ray(host, level, from, to, false)
+}
+
+/// The host clip API accepts solid colliders only. Stop at the first source
+/// of any fluid so a water source can shield a second fluid behind it.
+pub(super) fn first_source(
+    host: &dyn ServerHost,
+    level: LevelRef,
+    from: Vec3,
+    to: Vec3,
+) -> Option<(Pos, Vec3)> {
+    let hit = fluid_ray(host, level, from, to, true)?;
+    let clip = level.clip(host, from, hit.point, ClipBlock::Collider, ClipFluid::None)?;
+    (clip.miss && !clip.world_border).then_some((hit.pos, hit.point))
 }
 
 fn ray_hit(

@@ -6,7 +6,7 @@ use mod_api::{self as api, Compound, ConfigFileError, ConfigFiles, ConfigPath, L
 use std::cell::RefCell;
 
 const DIM: &str = "minecraft:overworld";
-const STATES: [&str; 150] = [
+const STATES: [&str; 156] = [
     "minecraft:air",
     "minecraft:stone",
     "minecraft:oak_planks",
@@ -157,6 +157,12 @@ const STATES: [&str; 150] = [
     "minecraft:cake[bites=6]",
     "create_submarine:ballast_tank",
     "minecraft:chest[facing=west,type=single,waterlogged=false]",
+    "aeronautics:levitite_blend[level=0]",
+    "aeronautics:levitite_blend[level=2]",
+    "aeronautics:levitite",
+    "aeronautics:pearlescent_levitite",
+    "minecraft:netherrack",
+    "minecraft:soul_sand",
 ];
 
 fn state(i: u32) -> BlockState {
@@ -343,7 +349,26 @@ impl KeysHost for World {
     }
 }
 impl KeysBackend for World {
+    fn fluid_key_id(&self, key: api::FluidKey) -> String {
+        if key == api::__private::parts_installation::fluid_key(3) {
+            "aeronautics:levitite_blend".into()
+        } else if key == api::__private::parts_installation::fluid_key(2) {
+            "minecraft:lava".into()
+        } else {
+            "minecraft:water".into()
+        }
+    }
     fn item_key_id(&self, key: api::ItemKey) -> String {
+        for (n, id) in [
+            (21, "minecraft:fire_charge"),
+            (22, "minecraft:soul_torch"),
+            (23, "minecraft:flint_and_steel"),
+            (24, "minecraft:campfire"),
+        ] {
+            if key == api::__private::parts_installation::item_key(n) {
+                return id.into();
+            }
+        }
         if key == api::__private::parts_installation::item_key(20) {
             return "minecraft:slime_ball".into();
         }
@@ -402,6 +427,15 @@ impl KeysBackend for World {
     }
 }
 impl ItemsHost for World {
+    fn max_damage(&self, item: api::ItemKey) -> Option<u32> {
+        Some(
+            if item == api::__private::parts_installation::item_key(23) {
+                64
+            } else {
+                0
+            },
+        )
+    }
     fn item_burn_time(&self, item: api::ItemKey) -> Option<i32> {
         (item == api::__private::parts_installation::item_key(13)).then_some(16_000)
     }
@@ -702,6 +736,30 @@ impl PlayersBackend for World {
     }
 }
 impl LevelsBackend for World {
+    fn level_should_tick_blocks_at(&self, _: LevelRef, pos: Pos) -> Option<bool> {
+        Some(pos[0] < 512)
+    }
+    fn level_fluid_state(&self, _: LevelRef, pos: Pos) -> Option<api::FluidState> {
+        let s = *self.blocks.get(&pos)?;
+        let id = if s == state(150) || s == state(151) {
+            3
+        } else if s == state(16) {
+            1
+        } else if s == state(17) {
+            2
+        } else {
+            return None;
+        };
+        Some(api::__private::fluid_state(
+            api::__private::parts_installation::fluid_key(id),
+            if s == state(151) { 6 } else { 8 },
+            false,
+            s != state(151),
+        ))
+    }
+    fn level_fluid_height(&self, level: LevelRef, pos: Pos) -> Option<f32> {
+        Some(f32::from(self.level_fluid_state(level, pos)?.amount) / 9.)
+    }
     fn level_is_redstone_conductor(&self, _: LevelRef, pos: Pos) -> Option<bool> {
         Some(self.blocks.get(&pos) == Some(&state(1)))
     }
@@ -832,8 +890,34 @@ impl BlockEntitiesBackend for World {
 impl api::BackendMut for World {}
 api::impl_backend_mut_areas!(
     World,
-    except(levels, block_entities, players, payloads, entities, items)
+    except(
+        levels,
+        block_entities,
+        players,
+        payloads,
+        entities,
+        items,
+        living
+    )
 );
+impl LivingBackendMut for World {
+    fn living_hurt_and_break(
+        &mut self,
+        _: api::LivingRef,
+        slot: EquipmentSlot,
+        amount: i32,
+    ) -> Option<ItemStack> {
+        assert_eq!(slot, EquipmentSlot::MainHand);
+        let item = self.held.as_ref()?;
+        let damage = item.damage() + amount as u32;
+        if damage >= self.max_damage(item.item())? {
+            self.held.take()
+        } else {
+            self.held.as_mut()?.set_damage(damage);
+            None
+        }
+    }
+}
 impl EntitiesBackendMut for World {
     fn entity_uuid(&mut self, _: api::EntityRef) -> Option<u128> {
         None
@@ -2043,6 +2127,9 @@ mod receiver_tests;
 
 #[path = "torsion_tests.rs"]
 mod torsion_tests;
+
+#[path = "catalyst_tests.rs"]
+mod catalyst_tests;
 
 #[path = "merging_tests.rs"]
 mod merging_tests;

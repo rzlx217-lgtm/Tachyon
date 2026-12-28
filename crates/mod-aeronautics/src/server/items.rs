@@ -2,7 +2,7 @@
 //! chooses a separate flowing sprite for slopes and side faces.
 mod crystals;
 
-pub(crate) use crystals::{Crystal, clear, fluid_tick, tick};
+pub(crate) use crystals::{Crystal, catalyze, clear, fluid_tick, tick};
 
 pub(crate) fn register_fluid_models(event: &mut mod_api::RegisterFluidModelsEvent<'_>) {
     let mut model = mod_api::FluidModel::default();

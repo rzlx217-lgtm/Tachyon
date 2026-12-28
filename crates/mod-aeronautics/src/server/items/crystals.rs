@@ -6,6 +6,9 @@ use mod_api::{LegacyRandom, LevelRef, ParticleOptions, RandomSource};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
+mod catalyst;
+pub(crate) use catalyst::catalyze;
+
 const BLEND: &str = "aeronautics:levitite_blend";
 
 type Candidates = HashMap<&'static str, BTreeSet<Pos>>;

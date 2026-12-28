@@ -2625,6 +2625,10 @@ pub(crate) fn right_click_block(
         lock().last_block_click.insert(player_uuid, tick);
     }
 
+    if items::catalyze(host, player, &held_id) {
+        *event.cancellation_result = InteractionResult::Consume;
+        return Flow::Cancel;
+    }
     if held_id == crate::interact::DIAGRAM_ITEM {
         let block_dist = pilot::eye_and_look(&*host, player)
             .map(|(eye, _)| v_len(v_sub(event.click.hit.point, eye)));
@@ -3713,6 +3717,13 @@ pub(crate) fn right_click_item(
                 .get(&player_uuid)
                 .is_some_and(|&t| (0..=1).contains(&(tick - t)))
         });
+    if !at_block
+        && let Some(player) = host.player(player_uuid)
+        && items::catalyze(host, player, &held_id)
+    {
+        *event.cancellation_result = InteractionResult::Consume;
+        return Flow::Cancel;
+    }
     let sneaking = host
         .player(player_uuid)
         .and_then(|p| p.is_secondary_use_active(&*host))
