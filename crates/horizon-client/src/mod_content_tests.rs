@@ -4263,7 +4263,7 @@ fn tuple_shapes_follow_final_state_order_and_separate_collision() {
         ),
     ]));
     plan.nbt(&mut tag);
-    plan.declared_shapes(&mut tag, true).unwrap();
+    plan.declared_shapes(&mut tag, ShapeTable::Collision).unwrap();
     let Some(Tag::List(entries)) = tag.get("shapes") else {
         panic!("shapes")
     };
@@ -4325,7 +4325,7 @@ fn declared_shapes_drive_lighting_and_occlusion() {
             ),
         ]));
         plan.nbt(&mut shapes);
-        plan.declared_shapes(&mut shapes, false).unwrap();
+        plan.declared_shapes(&mut shapes, ShapeTable::Occlusion).unwrap();
         let Some(Tag::List(entries)) = shapes.get("shapes") else {
             panic!("shapes")
         };
@@ -5154,7 +5154,7 @@ fn a_shape_and_the_state_count_cover_every_combination() {
         ),
     ]));
     plan.nbt(&mut tag);
-    plan.declared_shapes(&mut tag, true).unwrap();
+    plan.declared_shapes(&mut tag, ShapeTable::Collision).unwrap();
     let Some(Tag::List(entries)) = tag.get("shapes") else {
         panic!("no shapes")
     };
@@ -7556,6 +7556,85 @@ fn structure_modifiers_bundle_spawns_without_modifier_preserve_individual_files(
         loaded.get("minecraft:hut", "monster").unwrap().spawns[0].weight,
         10
     );
+    fs::remove_dir_all(base.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn rope_support_and_fence_occlusion_are_independent_of_the_outline() {
+    let (base, _) = block_base("rope-support", &[]);
+    // Give all three blocks the same two template states and full outline.
+    // The gate must keep the template occlusion, even for a non-full template.
+    let decl = r#"{"template":"minecraft:test","item":false,
+        "shapes":{"default":[[0,0,0,1,1,1]]}}"#;
+    let mods = [folder_mod(
+        &base.parent().unwrap().join("ropes"),
+        &[
+            ("horizon-mod.toml", &manifest("farmersdelight", "")),
+            ("data/farmersdelight/horizon/block/rope.json", decl),
+            ("data/farmersdelight/horizon/block/rope_fence.json", decl),
+            (
+                "data/farmersdelight/horizon/block/rope_fence_gate.json",
+                decl,
+            ),
+        ],
+    )];
+    let plan = Plan::new(&base, &mods).unwrap();
+    let mut behaviours: J = serde_json::from_str(
+        r#"{"states":[[192,1,0,0,false],[192,1,2,8,false]],
+          "blocks":[{"name":"minecraft:test"}],"items":{}}"#,
+    )
+    .unwrap();
+    plan.json("block-behaviours.json", &mut behaviours).unwrap();
+    let behaviours = serde_json::to_value(behaviours).unwrap();
+    let expected_post = |height| {
+        encode_shape(
+            &VoxelShape::from_box(Aabb::new(
+                Vec3::new(0.4375, 0.0, 0.4375),
+                Vec3::new(0.5625, height, 0.5625),
+            ))
+            .unwrap(),
+        )
+    };
+    let original = encode_shape(&VoxelShape::empty());
+    for table in [ShapeTable::Support, ShapeTable::Occlusion] {
+        let mut tag = Tag::Compound(Compound::from([
+            (
+                JavaString::from("shapes"),
+                Tag::List(vec![original.clone()]),
+            ),
+            (JavaString::from("cached_shapes"), Tag::IntArray(vec![0, 0])),
+        ]));
+        plan.nbt(&mut tag);
+        plan.declared_shapes(&mut tag, table).unwrap();
+        let Some(Tag::List(entries)) = tag.get("shapes") else {
+            panic!("shapes")
+        };
+        let Some(Tag::IntArray(mapping)) = tag.get("cached_shapes") else {
+            panic!("mapping")
+        };
+        for block in &plan.blocks {
+            let name = block.decl.id.as_str();
+            let expected = match (table, name) {
+                (ShapeTable::Support, "farmersdelight:rope") => expected_post(0.0625),
+                (ShapeTable::Occlusion, "farmersdelight:rope_fence") => expected_post(1.0),
+                (ShapeTable::Occlusion, "farmersdelight:rope") => {
+                    encode_shape(&VoxelShape::block())
+                }
+                _ => original.clone(),
+            };
+            for i in 0..2 {
+                let id = block.rename.first as usize + i;
+                assert_eq!(entries[mapping[id] as usize], expected, "{name}");
+                let flags = if name == "farmersdelight:rope" {
+                    64
+                } else {
+                    192
+                };
+                assert_eq!(behaviours["states"][id][0], flags);
+                assert_eq!(behaviours["states"][id][3], i * 8);
+            }
+        }
+    }
     fs::remove_dir_all(base.parent().unwrap()).unwrap();
 }
 

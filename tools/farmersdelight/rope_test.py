@@ -153,6 +153,26 @@ def check_extension(host, observer):
     print("PASS a sneaking side click joins the rope and a sturdy face", flush=True)
 
 
+def check_support(host, observer):
+    # Changing the support forces both neighbours to run canSurvive. A bare
+    # /setblock of the torch may bypass its normal placement check.
+    for support in ("minecraft:iron_bars", ROPE, ROPE + "_fence"):
+        host("setblock 0 106 0 minecraft:stone")
+        host("setblock 0 105 0 minecraft:lantern[hanging=true]")
+        host("setblock 0 107 0 minecraft:torch")
+        expect(observer, 105, "minecraft:lantern", "hanging=true")
+        expect(observer, 107, "minecraft:torch")
+        host("setblock 0 106 0 " + support)
+        expect(observer, 106, support)
+        observer("wait 4")
+        expect(observer, 107, "minecraft:air" if support == ROPE else "minecraft:torch")
+        expect(observer, 105, "minecraft:lantern", "hanging=true")
+        host("setblock 0 106 0 minecraft:air")
+        expect(observer, 105, "minecraft:air")
+        expect(observer, 107, "minecraft:air")
+        print("PASS centre support above, below and after removal", support, flush=True)
+
+
 def check_joins(host, observer):
     # Check both halves. A full-face template can leave a fence arm behind
     # even though the rope itself correctly reports east=false.
@@ -417,6 +437,7 @@ def main():
     parser.add_argument("--lan", action="store_true", help="Observe the dispenser and rope from a loopback guest")
     parser.add_argument("--headless", action="store_true", help="Run without a renderer")
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--support", action="store_true", help="Check a torch above and hanging lantern below a rope")
     mode.add_argument("--joins", action="store_true", help="Check rope connections in both directions")
     mode.add_argument("--lead", action="store_true", help="Tie a cow to a rope fence and remove it")
     mode.add_argument("--shapes", action="store_true", help="Check rope picking and player collisions")
@@ -432,6 +453,9 @@ def main():
             host("fill -5 105 -5 5 112 5 minecraft:air")
             host("command tp @s 0.5 105 -3.5")
             with observe(args, host) as observer:
+                if args.support:
+                    check_support(host, observer)
+                    return
                 if args.joins:
                     check_joins(host, observer)
                     return

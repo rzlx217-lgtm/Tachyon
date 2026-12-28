@@ -17,7 +17,7 @@
 //! The loaders need no mod code, vanilla state ids never move, and with no
 //! content mod the root is the base root itself.
 use crate::{Result, blocks::MAP_COLORS};
-use horizon_core::geometry::{Aabb, Axis, ShapeOp, Vec3, VoxelShape};
+use horizon_core::geometry::{Aabb, Axis, Direction, ShapeOp, Vec3, VoxelShape};
 use horizon_core::{
     nbt,
     nbt::{Compound, JavaString, Limits, Tag},
@@ -720,6 +720,13 @@ enum SkylightRule {
     Shape,
     Fluid,
     Template,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ShapeTable {
+    Collision,
+    Occlusion,
+    Support,
 }
 
 /// A block being added: its declaration and where its states go.
@@ -1855,6 +1862,25 @@ impl<'a> Plan<'a> {
             "block-behaviours.json" => {
                 states(doc, "states", false, false)?;
                 self.basket_water(doc, 2..5)?; // fluid kind, amount, falling
+                // RopeBlock's lower pad supports CENTER on the bottom face only.
+                // Each six-bit group is a SupportType in FULL, CENTER, RIGID order.
+                if let Some(rope) = self
+                    .blocks
+                    .iter()
+                    .find(|b| b.decl.id == mod_farmers_delight::ROPE)
+                {
+                    let Some(J::Arr(rows)) = doc.at("states") else {
+                        return Err("no states for rope support".into());
+                    };
+                    let start = rope.rename.first as usize;
+                    for row in &mut rows[start..start + rope.order.len()] {
+                        let J::Arr(fields) = row else {
+                            return Err("invalid rope state".into());
+                        };
+                        let support = fields.first_mut().ok_or("missing rope support")?;
+                        *support = J::Num((1u32 << (6 + Direction::Down as u32)).into());
+                    }
+                }
                 let Some(J::Arr(blocks)) = doc.at("blocks") else {
                     return Err("no blocks".into());
                 };
@@ -2141,7 +2167,7 @@ impl<'a> Plan<'a> {
         Ok(())
     }
 
-    fn declared_shapes(&self, tag: &mut Tag, collision: bool) -> Result<()> {
+    fn declared_shapes(&self, tag: &mut Tag, table: ShapeTable) -> Result<()> {
         let Tag::Compound(root) = tag else {
             return Err("collision table is not a compound".into());
         };
@@ -2150,10 +2176,30 @@ impl<'a> Plan<'a> {
             return Err("collision table has no shapes".into());
         };
         for block in &self.blocks {
-            let shapes = if collision {
-                block.collision_shapes.as_ref().or(block.shapes.as_ref())
-            } else {
-                block.shapes.as_ref()
+            // The fence arms can be picked but only the post occludes. The
+            // gate inherits FenceGateBlock's in-wall occlusion from its template.
+            // RopeBlock's support pad is independent of both pick and collision.
+            let post_height = match (table, block.decl.id.as_str()) {
+                (ShapeTable::Support, mod_farmers_delight::ROPE) => Some(1.0 / 16.0),
+                (ShapeTable::Occlusion, "farmersdelight:rope_fence") => Some(1.0),
+                (ShapeTable::Occlusion, "farmersdelight:rope_fence_gate") => continue,
+                _ => None,
+            };
+            if let Some(height) = post_height {
+                let post = VoxelShape::from_box(Aabb::new(
+                    Vec3::new(7.0 / 16.0, 0.0, 7.0 / 16.0),
+                    Vec3::new(9.0 / 16.0, height, 9.0 / 16.0),
+                ))?;
+                let id = entries.len() as i32;
+                entries.push(encode_shape(&post));
+                let first = block.rename.first as usize;
+                indices.extend((first..first + block.order.len()).map(|state| (state, id)));
+                continue;
+            }
+            let shapes = match table {
+                ShapeTable::Collision => block.collision_shapes.as_ref().or(block.shapes.as_ref()),
+                ShapeTable::Occlusion => block.shapes.as_ref(),
+                ShapeTable::Support => continue,
             };
             if let Some(shapes) = shapes {
                 let mut encoded = BTreeMap::new();
@@ -2185,7 +2231,7 @@ impl<'a> Plan<'a> {
         // No runtime content scan, callback, or world-dependent registration is needed.
         let mut contexts = Vec::new();
         for block in &self.blocks {
-            if block.context_shapes.is_empty() {
+            if table == ShapeTable::Support || block.context_shapes.is_empty() {
                 continue;
             }
             let mut encoded = BTreeMap::new();
@@ -3193,15 +3239,17 @@ fn tables(base: &Path, plan: &Plan, overlay: &Overlay<'_>, jobs: &[(&str, u64)])
                 .map_err(|e| format!("{name}: {e}"))?;
             plan.nbt(&mut named.tag);
             if name == "cached-collision.nbt" || name == "worldgen/blocks/cached-collision.nbt" {
-                plan.declared_shapes(&mut named.tag, true)?;
+                plan.declared_shapes(&mut named.tag, ShapeTable::Collision)?;
+            } else if name == "worldgen/blocks/cached-support.nbt" {
+                plan.declared_shapes(&mut named.tag, ShapeTable::Support)?;
             } else if name == "occlusion.nbt" {
-                plan.declared_shapes(&mut named.tag, false)?;
+                plan.declared_shapes(&mut named.tag, ShapeTable::Occlusion)?;
             } else if name == "worldgen/blocks/block-properties.nbt" {
                 let occlusion = named
                     .tag
                     .get_mut("occlusion")
                     .ok_or("block properties have no occlusion")?;
-                plan.declared_shapes(occlusion, false)?;
+                plan.declared_shapes(occlusion, ShapeTable::Occlusion)?;
             }
             nbt::write_named(&named, Limits::tables()).map_err(|e| format!("{name}: {e}"))?
         };

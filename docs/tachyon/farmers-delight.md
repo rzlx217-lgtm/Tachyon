@@ -853,6 +853,26 @@ baru, dan tambahkan `--lan` untuk mengamati hasil dari klien kedua.
 python tools/farmersdelight/rope_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --headless --fences
 ```
 
+### Penopang tali dan cahaya pada pagar
+
+Tali biasa menopang lentera gantung di bawahnya melalui bidang tengah
+berukuran 2 ? 2 piksel dengan tinggi 1/16 blok. Obor di atas tali harus
+jatuh. Jeruji besi dan pagar tali bisa menopang keduanya. Setelah penopang
+dilepas, lentera dan obor juga terlepas. Pada EXE `819f4dfa` dengan paket
+`1585ade3`, mengganti batu dengan tali masih menyisakan obor di atasnya.
+Perbaikan sisi klien mengubah data penopang di permainan dan di tabel
+pembuatan dunia. Gunakan perintah berikut untuk memeriksanya di solo,
+lalu tambahkan `--lan` agar tamu mengamati perubahan.
+
+```powershell
+python tools/farmersdelight/rope_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --headless --support
+```
+
+Cabang pagar tali bisa dibidik dan menahan pemain. Hanya tiang tengah
+yang masuk ke bentuk penghalang cahaya. Gerbang memakai bentuk penghalang
+dari gerbang kayu sesuai arah dan `in_wall`. Bentuk ini terpisah dari
+bentuk bidikan dan tabrakan.
+
 ### Bidikan dan tabrakan tali
 
 Tiang tali dan pagar tali lebarnya 2/16 blok. Bidikan mengikuti sambungan
@@ -898,8 +918,11 @@ python tools/farmersdelight/rope_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD
 
 Pratinjau pagar membaca bentuk bidikan dan tabrakan dari `.hmod`. Pilih
 sambungan atau arah gerbang untuk membandingkan tampak atas dan samping.
-Di Edge, 40 kombinasi lulus pada masing-masing lebar 320, 390, 492 dan
-1.150 piksel. Pemeriksaan ini terpisah dari pengujian game.
+Centang penanda biru untuk melihat penopang lentera pada tali atau tiang
+penghalang cahaya pada pagar. Penanda mengikuti aturan kelas dalam JAR.
+Di Edge, 40 kombinasi dari paket `1585ade3` lulus pada masing-masing lebar
+320, 390, 492 dan 1.150 piksel, termasuk letak penanda untuk seluruh
+kombinasi tali dan pagar. Pemeriksaan ini terpisah dari pengujian game.
 
 ```powershell
 python tools/farmersdelight/fence_preview.py $env:FD_HMOD ../Pratinjau-Pagar-FarmersDelight.html

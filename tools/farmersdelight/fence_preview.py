@@ -33,13 +33,17 @@ label{display:flex;align-items:center;gap:8px;min-height:38px}fieldset{border:0;
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:7px}aside{padding:24px}.key{display:flex;justify-content:center;flex-wrap:wrap;gap:8px 18px;margin:20px auto 0;font-size:14px}
 .key span:before{content:'';display:inline-block;width:14px;height:14px;margin-right:6px;vertical-align:-2px;background:#315f47;border-radius:3px}
 .key span+span:before{background:#c57536}.reading{display:block;background:#f4eedc;border-radius:12px;padding:15px;min-height:135px;font-size:15px}
+#detail{margin-top:12px;justify-content:center;font-size:14px;color:#19477d}#detail input{accent-color:#205893}
+#note{margin:4px auto 0;max-width:43ch;text-align:center;font-size:14px;color:#26435c}
 footer{margin-top:16px;font-size:14px;color:#486049;max-width:74ch}[hidden]{display:none!important}
 @media(max-width:760px){article{grid-template-columns:1fr}section{padding:14px 4px}.key{margin-top:12px}aside{padding:18px}fieldset{margin-bottom:14px}.reading{min-height:0}figcaption{font-size:13px}svg text{font-size:6.6px}}
 </style></head><body><main><small>Tachyon &nbsp; / &nbsp; Farmer’s Delight 1.3.4</small><h1>Pagar dan gerbang tali</h1>
 <article><section aria-label="Bentuk blok"><div class="views">
 <figure><svg id="plan" viewBox="0 0 100 123" role="img" aria-label="Jejak blok, utara di atas"></svg><figcaption>Dari atas</figcaption></figure>
 <figure><svg id="side" viewBox="0 0 100 123" role="img" aria-label="Ketinggian blok dilihat dari selatan"></svg><figcaption>Dari selatan</figcaption></figure>
-</div><div class="key"><span>Bisa dibidik</span><span>Menahan pemain</span></div></section>
+</div><div class="key"><span>Bisa dibidik</span><span>Menahan pemain</span></div>
+<label id="detail"><input type="checkbox" id="highlight"><span id="layer"></span></label>
+<p id="note" role="status" hidden></p></section>
 <aside><fieldset><legend>Jenis blok</legend><select aria-label="Jenis blok" id="kind"><option value="rope">Tali</option><option value="rope_fence" selected>Pagar tali</option><option value="rope_fence_gate">Gerbang tali</option></select></fieldset>
 <fieldset id="joins"><legend>Sambungan aktif</legend><div class="grid">
 <button data-dir="north" aria-pressed="true">Utara</button><button data-dir="east" aria-pressed="true">Timur</button>
@@ -47,11 +51,11 @@ footer{margin-top:16px;font-size:14px;color:#486049;max-width:74ch}[hidden]{disp
 <fieldset id="gate" hidden><legend>Arah hadap</legend><select aria-label="Arah hadap" id="facing"><option value="north">Utara</option><option value="east">Timur</option><option value="south">Selatan</option><option value="west">Barat</option></select>
 <label><input type="checkbox" id="opened">Gerbang terbuka</label></fieldset>
 <div class="reading" role="status"><h2 id="height"></h2><span id="info"></span></div></aside></article>
-<footer>Setiap petak kecil berukuran 1/16 blok. Pilih sambungan atau putar gerbang untuk melihat bentuk dari paket .hmod. Garis diagonal menandai bagian yang bisa dibidik sekaligus menahan pemain.</footer></main>
+<footer>Setiap petak kecil berukuran 1/16 blok. Pilih sambungan atau putar gerbang untuk melihat bentuk dari paket .hmod. Garis diagonal menandai bagian yang bisa dibidik sekaligus menahan pemain. Penanda biru mengikuti aturan blok di JAR.</footer></main>
 <script>
 const tables=@SHAPES@, el=id=>document.getElementById(id);
 const buttons=[...document.querySelectorAll('[data-dir]')];
-function project(id,parts){
+function project(id,parts,post){
   const top=id==='plan', base=top?91:107, rows=top?16:24;
   const mark=(x,y,text)=>`<text x="${x}" y="${y}" text-anchor="middle">${text}</text>`;
   let html=`<defs><pattern id="grid-${id}" width="4" height="4" x="18" y="${base}" patternUnits="userSpaceOnUse"><path d="M0 4V0H4" fill="none" stroke="#bcc9b1" stroke-width=".5"/></pattern>
@@ -67,6 +71,7 @@ function project(id,parts){
   const [outline,collision]=parts;
   html+=collision.map(b=>rect(b,'#c57536')).join('')+outline.map(b=>rect(b,'#315f47')).join('');
   if(collision.length)html+=outline.map(b=>rect(b,`url(#stripe-${id})`)).join('');
+  if(post)html+=rect(post,'#205893');
   el(id).innerHTML=html;
 }
 function draw(){
@@ -78,7 +83,14 @@ function draw(){
     const keys=t.properties??(t.property?[t.property]:[]);
     return t.values?.[keys.map(k=>state[k]).join(',')]??t.default;
   });
-  project('plan',parts);project('side',parts);
+  // These two shapes come from the block classes, outside the package tables.
+  const rope=kind==='rope', show=!gate&&el('highlight').checked;
+  el('detail').hidden=gate;
+  el('layer').textContent=rope?'Tandai penopang lentera':'Tandai bagian yang menghalangi cahaya';
+  el('note').hidden=!show;
+  el('note').textContent=rope?'Bidang biru di dasar tali menopang lentera gantung. Obor di atas tali akan jatuh.':'Hanya tiang biru yang menghalangi cahaya. Cabang pagar tetap bisa dibidik.';
+  const post=show?[7/16,0,7/16,9/16,rope?1/16:1,9/16]:null;
+  project('plan',parts,post);project('side',parts,post);
   const [outline,collision]=parts.map(boxes=>Math.max(0,...boxes.map(b=>b[4]*16)));
   el('height').textContent=collision?`Batas ${collision}/16 blok`:'Bisa dilewati';
   el('info').textContent=`Bidikan mencapai ${outline}/16 blok. `+(collision?'Pemain tidak bisa melompatinya dengan lompatan biasa.':gate?'Gerbang tetap bisa diklik untuk menutupnya.':'Pemain bisa berjalan menembus tali.');
