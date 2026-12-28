@@ -798,6 +798,19 @@ mengamati getaran. Tambahkan `--lan` agar tamu memeriksa blok dan sensor.
 python tools/farmersdelight/rope_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --headless --pull
 ```
 
+### Pratinjau tali
+
+Pratinjau HTML memakai tekstur blok dan item dari paket `144e057a` serta
+ilustrasi lonceng. Pilih jarak 1 sampai 32 blok, buat celah, lalu coba
+membunyikan lonceng, menggulung, atau menyambung tali. Hasil menunjukkan
+perubahan jumlah tali untuk satu klik. Simulasi penyambungan memakai mode
+bertahan hidup. Di Edge, 206 skenario lulus pada setiap lebar 320, 390, 492,
+dan 1.150 piksel. Pengujian ini memeriksa simulasi terpisah dari EXE.
+
+```powershell
+python tools/farmersdelight/rope_preview.py $env:FD_HMOD ../Pratinjau-Tali-FarmersDelight.html
+```
+
 ### Cakupan dan batas pengujian
 
 Uji Rust untuk panci mencakup dua kali memasak nasi dan sekali membuat saus
