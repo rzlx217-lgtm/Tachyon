@@ -100,7 +100,13 @@ agar sisa bahan di slot awal tidak menutupi hasil di slot 8.
 
 Uji Rust untuk batas slot, komponen, dan sisa hidangan lulus bersama 49 uji
 logika lain. Uji konten memeriksa 2.603 keadaan blok serta 8.174 bidang model.
-Verifikasi transfer Create pada EXE yang memuat perubahan ini masih diperlukan.
+[Build Windows 52183611729](https://github.com/rzlx217-lgtm/Tachyon/actions/runs/52183611729)
+untuk `1d5c200b` lulus uji `--headless --create` solo dan LAN dua proses
+dengan deklarasi lokal dan paket `4032789a` (awalan SHA-256). Host dan tamu
+membuka panci dari sisi berlawanan. Keduanya melihat tiga beras dari chute
+dan satu beras dari funnel atas di panci terpisah. Di panci ketiga, funnel
+bawah memindahkan satu nasi matang ke hopper dan menyisakan satu beras mentah.
+
 Untuk pengujian dengan paket Create terpasang, folder sumber daya harus
 memuat `tachyon-mods/horizon_quests` dan `tachyon-mods/tachyon_aeronautics`.
 Skrip menyalin paket Create ke profil sementara milik setiap proses.
@@ -480,8 +486,9 @@ progres atau wadah lewat jalur sinkronisasi mesin Tachyon. Paket menyalin enam
 tag integrasi Create dan Create Crafts & Additions dari JAR, mencakup kompor
 sebagai sumber panas pasif, jaring pengaman yang transparan bagi kipas, benda
 rapuh, penyajian tegak di belt, dan bahan tanaman. Uji impor memeriksa keenam
-berkas terhadap JAR. Paket native Create hasil staging diperlukan untuk uji
-pemindahan panci melalui funnel dan chute dengan `pot_test.py --create`.
+berkas terhadap JAR. Untuk menguji transfer dengan
+`pot_test.py --create`, gunakan paket native Create hasil staging atau
+deklarasi lokal dari `create_fixture.py`.
 Tomat menyimpan asal tali Farmer’s Delight, Quark, atau Supplementaries
 agar jenis tali bisa dikembalikan saat penyangga hilang. Pemrosesan
 Immersive Engineering masih membutuhkan mesin pendamping yang sesuai.

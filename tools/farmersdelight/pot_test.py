@@ -47,11 +47,15 @@ def has_item(send, pos, item):
         raise AssertionError((pos, item, send(f"command data get block {pos[0]} {pos[1]} {pos[2]} Items"))) from exc
 
 
-def pot_slots(send, x, *, teleport=True):
+def pot_slots(send, x, *, host=None):
     if send("status").get("screen") != "inventory":
-        if teleport:
+        # Approach opposite faces so a second player cannot intercept the click.
+        if host is None:
             send(f"command tp @s {x + 0.5} 105 -2.95 0 9")
-        send("look 0 9")
+            send("look 0 9")
+        else:
+            host(f"command tp PantryGuest {x + 0.5} 105 3.95 180 9")
+            send("look 180 9")
         wait_for(lambda: (send("status").get("target") or {}).get("pos") == [x, 106, 0])
         send("wait 6")
         send("mouse right click")
@@ -161,9 +165,7 @@ def expect_pot(host, observer, x, expected):
     # command privileges to position it, then let it open the pot itself.
     clients = (host,) if host is observer else (host, observer)
     for client in clients:
-        if client is not host:
-            host(f"command tp PantryGuest {x + 0.5} 105 -2.95 0 9")
-        pot_slots(client, x, teleport=client is host)
+        pot_slots(client, x, host=host if client is not host else None)
 
         def contents():
             return {v["slot"] - 300: (v["stack"]["item"], v["stack"]["count"])
@@ -179,11 +181,14 @@ def expect_pot(host, observer, x, expected):
 
 def check_create(host, observer):
     host("command clear @s")
-    host("fill 8 104 -2 12 104 2 minecraft:stone")
-    host("fill 8 105 -2 12 111 2 minecraft:air")
+    if observer is not host:
+        host("command clear PantryGuest")
+    host("fill -2 104 -4 4 104 4 minecraft:stone")
+    host("fill -2 105 -4 4 111 4 minecraft:air")
 
+    # Keep both players in the test world's spawn chunks while they inspect the pot.
     # A Create chute pulls rice from a hopper above and feeds the pot through its top face.
-    x = 9
+    x = 0
     host(f"setblock {x} 106 0 {POT}")
     host(f"setblock {x} 107 0 create:chute[facing=down]")
     host(f"setblock {x} 108 0 minecraft:hopper[facing=down]")
@@ -192,7 +197,7 @@ def check_create(host, observer):
     print("PASS Create chute inserts into the cooking pot", flush=True)
 
     # A dropper releases one rice into a collecting funnel above the pot.
-    x = 10
+    x = 1
     host(f"setblock {x} 106 0 {POT}")
     host(f"setblock {x} 107 0 create:andesite_funnel[facing=up,extracting=false,powered=false]")
     host(f"setblock {x} 108 0 minecraft:dropper[facing=down]")
@@ -207,7 +212,7 @@ def check_create(host, observer):
 
     # A second portion of raw rice must not prevent extraction from slot 8.
     # Keep the side hopper clear of the pot used by the collecting funnel.
-    x = 12
+    x = 3
     host(f"setblock {x} 105 0 farmersdelight:stove[lit=false]")
     host(f"setblock {x} 106 0 {POT}")
     host(f"setblock {x} 107 0 minecraft:hopper[facing=down]")
