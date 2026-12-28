@@ -1,6 +1,32 @@
 use super::*;
 
 #[test]
+fn bell_pull_stops_at_a_gap_and_includes_exactly_twenty_four_positions() {
+    let column = |y| if y == 130 { "minecraft:bell" } else { ROPE };
+    assert_eq!(rope_bell(129, column), Some(130));
+    assert_eq!(rope_bell(106, column), Some(130));
+    assert_eq!(rope_bell(105, column), None);
+    for gap in [
+        "minecraft:air",
+        "quark:rope",
+        HANGING,
+        "minecraft:iron_chain",
+    ] {
+        assert_eq!(
+            rope_bell(106, |y| if y == 111 { gap } else { column(y) }),
+            None
+        );
+    }
+}
+
+#[test]
+fn reel_removes_only_the_bottom_of_the_connected_run() {
+    assert_eq!(rope_bottom(110, -64, |y| y != 77), 78);
+    assert_eq!(rope_bottom(110, -64, |_| false), 110);
+    assert_eq!(rope_bottom(-60, -64, |_| true), -64);
+}
+
+#[test]
 fn safety_net_reflects_only_downward_motion_by_entity_type() {
     assert_eq!(net_rebound(SAFETY_NET, -2.5, true), Some(1.5));
     assert_eq!(net_rebound(SAFETY_NET, -2.5, false), Some(2.0));

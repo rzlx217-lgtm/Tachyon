@@ -1942,13 +1942,24 @@ impl Behaviours {
         ticks: &mut Ticks,
         pos: BlockPos,
     ) -> bool {
+        self.bell_attempt_to_ring_from(level, ticks, pos, None)
+    }
+    /// `BellBlock.attemptToRing` with an optional strike direction. Unlike a
+    /// projectile, a direct ring does not have to hit the bell's outline.
+    pub fn bell_attempt_to_ring_from<L: LevelAccess + ?Sized>(
+        &self,
+        level: &mut L,
+        ticks: &mut Ticks,
+        pos: BlockPos,
+        direction: Option<Direction>,
+    ) -> bool {
         let mut sim = self.sim(level, ticks);
         let state = sim.state(pos);
         if !self.data(state).is(classes::Class::Bell) {
             return false;
         }
-        let facing = sim.b.facing(state);
-        sim.bell_ring(pos, state, facing);
+        let strike = direction.unwrap_or_else(|| sim.b.facing(state));
+        sim.bell_ring(pos, state, strike);
         true
     }
     /// Redstone signal queries (`SignalGetter`).

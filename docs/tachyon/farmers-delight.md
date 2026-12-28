@@ -59,6 +59,7 @@ cargo build -j 1 --locked -p horizon-client --bin tachyon-desktop --profile fast
 | Hidangan | Ambil satu porsi dari hidangan besar dengan mangkuk. Sushi dapat diambil dengan tangan kosong. Potong pie menjadi empat bagian. |
 | Koloni jamur | Gunakan gunting untuk memanen satu jamur atau pisau untuk mengambil semua jamur yang siap dipanen. Sisakan koloninya agar bisa tumbuh kembali di rich soil. |
 | Padi | Tanam pada sumber air di atas tanah yang sesuai. Sisakan satu blok kosong untuk malai. Gunakan tepung tulang untuk mempercepat pertumbuhan. |
+| Tali | Klik kanan untuk membunyikan lonceng di atas tali. Jongkok dengan kedua tangan kosong untuk menggulung satu ruas dari ujung bawah. |
 | Tomat | Letakkan tali di atas tanaman. Sulur dapat memanjat hingga tiga blok tali di atas tanaman dasar. Tanaman muda tumbuh dengan tepung tulang. Klik kanan tomat matang untuk menjatuhkan satu atau dua buah, termasuk saat tepung tulang di tangan. |
 
 Dalam mode bertahan hidup, bahan tertentu membuka resep untuk pemain yang
@@ -738,6 +739,12 @@ samping pada cahaya 2 tidak melepaskan sulur. Uji di bawah memakai tiga
 deklarasi blok sementara untuk memeriksa kedua ID opsional serta satu tali
 di luar tag. Uji ini tidak memuat kode atau aset Quark dan Supplementaries.
 
+Pada EXE `d2e4e624` dari build Windows 52248439271 dengan paket `144e057a`,
+lima pemeriksaan lulus di solo dan LAN dua proses. Tali di luar tag tetap
+utuh, tiga cara melepas sulur memulihkan sambungan yang sesuai, dan
+pembaruan samping mempertahankan sulur pada cahaya 8 tetapi melepasnya
+pada cahaya 7.
+
 Pratinjau HTML membaca empat tahap umur dari paket `144e057a`. Di Edge,
 128 kombinasi umur, cahaya, dan penyangga lulus pada masing-masing lebar
 492 dan 1.150 piksel. Simulasi juga memeriksa pematahan dan pemulihan sulur.
@@ -746,6 +753,24 @@ Pratinjau HTML membaca empat tahap umur dari paket `144e057a`. Di Edge,
 python tools/farmersdelight/tomato_preview.py $env:FD_HMOD ../Pratinjau-Tomat-FarmersDelight.html
 python tools/farmersdelight/rope_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --headless
 python tools/farmersdelight/rope_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --headless --lan
+```
+
+### Menggulung tali dan membunyikan lonceng
+
+Tali memeriksa hingga 24 posisi tepat di atas ruas yang diklik. Pencarian
+berhenti pada celah, sulur tomat, atau tali dari mod lain. Lonceng dipukul
+90 derajat searah jarum jam dari arah hadapnya. Memegang tali melewati
+interaksi lonceng. Saat jongkok dengan kedua tangan kosong, pemain mengambil
+ruas terbawah yang tersambung. Sumber air di dalamnya tetap ada. Dalam mode
+bertahan hidup, satu tali masuk inventaris. Mode kreatif tidak memberikan
+item dan mode petualangan tidak bisa menggulung tali.
+
+Uji Rust memeriksa jarak, celah, batas bawah dunia, arah pukulan, dan
+kejadian suara. Uji EXE berikut memakai sensor sculk dekat lonceng untuk
+mengamati getaran. Tambahkan `--lan` agar tamu memeriksa blok dan sensor.
+
+```powershell
+python tools/farmersdelight/rope_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --headless --pull
 ```
 
 ### Cakupan dan batas pengujian

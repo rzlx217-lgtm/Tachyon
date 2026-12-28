@@ -38,6 +38,11 @@ enum ColonyTool {
     Knife,
 }
 
+enum RopeUse {
+    Reel,
+    Ring(BlockPos, Direction),
+}
+
 pub(super) enum KitchenDrop {
     Loose(ItemStack),
     Skillet(ItemStack),
@@ -444,6 +449,52 @@ impl Game<'_> {
         }
     }
 
+    fn fd_rope_use(&self, [x, y, z]: Pos, held: Option<&ItemStack>) -> Option<RopeUse> {
+        if self.tachyon_sneaking() {
+            return (self.may_build() && held.is_none() && self.offhand.is_none())
+                .then_some(RopeUse::Reel);
+        }
+        // RopeItem skips the block's default interaction to extend the rope.
+        if held.is_some_and(|s| &*s.item == ROPE) {
+            return None;
+        }
+        let at = mod_farmers_delight::rope_bell(y, |at| self.fd_block([x, at, z]))?;
+        let strike = match self.fd_facing([x, at, z])? {
+            Direction::North => Direction::East,
+            Direction::East => Direction::South,
+            Direction::South => Direction::West,
+            Direction::West => Direction::North,
+            _ => return None,
+        };
+        Some(RopeUse::Ring(BlockPos::new(x, at, z), strike))
+    }
+
+    fn fd_pull_rope(&mut self, [x, y, z]: Pos) -> bool {
+        let used = match self.fd_rope_use([x, y, z], self.held()) {
+            None => return false,
+            Some(RopeUse::Reel) => {
+                let bottom = mod_farmers_delight::rope_bottom(y, self.world.shape.min_y, |at| {
+                    self.fd_block([x, at, z]) == ROPE
+                });
+                let pos = BlockPos::new(x, bottom, z);
+                // Both hands are empty, so the selected slot always fits one rope.
+                // Do not create an item if the block change fails.
+                let removed =
+                    self.with_level(|b, level, ticks| b.destroy_block(level, ticks, pos, false));
+                if removed && !self.instabuild() {
+                    let left = self.add_stack_to_inventory(ItemStack::new(ROPE, 1));
+                    debug_assert!(left.is_none());
+                }
+                removed
+            }
+            Some(RopeUse::Ring(pos, strike)) => self.with_level(|b, level, ticks| {
+                b.bell_attempt_to_ring_from(level, ticks, pos, Some(strike))
+            }),
+        };
+        let _ = self.process_level_events();
+        used
+    }
+
     pub(super) fn fd_takes_use(&self, p: Pos, held: Option<&ItemStack>) -> bool {
         if let Some(name) = self.fd_block(p).strip_prefix("minecraft:")
             && (name == "cake" || name.ends_with("candle_cake"))
@@ -461,6 +512,7 @@ impl Game<'_> {
         }
         let hand = held.map_or("", |s| &*s.item);
         match name {
+            "rope" => self.fd_rope_use(p, held).is_some(),
             "skillet" => true,
             "stove" => held.is_some_and(|s| {
                 self.fd_stove_action(p, &s.item).is_some()
@@ -519,6 +571,9 @@ impl Game<'_> {
     }
 
     pub(super) fn fd_use(&mut self, pos: Pos) -> bool {
+        if self.fd_block(pos) == ROPE {
+            return self.hand == crate::game::Hand::Main && self.fd_pull_rope(pos);
+        }
         if !self.fd_takes_use(pos, self.held()) {
             return false;
         }

@@ -257,7 +257,8 @@ impl Game<'_> {
                 // glowstone, SUCCESS.
                 let charges = vanilla_block
                     && (self.anchor_takes(hit.pos, held.as_ref())
-                        || self.tachyon_takes_use(hit.pos, held.as_ref()));
+                        || (self.fd_block(hit.pos) != mod_farmers_delight::ROPE
+                            && self.tachyon_takes_use(hit.pos, held.as_ref())));
                 let result = if charges {
                     InteractionResult::Success
                 } else {

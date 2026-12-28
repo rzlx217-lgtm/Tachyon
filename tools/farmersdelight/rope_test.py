@@ -1,13 +1,13 @@
-"""Check hanging tomato removal with declaration-only ropes on a scratch server."""
+"""Check tomato supports, reeling and bell pulls on a scratch server."""
 
 import argparse
 import json
 from pathlib import Path
 import tempfile
 
-from board_test import observe
-from heat_test import instance, wait_for
-from tomato_test import HANGING, MEAL, ROPE, VINE, aim, expect
+from board_test import equip, observe
+from heat_test import count, instance, wait_for
+from tomato_test import HANGING, MEAL, ROPE, VINE, aim, drops, expect
 
 
 def rope_fixture(root, namespace):
@@ -87,12 +87,109 @@ def check_light(host, observer):
     print("PASS side updates keep the hanging crop at 8 and restore rope at 7", flush=True)
 
 
+def pull(host, *, sneak=False, upper=False):
+    y, pitch = (107, -12) if upper else (106, 0)
+    host(f"look 0 {pitch}")
+    if sneak:
+        host("key shift down")
+    try:
+        wait_for(lambda: host("state")["player"]["sneaking"] == sneak)
+        host("wait 6")
+        wait_for(lambda: (host("status").get("target") or {}).get("pos") == [0, y, 0])
+        host("mouse right click")
+        host("wait 7")
+    finally:
+        if sneak:
+            host("key shift up")
+
+
+def check_reeling(host, observer):
+    host("command clear @s")
+    host("fill 0 105 0 0 107 0 " + ROPE)
+    expect(observer, 105, ROPE)
+    pull(host, sneak=True)
+    expect(observer, 105, "minecraft:air")
+    expect(observer, 106, ROPE)
+    assert count(host, ROPE) == drops(observer, ROPE) == 0
+    print("PASS creative reels only the bottom segment without a drop", flush=True)
+
+    host("command gamemode adventure @s")
+    wait_for(lambda: not host("status")["creative"])
+    pull(host, sneak=True)
+    expect(observer, 106, ROPE)
+    assert count(host, ROPE) == 0
+    host("command gamemode survival @s")
+    host("command item replace entity @s weapon.offhand with minecraft:stick")
+    wait_for(lambda: count(host, "minecraft:stick") == 1)
+    pull(host, sneak=True)
+    expect(observer, 106, ROPE)
+    assert count(host, ROPE) == 0
+    print("PASS adventure and occupied offhand prevent reeling", flush=True)
+
+    equip(host, "minecraft:air")
+    host("setblock 0 104 0 " + ROPE)
+    pull(host, sneak=True)
+    expect(observer, 104, ROPE)
+    expect(observer, 106, "minecraft:air")
+    expect(observer, 107, ROPE)
+    wait_for(lambda: count(host, ROPE) == 1)
+    assert drops(observer, ROPE) == 0
+    print("PASS survival returns one rope, stops at a gap and drops nothing", flush=True)
+
+    equip(host, "minecraft:air")
+    host("fill -1 104 -1 1 105 1 minecraft:stone")
+    host(f"setblock 0 105 0 {ROPE}[waterlogged=true]")
+    host("setblock 0 106 0 " + ROPE)
+    expect(observer, 105, ROPE, "waterlogged=true")
+    pull(host, sneak=True)
+    expect(observer, 105, "minecraft:water", "level=0")
+    expect(observer, 106, ROPE)
+    wait_for(lambda: count(host, ROPE) == 1)
+    assert drops(observer, ROPE) == 0
+    print("PASS reeling a submerged segment leaves its water source", flush=True)
+
+
+def check_bell(host, observer):
+    host("command gamemode creative @s")
+    equip(host, "minecraft:air")
+    host("setblock 0 132 0 minecraft:stone")
+    host("setblock 0 131 0 minecraft:bell[attachment=ceiling,facing=north]")
+    host("fill 0 106 0 0 130 0 " + ROPE)
+    expect(observer, 130, ROPE, "tied_to_bell=true")
+    # The sensor is far from the player and outside redstone range of the bell.
+    host("setblock 4 130 0 minecraft:stone")
+    host("setblock 4 131 0 minecraft:sculk_sensor")
+
+    def phase(value):
+        return "sculk_sensor_phase=" + value in observer("block 4 131 0")["state"]
+
+    host("wait 45")
+    assert phase("inactive")
+    pull(host)
+    assert phase("inactive"), "bell rang at 25"
+    for gap in ("minecraft:air", "quark:rope"):
+        host("setblock 0 116 0 " + gap)
+        expect(observer, 116, gap)
+        pull(host, upper=True)
+        assert phase("inactive"), ("bell rang across", gap)
+    host("setblock 0 116 0 " + ROPE)
+    expect(observer, 116, ROPE)
+    pull(host, upper=True)
+    wait_for(lambda: phase("active"), 3)
+    wait_for(lambda: phase("inactive"))
+    equip(host, "minecraft:stick")
+    pull(host, upper=True)
+    wait_for(lambda: phase("active"), 3)
+    print("PASS bell rings at 24 with an empty hand or stick, never at 25 or across a gap", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("exe", "resources", "hmod"):
         parser.add_argument(name, type=Path)
     parser.add_argument("--lan", action="store_true", help="Observe the dispenser and rope from a loopback guest")
     parser.add_argument("--headless", action="store_true", help="Run without a renderer")
+    parser.add_argument("--pull", action="store_true", help="Check reeling and ringing a ceiling bell")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="KitchenRopes-") as scratch:
         args.extra_packages = [rope_fixture(Path(scratch), ns) for ns in ("quark", "supplementaries", "ropetest")]
@@ -102,6 +199,10 @@ def main():
             host("fill -5 105 -5 5 112 5 minecraft:air")
             host("command tp @s 0.5 105 -3.5")
             with observe(args, host) as observer:
+                if args.pull:
+                    check_reeling(host, observer)
+                    check_bell(host, observer)
+                    return
                 check_ropes(host, observer)
                 check_light(host, observer)
 

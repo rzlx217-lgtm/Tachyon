@@ -193,6 +193,27 @@ pub const VINE: &str = "farmersdelight:tomatoes";
 pub const HANGING: &str = "farmersdelight:tomatoes_on_rope";
 pub const ROPE: &str = "farmersdelight:rope";
 
+/// RopeBlock.useWithoutItem looks at the 24 positions above the click.
+/// The optional ropes in the tomato tag are not part of a bell pull.
+pub fn rope_bell<'a>(y: i32, mut block: impl FnMut(i32) -> &'a str) -> Option<i32> {
+    for above in y + 1..=y + 24 {
+        match block(above) {
+            "minecraft:bell" => return Some(above),
+            ROPE => {}
+            _ => return None,
+        }
+    }
+    None
+}
+
+/// The clicked segment is part of the run, even at the build limit.
+pub fn rope_bottom(mut y: i32, min_y: i32, mut is_rope: impl FnMut(i32) -> bool) -> i32 {
+    while y > min_y && is_rope(y - 1) {
+        y -= 1;
+    }
+    y
+}
+
 /// Map the original bush and fruit stages, including old saves that
 /// represented both with the eight states of the seedling. TomatoBlock.performBonemeal
 /// passes excess growth to the block above instead of ripening the current vine.

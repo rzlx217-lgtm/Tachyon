@@ -752,6 +752,29 @@ fn removal_notices(f: &Fixture, state: BlockStateId, asks: bool) -> Vec<BlockPos
 }
 
 #[test]
+fn directed_bell_ring_sends_the_strike_and_sound_at_the_bell() {
+    let Some(f) = fixture() else { return };
+    let mut w = World::new(f);
+    let pos = BlockPos::new(0, 90, 0);
+    let b = &f.behaviours;
+    w.put(
+        pos,
+        w.id("bell", &[("facing", "north"), ("attachment", "ceiling")]),
+    );
+    assert!(b.bell_attempt_to_ring_from(&mut w.level, &mut w.ticks, pos, Some(Direction::East)));
+    let event = w.ticks.block_events.pop_front().unwrap();
+    assert_eq!(
+        (event.pos, event.param_a, event.param_b),
+        (pos, 1, Direction::East as i32)
+    );
+    assert!(w.level.events.iter().any(|event| matches!(event,
+        LevelEvent::Sound { pos: at, sound, .. } if *at == pos && sound.as_ref() == "minecraft:block.bell.use"
+    )));
+    assert!(b.bell_attempt_to_ring(&mut w.level, &mut w.ticks, pos));
+    assert_eq!(w.ticks.block_events[0].param_b, Direction::North as i32);
+}
+
+#[test]
 fn a_block_left_on_removal_supersedes_the_first_write_except_for_pistons_and_clients() {
     let Some(f) = fixture() else { return };
     let b = &f.behaviours;
