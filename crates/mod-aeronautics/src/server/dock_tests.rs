@@ -937,6 +937,142 @@ fn unlocked_ground_pair_keeps_queued_items_until_lock_and_never_recirculates() {
     clear();
 }
 
+fn fluid_port(w: &mut World, pos: Pos) -> Box<dyn api::ResourceHandler<api::FluidResource>> {
+    let level = w.level(DIM).unwrap();
+    dock::fluids::provide(
+        w,
+        api::BlockSide {
+            level,
+            pos,
+            side: None,
+        },
+    )
+    .unwrap()
+}
+
+fn fluid(w: &World, name: &str) -> api::FluidResource {
+    api::FluidResource::of(&api::FluidStack::new(w.fluid_key(name).unwrap(), 1))
+}
+
+#[test]
+fn dock_pipes_fill_only_a_live_peer_and_drain_only_local_receipts() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut w = setup();
+    let water = fluid(&w, "minecraft:water");
+    let lava = fluid(&w, "minecraft:lava");
+    let a = fluid_port(&mut w, BASE);
+    let b = fluid_port(&mut w, OTHER);
+    w.contents.insert(OTHER, battery(518));
+    assert_eq!(a.size(&mut w), 1);
+    assert_eq!(b.capacity(&mut w, 0, &lava), 1000);
+    advance(&mut w, 10);
+    w.transaction(|h, tx| {
+        assert_eq!(a.insert_any(h, tx, &water, 550), 0);
+        Ok::<_, ()>(())
+    })
+    .unwrap();
+    tick(&mut w);
+    let aborted = w.transaction(|h, tx| {
+        assert_eq!(a.insert(h, tx, 1, &water, 200), 0);
+        assert_eq!(a.insert(h, tx, 0, &water, 650), 650);
+        assert_eq!(a.insert(h, tx, 0, &lava, 300), 0);
+        assert_eq!(a.insert(h, tx, 0, &water, u32::MAX), 350);
+        assert_eq!(a.amount(h, 0), 0);
+        assert_eq!(b.amount(h, 0), 1000);
+        assert_eq!(b.resource(h, 0), Some(water.clone()));
+        h.transaction(|h, inner| {
+            assert_eq!(a.insert(h, tx, 0, &lava, 1), 0);
+            assert_eq!(b.extract(h, inner, 0, &water, 350), 350);
+            assert_eq!(b.insert_any(h, inner, &lava, 400), 400);
+            Ok::<_, ()>(())
+        })?;
+        assert_eq!(a.resource(h, 0), Some(lava.clone()));
+        assert_eq!(b.amount(h, 0), 650);
+        Err::<(), _>(())
+    });
+    assert!(aborted.is_err());
+    assert_eq!(w.contents[&OTHER], battery(518));
+    assert_eq!(a.resource(&mut w, 0), None);
+    w.transaction(|h, tx| {
+        assert_eq!(a.insert_any(h, tx, &water, 930), 930);
+        Ok::<_, ()>(())
+    })
+    .unwrap();
+    place(&mut w, TIP, 0);
+    w.transaction(|h, tx| {
+        assert_eq!(b.insert_any(h, tx, &lava, 75), 0);
+        assert_eq!(b.extract_any(h, tx, &lava, 930), 0);
+        assert_eq!(b.extract_any(h, tx, &water, u32::MAX), 930);
+        Ok::<_, ()>(())
+    })
+    .unwrap();
+    place(&mut w, OTHER, 0);
+    place(&mut w, OTHER, 67);
+    assert_eq!(b.size(&mut w), 0);
+    clear();
+}
+
+#[test]
+fn dock_fluid_reservations_retry_delivery_and_never_follow_a_replacement_peer() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    for deliver in [false, true] {
+        let mut w = setup();
+        advance(&mut w, 10);
+        let power = [14, 65, 10];
+        place(&mut w, power, 72);
+        lock().glued_boxes.insert(DIM.into(), vec![[OTHER, power]]);
+        let (ship, _) = assemble(&mut w, DIM, OTHER, None, None).unwrap();
+        tick(&mut w);
+        let port = fluid_port(&mut w, BASE);
+        let water = fluid(&w, "minecraft:water");
+        let lava = fluid(&w, "minecraft:lava");
+        assert!(
+            w.transaction(|h, tx| {
+                assert_eq!(port.insert_any(h, tx, &lava, 900), 900);
+                Err::<(), _>(())
+            })
+            .is_err()
+        );
+        w.transaction(|h, tx| {
+            assert_eq!(port.insert_any(h, tx, &water, 830), 830);
+            assert_eq!(port.insert_any(h, tx, &lava, 500), 0);
+            assert_eq!(port.insert_any(h, tx, &water, 240), 170);
+            assert_eq!(port.extract_any(h, tx, &water, 1000), 0);
+            Ok::<_, ()>(())
+        })
+        .unwrap();
+        let queued = w.contents[&BASE].clone();
+        w.refuse_save = true;
+        tick(&mut w);
+        assert_eq!(w.contents[&BASE], queued);
+        w.refuse_save = false;
+        if deliver {
+            advance(&mut w, 2);
+            load(&w);
+        }
+        disassemble_vessel(&mut w, ship, None).unwrap();
+        advance(&mut w, 2);
+        let landed = fluid_port(&mut w, OTHER);
+        assert_eq!(reading(&w), 15);
+        let (full, empty) = if deliver {
+            (landed, port)
+        } else {
+            (port, landed)
+        };
+        assert_eq!(empty.amount(&mut w, 0), 0);
+        assert_eq!(full.amount(&mut w, 0), 1000);
+        w.transaction(|h, tx| {
+            assert_eq!(full.extract_any(h, tx, &water, 205), 205);
+            assert_eq!(full.extract_any(h, tx, &water, 1000), 795);
+            Ok::<_, ()>(())
+        })
+        .unwrap();
+        tick(&mut w);
+        assert_eq!(full.amount(&mut w, 0) + empty.amount(&mut w, 0), 0);
+    }
+    clear();
+}
+
 fn energy_port(w: &mut World, pos: Pos) -> Box<dyn api::EnergyHandler> {
     let level = w.level(DIM).unwrap();
     dock::energy::provide(

@@ -3,7 +3,7 @@
 //! its own journaled block entity until the next atomic cargo exchange.
 use super::*;
 use aeronautics_physics::docking::Address;
-use mod_api::{BlockEntityRef, BlockSide, Compound, EnergyHandler, Tag, Transaction};
+use mod_api::{BlockSide, Compound, EnergyHandler, Tag, Transaction};
 
 const LIMIT: u32 = 10_000;
 const PENDING: &str = "TachyonDockTransfer";
@@ -99,11 +99,6 @@ impl Battery {
     }
 }
 
-struct Port {
-    at: BlockSide,
-    holder: BlockEntityRef,
-}
-
 pub(in crate::server) fn provide(
     host: &mut dyn ServerHost,
     at: BlockSide,
@@ -114,52 +109,11 @@ pub(in crate::server) fn provide(
     }))
 }
 
-fn extended(host: &dyn ServerHost, level: LevelRef, pos: Pos) -> bool {
-    let Some(state) = read(host, level, pos) else {
-        return false;
-    };
-    state.name == BASE
-        && state.flag("powered")
-        && state.flag("extended")
-        && direction(&state).is_some_and(|face| {
-            read(host, level, front(pos, face)).is_some_and(|s| owned(&s, face))
-        })
-}
-
 impl Port {
     fn local(&self, host: &dyn ServerHost) -> Option<(Compound, Battery)> {
-        let BlockSide { level, pos, .. } = self.at;
-        if host.level(host.dimension()) != Some(level)
-            || host.block_entity(level, pos) != Some(self.holder)
-            || read(host, level, pos)?.name != BASE
-        {
-            return None;
-        }
-        let data = self.holder.data(host)?;
+        let data = self.local_data(host)?;
         let battery = Battery::read(&data)?;
         Some((data, battery))
-    }
-
-    fn peer(&self, host: &dyn ServerHost) -> Option<Address> {
-        let BlockSide { level, pos, .. } = self.at;
-        if !extended(host, level, pos) {
-            return None;
-        }
-        let here = (0, pos);
-        let dim = host.dimension();
-        let peer = lock().dock_locks.get(dim)?.iter().find_map(|&[a, b]| {
-            if a == here {
-                Some(b)
-            } else if b == here {
-                Some(a)
-            } else {
-                None
-            }
-        })?;
-        if peer.0 == 0 && !extended(host, level, peer.1) {
-            return None;
-        }
-        Some(peer)
     }
 
     fn forward(&self, host: &mut dyn ServerHost, amount: u32) -> Option<u32> {
@@ -174,7 +128,7 @@ impl Port {
             dest.store(&mut data);
             (holder, moved)
         } else {
-            let dest = storage::vessel_battery(host.dimension(), peer)?;
+            let dest = Battery::read(&storage::vessel_data(host.dimension(), peer)?)?;
             local.recover(Some(peer));
             let moved = amount
                 .min(local.space())

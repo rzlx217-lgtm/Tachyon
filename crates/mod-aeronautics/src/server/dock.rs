@@ -4,11 +4,12 @@ use crate::net::DockMotion;
 pub(super) use aeronautics_physics::docking::CONNECTOR as BASE;
 use aeronautics_physics::docking::{Address, Docks, Locks, Travel};
 use mod_api::{
-    AnalogOutputEvent, BlockPart, Compound, HasAnalogOutputEvent, LevelHost, LevelRef, LevelSide,
-    NeighbourUpdate, OnBlockStateChangeEvent, RandomSource, Tag,
+    AnalogOutputEvent, BlockEntityRef, BlockPart, BlockSide, Compound, HasAnalogOutputEvent,
+    LevelHost, LevelRef, LevelSide, NeighbourUpdate, OnBlockStateChangeEvent, RandomSource, Tag,
 };
 
 pub(super) mod energy;
+pub(super) mod fluids;
 mod storage;
 pub(crate) use storage::register;
 
@@ -325,6 +326,58 @@ fn write(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, text: &str) -> bo
     let flags = BlockUpdateFlags::CLIENTS | BlockUpdateFlags::NEIGHBORS;
     level.set_block(host, pos, state, flags) == Ok(true)
         && level.block_state(&*host, pos) == Some(state)
+}
+
+struct Port {
+    at: BlockSide,
+    holder: BlockEntityRef,
+}
+
+fn extended(host: &dyn ServerHost, level: LevelRef, pos: Pos) -> bool {
+    let Some(state) = read(host, level, pos) else {
+        return false;
+    };
+    state.name == BASE
+        && state.flag("powered")
+        && state.flag("extended")
+        && direction(&state).is_some_and(|face| {
+            read(host, level, front(pos, face)).is_some_and(|s| owned(&s, face))
+        })
+}
+
+impl Port {
+    fn local_data(&self, host: &dyn ServerHost) -> Option<Compound> {
+        let BlockSide { level, pos, .. } = self.at;
+        if host.level(host.dimension()) != Some(level)
+            || host.block_entity(level, pos) != Some(self.holder)
+            || read(host, level, pos)?.name != BASE
+        {
+            return None;
+        }
+        self.holder.data(host)
+    }
+
+    fn peer(&self, host: &dyn ServerHost) -> Option<Address> {
+        let BlockSide { level, pos, .. } = self.at;
+        if !extended(host, level, pos) {
+            return None;
+        }
+        let here = (0, pos);
+        let dim = host.dimension();
+        let peer = lock().dock_locks.get(dim)?.iter().find_map(|&[a, b]| {
+            if a == here {
+                Some(b)
+            } else if b == here {
+                Some(a)
+            } else {
+                None
+            }
+        })?;
+        if peer.0 == 0 && !extended(host, level, peer.1) {
+            return None;
+        }
+        Some(peer)
+    }
 }
 
 fn indexed(dimension: &str, part: Part) -> Vec<Pos> {

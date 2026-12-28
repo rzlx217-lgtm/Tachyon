@@ -2,6 +2,14 @@
 
 **29 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 54 — port cairan Docking Connector
+
+Kapabilitas `FLUIDS` pada dock darat menampilkan satu tangki lokal 1.000 mB. Mengikuti `DockingConnectorTank`, pengisian membutuhkan pasangan terkunci dan pengurasan mengambil cairan lokal sekalipun sambungan lepas. Di antara dua pangkal darat, transaksi host langsung memperbarui sisi penerima. Antrean lama masih dapat dikirim.
+
+Karena penyimpanan kapal berada di luar transaksi host, cairan menuju kapal dicadangkan untuk ID dan posisi konektor tujuan sampai pertukaran berikutnya. Jika sambungan putus, pengirim dapat mengambil sisa cadangan sesudah menguras tangki penerimanya. Konektor pengganti tidak mendapat cadangan itu.
+
+Pada 29 Desember, `cargo check` dan 462 tes `mod-aeronautics --lib` lulus dengan `--offline -j 1`. Dua uji mencakup air dan lava, kapasitas, waktu kontak, transaksi bertingkat, penggantian blok, gagal simpan, pengiriman ulang dan pelepasan saat mendarat. Uji pipa nyata, cairan berkomponen, inisiasi di kapal dan waktu transfer lintas kisi masih terbuka.
+
 ## Milestone 53 — migrasi isi Docking Connector
 
 Saat pangkal dimuat di darat atau kargo kapal dipulihkan, `Inventory.item` pada indeks 0 dan `Tank.Amount` bersama `Tank.Variant.Fluid` masuk ke slot dan tangki penerima Tachyon (indeks 1). `DockingConnectorDuoInventory` dan `DockingConnectorTank` membaca hasil kiriman dari sisi lokal. Migrasi satu arah ini mengosongkan nilai asal setelah dipindahkan, mempertahankan antrean keluar, komponen item dan metadata lain. Salinan identik tidak dijumlahkan. Konflik, jumlah di luar kapasitas 1.000 mB dan komponen cairan yang belum didukung membatalkan migrasi isi.

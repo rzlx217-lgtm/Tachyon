@@ -5,7 +5,7 @@ use super::*;
 use aeronautics_physics::docking::Address;
 use mod_api::{BlockEntityPart, Compound, ModContainer, ModFluidTanks, Tag};
 
-const CAPACITY: i32 = 1000;
+use super::fluids::CAPACITY;
 
 pub(crate) fn register(r: &mut dyn mod_api::Registrar) {
     let kind = r
@@ -31,6 +31,7 @@ pub(crate) fn register(r: &mut dyn mod_api::Registrar) {
     fluids.inputs = vec![0];
     fluids.outputs = vec![1];
     r.block_fluids(&key, fluids);
+    r.block_entity_capability_before_game(&mod_api::FLUIDS, &kind, super::fluids::provide);
     r.block_entity_capability_before_game(&mod_api::ENERGY, &kind, energy::provide);
     r.block_entity_part(&kind, Storage)
         .expect("docking connector storage");
@@ -63,7 +64,7 @@ impl BlockEntityPart for Storage {
 struct Buffer {
     battery: energy::Battery,
     items: [Option<ItemStack>; 2],
-    tanks: [Option<(String, i32)>; 2],
+    tanks: fluids::Tanks,
 }
 impl Buffer {
     fn read(host: &dyn ServerHost, data: &Compound) -> Result<Self, Text> {
@@ -86,53 +87,21 @@ impl Buffer {
                 buffer.items[i] = Some(sublevel::decode_stack(host, item)?);
             }
         }
-        if let Some(tag) = data.get(&"fluids".into()) {
-            let Tag::List(tanks) = tag else {
-                return Err(error("cargo"));
-            };
-            if tanks.len() > 2 {
-                return Err(error("cargo"));
-            }
-            for (i, tag) in tanks.iter().enumerate() {
-                let Tag::Compound(tank) = tag else {
-                    return Err(error("cargo"));
-                };
-                let (Some(Tag::String(id)), Some(Tag::Int(amount))) =
-                    (tank.get(&"Fluid".into()), tank.get(&"Amount".into()))
-                else {
-                    return Err(error("cargo"));
-                };
-                let id = id.to_string_lossy();
-                if tank.len() != 2
-                    || !(0..=CAPACITY).contains(amount)
-                    || (id == "minecraft:empty") != (*amount == 0)
-                {
-                    return Err(error("cargo"));
-                }
-                if *amount > 0 {
-                    buffer.tanks[i] = Some((id, *amount));
-                }
-            }
-        }
+        buffer.tanks = fluids::Tanks::read(data)?;
         Ok(buffer)
     }
-    fn send(&mut self, host: &dyn ServerHost, other: &mut Self) -> Result<(), Text> {
+    fn send(
+        &mut self,
+        host: &dyn ServerHost,
+        address: Address,
+        other: &mut Self,
+    ) -> Result<(), Text> {
         if let Some(stack) = &self.items[0] {
             let (combined, remainder) = auger::insert_stack(host, other.items[1].as_ref(), stack)?;
             self.items[0] = remainder;
             other.items[1] = combined;
         }
-        if let Some((id, amount)) = &mut self.tanks[0] {
-            let (dest, stored) = other.tanks[1].get_or_insert_with(|| (id.clone(), 0));
-            if dest == id {
-                let moved = (*amount).min(CAPACITY - *stored);
-                *stored += moved;
-                *amount -= moved;
-                if *amount == 0 {
-                    self.tanks[0] = None;
-                }
-            }
-        }
+        self.tanks.send(address, &mut other.tanks);
         Ok(())
     }
     fn store(&self, host: &dyn ServerHost, data: &mut Compound) -> Result<(), Text> {
@@ -150,22 +119,7 @@ impl Buffer {
         } else {
             data.insert("Items".into(), Tag::List(items));
         }
-        if self.tanks.iter().any(Option::is_some) || data.contains_key(&"fluids".into()) {
-            let tanks = self
-                .tanks
-                .iter()
-                .map(|tank| {
-                    let (id, amount) = tank
-                        .as_ref()
-                        .map_or(("minecraft:empty", 0), |(id, n)| (id.as_str(), *n));
-                    Tag::Compound(Compound::from([
-                        ("Fluid".into(), Tag::String(id.into())),
-                        ("Amount".into(), Tag::Int(amount)),
-                    ]))
-                })
-                .collect();
-            data.insert("fluids".into(), Tag::List(tanks));
-        }
+        self.tanks.store(data);
         Ok(())
     }
 }
@@ -254,7 +208,7 @@ pub(super) fn migrate(host: &dyn ServerHost, data: &Compound) -> Option<Compound
         inv.remove(&"item".into());
     }
     if let Some((id, n)) = fluid {
-        match &native.tanks[1] {
+        match &native.tanks.slots[1] {
             Some((other, count)) if *other != id || *count != n => return None,
             Some(_) => {}
             None => {
@@ -343,7 +297,7 @@ impl Endpoint {
     }
 }
 
-pub(super) fn vessel_battery(dim: &str, (grid, pos): Address) -> Option<energy::Battery> {
+pub(super) fn vessel_data(dim: &str, (grid, pos): Address) -> Option<Compound> {
     let state = lock();
     let vessel = state.vessels.get(&grid).filter(|v| v.dimension == dim)?;
     let i = vessel
@@ -356,7 +310,7 @@ pub(super) fn vessel_battery(dim: &str, (grid, pos): Address) -> Option<energy::
     if state.name != BASE || !state.flag("extended") || !state.flag("powered") {
         return None;
     }
-    energy::Battery::read(&cargo.data().ok()?.unwrap_or_default())
+    Some(cargo.data().ok()?.unwrap_or_default())
 }
 
 pub(super) fn exchange(
@@ -370,8 +324,8 @@ pub(super) fn exchange(
     let mut left = Buffer::read(host, &a.data)?;
     let mut right = Buffer::read(host, &b.data)?;
     let original = left.clone();
-    left.send(host, &mut right)?;
-    right.send(host, &mut left)?;
+    left.send(host, b.address, &mut right)?;
+    right.send(host, a.address, &mut left)?;
     // A sender can lift between a successful FE insert and the next exchange.
     // Only its reservation for the exact locked peer may cross the joint.
     left.battery.send(b.address, &mut right.battery);
