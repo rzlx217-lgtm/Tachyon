@@ -339,6 +339,8 @@ struct State {
     #[serde(skip)]
     dock_outputs: HashMap<(String, Pos), u8>,
     #[serde(skip)]
+    dock_clamps: HashMap<String, dock::Clamps>,
+    #[serde(skip)]
     torsion_outputs: HashMap<(String, Pos), (Dir, u8)>,
     #[serde(skip)]
     engine_outputs: HashMap<(String, Pos), u8>,
@@ -440,6 +442,7 @@ pub(crate) fn load(host: &dyn ServerHost) {
                 v.body.ensure_caches();
             }
             merging::restore(&mut saved);
+            dock::restore_clamps(&mut saved);
             spring::validate_save(&mut saved);
             rope::validate_save(&mut saved);
             plunger::validate_save(&mut saved);
@@ -584,6 +587,7 @@ pub(crate) fn player_logged_in(host: &mut dyn ServerHost, player_uuid: u128) {
             );
         }
     }
+    dock::login(host, player_uuid);
     spring::login(host, player_uuid);
     rope::login(host, player_uuid);
     plunger::login(host, player_uuid);

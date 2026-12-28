@@ -665,6 +665,13 @@ impl ReceiverReading {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ServerMsg {
+    /// Only lock transitions move the four feet. A late join starts at rest.
+    DockClamps {
+        dimension: String,
+        locked: bool,
+        initial: bool,
+        ends: Vec<aeronautics_physics::docking::Address>,
+    },
     EngineSpeeds {
         vessel_id: u64,
         speeds: Vec<(u16, i8)>,
@@ -1321,6 +1328,22 @@ impl ServerMsg {
     pub fn encode(&self) -> Vec<u8> {
         let mut out = Vec::new();
         match self {
+            ServerMsg::DockClamps {
+                dimension,
+                locked,
+                initial,
+                ends,
+            } => {
+                out.push(32);
+                push_identifier(&mut out, dimension);
+                out.push(u8::from(*locked) | (u8::from(*initial) << 1));
+                for &(grid, pos) in ends {
+                    out.extend_from_slice(&grid.to_le_bytes());
+                    for coord in pos {
+                        out.extend_from_slice(&coord.to_le_bytes());
+                    }
+                }
+            }
             ServerMsg::EngineSpeeds { vessel_id, speeds } => {
                 out.push(31);
                 out.extend_from_slice(&vessel_id.to_le_bytes());
@@ -1697,6 +1720,31 @@ impl ServerMsg {
     pub fn decode(data: &[u8]) -> Option<Self> {
         let mut r = Reader(data);
         match r.u8()? {
+            32 => {
+                let dimension = r.identifier()?;
+                let flags = r.u8()?;
+                if !matches!(flags, 0 | 1 | 3)
+                    || r.0.is_empty()
+                    || r.0.len() > 20 * 512
+                    || !r.0.len().is_multiple_of(20)
+                {
+                    return None;
+                }
+                let mut ends = Vec::with_capacity(r.0.len() / 20);
+                while !r.0.is_empty() {
+                    let end = (r.u64()?, [r.i32()?, r.i32()?, r.i32()?]);
+                    if ends.last().is_some_and(|prev| *prev >= end) {
+                        return None;
+                    }
+                    ends.push(end);
+                }
+                Some(Self::DockClamps {
+                    dimension,
+                    locked: flags & 1 != 0,
+                    initial: flags & 2 != 0,
+                    ends,
+                })
+            }
             31 => {
                 let vessel_id = r.u64()?;
                 if r.0.is_empty() || r.0.len() > 3 * 2048 || !r.0.len().is_multiple_of(3) {

@@ -1,7 +1,7 @@
 //! The physical extension belongs to the base. It never becomes cargo or a second vessel.
 use super::*;
 pub(super) use aeronautics_physics::docking::CONNECTOR as BASE;
-use aeronautics_physics::docking::Docks;
+use aeronautics_physics::docking::{Address, Docks, Locks};
 use mod_api::{
     AnalogOutputEvent, BlockPart, HasAnalogOutputEvent, LevelHost, LevelRef, LevelSide,
     NeighbourUpdate, OnBlockStateChangeEvent, RandomSource,
@@ -290,12 +290,74 @@ pub(super) fn prepare(host: &mut dyn ServerHost, level: LevelRef, dimension: &st
     docks
 }
 
+// A release can happen between solver steps (landing, merge or deletion).
+// Keep the last advertised endpoints separate from the authoritative joints.
+pub(super) type Clamps = std::collections::BTreeSet<Address>;
+
+fn endpoints(locks: &Locks) -> Clamps {
+    locks.iter().flatten().copied().collect()
+}
+
+pub(super) fn restore_clamps(state: &mut State) {
+    state.dock_clamps = state
+        .dock_locks
+        .iter()
+        .map(|(dim, locks)| (dim.clone(), endpoints(locks)))
+        .collect();
+}
+
+fn packets(
+    dimension: &str,
+    ends: &[Address],
+    locked: bool,
+    initial: bool,
+) -> impl Iterator<Item = ServerMsg> {
+    ends.chunks(512).map(move |batch| ServerMsg::DockClamps {
+        dimension: dimension.to_owned(),
+        locked,
+        initial,
+        ends: batch.to_vec(),
+    })
+}
+
+pub(super) fn login(host: &mut dyn ServerHost, uuid: u128) {
+    let current = lock().dock_clamps.clone();
+    for (dim, ends) in current {
+        let ends: Vec<_> = ends.into_iter().collect();
+        for msg in packets(&dim, &ends, true, true) {
+            send_to_player(host, uuid, &msg);
+        }
+    }
+}
+
+fn sync_clamps(host: &mut dyn ServerHost, dimension: &str, locks: &Locks) {
+    let current = endpoints(locks);
+    let mut state = lock();
+    let old = state.dock_clamps.get(dimension);
+    if old.map_or(current.is_empty(), |prev| *prev == current) {
+        return;
+    }
+    let previous = state.dock_clamps.remove(dimension).unwrap_or_default();
+    let opened: Vec<_> = previous.difference(&current).copied().collect();
+    let closed: Vec<_> = current.difference(&previous).copied().collect();
+    if !current.is_empty() {
+        state.dock_clamps.insert(dimension.to_owned(), current);
+    }
+    drop(state);
+    for msg in
+        packets(dimension, &opened, false, false).chain(packets(dimension, &closed, true, false))
+    {
+        broadcast_msg(host, &msg);
+    }
+}
+
 pub(super) fn publish(
     host: &mut dyn ServerHost,
     level: LevelRef,
     dimension: &str,
     docks: &mut Docks,
 ) {
+    sync_clamps(host, dimension, &docks.locks);
     for &pair in &docks.locks {
         if storage::exchange(host, level, dimension, pair).is_err() {
             log::debug!("Aeronautics: dock transfer deferred in {dimension} at {pair:?}");

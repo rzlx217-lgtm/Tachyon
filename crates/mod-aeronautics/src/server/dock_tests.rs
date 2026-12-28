@@ -169,6 +169,31 @@ fn ship_relocks_after_reload_shows_the_tip_to_a_late_joiner_and_falls_when_relea
             _ => None,
         })
         .unwrap();
+    let clamps = |w: &World| {
+        w.sent
+            .iter()
+            .filter_map(|(uuid, bytes)| {
+                if let ServerMsg::DockClamps {
+                    dimension,
+                    locked,
+                    initial,
+                    ends,
+                } = ServerMsg::decode(&bytes.0)?
+                {
+                    assert_eq!(*uuid, 42);
+                    assert_eq!(dimension, DIM);
+                    Some((locked, initial, ends))
+                } else {
+                    None
+                }
+            })
+            .collect::<Vec<_>>()
+    };
+    let both = vec![(0, BASE), (id, [0; 3])];
+    assert_eq!(clamps(&w), [(true, true, both.clone())]);
+    w.sent.clear();
+    tick(&mut w);
+    assert!(clamps(&w).is_empty());
     assert_eq!(snapshot.blocks.len(), 3);
     assert_eq!(snapshot.blocks[2].state.as_deref(), Some(STATES[71]));
     assert_eq!(snapshot.blocks[2].local, [-1, 0, 0]);
@@ -182,6 +207,7 @@ fn ship_relocks_after_reload_shows_the_tip_to_a_late_joiner_and_falls_when_relea
     w.signal = 0;
     tick(&mut w);
     assert_eq!(reading(&w), 0);
+    assert_eq!(clamps(&w), [(false, false, both)]);
     assert!(lock().vessels[&id].body.velocity[1] < -0.2);
     // Disconnecting shore power releases the lock. The ship's own redstone
     // block keeps its head extended until that source is removed too.

@@ -2,6 +2,12 @@
 
 **29 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 40 — kaki pengunci Docking Connector
+
+Server mengirim perubahan penguncian kedua ujung per dimensi dan posisi lokal. Pemain yang bergabung saat terkunci menerima posisi akhir sesudah muat ulang. Klien menggerakkan empat kaki memakai langkah 0,15 per tick, interpolasi antartick dan sudut tutup kuadratik hingga 90°. Dua piston samping per kaki mengikuti engsel masing-masing. Ketiga model parsial berasal dari aset Simulated lokal. Posisi mengikuti orientasi kapal dan cahaya dunia. Di darat, tahap ini hanya menampilkan lengan selama terkunci atau membuka.
+
+Pada 29 Desember, 442 tes `mod-aeronautics --lib` lulus dengan `--offline -j 1`. Uji mencakup gerak balik, enam arah pada kapal miring, kedua ujung setelah login, pelepasan dan ketiadaan paket berulang. Belum ada pengukuran di layar atau LAN. Piston utama masih memakai dua posisi statis. Waktu gerak, kontak dan tumbukan selama pemanjangan belum sesuai referensi.
+
 ## Milestone 39 — aturan server untuk cetakan Levitite
 
 Tachyon membaca `break_blocks_on_levitite_crystallize` di bagian `[blocks]` pada `config/tachyon_aeronautics-server.toml`. Salinan di `serverconfig/` dunia mendapat prioritas dari Horizon. Nilai bawaan `true` mengikuti `AeroBlockConfigs`. Nilai `false` mempertahankan cetakan tanpa menghentikan pembentukan kristal. Server memakai nilai saat kristal terbentuk. Muat ulang yang tidak valid mempertahankan aturan terakhir dan penutupan dunia mengembalikan nilai bawaan.

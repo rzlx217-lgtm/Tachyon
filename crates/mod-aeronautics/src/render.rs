@@ -13,6 +13,7 @@ use mod_api::{
 use crate::solid;
 
 pub(crate) mod borehead;
+pub(crate) mod dock;
 mod engine;
 mod flight;
 
@@ -299,6 +300,7 @@ pub(crate) fn register_models(event: &mut StandaloneModelsEvent<'_>) {
     for id in STANDALONE_MODELS
         .into_iter()
         .chain(engine::models())
+        .chain(dock::MODELS)
         .chain(CANNON_BASES)
         .chain(CANNON_PARTS)
         .chain(
@@ -316,7 +318,11 @@ pub(crate) fn register_models(event: &mut StandaloneModelsEvent<'_>) {
 
 pub(crate) fn on_models_baked(host: &mut dyn ClientHost) {
     let mut resolved = HashMap::new();
-    for name in STANDALONE_MODELS.into_iter().chain(engine::models()) {
+    for name in STANDALONE_MODELS
+        .into_iter()
+        .chain(engine::models())
+        .chain(dock::MODELS)
+    {
         if let Ok(id) = Identifier::parse(name)
             && let Ok(model) = host.render_assets().model(&id)
         {
@@ -399,7 +405,8 @@ pub(crate) fn draw_animated_parts(
     crate::guide::publish(spring.or(rope));
     crate::plunger::draw(host, event, &vessels);
     let heat = crate::fx::engine::heat_frames(host.dimension(), event.view.partial_tick);
-    if vessels.is_empty() && heat.is_empty() {
+    let clamps = dock::frames(host.dimension(), event.view.partial_tick);
+    if vessels.is_empty() && heat.is_empty() && clamps.is_empty() {
         return;
     }
     let models = MODELS
@@ -414,6 +421,9 @@ pub(crate) fn draw_animated_parts(
     let time = event.view.game_time as f32 + event.view.partial_tick;
 
     engine::ground(host, &heat, &mut by_model);
+    if dock::MODELS.iter().all(|name| models.contains_key(name)) {
+        dock::draw(host, &vessels, &clamps, event.view.camera, &mut by_model);
+    }
     for vessel in &vessels {
         if (models.contains_key(borehead::TOP) || models.contains_key(borehead::WHEEL_MODEL))
             && let Some(cutters) = solid::render_cutters(vessel)

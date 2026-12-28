@@ -386,6 +386,14 @@ impl IPayloadHandler for NetHandler {
             _ => {
                 if let Some(msg) = net::ServerMsg::decode(&payload.0) {
                     match msg {
+                        net::ServerMsg::DockClamps {
+                            dimension,
+                            ends,
+                            locked,
+                            initial,
+                        } => {
+                            render::dock::receive(dimension, ends, locked, initial);
+                        }
                         net::ServerMsg::EngineSpeeds { vessel_id, speeds } => {
                             solid::set_engine_speeds(vessel_id, speeds)
                         }
@@ -703,6 +711,7 @@ impl Hooks for Mod {
         _: &mut mod_api::ClientDisconnectingEvent,
     ) {
         fx::disconnect(host);
+        render::dock::clear();
         solid::clear();
         glue::update(None);
         guide::publish(None);
@@ -1003,6 +1012,7 @@ impl Hooks for Mod {
         inductor_panel::tick(host);
         placement::client_tick(host);
         solid::client_tick();
+        render::dock::tick();
         fx::client_tick(host);
         rope::client_tick(host);
         spring::client_tick();
