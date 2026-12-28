@@ -320,6 +320,27 @@ python tools/farmersdelight/tatami_test.py .\Tachyon.exe $env:FD_RESOURCES $env:
 python tools/farmersdelight/tatami_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --lan
 ```
 
+`rice_test.py` memeriksa tepung tulang pada padi yang tertutup penghalang,
+pembentukan malai, delegasi pertumbuhan dari dua bagian tanaman, dan
+penolakan ketika malai matang. JAR menghabiskan tepung tulang pada batang
+ketika pertumbuhan meluap tetapi ruang atas terhalang.
+Batang mengundi kenaikan 1 sampai 4. Jika sudah ada malai yang belum
+matang dan pertumbuhan melewati umur 3, malai mengundi lagi. Hasilnya
+bisa nol dan tetap menghabiskan satu tepung tulang. Klik langsung pada
+malai hanya menggunakan undian kedua. Pembentukan malai baru memerlukan
+ruang kosong dan tingkat cahaya minimal 8 di atas batang.
+
+Pada EXE `1d5c200b`, uji batang terhalang gagal karena jumlah tepung
+tulang tetap delapan. Setelah perbaikan, 51 uji logika dan uji konten
+lulus dengan paket `4032789a`. Empat pratinjau HTML dari paket yang sama
+lulus 56 simulasi panci, 44 pengambilan porsi, pengujian enam slot kompor
+dan 24 kombinasi keranjang.
+
+```powershell
+python tools/farmersdelight/rice_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --headless
+python tools/farmersdelight/rice_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --headless --lan
+```
+
 Uji tomat memakai dunia sementara. Uji ini memeriksa panen buah di tanah
 maupun pada tali, termasuk panen matang dengan tepung tulang tanpa memakai
 tepung tersebut. Aturan `block_drops` diperiksa saat pemain mematahkan sulur

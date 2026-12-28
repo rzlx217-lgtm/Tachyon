@@ -705,27 +705,26 @@ impl Game<'_> {
                 } else {
                     None
                 };
-                let growth = if top.is_some() {
-                    (2 + self.world.random.next_int_bound(4).unwrap()) as u8 / 3
-                } else {
-                    1 + self.world.random.next_int_bound(4).unwrap() as u8
-                };
-                let Some((next, panicle)) = mod_farmers_delight::grow_rice(
-                    age,
-                    top,
-                    self.fd_block(upper) == "minecraft:air",
-                    growth,
-                ) else {
+                let light = self.world.light(upper[0], upper[1], upper[2]);
+                let can_sprout =
+                    self.fd_block(upper) == "minecraft:air" && (light >> 4).max(light & 15) >= 8;
+                let Some((next, panicle)) =
+                    mod_farmers_delight::grow_rice(age, top, pos == upper, can_sprout, || {
+                        self.world.random.next_int_bound(4).unwrap() as u8
+                    })
+                else {
                     return false;
                 };
                 if next != age && !self.fd_set(base, "age", &next.to_string()) {
                     return false;
                 }
-                if let Some(value) = panicle {
-                    if top.is_none() && !self.fd_replace(upper, "farmersdelight:rice_panicles") {
-                        return false;
+                if let Some(value) = panicle.filter(|_| panicle != top) {
+                    if top.is_none() {
+                        if !self.fd_replace(upper, "farmersdelight:rice_panicles") {
+                            return false;
+                        }
+                        self.fd_set(base, "supporting", "true");
                     }
-                    self.fd_set(base, "supporting", "true");
                     self.fd_set(upper, "age", &value.to_string());
                 }
                 self.tachyon_spend_held(1);
@@ -1434,6 +1433,7 @@ impl super::super::GameLevel<'_> {
                         self.native_set_block(ticks, [x, y, z], id, 2);
                     }
                 } else if base
+                    && (light >> 4).max(light & 15) >= 8
                     && self.native_state_block(self.world.block(x, y + 1, z))
                         == Some("minecraft:air")
                     && let Some(top) = self.registry.default_state("farmersdelight:rice_panicles")

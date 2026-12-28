@@ -464,12 +464,29 @@ fn serving_sequence_and_pot_progress() {
 
 #[test]
 fn rice_grows_a_second_block_only_when_space_is_free() {
-    assert_eq!(grow_rice(0, None, true, 3), Some((3, None)));
-    assert_eq!(grow_rice(3, None, false, 1), None);
-    assert_eq!(grow_rice(3, None, true, 1), Some((3, Some(0))));
-    assert_eq!(grow_rice(2, None, true, 4), Some((3, Some(2))));
-    assert_eq!(grow_rice(3, Some(1), false, 2), Some((3, Some(3))));
-    assert_eq!(grow_rice(3, Some(3), false, 2), None);
+    assert_eq!(grow_rice(0, None, false, true, || 2), Some((3, None)));
+    assert_eq!(grow_rice(3, None, false, false, || 0), Some((3, None)));
+    assert_eq!(grow_rice(2, None, false, false, || 3), Some((2, None)));
+    assert_eq!(grow_rice(3, None, false, true, || 0), Some((3, Some(0))));
+    assert_eq!(grow_rice(2, None, false, true, || 3), Some((3, Some(2))));
+}
+
+#[test]
+fn rice_bonemeal_delegates_to_a_fresh_panicle_roll_unless_ripe() {
+    // The stalk roll would advance the panicle if it were reused. The fresh
+    // roll gives 2 / 3 = 0, still a successful use of one bone meal.
+    let mut rolls = [3, 0].into_iter();
+    assert_eq!(
+        grow_rice(3, Some(1), false, false, || rolls.next().unwrap()),
+        Some((3, Some(1)))
+    );
+    assert_eq!(grow_rice(3, Some(2), true, false, || 1), Some((3, Some(3))));
+    for direct in [false, true] {
+        assert_eq!(
+            grow_rice(3, Some(3), direct, false, || unreachable!()),
+            None
+        );
+    }
 }
 
 fn stack(id: &str, count: u32) -> Option<Stack> {

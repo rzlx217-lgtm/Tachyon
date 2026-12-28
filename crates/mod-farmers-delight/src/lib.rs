@@ -671,15 +671,32 @@ pub fn compost_advances(activators: u8, water: bool, sky: u8, roll: f32) -> bool
     roll <= chance
 }
 
-/// Four submerged ages, followed by four panicle ages above the same stalk.
-/// Never grow into an occupied cell or spend fertilizer on a mature crop.
-pub fn grow_rice(age: u8, upper: Option<u8>, room: bool, growth: u8) -> Option<(u8, Option<u8>)> {
-    if let Some(top) = upper {
-        return (top < 3 && growth > 0).then(|| (3, Some((top + growth).min(3))));
-    }
-    let next = (age + growth).min(7);
-    if next == age || (next > 3 && !room) {
+/// RiceBlock and RicePaniclesBlock draw independently from [0, 4). A valid
+/// target spends bone meal even if the new panicle is blocked or rolls zero.
+/// Only an already ripe panicle rejects the click before either draw.
+pub fn grow_rice(
+    age: u8,
+    upper: Option<u8>,
+    on_panicle: bool,
+    can_sprout: bool,
+    mut roll: impl FnMut() -> u8,
+) -> Option<(u8, Option<u8>)> {
+    if upper == Some(3) {
         return None;
     }
-    Some((next.min(3), next.checked_sub(4)))
+    if !on_panicle {
+        let next = age + 1 + roll();
+        if next <= 3 {
+            return Some((next, upper));
+        }
+        if upper.is_none() {
+            return Some(if can_sprout {
+                (3, Some(next - 4))
+            } else {
+                (age, None)
+            });
+        }
+    }
+    let top = upper?;
+    Some((age, Some(top + (2 + roll()) / 3)))
 }
