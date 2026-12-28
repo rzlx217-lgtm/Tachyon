@@ -1,8 +1,8 @@
-//! Server ignition and per-listener running sounds for Portable Engines.
-use super::FLAME;
+//! Server ignition and client-side sound and exhaust for Portable Engines.
+use super::{FLAME, SMOKE};
 use aeronautics_physics::{
-    Pos,
-    math::{Vec3, v_add, v_dot, v_len, v_scale, v_sub},
+    Facing, Pos,
+    math::{Vec3, v_add, v_cross, v_dot, v_len, v_scale, v_sub},
 };
 use mod_api::{
     BlockKey, ClientHost, LevelRef, ParticleOptions, RandomSource, ServerHost, SoundPlay,
@@ -67,6 +67,36 @@ pub(crate) fn is_engine(block: BlockKey) -> bool {
     KEYS.get().is_some_and(|keys| keys.contains(&block))
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct EngineSource {
+    pub grid: u64,
+    pub local: Pos,
+    pub at: Vec3,
+    pub rpm: f32,
+    pub forward: Vec3,
+    pub up: Vec3,
+}
+
+impl EngineSource {
+    // Each outlet has an independent chance per burning tick, even between puffs.
+    fn smoke(&self, mut random: impl FnMut() -> f32, particles: &mut Vec<(Vec3, Vec3)>) {
+        let center = v_add(
+            self.at,
+            v_add(v_scale(self.up, 3. / 16.), v_scale(self.forward, 0.5)),
+        );
+        let lateral = v_cross(self.up, self.forward);
+        for side in [-0.5, 0.5] {
+            if random() >= 0.25 {
+                continue;
+            }
+            let mut jitter =
+                |radius| std::array::from_fn(|_| (f64::from(random()) * 2. - 1.) * radius);
+            let point = v_add(center, v_scale(lateral, side));
+            particles.push((v_add(point, jitter(1. / 16.)), jitter(0.01)));
+        }
+    }
+}
+
 #[derive(Default)]
 struct Motor {
     speed: f32,
@@ -89,6 +119,7 @@ struct Motors {
     dimension: &'static str,
     motors: HashMap<(u64, Pos), Motor>,
     random: Option<mod_api::LegacyRandom>,
+    exhaust: Option<mod_api::LegacyRandom>,
 }
 
 fn cues(distance: f64, roll: f64) -> impl Iterator<Item = (&'static str, f32)> {
@@ -105,7 +136,7 @@ pub(super) fn clear() {
     *MOTORS.lock().unwrap_or_else(PoisonError::into_inner) = Motors::default();
 }
 
-pub(super) fn tick(host: &dyn ClientHost, camera: Vec3) {
+pub(super) fn tick(host: &mut dyn ClientHost, camera: Vec3) {
     if !registered() {
         return;
     }
@@ -126,7 +157,19 @@ pub(super) fn tick(host: &dyn ClientHost, camera: Vec3) {
             .and_then(|be| be.data(host))
             .map_or(32, |data| crate::server::portable_engine::rpm(&data));
         if speed != 0 {
-            sources.push((0, p, p.map(|n| f64::from(n) + 0.5), speed as f32));
+            let facing = level
+                .block_property(host, p, "facing")
+                .as_deref()
+                .and_then(Facing::from_name)
+                .unwrap_or_default();
+            sources.push(EngineSource {
+                grid: 0,
+                local: p,
+                at: p.map(|n| f64::from(n) + 0.5),
+                rpm: speed as f32,
+                forward: facing.unit(),
+                up: Facing::Up.unit(),
+            });
         }
     }
     let seed = if sources.is_empty() {
@@ -144,11 +187,23 @@ pub(super) fn tick(host: &dyn ClientHost, camera: Vec3) {
     let mut next = HashMap::new();
     let mut sounds = Vec::new();
     let ears = camera.map(|x| x.floor() + 0.5);
-    for (grid, local, at, rpm) in sources {
+    let mut particles = Vec::new();
+    for source in sources {
+        let EngineSource {
+            grid,
+            local,
+            at,
+            rpm,
+            ..
+        } = source;
         let distance = v_len(v_sub(at, ears));
         if distance >= 16. {
             continue;
         }
+        let exhaust = state
+            .exhaust
+            .get_or_insert_with(|| mod_api::LegacyRandom::new(!seed));
+        source.smoke(|| exhaust.next_float(), &mut particles);
         let key = (grid, local);
         let mut motor = state.motors.remove(&key).unwrap_or_default();
         if motor.step(rpm) {
@@ -168,6 +223,12 @@ pub(super) fn tick(host: &dyn ClientHost, camera: Vec3) {
     }
     state.motors = next;
     drop(state);
+    if let Some(&key) = SMOKE.get() {
+        let options = ParticleOptions::simple(key);
+        for (at, velocity) in particles {
+            let _ = host.add_particle(&options, at, velocity);
+        }
+    }
     for play in sounds {
         let _ = host.play_local_sound(&play, 0);
     }
@@ -176,6 +237,34 @@ pub(super) fn tick(host: &dyn ClientHost, camera: Vec3) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn exhaust_rolls_independently_at_the_two_outlets_on_land_and_on_a_banked_hull() {
+        let mut engine = EngineSource {
+            grid: 0,
+            local: [0; 3],
+            at: [0.5; 3],
+            rpm: 32.,
+            forward: Facing::North.unit(),
+            up: Facing::Up.unit(),
+        };
+        let mut particles = Vec::new();
+        let mut draws = [0.25, 0.249].into_iter();
+        engine.smoke(|| draws.next().unwrap_or(0.5), &mut particles);
+        assert_eq!(particles, [([0., 0.6875, 0.], [0.; 3])]);
+        particles.clear();
+        engine.forward = Facing::East.unit();
+        engine.up = Facing::South.unit();
+        let mut draws = [0., 0., 0.5, 0.5, 0.5, 0.5, 0., 0.].into_iter();
+        engine.smoke(|| draws.next().unwrap_or(0.5), &mut particles);
+        assert_eq!(
+            particles,
+            [
+                ([0.9375, 0., 0.6875], [0., 0., -0.01]),
+                ([1., 1., 0.6875], [0.; 3])
+            ]
+        );
+    }
+
     #[test]
     fn puff_tracks_quarter_turns_in_both_directions_and_respects_the_eight_block_cutoff() {
         for rpm in [32., -32., 64., -64.] {

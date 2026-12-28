@@ -213,7 +213,7 @@ pub(crate) fn disconnect(host: &dyn ClientHost) {
     }
 }
 
-pub(crate) fn client_tick(host: &dyn ClientHost) {
+pub(crate) fn client_tick(host: &mut dyn ClientHost) {
     use create_kinetics::rules::ui_sounds::{HOVER_VOLUME, SCROLL_VALUE};
     let pitch = f32::from_bits(SLIDER_PITCH.swap(0, Ordering::Relaxed));
     if pitch > 0. {

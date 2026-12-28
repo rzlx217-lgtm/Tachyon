@@ -217,7 +217,7 @@ pub fn render_vessels(dimension: &str, partial: f64) -> Vec<RenderVessel> {
 
 /// Read only drive samples for running engines, without building wheel and cog
 /// render frames or holding the vessel lock during client sound callbacks.
-pub(crate) fn running_engines(dimension: &str) -> Vec<(u64, [i32; 3], Vec3, f32)> {
+pub(crate) fn running_engines(dimension: &str) -> Vec<crate::fx::engine::EngineSource> {
     let mut sources = Vec::new();
     for v in vessels()
         .values()
@@ -240,7 +240,14 @@ pub(crate) fn running_engines(dimension: &str) -> Vec<(u64, [i32; 3], Vec3, f32)
                 v.snapshot.center_of_mass,
                 b.local.map(|n| f64::from(n) + 0.5),
             );
-            sources.push((v.snapshot.id, b.local, point, drive.rpm));
+            sources.push(crate::fx::engine::EngineSource {
+                grid: v.snapshot.id,
+                local: b.local,
+                at: point,
+                rpm: drive.rpm,
+                forward: quat_rotate(v.render_orientation, b.facing.unit()),
+                up: quat_rotate(v.render_orientation, Facing::Up.unit()),
+            });
         }
     }
     sources
@@ -1440,7 +1447,21 @@ mod tests {
         assert!(running_engines("minecraft:the_nether").is_empty());
         let engines = running_engines(dim);
         assert_eq!(engines.len(), 1);
-        let (id, pos, at, rpm) = engines[0];
+        let crate::fx::engine::EngineSource {
+            grid: id,
+            local: pos,
+            at,
+            rpm,
+            forward,
+            up,
+        } = engines[0];
+        assert!(
+            v_len(v_sub(
+                v_add(at, forward),
+                body.local_to_world([2.5, 0.5, 0.5])
+            )) < 1e-6
+        );
+        assert!(v_len(v_sub(v_add(at, up), body.local_to_world([1.5, 1.5, 0.5]))) < 1e-6);
         assert_eq!((id, pos, rpm), (8, [1, 0, 0], -64.));
         assert!(v_len(v_sub(at, body.local_to_world([1.5, 0.5, 0.5]))) < 1e-6);
         remove_vessel(8);

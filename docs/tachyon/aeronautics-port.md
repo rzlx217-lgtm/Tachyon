@@ -2,6 +2,12 @@
 
 **29 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 27 — asap knalpot Portable Engine
+
+Klien menguji dua lubang knalpot secara terpisah setiap tick mesin berjalan. Peluang asap tiap lubang 25%. Pusat emisi berada 3/16 blok di atas pusat mesin, setengah blok ke arah poros dan setengah blok ke samping. Pose kapal memutar ketiga arah tersebut. Acuan memakai sumber acak terpisah untuk sebaran. Port memakai satu generator lokal khusus asap dan membatasi emisi ke mesin yang terlacak dalam jarak 16 blok.
+
+Pada 29 Desember, 17 tes terfokus dan seluruh 423 tes `mod-aeronautics --lib` lulus dengan `--offline -j 1`. Cakupan meliputi ambang peluang, koordinat dua lubang, sebaran posisi dan kecepatan serta orientasi kapal. Asap pada mesin macet, nyala saat palka terbuka dan pemeriksaan tampilan di game masih terbuka.
+
 ## Milestone 26 — suara putaran Portable Engine
 
 Klien menghitung sudut per mesin dengan kecepatan yang mendekati target sebesar 1/8 selisih per tick. Setelah sudut melintasi 45 derajat dalam tiap seperempat putaran, `puff` melemah secara linear sampai delapan blok. `ambient` memiliki peluang 5% per pulsa dan volume 0,8. Mesin darat memakai pemindaian bertahap yang sama dengan burner dan tag sinkronisasi mesin. Mesin kapal mengikuti titik lokal dan RPM poros dari paket penggerak.
