@@ -7,6 +7,9 @@ use mod_api::{
 };
 
 pub(super) const CREATIVE_CAKE: &str = "create:creative_blaze_cake";
+// The imported `simulated` package owns its namespace. Native declarations
+// must belong to this runtime, including the ID shared with LAN clients.
+const ENGINES_FED: &str = "tachyon_aeronautics:portable_engines_fed";
 const INFINITE: i32 = 20 * 3600 * 24 * 30;
 
 pub(crate) fn handles(id: &str) -> bool {
@@ -16,6 +19,8 @@ pub(crate) fn handles(id: &str) -> bool {
 }
 
 pub(crate) fn register(r: &mut dyn mod_api::Registrar) {
+    r.register_custom_stat(ENGINES_FED)
+        .expect("portable engine stat");
     let blocks = DYE_COLORS.map(|dye| format!("simulated:{dye}_portable_engine"));
     let ids = blocks.each_ref().map(String::as_str);
     let kind = r.block_entity_type("portable_engine").blocks(&ids).build();
@@ -360,7 +365,24 @@ fn charge(data: &mut Compound, ticks: i32) {
     data.insert("EatingCake".into(), Tag::Byte(1));
 }
 
-fn eat_sound(host: &mut dyn ServerHost, level: mod_api::LevelRef, point: super::Vec3) {
+fn bite_effects(
+    host: &mut dyn ServerHost,
+    level: mod_api::LevelRef,
+    point: super::Vec3,
+    finished: bool,
+) {
+    // Inflate the engine's unit box by eight, testing player bodies rather
+    // than distances to feet. The level query excludes spectator players.
+    if finished
+        && let Some(nearby) =
+            level.entities_in(&*host, point.map(|v| v - 8.5), point.map(|v| v + 8.5))
+    {
+        for player in host.players().server_players() {
+            if nearby.contains(&player.entity()) {
+                player.award_stat(host, mod_api::StatType::Custom, ENGINES_FED, 1);
+            }
+        }
+    }
     let _ = level.play_sound(
         host,
         "minecraft:entity.generic.eat",
@@ -394,7 +416,7 @@ fn bite_world(
         return None;
     }
     charge(data, ticks);
-    eat_sound(host, level, pos.map(|n| f64::from(n) + 0.5));
+    bite_effects(host, level, pos.map(|n| f64::from(n) + 0.5), left == 0);
     Some(())
 }
 
@@ -403,7 +425,7 @@ fn bite_world(
 #[derive(Default)]
 pub(super) struct Cakes {
     blocks: std::collections::BTreeMap<super::Pos, (usize, String, Option<u8>)>,
-    sounds: Vec<super::Vec3>,
+    bites: Vec<(super::Vec3, bool)>,
 }
 
 impl Cakes {
@@ -443,17 +465,19 @@ impl Cakes {
         engine.replace_data(&data)?;
         *text = next;
         *remaining = Some(left);
-        self.sounds
-            .push(body.local_to_world(pos.map(|n| f64::from(n) + 0.5)));
+        self.bites.push((
+            body.local_to_world(pos.map(|n| f64::from(n) + 0.5)),
+            left == 0,
+        ));
         Ok(true)
     }
 
     pub(super) fn play(&mut self, host: &mut dyn ServerHost, dimension: &str) {
-        if !self.sounds.is_empty()
+        if !self.bites.is_empty()
             && let Some(level) = host.level(dimension)
         {
-            for point in self.sounds.drain(..) {
-                eat_sound(host, level, point);
+            for (point, finished) in self.bites.drain(..) {
+                bite_effects(host, level, point, finished);
             }
         }
     }

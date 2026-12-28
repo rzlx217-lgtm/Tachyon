@@ -2,6 +2,12 @@
 
 **29 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 31 — statistik gigitan terakhir
+
+Ketika Portable Engine menghabiskan kue, setiap pemain yang tubuhnya memotong kotak 17 × 17 × 17 berpusat di mesin mendapat satu poin. Kapal memakai pusat mesin setelah transformasi ke koordinat dunia. Gigitan sebelumnya dan penolakan penghapusan blok di darat tidak memberi poin. Pada 29 Desember, 21 tes terfokus dan 427 tes `mod-aeronautics --lib` lulus dengan `--offline -j 1`. Host uji memeriksa dua penerima sekaligus, batas kotak, dimensi lain, entitas nonpemain, kegagalan menulis dan kapal yang berpindah setelah dimuat ulang.
+
+Paket konten `simulated` memiliki namespace Java. Registrar native hanya menerima namespace milik runtime, sehingga ID port adalah `tachyon_aeronautics:portable_engines_fed`. ID ini berbeda dari `simulated:portable_engines_fed` dan belum ada migrasi. Server dan klien harus memuat daftar statistik yang sama. Perlu uji scoreboard LAN, penyimpanan pemain dan format Meals. Layar statistik umum host masih memakai daftar bawaan.
+
 ## Milestone 30 — bahan bakar dan superheat otomatis
 
 Mesin darat dan kapal membaca waktu peleburan dari `neoforge:furnace_fuels` atau bahan bakar host. Saat mulai memakai satu item, mesin memeriksa nilai positif dalam `create:superheated_blaze_burner_fuels` untuk menggandakan RPM. Durasi tetap mengikuti waktu peleburan. Blaze Cake biasa yang hanya terdaftar pada peta superheat tidak dapat menyalakan mesin sendiri. Creative Blaze Cake tetap memakai interaksi M22. Wadah kembali ke slot saat item terakhir habis.

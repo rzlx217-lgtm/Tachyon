@@ -240,6 +240,8 @@ struct World {
     deny_build: bool,
     sneaking: bool,
     online: Vec<PlayerRef>,
+    bodies: Vec<(LevelRef, api::EntityRef, [Vec3; 2])>,
+    stat_awards: Vec<(u128, api::StatType, String, i32)>,
     sent: Vec<(u128, PayloadBytes)>,
     drops: Vec<(Pos, ItemStack)>,
 }
@@ -703,8 +705,21 @@ impl LevelsBackend for World {
             world_border: false,
         })
     }
-    fn level_entities_in(&self, _: LevelRef, _: Vec3, _: Vec3) -> Option<Vec<api::EntityRef>> {
-        Some(vec![])
+    fn level_entities_in(
+        &self,
+        level: LevelRef,
+        min: Vec3,
+        max: Vec3,
+    ) -> Option<Vec<api::EntityRef>> {
+        Some(
+            self.bodies
+                .iter()
+                .filter_map(|(dim, entity, [lo, hi])| {
+                    (*dim == level && (0..3).all(|i| lo[i] < max[i] && hi[i] > min[i]))
+                        .then_some(*entity)
+                })
+                .collect(),
+        )
     }
     fn level_block_face_sturdy(
         &self,
@@ -831,6 +846,17 @@ impl PayloadsBackendMut for World {
     }
 }
 impl PlayersBackendMut for World {
+    fn player_award_stat(
+        &mut self,
+        player: PlayerRef,
+        kind: api::StatType,
+        key: &str,
+        amount: i32,
+    ) -> bool {
+        self.stat_awards
+            .push((player.uuid(), kind, key.into(), amount));
+        true
+    }
     fn player_tell(&mut self, _: PlayerRef, _: api::Text) -> Result<bool, api::TextFormError> {
         Ok(true)
     }

@@ -227,6 +227,31 @@ fn cake_behind_an_engine_provides_seven_bites_and_starts_the_shaft_on_the_next_t
     let engine = [10, 65, 10];
     let rear = [9, 65, 10];
     w.blocks.extend([(engine, state(129)), (rear, state(141))]);
+    let level = w.level(DIM).unwrap();
+    let epoch = api::WorldEpoch::new(1);
+    // The box is [2,57,2]..[19,74,19]. Include a grazing body and a far
+    // corner outside an eight-block sphere. Exclude exact contact, other
+    // levels, and a non-player inside the box.
+    for (id, dim, lo) in [
+        (10, level, [18.9, 65., 10.]),
+        (11, level, [2., 57., 2.]),
+        (12, level, [19., 65., 10.]),
+        (13, level, [1., 65., 10.]),
+        (
+            14,
+            LevelRef::new(epoch, api::DimensionKey::NETHER),
+            [10., 65., 10.],
+        ),
+        (1001, level, [10., 65., 10.]),
+    ] {
+        let entity = api::EntityRef::new(epoch, id);
+        w.bodies
+            .push((dim, entity, [lo, v_add(lo, [0.6, 1.8, 0.6])]));
+        if id != 1001 {
+            w.online
+                .push(api::__private::game::player_ref(entity, id.into()));
+        }
+    }
     let mut data = Compound::new();
     let mut fuel = None;
     for tick in 59..=421 {
@@ -255,7 +280,17 @@ fn cake_behind_an_engine_provides_seven_bites_and_starts_the_shaft_on_the_next_t
             (bites * 100 - (tick - 60).max(0)) as i32
         );
         assert_eq!(w.sounds.len(), bites as usize + usize::from(tick > 60));
+        assert_eq!(w.stat_awards.len(), if tick >= 420 { 2 } else { 0 });
     }
+    assert_eq!(
+        w.stat_awards,
+        [10, 11].map(|id| (
+            id,
+            api::StatType::Custom,
+            "tachyon_aeronautics:portable_engines_fed".into(),
+            1
+        ))
+    );
     assert_eq!(w.sounds[1], "simulated:block.portable_engine.activate");
     assert_eq!(
         w.sounds
@@ -285,12 +320,20 @@ fn cakes_on_the_wrong_side_and_failed_writes_do_not_feed_the_engine() {
         &mut w, engine, &mut data, &mut fuel
     ));
     w.blocks.insert(rear, state(147));
+    let entity = api::EntityRef::new(api::WorldEpoch::new(1), 7);
+    w.online.push(api::__private::game::player_ref(entity, 7));
+    w.bodies.push((
+        w.level(DIM).unwrap(),
+        entity,
+        [[10., 65., 10.], [11., 67., 11.]],
+    ));
     w.refuse_block = Some(rear);
     w.clock = Some(120);
     assert!(!portable_engine::tick_world(
         &mut w, engine, &mut data, &mut fuel
     ));
     assert!(data.is_empty() && w.sounds.is_empty() && w.synced.is_empty());
+    assert!(w.stat_awards.is_empty());
     assert_eq!(w.blocks[&front], state(141));
     assert_eq!(w.blocks[&rear], state(147));
     clear();
@@ -470,10 +513,30 @@ fn onboard_cake_shrinks_survives_reload_and_disappears_before_landing() {
     clear();
     load(&w);
     let mut v = lock().vessels.remove(&id).unwrap();
+    let entity = api::EntityRef::new(api::WorldEpoch::new(1), 7);
+    w.online.push(api::__private::game::player_ref(entity, 7));
+    let previous = v.body.position;
+    v.body.position = [140., 97., -60.];
+    let center = v.body.local_to_world([0.5; 3]);
+    w.bodies.push((
+        w.level(DIM).unwrap(),
+        entity,
+        [center, v_add(center, [0.6, 1.8, 0.6])],
+    ));
     for tick in 61..=120 {
         w.clock = Some(tick);
         assert_eq!(step(&mut w, &mut v), 32.);
     }
+    assert_eq!(
+        w.stat_awards,
+        [(
+            7,
+            api::StatType::Custom,
+            "tachyon_aeronautics:portable_engines_fed".into(),
+            1
+        )]
+    );
+    v.body.position = previous;
     assert_eq!(v.body.blocks.len(), 2);
     assert_eq!(v.cargo.len(), 2);
     assert!(v_len(v_sub(origin, v.body.local_to_world([0.; 3]))) < 1e-8);
