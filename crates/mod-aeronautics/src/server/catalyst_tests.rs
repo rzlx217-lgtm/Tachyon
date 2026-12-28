@@ -99,3 +99,55 @@ fn catalyst_respects_tool_breakage_and_creative_inventory() {
         clear();
     }
 }
+
+#[test]
+fn the_current_server_rule_controls_mould_breakage_at_formation() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let config = crate::config::server_file();
+    let mut file = api::ConfigFile::from(api::__private::built::ConfigFile {
+        mod_id: config.mod_id,
+        file: config.file,
+        kind: config.kind,
+        text: config.default,
+    });
+    let positions = [[9, 65, 10], [11, 65, 10], [10, 66, 10], [10, 64, 10]];
+    let shared = [12, 65, 10];
+    let prepare = || {
+        let (mut w, p) = setup(22, 1);
+        for (n, pos) in positions.into_iter().enumerate() {
+            w.blocks.insert(pos, state(156 + n as u32));
+        }
+        w.blocks.insert(shared, state(150));
+        assert!(use_item(&mut w, p));
+        w
+    };
+    crate::config::read(&file);
+    let mut w = prepare();
+    file.text = "[blocks]\nbreak_blocks_on_levitite_crystallize = false # keep moulds".into();
+    crate::config::read(&file);
+    file.text = "[blocks]\nbreak_blocks_on_levitite_crystallize = 'oops'".into();
+    crate::config::read(&file);
+    assert_eq!(grow(&mut w), state(153));
+    assert_eq!(
+        positions.map(|p| w.blocks[&p]),
+        [156, 157, 158, 159].map(state)
+    );
+    assert_eq!(
+        w.sounds,
+        [
+            "minecraft:block.fire.extinguish",
+            "aeronautics:fluid.levitite_blend.crystallize"
+        ]
+    );
+    assert_eq!(
+        w.sound_params[1],
+        ([10.5, 65.5, 10.5], api::SoundSource::Blocks, 1., 1.)
+    );
+    clear();
+    crate::config::unload(&file);
+    let mut w = prepare();
+    assert_eq!(grow(&mut w), state(153));
+    assert_eq!(positions.map(|p| w.blocks[&p]), [0, 157, 0, 0].map(state));
+    assert_eq!(w.blocks[&shared], state(150));
+    clear();
+}

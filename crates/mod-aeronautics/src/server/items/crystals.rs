@@ -160,6 +160,7 @@ enum Effect {
 }
 
 trait World {
+    fn break_moulds(&self) -> bool;
     fn ticking(&self, pos: Pos) -> bool;
     fn sample(&mut self, pos: Pos) -> Option<Sample>;
     fn random<T>(&mut self, draw: impl FnOnce(&mut LegacyRandom) -> T) -> Option<T>;
@@ -223,7 +224,7 @@ fn advance(
     let mut sources = Vec::new();
     for p in around(pos) {
         let block = world.sample(p)?;
-        if block.source || block.breakable {
+        if block.source || (block.breakable && world.break_moulds()) {
             let mut weights = [0; 2];
             let mut protected = false;
             for q in around(p) {
@@ -293,6 +294,10 @@ struct Scene<'a> {
 }
 
 impl World for Scene<'_> {
+    fn break_moulds(&self) -> bool {
+        crate::config::break_moulds()
+    }
+
     fn ticking(&self, pos: Pos) -> bool {
         self.level.should_tick_blocks_at(self.host, pos) == Some(true)
     }
@@ -475,6 +480,9 @@ mod tests {
     }
 
     impl World for Pool {
+        fn break_moulds(&self) -> bool {
+            true
+        }
         fn ticking(&self, pos: Pos) -> bool {
             self.unloaded != Some(pos)
         }

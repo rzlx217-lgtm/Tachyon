@@ -3738,6 +3738,7 @@ dependencies = [
  "mod-create",
  "serde",
  "serde_json",
+ "toml",
 ]
 
 [[package]]

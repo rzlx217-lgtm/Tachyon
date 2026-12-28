@@ -6,7 +6,7 @@ use mod_api::{self as api, Compound, ConfigFileError, ConfigFiles, ConfigPath, L
 use std::cell::RefCell;
 
 const DIM: &str = "minecraft:overworld";
-const STATES: [&str; 156] = [
+const STATES: [&str; 160] = [
     "minecraft:air",
     "minecraft:stone",
     "minecraft:oak_planks",
@@ -163,6 +163,10 @@ const STATES: [&str; 156] = [
     "aeronautics:pearlescent_levitite",
     "minecraft:netherrack",
     "minecraft:soul_sand",
+    "minecraft:clay",
+    "minecraft:mud",
+    "minecraft:packed_mud",
+    "minecraft:coarse_dirt",
 ];
 
 fn state(i: u32) -> BlockState {
@@ -1071,7 +1075,16 @@ impl LevelsBackendMut for World {
             // Unsupported receivers drop into the world. Model the normal state
             // change callback, which also clears their cached analogue signal.
             let block = self.blocks[&pos];
-            assert!(api::LevelHost::state_block(self, block).is_some_and(receiver::is_receiver));
+            assert!(api::LevelHost::state_block(self, block).is_some_and(|id| {
+                receiver::is_receiver(id)
+                    || matches!(
+                        id,
+                        "minecraft:clay"
+                            | "minecraft:mud"
+                            | "minecraft:packed_mud"
+                            | "minecraft:coarse_dirt"
+                    )
+            }));
             self.level_set_block(level, pos, state(0), BlockUpdateFlags::CLIENTS)
                 .unwrap();
             return Ok(Some(Vec::new()));

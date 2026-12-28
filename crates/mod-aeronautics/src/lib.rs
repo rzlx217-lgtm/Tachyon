@@ -2,6 +2,7 @@
 
 pub mod assembler;
 mod attachment;
+mod config;
 mod engine_dye;
 mod entity_collision;
 mod fx;
@@ -642,6 +643,26 @@ impl Hooks for Mod {
             handler.clone(),
             Some(handler),
         );
+    }
+
+    fn register_configs(&self, _: HostSide, event: &mut mod_api::RegisterConfigsEvent<'_>) {
+        event.configs.push(config::server_file());
+    }
+
+    fn config_loading(&self, _: HostSide, event: &mut mod_api::ConfigLoadingEvent<'_>) {
+        config::read(event.config);
+    }
+
+    fn config_reloading(&self, _: HostSide, event: &mut mod_api::ConfigReloadingEvent<'_>) {
+        config::read(event.config);
+    }
+
+    fn config_unloading(
+        &self,
+        _: &mut dyn ServerHost,
+        event: &mut mod_api::ConfigUnloadingEvent<'_>,
+    ) {
+        config::unload(event.config);
     }
 
     fn server_started(&self, host: &mut dyn ServerHost, _event: &mut mod_api::ServerStartedEvent) {

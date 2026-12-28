@@ -2,6 +2,12 @@
 
 **29 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 39 — aturan server untuk cetakan Levitite
+
+Tachyon membaca `break_blocks_on_levitite_crystallize` di bagian `[blocks]` pada `config/tachyon_aeronautics-server.toml`. Salinan di `serverconfig/` dunia mendapat prioritas dari Horizon. Nilai bawaan `true` mengikuti `AeroBlockConfigs`. Nilai `false` mempertahankan cetakan tanpa menghentikan pembentukan kristal. Server memakai nilai saat kristal terbentuk. Muat ulang yang tidak valid mempertahankan aturan terakhir dan penutupan dunia mengembalikan nilai bawaan.
+
+Pada 29 Desember, 440 tes `mod-aeronautics --lib` lulus dengan `--offline -j 1`. Uji baru mengganti konfigurasi selama pertumbuhan, memeriksa clay, mud, packed mud dan coarse dirt, melindungi cetakan yang masih bersentuhan dengan sumber lain serta memeriksa posisi, volume dan nada suara kristal. Pemantauan berkas oleh host nyata, isi loot dan tampilan partikel perlu diuji dalam game.
+
 ## Milestone 38 — katalis Levitite Blend di tangan utama
 
 Server menelusuri sumber cairan pertama yang terlihat, memeriksa penghalang darat dan kapal, izin membangun serta chunk aktif. Fire charge berkurang satu, flint and steel memakai satu daya tahan setelah penyimpanan berhasil, sedangkan obor, api unggun dan item Creative tetap utuh. Katalis biasa atau Soul memulai pertumbuhan aktif. Blok tetangga ikut menentukan apakah hasilnya Levitite atau Pearlescent Levitite. Panas pasif tetap memakai jeda yang lebih lambat.
