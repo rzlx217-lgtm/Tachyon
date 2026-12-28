@@ -10,6 +10,10 @@ thread_local! { static MOVING: Counter<usize> = const { Counter::new(0) }; }
 
 pub(super) struct Moving;
 
+pub(super) fn transfer_in_progress() -> bool {
+    MOVING.get() != 0
+}
+
 pub(super) fn moving_blocks() -> Moving {
     MOVING.set(MOVING.get() + 1);
     Moving

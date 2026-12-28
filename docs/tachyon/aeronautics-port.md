@@ -2,6 +2,12 @@
 
 **29 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 51 — pemulihan dock saat perakitan gagal
+
+Callback perubahan blok selama perakitan dan pendaratan kini membiarkan indeks dock aktif tetap utuh sampai penyimpanan berhasil. Sebelumnya penghapusan sementara pangkal menghilangkan posisi piston dan bacaan komparator meskipun blok dikembalikan.
+
+Pada 29 Desember, uji baru gagal sebelum perbaikan karena setelah langkah keenam dan empat tick tambahan piston masih belum mencapai ujung. Setelah perbaikan, 454 tes `mod-aeronautics --lib` lulus dengan `--offline -j 1`. Uji juga memeriksa waktu kontak, jumlah suara, nilai 15 segera setelah kegagalan kedua dan ketiadaan pemberitahuan komparator berulang. Ulangi dengan host nyata dan pengamat LAN.
+
 ## Milestone 50 — ruang bebas di antara dua kapal
 
 Pemeriksaan ruang untuk layar, Auger dan Portable Engine menggunakan panjang piston kapal tetangga saat ini. Bentuk piston ikut berputar terhadap pusat massa. Dua permukaan boleh bersentuhan tanpa menembus satu sama lain.

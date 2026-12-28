@@ -176,6 +176,30 @@ fn blocked_extension_retries_locks_and_cleans_only_its_own_tip() {
     clear();
 }
 #[test]
+fn failed_lift_preserves_ground_progress_and_the_live_comparator_output() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut w = setup();
+    advance(&mut w, 6);
+    w.refuse_save = true;
+    assert!(assemble(&mut w, DIM, BASE, None, None).is_err());
+    advance(&mut w, 4);
+    assert_eq!(w.blocks[&BASE], state(66));
+    assert!(!w.blocks.contains_key(&TIP));
+    tick(&mut w);
+    assert_eq!(reading(&w), 15);
+    assert_eq!(
+        w.sounds.iter().filter(|s| s.ends_with(".extend")).count(),
+        2
+    );
+    assert!(assemble(&mut w, DIM, BASE, None, None).is_err());
+    assert_eq!(reading(&w), 15);
+    w.comparator_updates.clear();
+    tick(&mut w);
+    assert!(w.comparator_updates.is_empty());
+    clear();
+}
+
+#[test]
 fn lift_and_landing_commit_together_with_the_extension_index() {
     let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
     let mut w = setup();

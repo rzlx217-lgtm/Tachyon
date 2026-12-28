@@ -94,6 +94,11 @@ impl BlockPart for Connector {
             );
             return;
         };
+        // lift and land stage the entire index in the pending world save. A
+        // synchronous remove/undo must leave live strokes and readings intact.
+        if gust::transfer_in_progress() {
+            return;
+        }
         let key = (
             event.dimension.key().id().to_owned(),
             [event.pos.x, event.pos.y, event.pos.z],
