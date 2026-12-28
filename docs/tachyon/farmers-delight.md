@@ -320,6 +320,17 @@ python tools/farmersdelight/tatami_test.py .\Tachyon.exe $env:FD_RESOURCES $env:
 python tools/farmersdelight/tatami_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --lan
 ```
 
+### Padi dan tomat
+
+`RiceBlock.getStateForPlacement` memerlukan air dengan jumlah 8. Batang
+menerima tanah pertanian biasa atau blok dalam tag `minecraft:dirt` versi
+1.21.1, termasuk lumut, akar bakau berlumpur, dan `rich_soil` dari JAR.
+Syarat tanah juga berlaku saat blok tetangga berubah. Pada EXE `1fbba38f`,
+mengganti tanah dengan batu membiarkan batang dan malai tetap utuh. Uji
+`check_soil` memeriksa penggantian tanah yang sesuai, pelepasan kedua
+bagian saat tanah diganti batu, kembalinya sumber air, dan penanaman ulang
+pada lumut.
+
 `rice_test.py` memeriksa tepung tulang pada padi yang tertutup penghalang,
 pembentukan malai, delegasi pertumbuhan dari dua bagian tanaman, dan
 penolakan ketika malai matang. JAR menghabiskan tepung tulang pada batang
@@ -332,7 +343,7 @@ ruang kosong dan tingkat cahaya minimal 8 di atas batang.
 
 Pertumbuhan acak malai mengikuti `CropBlock.getGrowthSpeed` 1.21.1.
 Batang memeriksa cahaya di atasnya, sedangkan malai memerlukan cahaya
-minimal 9 di posisinya sendiri. Peluang tumbuh dihitung dari lahan 3 ? 3
+minimal 9 di posisinya sendiri. Peluang tumbuh dihitung dari lahan 3 × 3
 di bawah malai dan susunan malai di sekelilingnya. Tanpa lahan pertanian,
 malai tunggal tumbuh dengan peluang 1/26 per random tick. Malai matang
 tidak lagi mengambil undian. Uji logika menghitung batas peluang untuk
@@ -340,8 +351,11 @@ lahan kering dan basah serta susunan tetangga. Pengukuran frekuensi alami
 per bioma belum dilakukan.
 
 Pada EXE `1d5c200b`, uji batang terhalang gagal karena jumlah tepung
-tulang tetap delapan. Setelah perbaikan, 51 uji logika dan uji konten
-lulus dengan paket `4032789a`. Empat pratinjau HTML dari paket yang sama
+tulang tetap delapan. Pada [build Windows 52208332260](https://github.com/rzlx217-lgtm/Tachyon/actions/runs/52208332260)
+untuk `1fbba38f`, empat skenario tepung tulang dan empat skenario tomat
+lulus solo dan LAN dua proses dengan `--headless` dan paket `4032789a`.
+Build ini mendahului perubahan random tick malai dan pemeriksaan tanah.
+Empat pratinjau HTML dari paket yang sama
 lulus 56 simulasi panci, 44 pengambilan porsi, pengujian enam slot kompor
 dan 24 kombinasi keranjang.
 
@@ -397,7 +411,10 @@ sesuai `BasketBlock.getFluidState` pada kedua keranjang. `basket_test.py`
 memeriksa isi slot terakhir sesudah pengurasan dan pengisian ulang. Mode
 `--headless` memeriksa menu tanpa Shift+klik karena `click-slot` memerlukan
 renderer. Job `pot-menu` pada [build Windows 52178885166](https://github.com/rzlx217-lgtm/Tachyon/actions/runs/52178885166)
-lulus termasuk uji data air kedua keranjang. Pengujian ulang pada EXE masih diperlukan.
+lulus termasuk uji data air kedua keranjang. Pada EXE Windows `1fbba38f`
+dari build 52208332260, uji `--headless` lulus solo dan LAN dua proses.
+Pada kedua jenis keranjang, berlian di slot terakhir tetap ada setelah
+pengurasan dan pengisian ulang.
 
 ### Penyimpanan dan bahan bakar tungku
 

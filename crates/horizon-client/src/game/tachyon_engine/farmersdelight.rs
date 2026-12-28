@@ -1082,6 +1082,23 @@ impl super::super::GameLevel<'_> {
         )
     }
 
+    // BushBlock.mayPlaceOn in 1.21.1 accepts farmland and #minecraft:dirt.
+    // That tag is narrower in 26.3. Keep the older members and pack additions.
+    fn fd_rice_soil(&self, state: BlockStateId) -> bool {
+        self.native_state_block(state).is_some_and(|name| {
+            matches!(
+                name,
+                "minecraft:farmland"
+                    | "minecraft:grass_block"
+                    | "minecraft:podzol"
+                    | "minecraft:mycelium"
+                    | "minecraft:moss_block"
+                    | "minecraft:mud"
+                    | "minecraft:muddy_mangrove_roots"
+            ) || self.items.block_in_tag("minecraft:dirt", name)
+        })
+    }
+
     pub(in crate::game) fn fd_place(
         &self,
         state: horizon_world::registry::BlockStateId,
@@ -1099,27 +1116,13 @@ impl super::super::GameLevel<'_> {
         };
         let p = context.pos;
         if name == "rice" {
-            let water = self.registry.state(self.world.block(p.x, p.y, p.z));
-            let soil = self.native_state_block(self.world.block(p.x, p.y - 1, p.z));
-            let source = water.is_some_and(|b| {
-                b.name == "minecraft:water" && b.properties.get("level").is_some_and(|v| v == "0")
-            });
-            let fertile = matches!(
-                soil,
-                Some(
-                    "minecraft:dirt"
-                        | "minecraft:grass_block"
-                        | "minecraft:coarse_dirt"
-                        | "minecraft:podzol"
-                        | "minecraft:rooted_dirt"
-                        | "minecraft:mycelium"
-                        | "minecraft:farmland"
-                        | "minecraft:mud"
-                        | "farmersdelight:rich_soil"
-                        | "farmersdelight:rich_soil_farmland"
-                )
-            );
-            *answer = Some((source && fertile).then_some(state));
+            let fluid = self.behaviours.fluid(self.world.block(p.x, p.y, p.z));
+            let full_water = fluid
+                .kind()
+                .same_family(horizon_world::fluid::FluidKind::Water)
+                && fluid.is_full();
+            let soil = self.world.block(p.x, p.y - 1, p.z);
+            *answer = Some((full_water && self.fd_rice_soil(soil)).then_some(state));
             return;
         }
         // These blocks check Fluids.WATER, not the broader irrigation rule
@@ -1693,14 +1696,28 @@ impl super::super::GameLevel<'_> {
                 let hanging = s.properties.get("support").is_some_and(|v| v == "handle");
                 *new = self.fd_support(state, below, hanging);
             }
-            "farmersdelight:rice" if d == Direction::Up => {
-                let flag =
-                    self.native_state_block(neighbour) == Some("farmersdelight:rice_panicles");
-                *new = self.native_state_with_property(
-                    state,
-                    "supporting",
-                    if flag { "true" } else { "false" },
-                );
+            "farmersdelight:rice" => {
+                // Seagrass would allow any sturdy floor, including stone.
+                let soil = if d == Direction::Down {
+                    neighbour
+                } else {
+                    self.world.block(pos.x, pos.y - 1, pos.z)
+                };
+                if !self.fd_rice_soil(soil) {
+                    *new = self.registry.default_state("minecraft:air");
+                    return;
+                }
+                *new = if d == Direction::Up {
+                    let flag =
+                        self.native_state_block(neighbour) == Some("farmersdelight:rice_panicles");
+                    self.native_state_with_property(
+                        state,
+                        "supporting",
+                        if flag { "true" } else { "false" },
+                    )
+                } else {
+                    Some(state)
+                };
             }
             "farmersdelight:rice_panicles"
                 if d == Direction::Down
@@ -1756,7 +1773,10 @@ impl super::super::GameLevel<'_> {
             _ => {}
         }
         // A shape returned by this hook skips the template's water tick.
-        if new.is_some() && s.properties.get("waterlogged").is_some_and(|v| v == "true") {
+        if new.is_some()
+            && (s.name == "farmersdelight:rice"
+                || s.properties.get("waterlogged").is_some_and(|v| v == "true"))
+        {
             self.native_schedule_fluid_tick(ticks, [pos.x, pos.y, pos.z], "minecraft:water", 5);
         }
     }
