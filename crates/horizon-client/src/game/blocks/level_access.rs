@@ -484,9 +484,10 @@ impl LevelAccess for GameLevel<'_> {
         self.removal_replacement(pos, state, moved_by_piston, vanilla)
     }
     fn has_connection_hook(&self) -> bool {
-        self.native_authoritative
-            && (mod_api::__private::has_scoped_hook(mod_api::HookId::ConnectsTo)
-                || mod_api::__private::has_scoped_hook(mod_api::HookId::CanBeConnectedTo))
+        self.fd_has_rope_fences()
+            || (self.native_authoritative
+                && (mod_api::__private::has_scoped_hook(mod_api::HookId::ConnectsTo)
+                    || mod_api::__private::has_scoped_hook(mod_api::HookId::CanBeConnectedTo)))
     }
     fn adjust_can_be_connected_to(
         &self,
@@ -498,6 +499,9 @@ impl LevelAccess for GameLevel<'_> {
         face_solid: bool,
         vanilla: bool,
     ) -> bool {
+        if !mod_api::__private::has_scoped_hook(mod_api::HookId::CanBeConnectedTo) {
+            return vanilla;
+        }
         self.can_be_connected_to(kind, pos, state, connector, direction, face_solid, vanilla)
     }
     fn adjust_connects_to(
@@ -510,7 +514,17 @@ impl LevelAccess for GameLevel<'_> {
         face_solid: bool,
         vanilla: bool,
     ) -> bool {
-        let mut connected = vanilla;
+        let mut connected = if kind == horizon_core::connection_kind::ConnectionKind::Fence {
+            self.fd_fence_connection(state, neighbour, direction, face_solid)
+                .unwrap_or(vanilla)
+        } else {
+            vanilla
+        };
+        if !self.native_authoritative
+            || !mod_api::__private::has_scoped_hook(mod_api::HookId::ConnectsTo)
+        {
+            return connected;
+        }
         self.native_connects_to(native_hooks::ConnectsToCall {
             dimension: self.dimension,
             pos,

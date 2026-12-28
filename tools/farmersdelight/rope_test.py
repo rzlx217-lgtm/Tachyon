@@ -153,6 +153,62 @@ def check_extension(host, observer):
     print("PASS a sneaking side click joins the rope and a sturdy face", flush=True)
 
 
+def check_fences(host, observer):
+    fence = ROPE + "_fence"
+    gate = fence + "_gate"
+    oak = "minecraft:oak_fence"
+    wall = "minecraft:cobblestone_wall"
+
+    def build(item):
+        host("command tp @s 0.5 105 -2.5 0 30")
+        host("look 0 30")
+        equip(host, item)
+        wait_for(lambda: (host("status").get("target") or {}).get("pos") == [0, 104, 0])
+        host("mouse right click")
+        host("wait 8")
+        expect(observer, 105, item)
+
+    host("setblock -1 105 0 " + gate + "[facing=north]")
+    host("setblock 1 105 0 " + oak + "_gate[facing=north]")
+    build(fence)
+    expect(observer, 105, fence, "west=true", "east=false")
+    host("setblock -1 105 0 " + gate + "[facing=east]")
+    expect(observer, 105, fence, "west=false")
+    host("setblock -1 105 0 " + fence)
+    host("setblock 1 105 0 minecraft:stone")
+    expect(observer, 105, fence, "west=true", "east=true")
+    host("setblock 1 105 0 " + oak + "_gate[facing=north]")
+    expect(observer, 105, fence, "west=true", "east=false")
+    print("PASS rope fence joins a matching gate, rope fence and stone but skips an oak gate", flush=True)
+
+    host("setblock 0 105 0 " + oak)
+    host("setblock -1 105 0 " + gate + "[facing=north]")
+    host("setblock 1 105 0 " + oak)
+    expect(observer, 105, oak, "west=false", "east=true")
+    for other in (fence, "minecraft:nether_brick_fence"):
+        host("setblock 1 105 0 " + other)
+        expect(observer, 105, oak, "east=false")
+        host("setblock 1 105 0 " + oak)
+        expect(observer, 105, oak, "east=true")
+    print("PASS oak fence refuses rope gates and fences and still joins oak", flush=True)
+
+    host("fill -1 105 0 1 105 0 minecraft:air")
+    host("setblock -1 105 0 " + wall)
+    build(gate)
+    expect(observer, 105, gate, "in_wall=true", "facing=south")
+    host("setblock 1 105 0 minecraft:stone")
+    expect(observer, 105, gate, "in_wall=false")
+    host("setblock 1 105 0 " + wall)
+    expect(observer, 105, gate, "in_wall=true")
+    host("setblock 0 105 1 minecraft:redstone_block")
+    expect(observer, 105, gate, "in_wall=true", "powered=true", "open=true")
+    host("setblock -1 105 0 minecraft:air")
+    expect(observer, 105, gate, "in_wall=false", "open=true")
+    host("setblock 0 105 1 minecraft:air")
+    expect(observer, 105, gate, "powered=false", "open=false")
+    print("PASS one wall on placement, both walls on side updates, redstone opens and closes", flush=True)
+
+
 def check_reeling(host, observer):
     host("command clear @s")
     host("fill 0 105 0 0 107 0 " + ROPE)
@@ -242,6 +298,7 @@ def main():
     parser.add_argument("--lan", action="store_true", help="Observe the dispenser and rope from a loopback guest")
     parser.add_argument("--headless", action="store_true", help="Run without a renderer")
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--fences", action="store_true", help="Check fence and gate connections and redstone")
     mode.add_argument("--extend", action="store_true", help="Check downward and sideways placement")
     mode.add_argument("--pull", action="store_true", help="Check reeling and ringing a ceiling bell")
     args = parser.parse_args()
@@ -253,6 +310,9 @@ def main():
             host("fill -5 105 -5 5 112 5 minecraft:air")
             host("command tp @s 0.5 105 -3.5")
             with observe(args, host) as observer:
+                if args.fences:
+                    check_fences(host, observer)
+                    return
                 if args.extend:
                     check_extension(host, observer)
                     return

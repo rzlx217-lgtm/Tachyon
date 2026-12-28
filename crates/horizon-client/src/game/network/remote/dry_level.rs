@@ -119,6 +119,22 @@ impl horizon_world::level::LevelAccess for DryLevel<'_> {
         self.base
             .before_update_shape(ticks, pos, state, direction, neighbour_pos, neighbour, new);
     }
+    fn has_connection_hook(&self) -> bool {
+        self.base.has_connection_hook()
+    }
+    fn adjust_connects_to(
+        &self,
+        kind: horizon_core::connection_kind::ConnectionKind,
+        pos: horizon_core::position::BlockPos,
+        state: BlockStateId,
+        neighbour: BlockStateId,
+        direction: horizon_core::geometry::Direction,
+        face_solid: bool,
+        vanilla: bool,
+    ) -> bool {
+        self.base
+            .adjust_connects_to(kind, pos, state, neighbour, direction, face_solid, vanilla)
+    }
     fn placement_target(
         &self,
         context: &horizon_world::level::PlacementContext,

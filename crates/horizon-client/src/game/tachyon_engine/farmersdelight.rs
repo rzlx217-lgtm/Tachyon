@@ -1340,6 +1340,17 @@ fn face(d: Direction) -> &'static str {
     }
 }
 
+const ROPE_FENCE: &str = "farmersdelight:rope_fence";
+const ROPE_GATE: &str = "farmersdelight:rope_fence_gate";
+
+fn rope_gate_side(facing: &str, direction: Direction) -> bool {
+    matches!(
+        (facing, direction),
+        ("north" | "south", Direction::West | Direction::East)
+            | ("west" | "east", Direction::North | Direction::South)
+    )
+}
+
 const TATAMI: &str = "farmersdelight:tatami";
 const MAT: &str = "farmersdelight:full_tatami_mat";
 
@@ -1699,6 +1710,34 @@ impl super::super::GameLevel<'_> {
         self.native_state_with_property(state, "support", support)
     }
 
+    pub(in crate::game) fn fd_has_rope_fences(&self) -> bool {
+        self.registry.default_state(ROPE_FENCE).is_some()
+    }
+
+    /// RopeFenceBlock.connectsTo and the reverse exclusion on regular fences.
+    pub(in crate::game) fn fd_fence_connection(
+        &self,
+        state: BlockStateId,
+        neighbour: BlockStateId,
+        direction: Direction,
+        face_solid: bool,
+    ) -> Option<bool> {
+        let other = self.registry.state(neighbour)?;
+        if self.native_state_block(state) != Some(ROPE_FENCE) {
+            return matches!(other.name.as_str(), ROPE_FENCE | ROPE_GATE).then_some(false);
+        }
+        let gate = other.name == ROPE_GATE
+            && other
+                .properties
+                .get("facing")
+                .is_some_and(|facing| rope_gate_side(facing, direction));
+        Some(
+            other.name == ROPE_FENCE
+                || gate
+                || (face_solid && !self.behaviours.is_exception_for_connection(neighbour)),
+        )
+    }
+
     fn fd_connected_rope(
         &self,
         p: BlockPos,
@@ -1898,6 +1937,25 @@ impl super::super::GameLevel<'_> {
                 *new = Some(state);
             }
             ROPE => *new = self.fd_rope(state, d, neighbour, false),
+            // Placement inherits FenceGateBlock's one-wall rule. On a side
+            // update RopeFenceGateBlock instead checks both ends of the gate.
+            ROPE_GATE
+                if s.properties
+                    .get("facing")
+                    .is_some_and(|facing| rope_gate_side(facing, d)) =>
+            {
+                let [dx, _, dz] = d.opposite().normal();
+                let opposite = self.world.block(pos.x + dx, pos.y, pos.z + dz);
+                let walls = [neighbour, opposite].into_iter().all(|id| {
+                    self.native_state_block(id)
+                        .is_some_and(|name| self.items.block_in_tag("minecraft:walls", name))
+                });
+                *new = self.native_state_with_property(
+                    state,
+                    "in_wall",
+                    if walls { "true" } else { "false" },
+                );
+            }
             TATAMI
                 if s.properties.get("paired").is_some_and(|v| v == "true")
                     && s.properties.get("facing").is_some_and(|v| v == face(d))

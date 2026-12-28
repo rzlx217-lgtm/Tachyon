@@ -807,6 +807,25 @@ blok dengan tangan kosong atau tongkat, dan tetap diam pada 25 blok atau jika
 jalurnya terputus oleh udara atau blok uji `quark:rope`. Uji menempatkan
 lonceng sesudah `/fill` agar ruas teratas menerima pembaruan tetangga.
 
+### Pagar dan gerbang tali
+
+Pagar tali menyambung ke pagar tali lain, ke sisi kokoh yang memenuhi syarat,
+dan ke sisi kiri atau kanan gerbang tali. Pagar biasa tidak menyambung ke
+pagar atau gerbang tali. Pagar tali juga tidak menyambung ke gerbang kayu.
+
+Saat pemain memasang gerbang tali, satu dinding di samping cukup untuk
+mengaktifkan `in_wall`. Setelah perubahan blok di kiri atau kanan, JAR
+memeriksa kedua sisi. Melepas satu dinding saat gerbang terbuka menghapus
+`in_wall` tanpa menutup gerbang.
+
+Pada EXE `34c15e14`, uji pembanding mereproduksi sambungan ke gerbang kayu
+di sisi timur. Gunakan perintah berikut untuk memeriksa perbaikan pada EXE
+baru, dan tambahkan `--lan` untuk mengamati hasil dari klien kedua.
+
+```powershell
+python tools/farmersdelight/rope_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --headless --fences
+```
+
 ### Pratinjau tali
 
 Pratinjau HTML memakai tekstur blok dan item dari paket `144e057a` serta
