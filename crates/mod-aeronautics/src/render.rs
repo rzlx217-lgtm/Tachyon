@@ -301,6 +301,7 @@ pub(crate) fn register_models(event: &mut StandaloneModelsEvent<'_>) {
         .into_iter()
         .chain(engine::models())
         .chain(dock::MODELS)
+        .chain(dock::MAIN)
         .chain(CANNON_BASES)
         .chain(CANNON_PARTS)
         .chain(

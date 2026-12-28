@@ -265,39 +265,73 @@ impl Game<'_> {
         true
     }
 
+    pub(super) fn draw_dock(
+        &self,
+        sid: BlockStateId,
+        travel: Option<f32>,
+        block: Mat4,
+        light: u32,
+        out: &mut Vec<horizon_client::mesher::Vertex>,
+    ) -> bool {
+        let catalog = &self.pack.render.model_catalog;
+        let Some([idle, lit, lower, plate]) = catalog.docking_parts() else {
+            return false;
+        };
+        let Some(state) = self.pack.assets.registry.state(sid) else {
+            return false;
+        };
+        let enabled = |key: &str| state.properties.get(key).is_some_and(|v| v == "true");
+        let base = if enabled("powered") { lit } else { idle };
+        let distance = travel.unwrap_or(if enabled("extended") { 1. } else { 0. });
+        let Ok(models) = catalog.collect_seeded(sid, 42) else {
+            return false;
+        };
+        let Some((variant, _)) = models.first() else {
+            return false;
+        };
+        let rows =
+            horizon_assets::bake::BlockModelTransform::new(variant.rotations, false).matrix_rows();
+        let mount =
+            horizon_client::world_geometry::row_major_3x4(rows.as_flattened().try_into().unwrap());
+        let joint = block * Mat4::from_translation(Vec3::splat(0.5)) * mount;
+        for (model, offset) in [(base, 0.), (lower, distance * 0.5), (plate, distance)] {
+            let pose = joint * Mat4::from_translation(Vec3::Y * offset - Vec3::splat(0.5));
+            self.baked_model_vertices([model], pose, |_| light, true, |_| None, out);
+        }
+        true
+    }
+
     pub(super) fn assembler_geometry(
         &self,
         camera: DVec3,
+        dock_travel: &std::collections::HashMap<(u64, [i32; 3]), f32>,
         out: &mut Vec<horizon_client::mesher::Vertex>,
     ) {
         let Some(r) = self.renderer.as_ref() else {
             return;
         };
-        if self
-            .pack
-            .render
-            .model_catalog
-            .standalone(assembler::BASE)
-            .is_none()
-        {
+        let catalog = &self.pack.render.model_catalog;
+        let docks = catalog.docking_parts().is_some();
+        if catalog.standalone(assembler::BASE).is_none() && !docks {
             return;
         }
         for &(pos, id) in r.visible_block_entities(self.settings.chunk_fade) {
             let sid = BlockStateId(id);
-            if &*self.res.facts().get(sid).name != assembler::ID {
+            let name = &*self.res.facts().get(sid).name;
+            let dock = docks && name == "simulated:docking_connector";
+            if name != assembler::ID && !dock {
                 continue;
             }
             let origin = DVec3::from_array(pos.map(f64::from));
             let light = horizon_client::block_entity_render::vertex_light(
                 self.sample_vessel_block_light(origin + DVec3::splat(0.5)),
             );
-            self.draw_assembler(
-                Target { vessel_id: 0, pos },
-                sid,
-                Mat4::from_translation((origin - camera).as_vec3()),
-                light,
-                out,
-            );
+            let block = Mat4::from_translation((origin - camera).as_vec3());
+            if dock {
+                self.draw_dock(sid, dock_travel.get(&(0, pos)).copied(), block, light, out);
+            } else {
+                self.draw_assembler(Target { vessel_id: 0, pos }, sid, block, light, out);
+            }
         }
     }
 }

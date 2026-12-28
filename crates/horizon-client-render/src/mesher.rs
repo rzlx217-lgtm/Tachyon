@@ -1123,6 +1123,12 @@ impl MeshTables {
                         .standalone(&format!("simulated:block/physics_assembler/{part}"))
                         .is_some_and(|m| !m.faces.is_empty())
                 });
+            // Only the base submits the moving assembly. The tip remains a real
+            // block for interaction and collision without drawing a second plate.
+            let moving_dock = matches!(
+                name,
+                "simulated:docking_connector" | "simulated:paired_docking_connector"
+            ) && render.model_catalog.docking_parts().is_some();
             info.push(Info {
                 solid: s.solid_render,
                 full: s.full_collision,
@@ -1132,8 +1138,10 @@ impl MeshTables {
                 tier: hdr_tier(name, s.emission),
                 emissive,
                 fluid: FluidState::from_block(state)?,
-                model: s.render_shape == RenderShape::Model && !moving_handle,
-                block_entity: s.block_entity || moving_handle,
+                model: s.render_shape == RenderShape::Model && !moving_handle && !moving_dock,
+                block_entity: s.block_entity
+                    || moving_handle
+                    || (moving_dock && name == "simulated:docking_connector"),
                 tints,
                 tint_count,
                 colormap: None,

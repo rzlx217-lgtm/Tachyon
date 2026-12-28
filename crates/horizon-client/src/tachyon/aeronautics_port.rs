@@ -21,7 +21,7 @@ use std::io::Read;
 use std::path::Path;
 use zip::ZipArchive;
 
-pub const VERSION: &str = "28";
+pub const VERSION: &str = "29";
 const RESOURCE_STAMP: &str = ".tachyon-aero-resources";
 const STAMP: &str = ".tachyon-aero-fix";
 
@@ -1655,6 +1655,9 @@ fn docking_connector(dir: &Path) -> Result<(), String> {
         return Ok(());
     };
     strip_tachyon_merged(obj);
+    // The ordinary variants remain complete for previews and missing partials.
+    // Keep the standalone base free of both pistons, even on a second refresh.
+    write_json(&model("tachyon_base"), &base)?;
     let stem = "block/docking_connector/main_piston_1";
     write_json(&model("tachyon_head"), &head)?;
     merge_partials(
@@ -1671,6 +1674,8 @@ fn docking_connector(dir: &Path) -> Result<(), String> {
         &[(stem, [0., 3., 0.])],
     )?;
     if let Some(mut powered) = read_json(&model("block_powered")) {
+        powered["parent"] = json!("simulated:block/docking_connector/tachyon_base");
+        write_json(&model("tachyon_base_powered"), &powered)?;
         powered["parent"] = json!("simulated:block/docking_connector/tachyon_extended");
         write_json(&model("tachyon_extended_powered"), &powered)?;
     }
@@ -2446,6 +2451,64 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn dock_refresh_keeps_both_pistons_out_of_the_moving_base_and_in_the_static_fallback() {
+        let dir = scratch("dock-model");
+        let model = |part: &str| {
+            model_path(
+                &dir,
+                "simulated",
+                &format!("block/docking_connector/{part}"),
+            )
+        };
+        let base = json!({"elements":[{"from":[0,0,0],"to":[16,12,16]}]});
+        write_json(&model("block"), &base).unwrap();
+        write_json(&model("block_powered"), &json!({"parent":"simulated:block/docking_connector/block", "textures":{"light":"simulated:block/lit"}})).unwrap();
+        for i in [1, 2] {
+            write_json(
+                &model(&format!("main_piston_{i}")),
+                &json!({"elements":[{"from":[0,i,0],"to":[16,i+1,16]}]}),
+            )
+            .unwrap();
+        }
+        write_json(
+            &dir.join("assets/simulated/blockstates/docking_connector.json"),
+            &json!({"variants":{}}),
+        )
+        .unwrap();
+        for _ in 0..2 {
+            merge_partials(
+                &dir,
+                "simulated",
+                "block/docking_connector/block",
+                &[
+                    ("block/docking_connector/main_piston_1", [0.; 3]),
+                    ("block/docking_connector/main_piston_2", [0.; 3]),
+                ],
+            )
+            .unwrap();
+            docking_connector(&dir).unwrap();
+            assert_eq!(
+                read_json(&model("tachyon_base")).unwrap()["elements"],
+                base["elements"]
+            );
+            let powered = read_json(&model("tachyon_base_powered")).unwrap();
+            assert_eq!(
+                powered["parent"],
+                "simulated:block/docking_connector/tachyon_base"
+            );
+            assert_eq!(powered["textures"]["light"], "simulated:block/lit");
+            assert_eq!(
+                read_json(&model("block")).unwrap()["elements"]
+                    .as_array()
+                    .unwrap()
+                    .len(),
+                3
+            );
+        }
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

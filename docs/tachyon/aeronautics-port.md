@@ -2,6 +2,12 @@
 
 **29 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 45 — animasi piston utama di darat dan kapal
+
+Importer v29 memisahkan pangkal biasa dan pangkal berdaya dari kedua piston. Model statis tetap lengkap untuk pratinjau dan cadangan. Jika keempat bagian tersedia dan memiliki permukaan, pangkal menggambar satu rakitan bergerak. Mesh statis pangkal dan kepala tidak ikut digambar. Pangkal memakai rotasi varian asli dan mengikuti orientasi kapal. Batang bawah bergerak setengah langkah dan pelat bergerak penuh mengikuti kurva M44. Kepala tetap tersedia untuk interaksi dan tumbukan.
+
+Pada 29 Desember, `cargo check --offline -j 1 -p horizon-client --lib --bin tachyon-desktop` dan 448 tes `mod-aeronautics --lib` lulus. Dua uji importer dijalankan dalam biner Rust terpisah dengan fungsi konversi yang sama. Keduanya lulus, termasuk dua kali pemrosesan model dari JAR Simulated lokal, 24 varian pangkal dan enam varian kepala. Audit bundle lengkap belum diulang. Periksa hasil gambar, pencahayaan, pack yang kehilangan satu bagian, batas chunk, pergantian daya dan LAN di game.
+
 ## Milestone 44 — sinkronisasi langkah dan lengan samping dock
 
 Server mengirim posisi awal dan akhir per tick hanya untuk piston yang bergerak. Setiap paket membawa paling banyak 512 alamat terurut per dimensi. Saat login, piston yang belum mencapai ujung mengirim posisi saat ini. Klien menginterpolasi langkah sebelum menerapkan `smoothStep` dari `SimMathUtils`. Engsel bawah bergerak setengah jarak pelat dan engsel atas mengikutinya penuh. Saat data gerak kedaluwarsa, lengan kembali mengikuti `extended` tanpa mengubah kunci.

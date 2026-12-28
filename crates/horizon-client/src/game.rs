@@ -2332,6 +2332,10 @@ impl Game<'_> {
             .filter(|l| !l.is_empty())
             .unwrap_or_else(|| self.dim.id());
         let vessels = mod_aeronautics::solid::render_vessels(dim, partial);
+        let dock_travel = mod_aeronautics::dock_distances(dim, partial as f32);
+        let start = out.len();
+        self.assembler_geometry(camera, &dock_travel, out);
+        self.lit_block_entity(start..out.len());
         if vessels.is_empty() {
             return;
         }
@@ -2436,6 +2440,23 @@ impl Game<'_> {
                 };
                 if let Some(sid) = state_id {
                     let start = out.len();
+                    if b.block_id == "simulated:paired_docking_connector"
+                        && self.pack.render.model_catalog.docking_parts().is_some()
+                    {
+                        continue;
+                    }
+                    if b.block_id == "simulated:docking_connector"
+                        && self.draw_dock(
+                            sid,
+                            dock_travel.get(&(vessel.id, b.local)).copied(),
+                            block_mat,
+                            light,
+                            out,
+                        )
+                    {
+                        self.lit_entity(start..out.len());
+                        continue;
+                    }
                     if b.block_id == mod_aeronautics::assembler::ID
                         && self.draw_assembler(
                             mod_aeronautics::assembler::Target {
@@ -6097,9 +6118,6 @@ impl Game<'_> {
         self.mark_entity(out.len(), "minecraft:evoker_fangs");
         self.lit(&mut out, |g, o| g.fangs_geometry(camera, alpha, o));
         self.block_item_display_geometry(camera, alpha, &mut out);
-        let handles = out.len();
-        self.assembler_geometry(camera, &mut out);
-        self.lit_block_entity(handles..out.len());
         self.aeronautics_vessel_geometry(camera, alpha, &mut out);
         laps.lap("eg_players");
         let mut see_through = std::mem::take(&mut self.see_through_vertices);

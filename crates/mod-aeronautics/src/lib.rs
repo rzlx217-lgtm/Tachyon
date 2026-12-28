@@ -23,6 +23,7 @@ pub mod touch;
 mod transfer;
 mod ui;
 pub use attachment::attachment_boxes;
+pub use render::dock::dock_distances;
 use render::rotor_id;
 pub use render::{
     ACTIVE_ASSEMBLER, CANNON_BARREL, CANNON_BELLOW, CANNON_COG, CannonAnimation, SMART_HINGE,

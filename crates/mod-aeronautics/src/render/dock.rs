@@ -1,4 +1,4 @@
-//! The base and head own the solid mesh. The four side linkages are visual only.
+//! The main pistons and four side linkages share one interpolated stroke.
 use super::{block_property, centered_transform};
 use crate::solid::{RenderVessel, to_world};
 use aeronautics_physics::{
@@ -10,6 +10,13 @@ use mod_api::{ClientHost, LightCoords, LightLayer, ModelInstance, Overlay};
 use std::collections::HashMap;
 use std::f64::consts::FRAC_PI_2;
 use std::sync::{LazyLock, Mutex, PoisonError};
+
+pub(super) const MAIN: [&str; 4] = [
+    "simulated:block/docking_connector/tachyon_base",
+    "simulated:block/docking_connector/tachyon_base_powered",
+    "simulated:block/docking_connector/main_piston_1",
+    "simulated:block/docking_connector/main_piston_2",
+];
 
 pub(super) const MODELS: [&str; 3] = [
     "simulated:block/docking_connector/side_piston_1",
@@ -113,6 +120,16 @@ pub(crate) fn tick() {
             !grid.is_empty()
         });
 }
+/// Sample once for the block entity and vessel passes. Settled connectors use EXTENDED.
+pub fn dock_distances(dim: &str, partial: f32) -> HashMap<Address, f32> {
+    let all = CLAMPS.lock().unwrap_or_else(PoisonError::into_inner);
+    all.get(dim)
+        .into_iter()
+        .flatten()
+        .filter_map(|(&end, link)| Some((end, link.travel?.distance(partial) as f32)))
+        .collect()
+}
+
 pub(super) fn frames(dim: &str, partial: f32) -> HashMap<Address, Frame> {
     let all = CLAMPS.lock().unwrap_or_else(PoisonError::into_inner);
     all.get(dim)

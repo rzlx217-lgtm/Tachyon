@@ -592,6 +592,16 @@ impl StateModels {
     pub fn standalone(&self, name: &str) -> Option<&BakedModel> {
         self.model_by_slot(self.standalone_slot(name)?)
     }
+    /// The section mesher and both moving passes must agree on the fallback.
+    pub fn docking_parts(&self) -> Option<[&BakedModel; 4]> {
+        let parts = [
+            self.standalone("simulated:block/docking_connector/tachyon_base")?,
+            self.standalone("simulated:block/docking_connector/tachyon_base_powered")?,
+            self.standalone("simulated:block/docking_connector/main_piston_1")?,
+            self.standalone("simulated:block/docking_connector/main_piston_2")?,
+        ];
+        parts.iter().all(|m| !m.faces.is_empty()).then_some(parts)
+    }
     /// Resolve a standalone name once, without copying its baked geometry.
     pub fn standalone_slot(&self, name: &str) -> Option<u32> {
         self.standalone.get(name).copied()
