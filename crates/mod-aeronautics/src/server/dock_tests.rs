@@ -540,3 +540,82 @@ fn lifting_a_sender_keeps_its_reserved_fe_for_the_same_ship_across_a_failed_save
     assert_eq!(contents(target), battery(8_700));
     clear();
 }
+
+#[test]
+fn head_pick_returns_the_base_and_only_the_powered_matching_parent_supports_it() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut w = setup();
+    tick(&mut w);
+    let mut event = api::CloneItemStackEvent {
+        dimension: api::LevelDimension::Overworld,
+        pos: api::BlockPos::new(11, 65, 10),
+        state: w.blocks[&TIP],
+        block: dock::HEAD,
+        include_data: true,
+    };
+    let stack = api::BlockPart::clone_item_stack(&dock::Connector, &w, &mut event).unwrap();
+    assert_eq!(stack.item().id(&w), "simulated:docking_connector");
+    assert_eq!(stack.count(), 1);
+    let mut check = api::CanSurviveEvent {
+        dimension: event.dimension,
+        pos: event.pos,
+        state: event.state,
+    };
+    let mut update = api::UpdateShapeEvent {
+        dimension: event.dimension,
+        pos: event.pos,
+        state: event.state,
+        direction: api::Direction::West,
+        neighbour_pos: api::BlockPos::new(10, 65, 10),
+        neighbour: state(66),
+    };
+    for (base, survives, removed) in [
+        (66, true, false),
+        (64, false, false),
+        (69, false, true),
+        (0, false, true),
+    ] {
+        update.neighbour = state(base);
+        w.blocks.insert(BASE, state(base));
+        assert_eq!(
+            api::BlockPart::can_survive(&dock::Connector, &w, &mut check),
+            Some(survives)
+        );
+        assert_eq!(
+            api::BlockPart::update_shape(&dock::Connector, &mut w, &mut update),
+            removed.then_some(state(0))
+        );
+    }
+    update.direction = api::Direction::Up;
+    assert_eq!(
+        api::BlockPart::update_shape(&dock::Connector, &mut w, &mut update),
+        None
+    );
+    clear();
+}
+
+#[test]
+fn breaking_a_head_in_creative_removes_only_its_own_ground_connector() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut w = setup();
+    w.actor = Some(api::__private::game::player_ref(
+        api::EntityRef::new(api::WorldEpoch::new(1), 7),
+        7,
+    ));
+    for creative in [false, true] {
+        tick(&mut w);
+        w.creative = creative;
+        let mut event = api::PlayerDestroyedBlockEvent {
+            pos: TIP,
+            state: w.blocks[&TIP],
+            block_entity: None,
+        };
+        place(&mut w, TIP, 0);
+        api::Hooks::player_destroyed_block(&crate::Mod, &mut w, &mut event);
+        assert_eq!(w.blocks[&BASE], if creative { state(0) } else { state(66) });
+        assert_eq!(w.blocks[&OTHER], state(69));
+        assert_eq!(w.blocks[&FAR_TIP], state(71));
+        assert!(w.drops.is_empty());
+    }
+    clear();
+}

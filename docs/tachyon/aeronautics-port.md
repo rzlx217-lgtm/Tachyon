@@ -2,6 +2,12 @@
 
 **29 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 34 — interaksi kepala konektor di darat
+
+Pick Block pada `paired_docking_connector` memilih satu `docking_connector`. Kepala membutuhkan pangkal dengan arah berlawanan dan daya aktif untuk `canSurvive`. Pembaruan bentuk dari sisi pangkal menghapus kepala saat pangkal hilang atau berbalik. Memutus daya saja mengikuti proses penarikan biasa. Setelah pemain Creative berhasil menghancurkan kepala, server menghapus pangkal yang menghadap ke kepala itu. Survival mempertahankan pangkal.
+
+Pada 29 Desember, 13 tes docking dan 430 tes `mod-aeronautics --lib` lulus dengan `--offline -j 1`. Tes memanggil hook host simulasi, termasuk Pick Block dengan permintaan data. Acuan menjalankan pembongkaran Creative sebelum kepala dihapus. Port menunggu keberhasilan penghapusan dan memeriksa arah pangkal agar tidak menghapus pengganti yang berbeda arah. Periksa urutan pembaruan tetangga, loot dan akses kepala kapal di game.
+
 ## Milestone 33 — tumbukan kepala Docking Connector di kapal
 
 Kepala yang memanjang mengisi satu sel di depan pangkal. Bentuk acuan menutupi dua sel termasuk pangkal, yang sudah ada di lambung. Rapier menambahkan tumbukan dan memperluas batas pencarian medan tanpa menambah kargo, massa atau inersia. Server membangun ulang bentuk lambung dari snapshot saat status konektor berubah. Mematikan daya dermaga melepas sambungan, tetapi kepala kapal tetap keluar selama kapal masih memasok daya.

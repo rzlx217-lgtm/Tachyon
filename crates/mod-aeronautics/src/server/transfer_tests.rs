@@ -239,6 +239,7 @@ struct World {
     creative: bool,
     deny_build: bool,
     sneaking: bool,
+    actor: Option<PlayerRef>,
     online: Vec<PlayerRef>,
     bodies: Vec<(LevelRef, api::EntityRef, [Vec3; 2])>,
     stat_awards: Vec<(u128, api::StatType, String, i32)>,
@@ -316,6 +317,7 @@ api::impl_host_areas!(
     World,
     except(
         config,
+        keys,
         entities,
         living,
         items,
@@ -326,8 +328,21 @@ api::impl_host_areas!(
         players
     )
 );
+impl KeysHost for World {
+    fn block_key(&self, id: &str) -> Option<api::BlockKey> {
+        if id == dock::HEAD {
+            // This host numbers block states independently of their properties.
+            Some(state(70).block())
+        } else {
+            None
+        }
+    }
+}
 impl KeysBackend for World {
     fn item_key_id(&self, key: api::ItemKey) -> String {
+        if key == api::__private::parts_installation::item_key(19) {
+            return dock::BASE.into();
+        }
         if key == api::__private::parts_installation::item_key(18) {
             return "simulated:black_portable_engine".into();
         }
@@ -388,6 +403,7 @@ impl ItemsHost for World {
     }
     fn item_key(&self, id: &api::Identifier) -> Option<api::ItemKey> {
         match id.to_string().as_str() {
+            dock::BASE => Some(api::__private::parts_installation::item_key(19)),
             "simulated:auger_shaft" => Some(api::__private::parts_installation::item_key(11)),
             "simulated:auger_cog" => Some(api::__private::parts_installation::item_key(12)),
             "minecraft:coal_block" => Some(api::__private::parts_installation::item_key(13)),
@@ -553,6 +569,9 @@ impl ServicesServerHost for World {
     }
 }
 impl api::Players for World {
+    fn acting_player(&self) -> Option<PlayerRef> {
+        self.actor
+    }
     fn server_players(&self) -> Vec<PlayerRef> {
         self.online.clone()
     }
@@ -899,7 +918,14 @@ impl PlayersBackendMut for World {
         Ok(())
     }
 }
+impl api::LevelTicksHost for World {}
 impl api::LevelHost for World {
+    fn block_state(&self, pos: Pos) -> Option<BlockState> {
+        self.blocks.get(&pos).copied()
+    }
+    fn block_state_id(&self, name: &str) -> Option<BlockState> {
+        BlockStatesHost::block_state_id(self, name)
+    }
     fn state_string(&self, block: BlockState) -> Option<String> {
         BlockStatesHost::block_state_string(self, block)
     }

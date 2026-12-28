@@ -729,6 +729,14 @@ impl Hooks for Mod {
         }
     }
 
+    fn player_destroyed_block(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut mod_api::PlayerDestroyedBlockEvent,
+    ) {
+        server::dock::player_destroyed(host, event);
+    }
+
     fn left_click_block(
         &self,
         host: &mut dyn ServerHost,

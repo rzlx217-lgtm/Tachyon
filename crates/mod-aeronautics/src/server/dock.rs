@@ -23,6 +23,53 @@ pub(crate) struct Connector;
 
 #[mod_api::horizon_part]
 impl BlockPart for Connector {
+    fn clone_item_stack(
+        &self,
+        host: &dyn mod_api::Host,
+        event: &mut mod_api::CloneItemStackEvent<'_>,
+    ) -> Option<ItemStack> {
+        if event.block != HEAD {
+            return None;
+        }
+        Some(ItemStack::of(
+            host.item_key(&mod_api::Identifier::parse(BASE).ok()?)?,
+        ))
+    }
+
+    fn can_survive(
+        &self,
+        level: &dyn LevelHost,
+        event: &mut mod_api::CanSurviveEvent,
+    ) -> Option<bool> {
+        if level.state_block(event.state)? != HEAD {
+            return None;
+        }
+        let back = direction(&CreateState::parse(&level.state_string(event.state)?))?;
+        let p = event.pos;
+        let base = level.block_state(front([p.x, p.y, p.z], back))?;
+        let parent = CreateState::parse(&level.state_string(base)?);
+        Some(is_parent(&parent, back) && parent.flag("powered"))
+    }
+
+    fn update_shape(
+        &self,
+        level: &mut dyn mod_api::LevelTicksHost,
+        event: &mut mod_api::UpdateShapeEvent,
+    ) -> Option<BlockState> {
+        if level.state_block(event.state)? != HEAD {
+            return None;
+        }
+        let back = direction(&CreateState::parse(&level.state_string(event.state)?))?;
+        if back != Dir::from_normal(event.direction.normal())? {
+            return None;
+        }
+        let parent = CreateState::parse(&level.state_string(event.neighbour)?);
+        if is_parent(&parent, back) {
+            return None;
+        }
+        level.block_state_id("minecraft:air")
+    }
+
     fn on_block_state_change(&self, level: LevelSide<'_>, event: &mut OnBlockStateChangeEvent) {
         let LevelSide::Server(level) = level else {
             return;
@@ -56,6 +103,40 @@ impl BlockPart for Connector {
             );
             event.output = i32::from(lock().dock_outputs.get(&key).copied().unwrap_or(0));
         }
+    }
+}
+
+fn is_parent(state: &CreateState, back: Dir) -> bool {
+    state.name == BASE && direction(state) == Some(back.opposite())
+}
+
+/// Only a successful creative break of a ground head also removes the base.
+/// Redstone retraction, assembly and failed breaks do not run this hook.
+pub(crate) fn player_destroyed(
+    host: &mut dyn ServerHost,
+    event: &mod_api::PlayerDestroyedBlockEvent,
+) {
+    if host.block_key(HEAD) != Some(event.state.block()) {
+        return;
+    }
+    let Some(player) = host.players().acting_player() else {
+        return;
+    };
+    if player.has_infinite_materials(&*host) != Some(true) {
+        return;
+    }
+    let Some(level) = host.level(host.dimension()) else {
+        return;
+    };
+    let Some(back) = host
+        .block_state_string(event.state)
+        .and_then(|s| direction(&CreateState::parse(&s)))
+    else {
+        return;
+    };
+    let pos = front(event.pos, back);
+    if read(host, level, pos).is_some_and(|state| is_parent(&state, back)) {
+        write(host, level, pos, "minecraft:air");
     }
 }
 
@@ -151,7 +232,7 @@ pub(super) fn prepare(host: &mut dyn ServerHost, level: LevelRef, dimension: &st
         let Some(parent) = read(host, level, front(pos, back)) else {
             continue;
         };
-        if parent.name != BASE || direction(&parent) != Some(back.opposite()) {
+        if !is_parent(&parent, back) {
             write(host, level, pos, "minecraft:air");
         }
     }
