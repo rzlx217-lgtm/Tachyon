@@ -202,7 +202,7 @@ impl ActiveVessel {
                     .map(|data| inductor::output(&data));
             }
         }
-        dock::append_heads(&mut snap);
+        dock::append_heads(&mut snap, &self.body);
         if let Some(end) = self.merge_end {
             merging::append_visual(&mut snap, end);
         }
@@ -1042,18 +1042,11 @@ fn assemble(
         } else if sensors::handles(&cell.id) {
             instruments.push((pos, before.state));
         }
-        let mut packed = before.pack(host)?;
+        let packed = before.pack(host)?;
         if cell.id == dock::BASE {
-            dock::lift(
-                host,
-                level,
-                dimension,
-                pos,
-                &mut packed,
-                &mut edits,
-                &mut next,
-            )?;
-            cell.powered = false;
+            cell.dock = Some(dock::lift(
+                host, level, dimension, pos, &packed, &mut edits, &mut next,
+            )?);
         }
         cargo.push(packed);
         edits.push(Edit {
@@ -1280,7 +1273,7 @@ pub(crate) fn disassemble_vessel(
                 pos.iter().map(|v| Text::literal(v.to_string())).collect(),
             ));
         }
-        let mut after = cargo.unpack(host, &transform)?;
+        let after = cargo.unpack(host, &transform)?;
         if inductor::timed(&cell.id) {
             inductors.push((pos, after.state));
         } else if receiver::is_receiver(&cell.id) {
@@ -1289,7 +1282,14 @@ pub(crate) fn disassemble_vessel(
             instruments.push((pos, after.state));
         }
         if cell.id == dock::BASE {
-            dock::land(host, &vessel.dimension, pos, &mut after, &mut next)?;
+            dock::land(
+                host,
+                &vessel.dimension,
+                pos,
+                &after,
+                cell.dock.unwrap_or_default(),
+                &mut next,
+            )?;
         }
         edits.push(Edit { pos, before, after });
         if crate::is_nameplate(&cell.id) && !vessel.name.is_empty() {
@@ -4128,6 +4128,7 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
                     && portable_engine::handles(&a.id)
             });
             let solution_changed = active.body.onboard.solution != v.body.onboard.solution;
+            let tip_changed = dock::motion(&active.body, &v.body, &mut dock_sounds);
             active.body = v.body;
             let mut changed = match changes {
                 Ok(batch) => batch.apply(active),
@@ -4138,12 +4139,8 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
                     false
                 }
             };
-            let dock_changed = dock::update_cargo(
-                &mut active.cargo,
-                &mut active.body,
-                &docks,
-                &mut dock_sounds,
-            );
+            let dock_changed =
+                dock::update_cargo(&mut active.cargo, &mut active.body) || tip_changed;
             changed |= dock_changed;
             if changed
                 || rpm_changed

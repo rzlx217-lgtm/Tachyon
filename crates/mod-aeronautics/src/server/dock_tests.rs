@@ -165,11 +165,76 @@ fn lift_and_landing_commit_together_with_the_extension_index() {
     w.refuse_save = false;
     disassemble_vessel(&mut w, id, None).unwrap();
     load(&w);
-    advance(&mut w, 11);
+    tick(&mut w);
     assert_eq!(reading(&w), 15);
     assert_eq!(w.blocks[&FAR_TIP], state(71));
     clear();
 }
+#[test]
+fn landing_restores_the_partial_stroke_without_replaying_the_extension_sound() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut w = setup();
+    let power = [14, 65, 10];
+    place(&mut w, power, 72);
+    lock().glued_boxes.insert(DIM.into(), vec![[OTHER, power]]);
+    let (id, _) = assemble(&mut w, DIM, OTHER, None, None).unwrap();
+    advance(&mut w, 3);
+    disassemble_vessel(&mut w, id, None).unwrap();
+    load(&w);
+    advance(&mut w, 7);
+    assert_eq!(w.blocks[&OTHER], state(69));
+    assert!(!w.blocks.contains_key(&FAR_TIP));
+    assert_eq!(reading(&w), 0);
+    tick(&mut w);
+    assert_eq!(reading(&w), 15);
+    assert_eq!(
+        w.sounds.iter().filter(|s| s.ends_with(".extend")).count(),
+        2
+    );
+    clear();
+}
+
+#[test]
+fn onboard_travel_survives_lift_and_reload_without_premature_snapshot_heads() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut w = setup();
+    advance(&mut w, 4);
+    let power = [14, 65, 10];
+    place(&mut w, power, 72);
+    lock().glued_boxes.insert(DIM.into(), vec![[OTHER, power]]);
+    let (id, _) = assemble(&mut w, DIM, OTHER, None, None).unwrap();
+    w.sounds.clear();
+    let check = |index: usize, head: bool| {
+        let s = lock();
+        let ship = &s.vessels[&id];
+        let snapshot = ship.snapshot(None);
+        let base = snapshot
+            .blocks
+            .iter()
+            .find(|c| c.block_id == dock::BASE)
+            .unwrap();
+        assert_eq!(base.state.as_deref(), Some(STATES[index]));
+        assert_eq!(
+            snapshot.blocks.iter().any(|b| b.block_id == dock::HEAD),
+            head
+        );
+    };
+    advance(&mut w, 3);
+    save(&w);
+    load(&w);
+    advance(&mut w, 2);
+    check(68, false);
+    tick(&mut w);
+    check(69, false);
+    save(&w);
+    load(&w);
+    check(69, false);
+    tick(&mut w);
+    check(69, true);
+    assert!(!w.sounds.iter().any(|s| s.ends_with(".extend")));
+    clear();
+}
+
 #[test]
 fn ship_relocks_after_reload_shows_the_tip_to_a_late_joiner_and_falls_when_released() {
     let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
@@ -195,7 +260,7 @@ fn ship_relocks_after_reload_shows_the_tip_to_a_late_joiner_and_falls_when_relea
             .iter()
             .filter(|s| *s == "simulated:block.docking_connector.extend")
             .count(),
-        1
+        0
     );
     assert_eq!(
         w.sounds

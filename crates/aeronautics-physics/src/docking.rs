@@ -7,6 +7,36 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 pub const CONNECTOR: &str = "simulated:docking_connector";
 
+/// One logical tick advances the piston by a tenth. The tip and the magnet
+/// use the previous tick's full extension and the current power/clearance.
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Travel {
+    pub step: u8,
+    pub extending: bool,
+    #[serde(default)]
+    pub head: bool,
+}
+
+impl Travel {
+    pub fn settled(extended: bool) -> Self {
+        Self {
+            step: if extended { 10 } else { 0 },
+            extending: extended,
+            head: extended,
+        }
+    }
+
+    pub fn advance(&mut self, target: bool) {
+        self.head = target && self.step == 10;
+        self.extending = target;
+        self.step = if target {
+            self.step.saturating_add(1).min(10)
+        } else {
+            self.step.min(10).saturating_sub(1)
+        };
+    }
+}
+
 /// The world is grid zero. Assembled vessels have distinct nonzero IDs.
 pub type Address = (u64, Pos);
 /// Only the endpoints persist. Joint frames are reconstructed from the current hulls.
@@ -126,7 +156,7 @@ impl Docks {
         self.heads.get(&grid).map_or(&[], Vec::as_slice)
     }
 
-    pub(crate) fn solve(&mut self, bodies: &[&mut RigidContraption]) -> Vec<Connection> {
+    pub(crate) fn solve(&mut self, bodies: &mut [&mut RigidContraption]) -> Vec<Connection> {
         self.readings.clear();
         self.heads.clear();
         let prior = std::mem::take(&mut self.locks);
@@ -135,23 +165,27 @@ impl Docks {
             .iter()
             .map(|(&p, &f)| Port::new(p, f, None))
             .collect();
-        for (index, v) in bodies.iter().enumerate() {
-            if v.onboard.signals.is_empty() {
-                continue;
-            }
+        for (index, v) in bodies.iter_mut().enumerate() {
             let mut occupied = None;
-            for cell in &v.blocks {
-                if cell.id != CONNECTOR || !v.onboard.signals.contains_key(&cell.local) {
+            for i in 0..v.blocks.len() {
+                let cell = &v.blocks[i];
+                if cell.id != CONNECTOR {
                     continue;
                 }
-                let occupied = occupied.get_or_insert_with(|| {
-                    v.blocks.iter().map(|b| b.local).collect::<HashSet<_>>()
-                });
-                let dir = cell.facing.unit();
-                let front = [0, 1, 2].map(|i| cell.local[i] + dir[i] as i32);
-                if occupied.insert(front) {
+                let (local, facing) = (cell.local, cell.facing);
+                let dir = facing.unit();
+                let front = [0, 1, 2].map(|k| local[k] + dir[k] as i32);
+                let target = v.onboard.signals.contains_key(&local)
+                    && occupied
+                        .get_or_insert_with(|| {
+                            v.blocks.iter().map(|b| b.local).collect::<HashSet<_>>()
+                        })
+                        .insert(front);
+                let travel = v.blocks[i].dock.get_or_insert_default();
+                travel.advance(target);
+                if travel.head {
                     self.heads.entry(v.id).or_default().push(front);
-                    ports.push(Port::new(cell.local, cell.facing, Some((index, v))));
+                    ports.push(Port::new(local, facing, Some((index, v))));
                 }
             }
         }
@@ -289,17 +323,48 @@ mod tests {
     use super::*;
     use crate::{BlockCell, math::v_len, math::v_sub, rapier_world::step_with_docks};
 
+    fn extended(face: Facing) -> BlockCell {
+        let mut cell = BlockCell::new([0; 3], CONNECTOR, face);
+        cell.dock = Some(Travel::settled(true));
+        cell
+    }
     fn hull(id: u64, x: f64, face: Facing) -> RigidContraption {
         let mut lever = BlockCell::new([0, 0, 1], "minecraft:lever", Facing::Up);
         lever.powered = true;
-        RigidContraption::from_blocks(
-            id,
-            [x, 64., 0.],
-            vec![BlockCell::new([0; 3], CONNECTOR, face), lever],
-        )
+        RigidContraption::from_blocks(id, [x, 64., 0.], vec![extended(face), lever])
     }
     fn step(docks: &mut Docks, bodies: &mut [&mut RigidContraption]) {
         step_with_docks(bodies, &[], docks, 0.05, &|_| Vec::<[f64; 6]>::new());
+    }
+    #[test]
+    fn moving_ports_reserve_the_front_cell_but_neither_pull_nor_collide_before_contact() {
+        let mut docks = Docks::default();
+        let mut a = hull(2, 0., Facing::East);
+        let mut b = hull(3, 3., Facing::West);
+        for v in [&mut a, &mut b] {
+            v.blocks[0].dock = None;
+            v.onboard.signals.insert([0; 3], 15);
+        }
+        a.blocks
+            .push(BlockCell::new([1, 0, 0], "minecraft:stone", Facing::Up));
+        for _ in 0..3 {
+            assert!(docks.solve(&mut [&mut a, &mut b]).is_empty());
+        }
+        a.blocks.pop();
+        for _ in 0..10 {
+            assert!(docks.solve(&mut [&mut a, &mut b]).is_empty());
+            assert!(docks.heads(2).is_empty());
+            assert_eq!(docks.reading(2, [0; 3]), None);
+        }
+        assert_eq!(docks.heads(3), &[[-1, 0, 0]]);
+        assert_eq!(docks.solve(&mut [&mut a, &mut b]).len(), 1);
+        assert_eq!(docks.reading(2, [0; 3]), Some(15));
+        a.onboard.signals.clear();
+        assert!(docks.solve(&mut [&mut a, &mut b]).is_empty());
+        assert!(docks.heads(2).is_empty());
+        a.onboard.signals.insert([0; 3], 15);
+        assert!(docks.solve(&mut [&mut a, &mut b]).is_empty());
+        assert_eq!(docks.solve(&mut [&mut a, &mut b]).len(), 1);
     }
     #[test]
     fn magnet_approaches_anchors_an_offset_load_and_releases_without_power() {
@@ -348,11 +413,8 @@ mod tests {
     fn a_downward_head_supports_the_hull_until_it_retracts_without_changing_mass() {
         let mut lever = BlockCell::new([0, 1, 0], "minecraft:lever", Facing::Up);
         lever.powered = true;
-        let mut vessel = RigidContraption::from_blocks(
-            7,
-            [0., 65., 0.],
-            vec![BlockCell::new([0; 3], CONNECTOR, Facing::Down), lever],
-        );
+        let mut vessel =
+            RigidContraption::from_blocks(7, [0., 65., 0.], vec![extended(Facing::Down), lever]);
         let com = vessel.mass.center_of_mass;
         let mut docks = Docks::default();
         let floor = |p: Pos| {
@@ -408,13 +470,13 @@ mod tests {
         for v in [&mut a, &mut b] {
             v.onboard.signals.insert([0; 3], 15);
         }
-        assert_eq!(docks.solve(&[&mut b, &mut a]).len(), 1);
+        assert_eq!(docks.solve(&mut [&mut b, &mut a]).len(), 1);
         assert_eq!(docks.reading(1, [0; 3]), Some(15));
         assert_eq!(docks.reading(2, [0; 3]), Some(0));
         b.position[0] = 7.;
         a.blocks[0].facing = Facing::East;
-        assert!(docks.solve(&[&mut b]).is_empty());
-        assert!(docks.solve(&[&mut a]).is_empty());
+        assert!(docks.solve(&mut [&mut b]).is_empty());
+        assert!(docks.solve(&mut [&mut a]).is_empty());
     }
     #[test]
     fn a_closer_arrival_cannot_steal_an_occupied_dock_until_release() {
@@ -424,12 +486,12 @@ mod tests {
         let mut b = hull(2, 2.8, Facing::West);
         a.onboard.signals.insert([0; 3], 15);
         b.onboard.signals.insert([0; 3], 15);
-        docks.solve(&[&mut a]);
-        docks.solve(&[&mut b, &mut a]);
+        docks.solve(&mut [&mut a]);
+        docks.solve(&mut [&mut b, &mut a]);
         assert_eq!(docks.reading(1, [0; 3]), Some(15));
         assert_eq!(docks.reading(2, [0; 3]), Some(0));
         a.onboard.signals.clear();
-        docks.solve(&[&mut a, &mut b]);
+        docks.solve(&mut [&mut a, &mut b]);
         assert_eq!(docks.reading(2, [0; 3]), Some(15));
         assert_eq!(docks.reading(1, [0; 3]), None);
     }

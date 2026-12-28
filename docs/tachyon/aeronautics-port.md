@@ -2,6 +2,12 @@
 
 **29 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 43 — gerak piston di kapal dan perpindahan antarkisi
+
+Kapal dan darat memakai penghitung langkah yang sama. Piston kapal memerlukan daya lokal serta sel depan yang bebas. Kepala fisik, magnet dan kepala pada snapshot baru aktif satu tick setelah `extended`. Saat daya hilang, kepala dan kontak lepas pada tick itu juga. Perakitan dan pendaratan membawa posisi serta tujuan piston agar suara tidak diputar ulang. Simpanan kapal lama memakai nilai `extended` jika tidak menyimpan langkah.
+
+Pada 29 Desember, 446 tes `mod-aeronautics --lib` (16 tes server dock) dan 168 tes `aeronautics-physics --lib` termasuk benchmark lulus secara serial dengan `--offline -j 1`. Uji mencakup dua kapal, halangan, pelepasan, perakitan dan pendaratan di tengah gerak serta muat ulang pada tick ke-10 sebelum kepala muncul. Periksa perpindahan saat kapal berputar di game, bentuk tumbukan parsial, animasi dan LAN. Penerusan langkah saat berpindah kisi merupakan pilihan port yang masih perlu dibandingkan dengan Java.
+
 ## Milestone 42 — waktu pemanjangan Docking Connector di darat
 
 Piston darat menempuh 0,1 blok per tick selama muka bebas dan pangkal menerima daya. Sesuai urutan `DockingConnectorBlockEntity.tick`, `extended` aktif pada tick ke-10. Kepala, pencarian pasangan dan kontak tersedia mulai tick ke-11. Pemutusan daya langsung melepas kontak. Suara dipicu saat tujuan gerak berubah. Kemajuan di tengah langkah tersimpan per dimensi, posisi dan arah.

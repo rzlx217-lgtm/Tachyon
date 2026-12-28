@@ -1,7 +1,7 @@
 //! The physical extension belongs to the base. It never becomes cargo or a second vessel.
 use super::*;
 pub(super) use aeronautics_physics::docking::CONNECTOR as BASE;
-use aeronautics_physics::docking::{Address, Docks, Locks};
+use aeronautics_physics::docking::{Address, Docks, Locks, Travel};
 use mod_api::{
     AnalogOutputEvent, BlockPart, HasAnalogOutputEvent, LevelHost, LevelRef, LevelSide,
     NeighbourUpdate, OnBlockStateChangeEvent, RandomSource,
@@ -23,27 +23,14 @@ pub(super) enum Part {
 #[derive(Clone, Copy, Serialize, Deserialize)]
 pub(super) struct Stroke {
     face: Facing,
-    step: u8,
-    extending: bool,
+    #[serde(flatten)]
+    travel: Travel,
 }
 
-impl Stroke {
-    fn settled(face: Facing, extended: bool) -> Self {
-        Self {
-            face,
-            step: if extended { 10 } else { 0 },
-            extending: extended,
-        }
-    }
-
-    fn advance(&mut self, target: bool) {
-        self.extending = target;
-        self.step = if target {
-            (self.step + 1).min(10)
-        } else {
-            self.step.saturating_sub(1)
-        };
-    }
+fn travel(stroke: Option<Stroke>, facing: Facing, extended: bool) -> Travel {
+    stroke
+        .filter(|s| s.face == facing && (1..10).contains(&s.travel.step))
+        .map_or_else(|| Travel::settled(extended), |s| s.travel)
 }
 
 pub(crate) struct Connector;
@@ -303,17 +290,14 @@ pub(super) fn prepare(host: &mut dyn ServerHost, level: LevelRef, dimension: &st
         let target = powered && (free || own);
         let facing = Facing::from_name(face.name()).expect("cardinal axis");
         let key = (dimension.to_owned(), pos);
-        let mut stroke = lock()
-            .dock_strokes
-            .get(&key)
-            .copied()
-            .filter(|s| s.face == facing && (1..10).contains(&s.step))
-            .unwrap_or_else(|| Stroke::settled(facing, state.flag("extended")));
-        // DockingConnectorBlockEntity searches for a partner before tickChaser.
-        // Reaching full travel sets EXTENDED, then the next tick installs the tip.
-        let contact = target && stroke.step == 10;
+        let mut stroke = travel(
+            lock().dock_strokes.get(&key).copied(),
+            facing,
+            state.flag("extended"),
+        );
         let reversing = target != stroke.extending;
         stroke.advance(target);
+        let contact = stroke.head;
         if contact && !own && !write(host, level, extension, &head(face)) {
             continue;
         }
@@ -328,7 +312,13 @@ pub(super) fn prepare(host: &mut dyn ServerHost, level: LevelRef, dimension: &st
             continue;
         }
         if (1..10).contains(&stroke.step) {
-            lock().dock_strokes.insert(key, stroke);
+            lock().dock_strokes.insert(
+                key,
+                Stroke {
+                    face: facing,
+                    travel: stroke,
+                },
+            );
         } else {
             lock().dock_strokes.remove(&key);
         }
@@ -481,10 +471,10 @@ pub(super) fn lift(
     level: LevelRef,
     dimension: &str,
     pos: Pos,
-    cargo: &mut CargoBlock,
+    cargo: &CargoBlock,
     edits: &mut Vec<Edit>,
     next: &mut State,
-) -> Result<(), Text> {
+) -> Result<Travel, Text> {
     let state = CreateState::parse(&cargo.state);
     let face = direction(&state).ok_or_else(|| error("state"))?;
     let tip = front(pos, face);
@@ -506,17 +496,23 @@ pub(super) fn lift(
     }
     let key = (dim, pos);
     next.docks.remove(&key);
-    next.dock_strokes.remove(&key);
     next.dock_outputs.remove(&key);
-    cargo.state = base(face, false, false);
-    Ok(())
+    let facing = Facing::from_name(face.name()).expect("cardinal axis");
+    let mut motion = travel(
+        next.dock_strokes.remove(&key),
+        facing,
+        state.flag("extended"),
+    );
+    motion.head &= owned(&other, face);
+    Ok(motion)
 }
 
 pub(super) fn land(
     host: &dyn ServerHost,
     dim: &str,
     pos: Pos,
-    cell: &mut Cell,
+    cell: &Cell,
+    motion: Travel,
     next: &mut State,
 ) -> Result<(), Text> {
     let state = CreateState::parse(
@@ -525,41 +521,55 @@ pub(super) fn land(
             .ok_or_else(|| error("state"))?,
     );
     let face = direction(&state).ok_or_else(|| error("state"))?;
-    cell.state = host
-        .block_state_id(&base(face, false, false))
-        .ok_or_else(|| error("state"))?;
-    next.dock_strokes.remove(&(dim.to_owned(), pos));
-    next.docks.insert((dim.to_owned(), pos), Part::Base);
+    let key = (dim.to_owned(), pos);
+    if (1..10).contains(&motion.step) {
+        let face = Facing::from_name(face.name()).expect("cardinal axis");
+        next.dock_strokes.insert(
+            key.clone(),
+            Stroke {
+                face,
+                travel: motion,
+            },
+        );
+    } else {
+        next.dock_strokes.remove(&key);
+    }
+    next.docks.insert(key, Part::Base);
     Ok(())
 }
 
-pub(super) fn update_cargo(
-    cargo: &mut [CargoBlock],
-    body: &mut RigidContraption,
-    docks: &Docks,
+/// Compare before machine edits can change the order of the cargo slots.
+/// A tip appears one tick after the block state already says EXTENDED.
+pub(super) fn motion(
+    previous: &RigidContraption,
+    current: &RigidContraption,
     sounds: &mut Vec<(Vec3, bool)>,
 ) -> bool {
+    let mut tip_changed = false;
+    for (before, after) in previous.blocks.iter().zip(&current.blocks) {
+        let Some(now) = after.dock else { continue };
+        let old = before.dock.unwrap_or_default();
+        tip_changed |= old.head != now.head;
+        if old.extending != now.extending {
+            sounds.push((current.local_to_world(center(after.local)), now.extending));
+        }
+    }
+    tip_changed
+}
+
+pub(super) fn update_cargo(cargo: &mut [CargoBlock], body: &mut RigidContraption) -> bool {
     let mut changed = false;
     for (block, item) in body.blocks.iter_mut().zip(cargo) {
         if block.id != BASE {
             continue;
         }
         let powered = body.onboard.signals.contains_key(&block.local);
-        let extended = docks.reading(body.id, block.local).is_some();
+        let extended = block.dock.is_some_and(|d| d.step == 10);
         let Some(face) = Dir::from_name(block.facing.as_str()) else {
             continue;
         };
         let text = base(face, powered, extended);
         if text != item.state {
-            if CreateState::parse(&item.state).flag("extended") != extended {
-                let at = crate::solid::to_world(
-                    body.position,
-                    body.orientation,
-                    body.mass.center_of_mass,
-                    center(block.local),
-                );
-                sounds.push((at, extended));
-            }
             item.state = text;
             block.powered = powered;
             if let Some(m) = block.machine.as_mut() {
@@ -571,16 +581,11 @@ pub(super) fn update_cargo(
     changed
 }
 
-pub(super) fn append_heads(snapshot: &mut crate::net::VesselSnapshot) {
+pub(super) fn append_heads(snapshot: &mut crate::net::VesselSnapshot, body: &RigidContraption) {
     let n = snapshot.blocks.len();
     for i in 0..n {
         let block = &snapshot.blocks[i];
-        if block.block_id != BASE
-            || !block
-                .state
-                .as_ref()
-                .is_some_and(|s| CreateState::parse(s).flag("extended"))
-        {
+        if block.block_id != BASE || !body.blocks[i].dock.is_some_and(|motion| motion.head) {
             continue;
         }
         let Some(face) = Dir::from_name(block.facing.as_str()) else {

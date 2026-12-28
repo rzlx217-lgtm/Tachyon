@@ -91,6 +91,7 @@ pub fn scan_connected(
             id: sample.id,
             facing: sample.facing,
             powered: sample.powered,
+            dock: None,
             comparator_conductor: false,
             heat: sample.heat,
             tire: sample.tire,

@@ -51,6 +51,9 @@ pub struct BlockCell {
     pub id: String,
     pub facing: Facing,
     pub powered: bool,
+    /// Local piston travel survives suspension, unloading and reassembly.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dock: Option<crate::docking::Travel>,
     /// Whether the captured block can pass a comparator reading from the next cell.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub comparator_conductor: bool,
@@ -105,6 +108,7 @@ impl BlockCell {
             id: id.into(),
             facing,
             powered: false,
+            dock: None,
             comparator_conductor: false,
             heat: 0,
             tire: None,
