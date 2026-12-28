@@ -415,6 +415,11 @@ fn bone_meal_answers_a_mod_blocks_three_questions() {
     };
     assert!(b.use_bone_meal(&mut level, &mut w.ticks, pos, Direction::Up, None, None));
     assert!(level.performed.is_empty());
+    // Soil with its own chance skips the failed item roll and still grows the plant.
+    let checked = b.is_valid_bonemeal_target(&mut level, pos, false);
+    b.apply_checked_bonemeal(&mut level, &mut w.ticks, pos, checked);
+    assert_eq!(level.rolls, vec![(pos, stone)]);
+    assert_eq!(level.performed, vec![(pos, stone)]);
     // Refused: not a target, no roll, no growth, no meal used.
     let mut level = ModLevel {
         inner: &mut w.level,

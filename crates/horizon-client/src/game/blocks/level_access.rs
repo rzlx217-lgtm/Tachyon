@@ -716,8 +716,8 @@ impl LevelAccess for GameLevel<'_> {
     fn is_valid_bonemeal_target(&self, pos: BlockPos, state: BlockStateId) -> Option<bool> {
         // Asked on both sides, as vanilla asks `isValidBonemealTarget`: a
         // client predicts the use with it. Only a mod answers.
-        if let Some(age) = self.fd_colony_age(state) {
-            return Some(age < 3);
+        if let Some(valid) = self.fd_bonemeal_target(pos, state) {
+            return Some(valid);
         }
         let mut valid = None;
         self.native_is_valid_bonemeal_target(self.dimension, pos, state, &mut valid);
@@ -726,7 +726,7 @@ impl LevelAccess for GameLevel<'_> {
     fn is_bonemeal_success(&mut self, pos: BlockPos, state: BlockStateId) -> bool {
         let mut success = false;
         if self.native_authoritative {
-            if self.fd_colony_age(state).is_some() {
+            if self.fd_handles_bonemeal(state) {
                 return true;
             }
             self.native_is_bonemeal_success(self.dimension, pos, state, &mut success);
@@ -735,10 +735,8 @@ impl LevelAccess for GameLevel<'_> {
     }
     fn perform_bonemeal(&mut self, ticks: &mut Ticks, pos: BlockPos, state: BlockStateId) {
         if self.native_authoritative {
-            if let Some(age) = self.fd_colony_age(state) {
-                use horizon_core::random::RandomSource;
-                let increment = 1 + self.world.random.next_int_bound(2).unwrap() as u8;
-                self.fd_grow_colony(ticks, pos, state, age, increment);
+            if self.fd_handles_bonemeal(state) {
+                self.fd_apply_bonemeal(ticks, pos, state);
                 return;
             }
             self.native_perform_bonemeal(ticks, self.dimension, pos, state);

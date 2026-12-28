@@ -33,7 +33,7 @@ Gunakan klien yang dibangun dari `port/farmers-delight-1.3.4` dan satu
 paket hasil konversi dari revisi yang sama. Untuk menguji dunia kreatif
 Pantry, salin `lab/saves/Pantry` ke profil sementara lalu jalankan EXE
 dengan `--world Pantry` dan `--dev-mod` yang menunjuk ke
-`FarmersDelight-1.3.4-20261228-colonies.hmod`. Dapur berada di sekitar `0 106 0`.
+`FarmersDelight-1.3.4-20261228-soil.hmod`. Dapur berada di sekitar `0 106 0`.
 Simpan cadangan jika memindahkan dunia ke profil lain. Hindari memuat JAR dan paket yang sama
 secara bersamaan.
 
@@ -372,6 +372,39 @@ blok, jumlah jatuhan, ketahanan alat, dan penggunaan tepung tulang.
 python tools/farmersdelight/colony_preview.py $env:FD_HMOD ../Pratinjau-Koloni-FarmersDelight.html
 python tools/farmersdelight/colony_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --headless
 python tools/farmersdelight/colony_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --headless --lan
+```
+
+### Rich soil dan tepung tulang
+
+Gunakan cangkul pada `rich_soil` dengan ruang kosong di atasnya untuk
+membuat `rich_soil_farmland`. Tanah yang sudah dicangkul mengering tanpa
+kembali ke tanah biasa. Air dalam jarak empat blok mendatar pada ketinggian
+yang sama atau satu blok lebih tinggi, atau hujan di atas lahan, menaikkan
+kelembapan menjadi 7. Percepatan pertumbuhan baru bisa terjadi pada tick
+acak berikutnya jika lahan masih basah.
+
+`rich_soil` yang belum dicangkul bisa mempercepat pertumbuhan tanpa air.
+Sesudah memeriksa jamur kecil, tanah mengundi peluang bawaan 20% per tick
+acak. Tanaman yang menerima tepung tulang di atas tanah mendapat prioritas.
+Jika tidak ada yang memenuhi syarat, tanah memeriksa sulur gua di bawahnya.
+Tag `unaffected_by_rich_soil` mengecualikan antara lain rumput pendek dan
+koloni jamur. Koloni memiliki peluang tumbuh sendiri.
+
+Paket `FarmersDelight-1.3.4-20261228-soil.hmod` memiliki SHA-256
+`144e057a1faaa1e1000cd7133f9965f19e90c768dab24536bfccd0f599aae941`.
+Paket menambahkan lahan ke `supports_crops` dan `grows_crops` serta
+menghubungkan `mushroom_grow_block` dengan tag pengecualian cahaya 26.3.
+Pada EXE `f8a2ad0f` dengan paket `51f8b53a`, gandum dan tomat lepas dari
+lahan ini dan jamur merah di atas rich soil lepas saat tetangga berubah.
+Dengan paket `144e057a`, keempat kasus penyangga pada EXE yang sama lulus,
+termasuk jamur cokelat di atas kompos. Ketujuh sulur di bawah rich soil
+pada EXE itu tetap tanpa buah setelah 240 tick dengan `random_tick_speed`
+1024. Uji membandingkannya dengan sulur di bawah tanah biasa dan memeriksa
+gandum pada cahaya 8 di dua baris lahan basah dan kering.
+
+```powershell
+python tools/farmersdelight/soil_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --headless
+python tools/farmersdelight/soil_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --headless --lan
 ```
 
 ### Padi dan tomat
@@ -809,7 +842,7 @@ hasil konversi ke repo.
 
 ```powershell
 $env:FD_JAR = (Resolve-Path ../fd.jar).Path
-$env:FD_HMOD = Join-Path (Resolve-Path ..).Path 'FarmersDelight-1.3.4-20261228-colonies.hmod'
+$env:FD_HMOD = Join-Path (Resolve-Path ..).Path 'FarmersDelight-1.3.4-20261228-soil.hmod'
 $env:FD_RESOURCES = (Resolve-Path ../runtime/Tachyon/resources).Path
 python tools/farmersdelight/build.py $env:FD_JAR $env:FD_HMOD
 python tools/farmersdelight/basket_preview.py $env:FD_HMOD ../Pratinjau-Keranjang-FarmersDelight.html

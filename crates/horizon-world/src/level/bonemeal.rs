@@ -276,6 +276,24 @@ impl Behaviours {
         let state = sim.state(pos);
         BonemealCheck(sim.bonemeal_target(pos, state, client))
     }
+    /// Apply a previously validated `BonemealableBlock.performBonemeal` directly.
+    /// Soil buffs have already rolled their own chance. Unlike an item use they
+    /// don't call `isBonemealSuccess` or spend an item. The caller must keep
+    /// the target unchanged between the validity check and this call.
+    pub fn apply_checked_bonemeal<L: LevelAccess + ?Sized>(
+        &self,
+        level: &mut L,
+        ticks: &mut Ticks,
+        pos: BlockPos,
+        check: BonemealCheck,
+    ) {
+        let state = level.block_state(pos);
+        match check.0 {
+            Some(Target::Mod) => level.perform_bonemeal(ticks, pos, state),
+            Some(Target::Block(kind)) => self.sim(level, ticks).perform_bonemeal(kind, pos, state),
+            None => {}
+        }
+    }
     /// `BoneMealItem.growCrop` (dispensers call this directly); `check` is
     /// the target's validity when the event already asked for it.
     pub fn grow_crop<L: LevelAccess + ?Sized>(

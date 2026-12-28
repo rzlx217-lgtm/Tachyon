@@ -663,6 +663,16 @@ def build(jar):
     for k, vs in tags.items():
         if k.startswith("c:"):
             files["data/c/tags/item/"+k[2:]+".json"] = dict(values=vs)
+    # In 26.3 CropBlock and getGrowthSpeed consult separate soil tags.
+    # RichSoilFarmlandBlock in 1.21.1 supplies both through FarmBlock hooks.
+    for tag in ("supports_crops", "grows_crops"):
+        files[f"data/minecraft/tags/block/{tag}.json"] = dict(values=[FD+"rich_soil_farmland"])
+    # Preserve the 1.21.1 names for data packs. Vanilla 26.3 moved the
+    # light exemption to a different tag and folded tall flowers into flowers.
+    files["data/minecraft/tags/block/overrides_mushroom_light_requirement.json"] = dict(
+        values=["#minecraft:mushroom_grow_block"])
+    files["data/minecraft/tags/block/tall_flowers.json"]["values"].extend(
+        MC+name for name in ("sunflower", "lilac", "peony", "rose_bush", "pitcher_plant"))
     crops(jar, files)
     trades(files)
     for path in (DATA+"enchantment/backstabbing.json", "data/minecraft/tags/enchantment/non_treasure.json"):
