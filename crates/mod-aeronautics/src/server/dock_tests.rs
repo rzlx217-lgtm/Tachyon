@@ -228,6 +228,48 @@ fn landing_restores_the_partial_stroke_without_replaying_the_extension_sound() {
 }
 
 #[test]
+fn a_neighbouring_ship_can_build_flush_with_a_piston_but_not_through_it() {
+    use aeronautics_physics::{BlockCell, docking::Travel};
+    let w = World::default();
+    let level = w.level(DIM).unwrap();
+    let stone = |pos| BlockCell::new(pos, "minecraft:stone", Facing::Up);
+    let mut ship = RigidContraption::from_blocks(1, [3., 65., 3.], vec![stone([0; 3])]);
+    ship.orientation = aeronautics_physics::quat_from_euler(0.4, 0.2, 0.3);
+    let mut neighbour = RigidContraption::from_blocks(
+        2,
+        [0.; 3],
+        vec![BlockCell::new([0; 3], dock::BASE, Facing::West)],
+    );
+    neighbour.orientation = ship.orientation;
+    // In the first grid the new block ends at x=2 and the other base begins at x=2.5.
+    neighbour.position = v_sub(
+        ship.local_to_world([3., 0.5, 0.5]),
+        neighbour.mass.center_of_mass,
+    );
+    let allowed = |step, head| {
+        let mut other = neighbour.clone();
+        other.blocks[0].dock = Some(Travel {
+            step,
+            head,
+            extending: true,
+        });
+        sails::clearance::check(
+            &w,
+            level,
+            &ship,
+            &mut stone([1, 0, 0]),
+            state(1),
+            std::iter::once(&other),
+        )
+        .is_ok()
+    };
+    assert!(allowed(5, false));
+    assert!(!allowed(6, false));
+    assert!(!allowed(10, true));
+    assert!(allowed(0, false));
+}
+
+#[test]
 fn a_moving_piston_excludes_engines_from_the_tip_and_cannot_redirect_a_side_click() {
     let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
     let player =

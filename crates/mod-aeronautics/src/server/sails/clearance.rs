@@ -63,10 +63,20 @@ fn solids<'a>(
     body: &'a RigidContraption,
     rotor: Option<RotorTransform>,
 ) -> impl Iterator<Item = Solid> + 'a {
-    cell.shape
-        .as_deref()
-        .unwrap_or(&[[0., 0., 0., 1., 1., 1.]])
+    // A dock's physical head is not a cargo block. Include the current stroke
+    // here, before rotating the other vessel's boxes into world space.
+    let piston = cell
+        .dock
+        .and_then(|d| crate::net::dock_bounds(cell.facing, d.step));
+    let boxes = if piston.is_some() {
+        &[][..]
+    } else {
+        cell.shape.as_deref().unwrap_or(&[[0., 0., 0., 1., 1., 1.]])
+    };
+    boxes
         .iter()
+        .copied()
+        .chain(piston)
         .map(move |b| Solid::terrain(cell.local, b.map(f64::from)).world(body, rotor))
 }
 

@@ -441,6 +441,10 @@ pub struct RenderBlock {
 
 /// Selection always belongs to the base. Collision splits off a full head at contact.
 pub(crate) fn dock_shape(facing: Facing, step: u8) -> Option<Vec<[f32; 6]>> {
+    dock_bounds(facing, step).map(|b| vec![b])
+}
+
+pub(crate) fn dock_bounds(facing: Facing, step: u8) -> Option<[f32; 6]> {
     if step == 0 {
         return None;
     }
@@ -453,7 +457,7 @@ pub(crate) fn dock_shape(facing: Facing, step: u8) -> Option<Vec<[f32; 6]>> {
             bounds[i + 3] += distance;
         }
     }
-    Some(vec![bounds])
+    Some(bounds)
 }
 
 /// Only the grid and palette color are needed for each cell in a ground diagram.

@@ -2,6 +2,12 @@
 
 **29 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 50 — ruang bebas di antara dua kapal
+
+Pemeriksaan ruang untuk layar, Auger dan Portable Engine menggunakan panjang piston kapal tetangga saat ini. Bentuk piston ikut berputar terhadap pusat massa. Dua permukaan boleh bersentuhan tanpa menembus satu sama lain.
+
+Pada 29 Desember, 453 tes `mod-aeronautics --lib` lulus dengan `--offline -j 1`. Uji dua kapal miring menerima batas tepat pada langkah 5, menolak penetrasi pada langkah 6 dan saat kepala terpasang, lalu menerima lokasi yang sama setelah piston ditarik. Periksa gerak relatif, perbedaan sudut, piston darat dan waktu penerimaan paket di game.
+
 ## Milestone 49 — pemasangan di dekat piston kapal
 
 Pemasangan Auger, Portable Engine, layar, pegas dan Merging Glue memeriksa sel yang sudah dimasuki piston pada kapal yang sama. Klik di luar kubus pangkal tidak lagi memasang benda di sisi pangkal. Pratinjau layar juga memeriksa ujung piston. Perlakuan ujung bergerak sebagai bagian yang tidak bisa menjadi penyangga tetap merupakan pilihan port yang perlu dibandingkan dengan Java.
