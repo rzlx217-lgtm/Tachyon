@@ -312,3 +312,155 @@ fn unlocked_ground_pair_keeps_queued_items_until_lock_and_never_recirculates() {
     assert!(!w.contents[&BASE].contains_key(&"Items".into()));
     clear();
 }
+
+fn energy_port(w: &mut World, pos: Pos) -> Box<dyn api::EnergyHandler> {
+    let level = w.level(DIM).unwrap();
+    dock::energy::provide(
+        w,
+        api::BlockSide {
+            level,
+            pos,
+            side: None,
+        },
+    )
+    .unwrap()
+}
+
+fn battery(n: i32) -> Compound {
+    Compound::from([(
+        "Battery".into(),
+        Tag::Compound(Compound::from([
+            ("Energy".into(), Tag::Int(n)),
+            ("custom".into(), Tag::Int(77)),
+        ])),
+    )])
+}
+
+#[test]
+fn dock_fe_goes_only_to_the_locked_peer_and_extracts_locally_after_release() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut w = setup();
+    w.contents.insert(OTHER, battery(9_600));
+    let a = energy_port(&mut w, BASE);
+    let b = energy_port(&mut w, OTHER);
+    assert_eq!(a.capacity(&mut w), 10_000);
+    w.transaction(|h, tx| {
+        assert_eq!(a.insert(h, tx, 500), 0);
+        Ok::<_, ()>(())
+    })
+    .unwrap();
+    tick(&mut w);
+    let aborted = w.transaction(|h, tx| {
+        assert_eq!(a.insert(h, tx, 500), 400);
+        assert_eq!(b.amount(h), 10_000);
+        assert_eq!(a.amount(h), 0);
+        assert_eq!(b.insert(h, tx, u32::MAX), 10_000);
+        assert_eq!(a.extract(h, tx, 40), 40);
+        Err::<(), _>(())
+    });
+    assert!(aborted.is_err());
+    assert_eq!(b.amount(&mut w), 9_600);
+    assert_eq!(a.amount(&mut w), 0);
+    w.transaction(|h, tx| {
+        assert_eq!(a.insert(h, tx, 500), 400);
+        assert_eq!(b.insert(h, tx, 99), 99);
+        Ok::<_, ()>(())
+    })
+    .unwrap();
+    tick(&mut w);
+    assert_eq!(w.contents[&OTHER], battery(10_000));
+    assert_eq!(a.amount(&mut w), 99);
+    place(&mut w, FAR_TIP, 0);
+    w.transaction(|h, tx| {
+        assert_eq!(b.insert(h, tx, 50), 0);
+        Ok::<_, ()>(())
+    })
+    .unwrap();
+    w.signal = 0;
+    tick(&mut w);
+    w.transaction(|h, tx| {
+        assert_eq!(a.insert(h, tx, 500), 0);
+        assert_eq!(b.extract(h, tx, u32::MAX), 10_000);
+        Ok::<_, ()>(())
+    })
+    .unwrap();
+    assert_eq!(w.contents[&OTHER], battery(0));
+    place(&mut w, BASE, 0);
+    place(&mut w, BASE, 64);
+    w.contents.insert(BASE, battery(500));
+    w.transaction(|h, tx| {
+        assert_eq!(a.extract(h, tx, 400), 0);
+        Ok::<_, ()>(())
+    })
+    .unwrap();
+    assert_eq!(w.contents[&BASE], battery(500));
+    clear();
+}
+
+#[test]
+fn dock_fe_reservation_rolls_back_retries_once_and_survives_landing() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut w = setup();
+    let power = [14, 65, 10];
+    place(&mut w, power, 72);
+    w.contents.insert(OTHER, battery(550));
+    lock().glued_boxes.insert(DIM.into(), vec![[OTHER, power]]);
+    let (id, _) = assemble(&mut w, DIM, OTHER, None, None).unwrap();
+    tick(&mut w);
+    let port = energy_port(&mut w, BASE);
+    let aborted = w.transaction(|h, tx| {
+        assert_eq!(port.insert(h, tx, u32::MAX), 9450);
+        Err::<(), _>(())
+    });
+    assert!(aborted.is_err());
+    tick(&mut w);
+    w.transaction(|h, tx| {
+        assert_eq!(port.insert(h, tx, 8200), 8200);
+        assert_eq!(port.insert(h, tx, 2000), 1250);
+        assert_eq!(port.insert(h, tx, 10), 0);
+        assert_eq!(port.extract(h, tx, 100), 0);
+        Ok::<_, ()>(())
+    })
+    .unwrap();
+    let queued = w.contents[&BASE].clone();
+    w.refuse_save = true;
+    tick(&mut w);
+    assert_eq!(w.contents[&BASE], queued);
+    w.refuse_save = false;
+    tick(&mut w);
+    tick(&mut w);
+    assert!(!w.contents[&BASE].contains_key(&"TachyonDockTransfer".into()));
+    load(&w);
+    disassemble_vessel(&mut w, id, None).unwrap();
+    assert_eq!(w.contents[&OTHER], battery(10_000));
+    clear();
+}
+
+#[test]
+fn dock_fe_can_be_recovered_if_the_vessel_leaves_before_delivery() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut w = setup();
+    let power = [14, 65, 10];
+    place(&mut w, power, 72);
+    lock().glued_boxes.insert(DIM.into(), vec![[OTHER, power]]);
+    let (id, _) = assemble(&mut w, DIM, OTHER, None, None).unwrap();
+    tick(&mut w);
+    let port = energy_port(&mut w, BASE);
+    w.transaction(|h, tx| {
+        assert_eq!(port.insert(h, tx, 730), 730);
+        Ok::<_, ()>(())
+    })
+    .unwrap();
+    disassemble_vessel(&mut w, id, None).unwrap();
+    tick(&mut w);
+    let other = energy_port(&mut w, OTHER);
+    assert_eq!(other.amount(&mut w), 0);
+    assert_eq!(port.amount(&mut w), 730);
+    w.transaction(|h, tx| {
+        assert_eq!(port.extract(h, tx, 730), 730);
+        Ok::<_, ()>(())
+    })
+    .unwrap();
+    assert_eq!(port.amount(&mut w), 0);
+    clear();
+}

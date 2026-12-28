@@ -30,6 +30,7 @@ pub(crate) fn register(r: &mut dyn mod_api::Registrar) {
     fluids.inputs = vec![0];
     fluids.outputs = vec![1];
     r.block_fluids(&key, fluids);
+    r.block_entity_capability_before_game(&mod_api::ENERGY, &kind, energy::provide);
     r.block_entity_part(&kind, Storage)
         .expect("docking connector storage");
 }
@@ -49,12 +50,16 @@ impl BlockEntityPart for Storage {
 
 #[derive(Default, Clone, PartialEq)]
 struct Buffer {
+    battery: energy::Battery,
     items: [Option<ItemStack>; 2],
     tanks: [Option<(String, i32)>; 2],
 }
 impl Buffer {
     fn read(host: &dyn ServerHost, data: &Compound) -> Result<Self, Text> {
-        let mut buffer = Self::default();
+        let mut buffer = Self {
+            battery: energy::Battery::read(data).ok_or_else(|| error("cargo"))?,
+            ..Self::default()
+        };
         if let Some(tag) = data.get(&"Items".into()) {
             let Tag::List(items) = tag else {
                 return Err(error("cargo"));
@@ -120,6 +125,7 @@ impl Buffer {
         Ok(())
     }
     fn store(&self, host: &dyn ServerHost, data: &mut Compound) -> Result<(), Text> {
+        self.battery.store(data);
         let mut items = Vec::new();
         for (i, item) in self.items.iter().enumerate() {
             if let Some(stack) = item {
@@ -207,6 +213,22 @@ impl Endpoint {
     }
 }
 
+pub(super) fn vessel_battery(dim: &str, (grid, pos): Address) -> Option<energy::Battery> {
+    let state = lock();
+    let vessel = state.vessels.get(&grid).filter(|v| v.dimension == dim)?;
+    let i = vessel
+        .body
+        .blocks
+        .iter()
+        .position(|b| b.local == pos && b.id == BASE)?;
+    let cargo = vessel.cargo.get(i)?;
+    let state = CreateState::parse(&cargo.state);
+    if state.name != BASE || !state.flag("extended") || !state.flag("powered") {
+        return None;
+    }
+    energy::Battery::read(&cargo.data().ok()?.unwrap_or_default())
+}
+
 pub(super) fn exchange(
     host: &mut dyn ServerHost,
     level: LevelRef,
@@ -220,6 +242,12 @@ pub(super) fn exchange(
     let original = left.clone();
     left.send(host, &mut right)?;
     right.send(host, &mut left)?;
+    if a.address.0 == 0 {
+        left.battery.send(b.address, &mut right.battery);
+    }
+    if b.address.0 == 0 {
+        right.battery.send(a.address, &mut left.battery);
+    }
     if original == left {
         return Ok(());
     }

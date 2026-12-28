@@ -7,6 +7,7 @@ use mod_api::{
     NeighbourUpdate, OnBlockStateChangeEvent, RandomSource,
 };
 
+pub(super) mod energy;
 mod storage;
 pub(crate) use storage::register;
 

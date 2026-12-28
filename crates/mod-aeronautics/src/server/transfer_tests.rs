@@ -500,6 +500,9 @@ impl EntitiesServerHost for World {
     }
 }
 impl ModStateServerHost for World {
+    fn transaction_current(&self) -> Option<api::Transaction> {
+        self.journal.current()
+    }
     fn transaction_open(&mut self) -> api::TransactionSeal {
         self.journal.open(JournalSnapshot {
             held: self.held.clone(),
