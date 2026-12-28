@@ -880,8 +880,16 @@ pagar atau gerbang tali. Pagar tali juga tidak menyambung ke gerbang kayu.
 
 Saat pemain memasang gerbang tali, satu dinding di samping cukup untuk
 mengaktifkan `in_wall`. Setelah perubahan blok di kiri atau kanan, JAR
-memeriksa kedua sisi. Melepas satu dinding saat gerbang terbuka menghapus
+memeriksa kedua sisi. Dinding yang baru menyambung bisa langsung memicu
+pemeriksaan kedua ini. Melepas satu dinding saat gerbang terbuka menghapus
 `in_wall` tanpa menutup gerbang.
+
+EXE `5994fb32` dari build Windows `52272826986` dengan paket `1585ade3`
+lulus uji pagar solo dan LAN dua pemain. Uji memakai dinding yang lengannya
+sudah mengarah ke gerbang agar pemasangan bisa diamati terpisah. Setelah itu,
+uji mengubah sisi seberang, memberi daya redstone, melepas satu dinding dan
+mematikan daya. Job `kitchen` dan `pot-menu` lulus. GitHub menolak pembuatan
+draf rilis (HTTP 403) setelah ZIP pengujian diunggah sebagai artefak.
 
 Pada EXE `34c15e14`, uji pembanding mereproduksi sambungan ke gerbang kayu
 di sisi timur. Gunakan perintah berikut untuk memeriksa perbaikan pada EXE

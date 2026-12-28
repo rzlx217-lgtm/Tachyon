@@ -332,7 +332,10 @@ def check_fences(host, observer):
     print("PASS oak fence refuses rope gates and fences and still joins oak", flush=True)
 
     host("fill -1 105 0 1 105 0 minecraft:air")
-    host("setblock -1 105 0 " + wall)
+    # With a bare wall, adding the gate changes its east arm and immediately
+    # calls updateShape on the gate. Pre-connect it to isolate placement.
+    host("command setblock -1 105 0 " + wall + "[east=low,up=true] strict")
+    wait_for(lambda: "east=low" in observer("block -1 105 0")["state"])
     build(gate)
     expect(observer, 105, gate, "in_wall=true", "facing=south")
     host("setblock 1 105 0 minecraft:stone")
