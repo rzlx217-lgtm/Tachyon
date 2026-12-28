@@ -489,6 +489,49 @@ fn rice_bonemeal_delegates_to_a_fresh_panicle_roll_unless_ripe() {
     }
 }
 
+#[test]
+fn rice_panicle_random_ticks_use_crop_soil_and_neighbour_speed() {
+    assert_eq!(
+        rice_panicle_tick_bound(0, [None; 9], false, false, false),
+        Some(26)
+    );
+    assert_eq!(
+        rice_panicle_tick_bound(2, [None; 9], false, false, false),
+        Some(26)
+    );
+    assert_eq!(
+        rice_panicle_tick_bound(3, [None; 9], false, false, false),
+        None
+    );
+
+    let mut dry_center = [None; 9];
+    dry_center[4] = Some(0);
+    assert_eq!(
+        rice_panicle_tick_bound(1, dry_center, false, false, false),
+        Some(13)
+    );
+
+    let mut wet_center = [None; 9];
+    wet_center[4] = Some(7);
+    assert_eq!(
+        rice_panicle_tick_bound(1, wet_center, false, false, false),
+        Some(7)
+    );
+    assert_eq!(
+        rice_panicle_tick_bound(1, wet_center, true, true, false),
+        Some(13)
+    );
+
+    assert_eq!(
+        rice_panicle_tick_bound(0, [Some(7); 9], false, false, false),
+        Some(3)
+    );
+    assert_eq!(
+        rice_panicle_tick_bound(0, [None; 9], false, false, true),
+        Some(51)
+    );
+}
+
 fn stack(id: &str, count: u32) -> Option<Stack> {
     Some(Stack(id.to_owned(), count))
 }

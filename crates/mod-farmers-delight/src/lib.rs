@@ -671,6 +671,34 @@ pub fn compost_advances(activators: u8, water: bool, sky: u8, roll: f32) -> bool
     roll <= chance
 }
 
+/// `CropBlock.getGrowthSpeed` and its random-tick bound for rice panicles.
+/// Entries are the nine positions under the crop, row-major, with the center at 4.
+/// Each value is farmland moisture. `None` means a different block.
+pub fn rice_panicle_tick_bound(
+    age: u8,
+    farmland: [Option<u8>; 9],
+    horizontal_neighbor: bool,
+    vertical_neighbor: bool,
+    diagonal_neighbor: bool,
+) -> Option<u8> {
+    if age >= 3 {
+        return None;
+    }
+    let mut speed = 1.0_f32;
+    for (index, moisture) in farmland.into_iter().enumerate() {
+        let contribution = moisture.map_or(0.0, |moisture| if moisture > 0 { 3.0 } else { 1.0 });
+        speed += if index == 4 {
+            contribution
+        } else {
+            contribution / 4.0
+        };
+    }
+    if (horizontal_neighbor && vertical_neighbor) || diagonal_neighbor {
+        speed /= 2.0;
+    }
+    Some((25.0 / speed) as u8 + 1)
+}
+
 /// RiceBlock and RicePaniclesBlock draw independently from [0, 4). A valid
 /// target spends bone meal even if the new panicle is blocked or rolls zero.
 /// Only an already ripe panicle rejects the click before either draw.

@@ -1415,14 +1415,55 @@ impl super::super::GameLevel<'_> {
                     .get("age")
                     .and_then(|v| v.parse::<u8>().ok())
                     .unwrap_or(0);
-                let light = self.world.light(x, y + 1, z);
-                if (light >> 4).max(light & 15) < (if base { 6 } else { 9 })
-                    || self
-                        .world
-                        .random
-                        .next_int_bound(if base { 3 } else { 7 })
-                        .unwrap()
-                        != 0
+                // RiceBlock checks above the stalk. CropBlock checks the panicle itself.
+                let light = self.world.light(x, if base { y + 1 } else { y }, z);
+                let brightness = (light >> 4).max(light & 15);
+                if brightness < (if base { 6 } else { 9 }) {
+                    return true;
+                }
+                let growth_bound = if base {
+                    3
+                } else {
+                    let mut farmland = [None; 9];
+                    for dz in -1..=1 {
+                        for dx in -1..=1 {
+                            let index = ((dz + 1) * 3 + dx + 1) as usize;
+                            let Some(soil) = self
+                                .registry
+                                .state(self.world.block(x + dx, y - 1, z + dz))
+                                .filter(|soil| soil.name == "minecraft:farmland")
+                            else {
+                                continue;
+                            };
+                            farmland[index] = Some(
+                                soil.properties
+                                    .get("moisture")
+                                    .and_then(|value| value.parse().ok())
+                                    .unwrap_or(0),
+                            );
+                        }
+                    }
+                    let panicle = |dx, dz| {
+                        self.native_state_block(self.world.block(x + dx, y, z + dz))
+                            == Some("farmersdelight:rice_panicles")
+                    };
+                    let Some(bound) = mod_farmers_delight::rice_panicle_tick_bound(
+                        age,
+                        farmland,
+                        panicle(-1, 0) || panicle(1, 0),
+                        panicle(0, -1) || panicle(0, 1),
+                        panicle(-1, -1) || panicle(1, -1) || panicle(-1, 1) || panicle(1, 1),
+                    ) else {
+                        return true;
+                    };
+                    bound
+                };
+                if self
+                    .world
+                    .random
+                    .next_int_bound(i32::from(growth_bound))
+                    .unwrap()
+                    != 0
                 {
                     return true;
                 }
@@ -1433,7 +1474,7 @@ impl super::super::GameLevel<'_> {
                         self.native_set_block(ticks, [x, y, z], id, 2);
                     }
                 } else if base
-                    && (light >> 4).max(light & 15) >= 8
+                    && brightness >= 8
                     && self.native_state_block(self.world.block(x, y + 1, z))
                         == Some("minecraft:air")
                     && let Some(top) = self.registry.default_state("farmersdelight:rice_panicles")

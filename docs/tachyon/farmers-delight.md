@@ -330,6 +330,15 @@ bisa nol dan tetap menghabiskan satu tepung tulang. Klik langsung pada
 malai hanya menggunakan undian kedua. Pembentukan malai baru memerlukan
 ruang kosong dan tingkat cahaya minimal 8 di atas batang.
 
+Pertumbuhan acak malai mengikuti `CropBlock.getGrowthSpeed` 1.21.1.
+Batang memeriksa cahaya di atasnya, sedangkan malai memerlukan cahaya
+minimal 9 di posisinya sendiri. Peluang tumbuh dihitung dari lahan 3 ? 3
+di bawah malai dan susunan malai di sekelilingnya. Tanpa lahan pertanian,
+malai tunggal tumbuh dengan peluang 1/26 per random tick. Malai matang
+tidak lagi mengambil undian. Uji logika menghitung batas peluang untuk
+lahan kering dan basah serta susunan tetangga. Pengukuran frekuensi alami
+per bioma belum dilakukan.
+
 Pada EXE `1d5c200b`, uji batang terhalang gagal karena jumlah tepung
 tulang tetap delapan. Setelah perbaikan, 51 uji logika dan uji konten
 lulus dengan paket `4032789a`. Empat pratinjau HTML dari paket yang sama
