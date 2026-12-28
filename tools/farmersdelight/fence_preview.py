@@ -93,7 +93,7 @@ function draw(){
   project('plan',parts,post);project('side',parts,post);
   const [outline,collision]=parts.map(boxes=>Math.max(0,...boxes.map(b=>b[4]*16)));
   el('height').textContent=collision?`Batas ${collision}/16 blok`:'Bisa dilewati';
-  el('info').textContent=`Bidikan mencapai ${outline}/16 blok. `+(collision?'Pemain tidak bisa melompatinya dengan lompatan biasa.':gate?'Gerbang tetap bisa diklik untuk menutupnya.':'Pemain bisa berjalan menembus tali.');
+  el('info').textContent=`Bidikan mencapai ${outline}/16 blok. `+(collision?'Pemain tidak bisa melompatinya dengan lompatan biasa.':gate?'Gerbang tetap bisa diklik untuk menutupnya.':'Pemain dan mob bisa melewati tali. Mob yang berenang juga bisa melewati tali di dalam air.');
 }
 for(const b of buttons)b.onclick=()=>{b.setAttribute('aria-pressed',b.getAttribute('aria-pressed')!=='true');draw()};
 for(const input of document.querySelectorAll('input,select'))input.onchange=draw;

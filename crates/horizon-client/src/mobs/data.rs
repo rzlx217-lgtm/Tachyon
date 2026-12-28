@@ -209,18 +209,35 @@ impl MobData {
         data.random_textures = std::sync::RwLock::new(random);
         data
     }
-    /// The stove inherits a solid brick template. Its lit states supply the
-    /// fire path type before the per-state pathfinding answers are cached.
-    pub fn bind_stove_paths(&mut self, registry: &horizon_world::registry::BlockRegistry) {
-        if registry.default_state("farmersdelight:stove").is_none() {
+    /// Replace the brick and iron bar templates before caching mod path answers.
+    pub fn bind_farmers_delight_paths(
+        &mut self,
+        registry: &horizon_world::registry::BlockRegistry,
+    ) {
+        const STOVE: &str = "farmersdelight:stove";
+        use mod_farmers_delight::ROPE;
+        if registry.default_state(STOVE).is_none() && registry.default_state(ROPE).is_none() {
             return;
         }
         for (i, row) in self.states.iter_mut().enumerate() {
-            if registry.state(BlockStateId(i as u32)).is_some_and(|s| {
-                s.name == "farmersdelight:stove"
-                    && s.properties.get("lit").map(String::as_str) == Some("true")
-            }) {
-                row.path = PathType::Fire;
+            let Some(state) = registry.state(BlockStateId(i as u32)) else {
+                continue;
+            };
+            let enabled = |key: &str| state.properties.get(key).is_some_and(|v| v == "true");
+            match state.name.as_str() {
+                STOVE if enabled("lit") => row.path = PathType::Fire,
+                ROPE => {
+                    // RopeBlock.isPathfindable accepts every computation type.
+                    // The collision shape is empty even with side connections.
+                    row.path = if enabled("waterlogged") {
+                        PathType::Water
+                    } else {
+                        PathType::Open
+                    };
+                    row.flags = (row.flags & !SOLID) | LAND | WATER | AIR;
+                    row.top = 0.0;
+                }
+                _ => {}
             }
         }
     }

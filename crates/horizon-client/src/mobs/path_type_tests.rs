@@ -21,7 +21,7 @@ fn stove_only_overrides_brick_paths_while_lit() {
     let mut data = MobData::from_json(&serde_json::json!({
         "states": [["BLOCKED",0,1],["BLOCKED",0,1],["BLOCKED",0,1]]
     }));
-    data.bind_stove_paths(&registry);
+    data.bind_farmers_delight_paths(&registry);
     assert_eq!(
         [0, 1, 2].map(|id| data.path_type(BlockStateId(id))),
         [PathType::Blocked, PathType::Fire, PathType::Blocked]
@@ -30,6 +30,36 @@ fn stove_only_overrides_brick_paths_while_lit() {
         super::vanilla_adjacent(data.path_type(BlockStateId(1))),
         Some(PathType::FireInNeighbor)
     );
+}
+
+#[test]
+fn rope_paths_allow_all_movement_types_and_keep_water_nodes() {
+    let registry = BlockRegistry::from_facts_json(
+        &br#"{
+        "states": [
+            [0,false,false,0,{"id":"farmersdelight:rope","properties":{"waterlogged":"false","east":"true"}}],
+            [0,false,false,0,{"id":"farmersdelight:rope","properties":{"waterlogged":"true","east":"false"}}],
+            [0,false,false,0,{"id":"minecraft:iron_bars"}]
+        ], "defaults":{"farmersdelight:rope":0,"minecraft:iron_bars":2}
+    }"#[..],
+    )
+    .unwrap();
+    let mut data = MobData::from_json(&serde_json::json!({
+        "states": [["BLOCKED",640,1],["BLOCKED",512,1],["BLOCKED",640,1]]
+    }));
+    data.bind_farmers_delight_paths(&registry);
+    let ids = [0, 1, 2].map(BlockStateId);
+    for kind in PathComputationType::ALL {
+        assert_eq!(
+            ids.map(|id| data.pathfindable(id, kind)),
+            [true, true, false]
+        );
+    }
+    assert_eq!(
+        ids.map(|id| data.path_type(id)),
+        [PathType::Open, PathType::Water, PathType::Blocked]
+    );
+    assert_eq!(ids.map(|id| data.state(id).top), [0.0, 0.0, 1.0]);
 }
 
 /// The prepared 26.3 resources the game tests read: a missing folder fails the test.

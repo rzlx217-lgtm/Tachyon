@@ -962,6 +962,24 @@ LAN, tamu mengamati hasil pemeriksaan simpul di server dan item jatuh.
 python tools/farmersdelight/rope_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --headless --lead
 ```
 
+Pada paket `1585ade3`, uji `--lead` lulus di solo dan LAN pada EXE
+`5994fb32`. Uji `--shapes` diulang dengan hasil yang sama di solo dan LAN
+pada EXE `dfdc4270` dari build Windows `52277720799`.
+
+### Jalur mob melalui tali
+
+`RopeBlock.isPathfindable` menerima gerak darat, air dan udara. Jalur di
+tali kering bertipe `Open` dan di tali berair bertipe `Water`. Tali tidak
+menambah tinggi pijakan. Jeruji besi tetap menghalangi jalan. Uji `--paths`
+memancing sapi dengan gandum di lorong selebar satu blok. Jeruji diganti dua
+ruas tali tanpa memindahkan pemain atau sapi. Pada EXE `dfdc4270` dan paket
+`1585ade3`, sapi tertahan di Z 1,72 meskipun jeruji sudah diganti. Tambahkan
+`--lan` agar tamu mengamati gerakan sapi.
+
+```powershell
+python tools/farmersdelight/rope_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --headless --paths
+```
+
 Pratinjau pagar membaca bentuk bidikan dan tabrakan dari `.hmod`. Pilih
 sambungan atau arah gerbang untuk membandingkan tampak atas dan samping.
 Centang penanda biru untuk melihat penopang lentera pada tali atau tiang

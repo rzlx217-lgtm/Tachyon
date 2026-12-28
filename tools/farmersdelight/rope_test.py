@@ -237,6 +237,36 @@ def check_lead(host, observer):
     print("PASS removing the rope fence removes the knot and drops a single lead", flush=True)
 
 
+def check_paths(host, observer):
+    # One block wide, two high. No way around or over either barrier.
+    host("fill -1 105 -5 -1 106 5 minecraft:stone")
+    host("fill 1 105 -5 1 106 5 minecraft:stone")
+    host("fill 0 105 5 0 106 5 minecraft:stone")
+    host("fill 0 107 -5 0 107 5 minecraft:stone")
+    host("command tp @s 0.5 105 -4.5 0 0")
+    host("command gamemode survival @s")
+    equip(host, "minecraft:wheat")
+
+    def cow_z():
+        cows = observer("entities 12 minecraft:cow")["entities"]
+        return cows[0]["pos"][2] if cows else None
+
+    host("fill 0 105 0 0 106 0 minecraft:iron_bars")
+    expect(observer, 105, "minecraft:iron_bars")
+    host("command summon minecraft:cow 0.5 105 3.5 {PersistenceRequired:1b}")
+    wait_for(lambda: cow_z() is not None)
+    host("wait 80")
+    assert cow_z() > 1, cow_z()
+    host("fill 0 105 0 0 106 0 " + ROPE)
+    for y in (105, 106):
+        expect(observer, y, ROPE)
+    try:
+        wait_for(lambda: (z := cow_z()) is not None and z < -0.5, 10)
+    except TimeoutError as exc:
+        raise AssertionError(("cow stopped at rope", cow_z())) from exc
+    print("PASS cow follows wheat through two rope segments but cannot pass iron bars", flush=True)
+
+
 def check_shapes(host, player):
     target = "@s" if player is host else "PantryGuest"
     fence = ROPE + "_fence"
@@ -484,6 +514,7 @@ def main():
     mode.add_argument("--config", action="store_true", help="Override rope and rich soil settings on the host")
     mode.add_argument("--support", action="store_true", help="Check a torch above and hanging lantern below a rope")
     mode.add_argument("--joins", action="store_true", help="Check rope connections in both directions")
+    mode.add_argument("--paths", action="store_true", help="Lure a cow through rope in a narrow corridor")
     mode.add_argument("--lead", action="store_true", help="Tie a cow to a rope fence and remove it")
     mode.add_argument("--shapes", action="store_true", help="Check rope picking and player collisions")
     mode.add_argument("--fences", action="store_true", help="Check fence and gate connections and redstone")
@@ -516,6 +547,9 @@ enableTomatoRopePermanence = false
                     return
                 if args.joins:
                     check_joins(host, observer)
+                    return
+                if args.paths:
+                    check_paths(host, observer)
                     return
                 if args.lead:
                     check_lead(host, observer)
