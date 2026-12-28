@@ -1,4 +1,4 @@
-"""Check rice planting, support and fertilizer use with isolated Tachyon clients."""
+"""Check rice planting, support, light and fertilizer use with isolated Tachyon clients."""
 
 import argparse
 from pathlib import Path
@@ -103,20 +103,90 @@ def check_soil(host, observer):
     print("PASS rice refuses stone and can be replanted on moss", flush=True)
 
 
+def check_dry_placement(host, observer):
+    host("command gamemode survival @s")
+    host("command clear @s")
+    host("fill -2 105 -2 2 107 2 minecraft:air")
+    host("command tp @s 0.5 105 -1.5 0 22")
+    equip(host, RICE, 4)
+    hint = "This seed must be planted in shallow water."
+    # At this distance pitch 30 hits the side, pitch 22 hits the top.
+    for soil, pitch, show in (("minecraft:stone", 22, False), ("minecraft:dirt", 30, False),
+                              ("minecraft:dirt", 22, True)):
+        host(f"look 0 {pitch}")
+        host("setblock 0 105 0 " + soil)
+        expect(observer, 105, soil)
+        host("wait 6")
+        wait_for(lambda: (host("status").get("target") or {}).get("pos") == [0, 105, 0])
+        host("mouse right click")
+        host("wait 8")
+        expect(observer, 106, "minecraft:air")
+        assert count(host, RICE) == 4
+        if show:
+            wait_for(lambda: host("messages").get("actionbar") == hint, 4)
+        else:
+            assert host("messages").get("actionbar") != hint
+        if observer is not host:
+            assert observer("messages").get("actionbar") != hint
+    print("PASS only the planter sees the shallow-water hint on dry dirt", flush=True)
+
+
+def check_light(host, observer):
+    # Swap the light at the plant and the block above. Both rows have enough
+    # light to survive, but only the first has enough for CropBlock.randomTick.
+    host("command tp @s 6.5 105 -2.5")
+    host("fill -8 111 -9 21 111 13 minecraft:stone")
+    host("fill 0 105 -1 13 106 5 minecraft:dirt")
+    host("fill 1 107 -1 12 107 -1 minecraft:light[level=10]")
+    host("fill 1 108 5 12 108 5 minecraft:light[level=10]")
+    for z in (0, 4):
+        host(f"fill 1 106 {z} 12 106 {z} {RICE}[age=3]")
+        host(f"fill 1 107 {z} 12 107 {z} {PANICLE}[age=0]")
+
+    def ages(z):
+        states = [observer(f"block {x} 107 {z}")["state"] for x in range(1, 13)]
+        return [next((a for a in range(4) if state == f"{PANICLE}[age={a}]"), None)
+                for state in states]
+
+    def lighting(z, lower, upper):
+        light = host(f"light 1 107 {z} 12 108 {z}")
+        return (light["block"] == lower * 12 + upper * 12
+                and max(int(v, 16) for v in light["sky"]) < 8)
+
+    wait_for(lambda: lighting(0, "9", "8") and lighting(4, "8", "9"))
+    wait_for(lambda: ages(0) == ages(4) == [0] * 12)
+    # Check whether any plant grows, never an exact frequency. At 512 draws
+    # per section for 200 ticks the bright row gets about 300 random ticks.
+    host("command gamerule random_tick_speed 512")
+    try:
+        host("wait 200")
+    finally:
+        host("command gamerule random_tick_speed 0")
+    host("wait 8")
+    bright, dim = ages(0), ages(4)
+    assert None not in bright and any(bright) and dim == [0] * 12, (bright, dim)
+    print("PASS panicles grow at light 9 and stay at age 0 at light 8", bright, dim, flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("exe", "resources", "hmod"):
         parser.add_argument(name, type=Path)
     parser.add_argument("--lan", action="store_true", help="Observe rice from a loopback guest")
     parser.add_argument("--headless", action="store_true", help="Run without a renderer")
+    parser.add_argument("--light", action="store_true", help="Isolate panicle growth at light levels 8 and 9")
     args = parser.parse_args()
     with instance(args) as (host, _):
         host("command gamerule random_tick_speed 0")
-        host("fill -5 104 -5 5 104 5 minecraft:stone")
-        host("fill -5 105 -5 5 112 5 minecraft:air")
+        host("fill -5 104 -5 15 104 5 minecraft:stone")
+        host("fill -5 105 -5 15 112 5 minecraft:air")
         with observe(args, host) as observer:
-            check_rice(host, observer)
-            check_soil(host, observer)
+            if args.light:
+                check_light(host, observer)
+            else:
+                check_rice(host, observer)
+                check_soil(host, observer)
+                check_dry_placement(host, observer)
 
 
 if __name__ == "__main__":

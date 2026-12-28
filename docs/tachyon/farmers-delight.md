@@ -353,6 +353,13 @@ mengganti tanah dengan batu membiarkan batang dan malai tetap utuh. Uji
 bagian saat tanah diganti batu, kembalinya sumber air, dan penanaman ulang
 pada lumut.
 
+Jika beras gagal ditanam, `RiceItem.useOn` meneruskan interaksi ke
+penggunaan item. Klik pada sisi atas tanah yang sesuai atau lahan pertanian
+menampilkan petunjuk tentang air dangkal hanya kepada pemain yang menanam.
+Klik pada batu atau sisi samping tanah tidak menampilkan petunjuk. Uji
+`check_dry_placement` juga memeriksa jumlah beras dan ruang di atas tanah.
+Pada EXE `1fbba38f` petunjuk tidak muncul saat menekan sisi atas tanah kering.
+
 `rice_test.py` memeriksa tepung tulang pada padi yang tertutup penghalang,
 pembentukan malai, delegasi pertumbuhan dari dua bagian tanaman, dan
 penolakan ketika malai matang. JAR menghabiskan tepung tulang pada batang
@@ -372,6 +379,11 @@ tidak lagi mengambil undian. Uji logika menghitung batas peluang untuk
 lahan kering dan basah serta susunan tetangga. Pengukuran frekuensi alami
 per bioma belum dilakukan.
 
+Opsi `--light` membandingkan dua baris berisi 12 malai dengan cahaya
+9 dan 8. Di ruang tepat di atas masing-masing baris, nilainya dibalik.
+Uji memeriksa hasil setelah 200 tick dengan 512 pengambilan acak per bagian
+chunk per tick. Pada EXE `1fbba38f` hanya baris bercahaya 8 yang tumbuh.
+
 Pada EXE `1d5c200b`, uji batang terhalang gagal karena jumlah tepung
 tulang tetap delapan. Pada [build Windows 52208332260](https://github.com/rzlx217-lgtm/Tachyon/actions/runs/52208332260)
 untuk `1fbba38f`, empat skenario tepung tulang dan empat skenario tomat
@@ -384,6 +396,8 @@ dan 24 kombinasi keranjang.
 ```powershell
 python tools/farmersdelight/rice_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --headless
 python tools/farmersdelight/rice_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --headless --lan
+python tools/farmersdelight/rice_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --headless --light
+python tools/farmersdelight/rice_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --headless --light --lan
 ```
 
 Uji tomat memakai dunia sementara. Uji ini memeriksa panen buah di tanah

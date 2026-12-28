@@ -30,7 +30,33 @@ pub(super) enum KitchenDrop {
     Spill(Vec<ItemStack>, bool),
 }
 
+// BushBlock.mayPlaceOn in 1.21.1 accepts farmland and #minecraft:dirt.
+// That tag is narrower in 26.3. Keep the older members and pack additions.
+fn rice_soil(items: &horizon_client::items::Items, name: &str) -> bool {
+    matches!(
+        name,
+        "minecraft:farmland"
+            | "minecraft:grass_block"
+            | "minecraft:podzol"
+            | "minecraft:mycelium"
+            | "minecraft:moss_block"
+            | "minecraft:mud"
+            | "minecraft:muddy_mangrove_roots"
+    ) || items.block_in_tag("minecraft:dirt", name)
+}
+
 impl Game<'_> {
+    pub(in crate::game) fn fd_rice_placement_hint(&mut self, pos: Pos) {
+        // RiceItem.useOn also checks instanceof FarmBlock for the message.
+        let target = self.fd_block(pos);
+        if target == "farmersdelight:rich_soil_farmland" || rice_soil(self.res.items(), target) {
+            self.send_overlay_message(Text::translate(
+                "block.farmersdelight.rice.invalid_placement",
+                &[],
+            ));
+        }
+    }
+
     pub(in crate::game) fn fd_block(&self, [x, y, z]: Pos) -> &str {
         self.pack
             .assets
@@ -1082,21 +1108,9 @@ impl super::super::GameLevel<'_> {
         )
     }
 
-    // BushBlock.mayPlaceOn in 1.21.1 accepts farmland and #minecraft:dirt.
-    // That tag is narrower in 26.3. Keep the older members and pack additions.
     fn fd_rice_soil(&self, state: BlockStateId) -> bool {
-        self.native_state_block(state).is_some_and(|name| {
-            matches!(
-                name,
-                "minecraft:farmland"
-                    | "minecraft:grass_block"
-                    | "minecraft:podzol"
-                    | "minecraft:mycelium"
-                    | "minecraft:moss_block"
-                    | "minecraft:mud"
-                    | "minecraft:muddy_mangrove_roots"
-            ) || self.items.block_in_tag("minecraft:dirt", name)
-        })
+        self.native_state_block(state)
+            .is_some_and(|name| rice_soil(self.items, name))
     }
 
     pub(in crate::game) fn fd_place(

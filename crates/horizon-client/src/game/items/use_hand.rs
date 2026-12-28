@@ -672,6 +672,13 @@ impl Game<'_> {
         };
         let PlaceOutcome::Placed { pos, state } = outcome else {
             self.process_level_events()?;
+            // RiceItem.useOn falls through to Item.use (PASS) after a failed placement.
+            if &*stack.item == "farmersdelight:rice" {
+                if face == Direction::Up {
+                    self.fd_rice_placement_hint(hit.pos);
+                }
+                return Ok(false);
+            }
             // BlockItem.useOn: a consumable that could not be placed is used,
             // which ItemStack.useOn counts as a use of the item.
             if self.start_eating(&info) {
