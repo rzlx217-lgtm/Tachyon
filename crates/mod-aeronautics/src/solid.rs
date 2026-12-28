@@ -215,6 +215,37 @@ pub fn render_vessels(dimension: &str, partial: f64) -> Vec<RenderVessel> {
         .collect()
 }
 
+/// Read only drive samples for running engines, without building wheel and cog
+/// render frames or holding the vessel lock during client sound callbacks.
+pub(crate) fn running_engines(dimension: &str) -> Vec<(u64, [i32; 3], Vec3, f32)> {
+    let mut sources = Vec::new();
+    for v in vessels()
+        .values()
+        .filter(|v| v.snapshot.dimension == dimension)
+    {
+        for drive in v.drives.iter() {
+            let Some(b) = v.blocks.get(usize::from(drive.index)) else {
+                continue;
+            };
+            if !crate::server::portable_engine::handles(&b.block_id)
+                || !b.state.as_deref().is_some_and(|s| s.contains("lit=true"))
+                || drive.rpm == 0.
+                || !drive.rpm.is_finite()
+            {
+                continue;
+            }
+            let point = to_world(
+                v.render_position,
+                v.render_orientation,
+                v.snapshot.center_of_mass,
+                b.local.map(|n| f64::from(n) + 0.5),
+            );
+            sources.push((v.snapshot.id, b.local, point, drive.rpm));
+        }
+    }
+    sources
+}
+
 /// Read once per hull. A grid replacement between pose sampling and model
 /// submission must never attach items to a different block.
 pub fn render_receivers(vessel: &RenderVessel) -> Option<Arc<ReceiverVisuals>> {
@@ -1368,6 +1399,52 @@ mod tests {
         assert!(v_len(v_sub(point, [0.6, 0.5 + axis[1], -1.5])) < 1e-6);
         assert!(v_len(v_sub(rotor_point(Some((p, n, -a)), point), tip)) < 1e-6);
         assert!(v_len(v_sub(rotor_look(Some((p, n, a)), axis), [0., 1., 0.])) < 1e-6);
+    }
+
+    #[test]
+    fn only_lit_vessel_engines_follow_their_own_drive_and_dimension() {
+        let _guard = SOLID_TEST_LOCK
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        clear();
+        let dim = "minecraft:overworld";
+        let name = "simulated:black_portable_engine";
+        let mut body = aeronautics_physics::RigidContraption::from_blocks(
+            8,
+            [2., 65., 8.],
+            vec![
+                aeronautics_physics::BlockCell::new([0; 3], name, Facing::East),
+                aeronautics_physics::BlockCell::new([1, 0, 0], name, Facing::East),
+            ],
+        );
+        body.orientation = aeronautics_physics::quat_from_euler(0.3, 1.2, -0.5);
+        let mut snap = crate::net::snapshot_from(&body, dim, None, StepTelemetry::default());
+        snap.blocks[0].state = Some(format!("{name}[facing=east,lit=false]"));
+        snap.blocks[1].state = Some(format!("{name}[facing=east,lit=true]"));
+        apply_snapshot(snap);
+        set_drives(
+            8,
+            1,
+            vec![
+                crate::net::DriveReading {
+                    rpm: 32.,
+                    ..Default::default()
+                },
+                crate::net::DriveReading {
+                    index: 1,
+                    rpm: -64.,
+                    ..Default::default()
+                },
+            ],
+        );
+        assert!(running_engines("minecraft:the_nether").is_empty());
+        let engines = running_engines(dim);
+        assert_eq!(engines.len(), 1);
+        let (id, pos, at, rpm) = engines[0];
+        assert_eq!((id, pos, rpm), (8, [1, 0, 0], -64.));
+        assert!(v_len(v_sub(at, body.local_to_world([1.5, 0.5, 0.5]))) < 1e-6);
+        remove_vessel(8);
+        assert!(running_engines(dim).is_empty());
     }
 
     #[test]

@@ -2,7 +2,7 @@
 //! Ground burners in older Tachyon saves have no block entity. Discover loaded blocks close
 //! to the camera incrementally, then maintain the index from client block and chunk changes.
 
-use super::Voice;
+use super::{Voice, engine};
 use crate::server;
 use aeronautics_physics::Pos;
 use aeronautics_physics::math::{v_add, v_len, v_len_sq, v_scale, v_sub};
@@ -59,6 +59,7 @@ struct Nearby {
     scanned: HashSet<Pos>,
     pending: Vec<Pos>,
     lit: HashSet<Pos>,
+    engines: HashSet<Pos>,
 }
 
 fn tile(pos: Pos) -> Pos {
@@ -84,6 +85,7 @@ impl Nearby {
         self.scanned.retain(|&p| column(p) != chunk);
         if self.scanned.len() != old {
             self.lit.retain(|&p| column(p) != chunk);
+            self.engines.retain(|&p| column(p) != chunk);
             self.center = None;
         }
     }
@@ -105,6 +107,7 @@ impl Nearby {
         let inside = |p: Pos| (0..3).all(|i| (lo[i]..=hi[i]).contains(&p[i]));
         self.scanned.retain(|&p| inside(p));
         self.lit.retain(|&p| inside(tile(p)));
+        self.engines.retain(|&p| inside(tile(p)));
         self.pending.clear();
         let axis = |i: usize| (lo[i]..=hi[i]).step_by(TILE as usize);
         for x in axis(0) {
@@ -215,7 +218,7 @@ impl BlockPart for Burner {
 }
 
 pub(crate) fn invalidate(dimension: &str, chunk: [i32; 2]) {
-    if KEY.get().is_some() {
+    if KEY.get().is_some() || engine::registered() {
         index().invalidate(dimension, chunk);
     }
 }
@@ -225,17 +228,43 @@ pub(super) fn clear() {
 }
 
 pub(super) fn tick(host: &dyn ClientHost, camera: [f64; 3]) {
-    let Some(&key) = KEY.get() else { return };
+    let key = KEY.get().copied();
+    if key.is_none() && !engine::registered() {
+        return;
+    }
     let dimension = host.dimension();
     let Some(level) = host.level(dimension) else {
         clear();
         return;
     };
     let center = camera.map(|n| n.floor().clamp(-30_000_000., 30_000_000.) as i32);
-    index().update(dimension, center, |p| {
-        level.block(host, p) == Some(key)
-            && level.block_property(host, p, "powered").as_deref() == Some("true")
+    let mut engines = Vec::new();
+    let mut nearby = index();
+    nearby.update(dimension, center, |p| {
+        let Some(block) = level.block(host, p) else {
+            return false;
+        };
+        if engine::is_engine(block) {
+            engines.push(p);
+        }
+        Some(block) == key && level.block_property(host, p, "powered").as_deref() == Some("true")
     });
+    nearby.engines.extend(engines);
+}
+
+pub(crate) fn observe_engine(dimension: &str, pos: Pos, present: bool) {
+    let mut nearby = index();
+    if nearby.dimension == dimension && nearby.scanned.contains(&tile(pos)) {
+        if present {
+            nearby.engines.insert(pos);
+        } else {
+            nearby.engines.remove(&pos);
+        }
+    }
+}
+
+pub(super) fn engines() -> Vec<Pos> {
+    index().engines.iter().copied().collect()
 }
 
 pub(super) fn ground(camera: [f64; 3]) -> Mix {

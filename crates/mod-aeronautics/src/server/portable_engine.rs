@@ -17,6 +17,7 @@ pub(crate) fn register(r: &mut dyn mod_api::Registrar) {
     let blocks = DYE_COLORS.map(|dye| format!("simulated:{dye}_portable_engine"));
     let ids = blocks.each_ref().map(String::as_str);
     let kind = r.block_entity_type("portable_engine").blocks(&ids).build();
+    crate::fx::engine::register(ids.map(|id| r.block_key(id)));
     for id in ids {
         let key = r.block_key(id);
         r.block_container(
@@ -55,7 +56,7 @@ pub(super) fn comparator(host: &dyn ServerHost, data: &Compound, slot: Option<&I
 }
 
 // GeneratedSpeed is the unsigned base, before facing, ScrollValue and superheat.
-pub(super) fn rpm(data: &Compound) -> i32 {
+pub(crate) fn rpm(data: &Compound) -> i32 {
     if sublevel::number(data, "BurnTime").unwrap_or_default() <= 0 {
         return 0;
     }
@@ -189,6 +190,14 @@ impl BlockPart for Engine {
         level: mod_api::LevelSide<'_>,
         event: &mut mod_api::OnBlockStateChangeEvent,
     ) {
+        if let mod_api::LevelSide::Client(_) = &level {
+            crate::fx::burner::observe_engine(
+                event.dimension.key().id(),
+                [event.pos.x, event.pos.y, event.pos.z],
+                crate::fx::engine::is_engine(event.new.block()),
+            );
+            return;
+        }
         let mod_api::LevelSide::Server(level) = level else {
             return;
         };

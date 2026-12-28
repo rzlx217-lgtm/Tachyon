@@ -205,6 +205,7 @@ fn take_loops() -> HashMap<LoopKey, (Voice, SoundRef)> {
 
 pub(crate) fn disconnect(host: &dyn ClientHost) {
     burner::clear();
+    engine::clear();
     NEXT.store(0, Ordering::Relaxed);
     SLIDER_PITCH.store(0, Ordering::Relaxed);
     for (_, handle) in take_loops().into_values() {
@@ -229,6 +230,7 @@ pub(crate) fn client_tick(host: &dyn ClientHost) {
         return;
     };
     burner::tick(host, camera);
+    engine::tick(host, camera);
     if NEXT.fetch_add(1, Ordering::Relaxed) % PERIOD != 0 {
         return;
     }

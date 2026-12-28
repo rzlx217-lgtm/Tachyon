@@ -2,6 +2,12 @@
 
 **29 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 26 — suara putaran Portable Engine
+
+Klien menghitung sudut per mesin dengan kecepatan yang mendekati target sebesar 1/8 selisih per tick. Setelah sudut melintasi 45 derajat dalam tiap seperempat putaran, `puff` melemah secara linear sampai delapan blok. `ambient` memiliki peluang 5% per pulsa dan volume 0,8. Mesin darat memakai pemindaian bertahap yang sama dengan burner dan tag sinkronisasi mesin. Mesin kapal mengikuti titik lokal dan RPM poros dari paket penggerak.
+
+Pada 29 Desember, 422 tes `mod-aeronautics --lib` lulus dengan `--offline -j 1`. Uji memeriksa dua arah pada 32 dan 64 RPM, ambang jarak, probabilitas, posisi kapal miring, penyaringan dimensi dan penghapusan kapal. Posisi awal pemindaian darat, kecepatan poros ketika macet, pengacakan lokal dan fase setelah mesin berhenti masih perlu dibandingkan dengan acuan. Belum ada uji dengar langsung.
+
 ## Milestone 25 — penyalaan Portable Engine
 
 Perubahan `lit=false` ke `lit=true` memicu satu `simulated:block.portable_engine.activate` di pusat mesin dan dua partikel api dari belakang, 0,53 blok dari pusat dan 0,1 blok ke bawah sebelum sebaran acak. Arah dan posisi ikut berputar bersama kapal. Volume berada di kisaran 0,125–0,25 dan pitch 0,5–0,75. Sebaran api memakai RNG lokal yang diturunkan dari dua hasil acak suara. Acuan membuat sumber acak tersendiri untuk partikel.
