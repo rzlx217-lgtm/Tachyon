@@ -6,7 +6,7 @@ use mod_api::{self as api, Compound, ConfigFileError, ConfigFiles, ConfigPath, L
 use std::cell::RefCell;
 
 const DIM: &str = "minecraft:overworld";
-const STATES: [&str; 141] = [
+const STATES: [&str; 148] = [
     "minecraft:air",
     "minecraft:stone",
     "minecraft:oak_planks",
@@ -148,6 +148,13 @@ const STATES: [&str; 141] = [
     "simulated:redstone_magnet[facing=east,powered=true]",
     "simulated:analog_transmission[axis=x,powered=false]",
     "simulated:analog_transmission[axis=x,powered=true]",
+    "minecraft:cake[bites=0]",
+    "minecraft:cake[bites=1]",
+    "minecraft:cake[bites=2]",
+    "minecraft:cake[bites=3]",
+    "minecraft:cake[bites=4]",
+    "minecraft:cake[bites=5]",
+    "minecraft:cake[bites=6]",
 ];
 
 fn state(i: u32) -> BlockState {
@@ -315,6 +322,12 @@ api::impl_host_areas!(
 );
 impl KeysBackend for World {
     fn item_key_id(&self, key: api::ItemKey) -> String {
+        if key == api::__private::parts_installation::item_key(18) {
+            return "simulated:black_portable_engine".into();
+        }
+        if key == api::__private::parts_installation::item_key(17) {
+            return portable_engine::CREATIVE_CAKE.into();
+        }
         if key == api::__private::parts_installation::item_key(15) {
             return "create:copper_backtank".into();
         }

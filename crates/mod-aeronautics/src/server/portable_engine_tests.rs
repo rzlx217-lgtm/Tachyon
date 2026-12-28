@@ -55,13 +55,13 @@ fn engine_stops_after_last_tick_and_does_not_consume_non_fuels() {
     let mut data = Compound::from([("BurnTime".into(), Tag::Int(1))]);
     let potato = ItemStack::of(api::__private::parts_installation::item_key(5));
     sublevel::write_single(&w, &mut data, Some(&potato)).unwrap();
-    let cargo = Cell::empty_with_data(state(130), data).pack(&w).unwrap();
-    let next = portable_engine::tick(&w, cargo).unwrap().unwrap();
+    let mut next = Cell::empty_with_data(state(130), data).pack(&w).unwrap();
+    assert!(portable_engine::tick(&w, &mut next).unwrap());
     assert_eq!(next.state, STATES[129]);
     let data = next.data().unwrap().unwrap();
     assert_eq!(portable_engine::rpm(&data), 0);
     assert_eq!(sublevel::read_single(&w, &data).unwrap(), Some(potato));
-    assert!(portable_engine::tick(&w, next).unwrap().is_none());
+    assert!(!portable_engine::tick(&w, &mut next).unwrap());
 }
 
 #[test]
@@ -168,5 +168,262 @@ fn superheated_reverse_engine_keeps_base_speed_and_only_comparators_read_its_fue
     assert_eq!(portable_engine::rpm(&data), -64);
     assert_eq!(sublevel::number(&data, "GeneratedSpeed"), Some(32));
     assert_eq!(output(&v.body.blocks[0]), Some(1));
+    clear();
+}
+
+#[test]
+fn cake_behind_an_engine_provides_seven_bites_and_starts_the_shaft_on_the_next_tick() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    clear();
+    let mut w = World::default();
+    let engine = [10, 65, 10];
+    let rear = [9, 65, 10];
+    w.blocks.extend([(engine, state(129)), (rear, state(141))]);
+    let mut data = Compound::new();
+    let mut fuel = None;
+    for tick in 59..=421 {
+        w.clock = Some(tick);
+        let changed = portable_engine::tick_world(&mut w, engine, &mut data, &mut fuel);
+        assert_eq!(changed, tick >= 60);
+        let bites = tick / 60;
+        assert_eq!(
+            w.blocks[&rear],
+            if bites == 7 {
+                state(0)
+            } else {
+                state(141 + bites as u32)
+            }
+        );
+        assert_eq!(
+            w.blocks[&engine],
+            if tick > 60 { state(130) } else { state(129) }
+        );
+        assert_eq!(
+            sublevel::number(&data, "EatingCake"),
+            (tick % 60 == 0).then_some(1)
+        );
+        assert_eq!(
+            sublevel::number(&data, "BurnTime").unwrap_or(0),
+            (bites * 100 - (tick - 60).max(0)) as i32
+        );
+        assert_eq!(w.sounds.len(), bites as usize);
+    }
+    assert!(
+        w.sounds
+            .iter()
+            .all(|sound| sound == "minecraft:entity.generic.eat")
+    );
+    assert_eq!(w.synced.len(), 14);
+    assert!(fuel.is_none());
+    clear();
+}
+
+#[test]
+fn cakes_on_the_wrong_side_and_failed_writes_do_not_feed_the_engine() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    clear();
+    let mut w = World::default();
+    let engine = [10, 65, 10];
+    let front = [11, 65, 10];
+    let rear = [9, 65, 10];
+    let mut data = Compound::new();
+    let mut fuel = None;
+    w.blocks.extend([(engine, state(129)), (front, state(141))]);
+    w.clock = Some(60);
+    assert!(!portable_engine::tick_world(
+        &mut w, engine, &mut data, &mut fuel
+    ));
+    w.blocks.insert(rear, state(147));
+    w.refuse_block = Some(rear);
+    w.clock = Some(120);
+    assert!(!portable_engine::tick_world(
+        &mut w, engine, &mut data, &mut fuel
+    ));
+    assert!(data.is_empty() && w.sounds.is_empty() && w.synced.is_empty());
+    assert_eq!(w.blocks[&front], state(141));
+    assert_eq!(w.blocks[&rear], state(147));
+    clear();
+}
+
+#[test]
+fn creative_cake_cycles_ground_and_vessel_power_without_spending_fuel_or_skipping_save_errors() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    clear();
+    let mut w = World::default();
+    let player =
+        api::__private::game::player_ref(api::EntityRef::new(api::WorldEpoch::new(1), 7), 7);
+    w.online.push(player);
+    w.feet = Some([10.5, 65.5 - 1.62, 8.5]);
+    let engine = [10, 65, 10];
+    let level = w.level(DIM).unwrap();
+    w.blocks.insert(engine, state(129));
+    let mut initial = Compound::from([("Custom".into(), Tag::Int(11))]);
+    let coal = ItemStack::of(api::__private::parts_installation::item_key(13));
+    sublevel::write_single(&w, &mut initial, Some(&coal)).unwrap();
+    w.contents.insert(engine, initial.clone());
+    load(&w);
+    let apply = |w: &mut World| portable_engine::cycle_world(w, player, level, engine);
+    assert!(apply(&mut w).is_err());
+    let cake = ItemStack::of(api::__private::parts_installation::item_key(17));
+    w.held = Some(cake.clone());
+    w.deny_build = true;
+    assert!(apply(&mut w).is_err());
+    assert_eq!(w.contents[&engine], initial);
+    w.deny_build = false;
+    for rpm in [32, 64, 0, 32] {
+        apply(&mut w).unwrap();
+        let data = &w.contents[&engine];
+        assert_eq!(portable_engine::rpm(data), rpm);
+        assert_eq!(sublevel::number(data, "GeneratedSpeed"), Some(rpm.min(32)));
+        assert_eq!(sublevel::read_single(&w, data).unwrap(), Some(coal.clone()));
+    }
+    assert_eq!(w.synced, [engine; 4]);
+    let (id, _) = assemble_at(&mut w, DIM, engine, None).unwrap();
+    let click = |w: &mut World| {
+        assert!(try_interact_vessel(
+            w,
+            7,
+            None,
+            portable_engine::CREATIVE_CAKE
+        ))
+    };
+    let rpm = || {
+        lock().vessels[&id].body.blocks[0]
+            .machine
+            .as_ref()
+            .unwrap()
+            .generated
+    };
+    assert_eq!(rpm(), 32.);
+    w.refuse_save = true;
+    click(&mut w);
+    assert_eq!(rpm(), 32.);
+    w.refuse_save = false;
+    w.clip = Some([10, 65, 9]);
+    click(&mut w);
+    assert_eq!(rpm(), 32.);
+    w.clip = None;
+    click(&mut w);
+    assert_eq!(rpm(), 64.);
+    clear();
+    load(&w);
+    assert_eq!(rpm(), 64.);
+    click(&mut w);
+    assert_eq!(rpm(), 0.);
+    disassemble_vessel(&mut w, id, None).unwrap();
+    let data = &w.contents[&engine];
+    assert_eq!(sublevel::number(data, "Custom"), Some(11));
+    assert_eq!(sublevel::read_single(&w, data).unwrap(), Some(coal));
+    assert_eq!(w.held, Some(cake));
+    clear();
+}
+
+#[test]
+fn engine_placement_uses_the_banked_shaft_and_returns_the_item_on_save_failure() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    clear();
+    let player =
+        api::__private::game::player_ref(api::EntityRef::new(api::WorldEpoch::new(1), 7), 7);
+    let mut w = World {
+        online: vec![player],
+        held: Some(ItemStack::of(api::__private::parts_installation::item_key(
+            18,
+        ))),
+        ..Default::default()
+    };
+    let root = [10, 65, 10];
+    w.blocks.insert(root, state(119));
+    w.contents.insert(root, Compound::new());
+    load(&w);
+    let (id, _) = assemble_at(&mut w, DIM, root, None).unwrap();
+    lock().vessels.get_mut(&id).unwrap().body.orientation =
+        aeronautics_physics::quat_from_euler(0.3, 1.2, -0.5);
+    let (hit, eye, look) = super::auger_tests::aim(id, [-3., 0.5, 0.5], [1., 0., 0.]);
+    let place = |w: &mut World| {
+        auger::onboard(
+            w,
+            player,
+            DIM,
+            &hit,
+            "simulated:black_portable_engine",
+            eye,
+            look,
+        )
+    };
+    w.refuse_save = true;
+    assert!(place(&mut w).is_err());
+    assert!(w.held.is_some());
+    assert_eq!(lock().vessels[&id].cargo.len(), 1);
+    w.refuse_save = false;
+    place(&mut w).unwrap();
+    assert!(w.held.is_none());
+    clear();
+    load(&w);
+    {
+        let s = lock();
+        let v = &s.vessels[&id];
+        assert_eq!(v.body.blocks[1].local, [-1, 0, 0]);
+        assert_eq!(v.cargo[1].state, STATES[129]);
+        assert_eq!(v.body.blocks[1].machine.as_ref().unwrap().generated, 0.);
+    }
+    clear();
+}
+
+#[test]
+fn onboard_cake_shrinks_survives_reload_and_disappears_before_landing() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    clear();
+    let mut w = World::default();
+    let rear = [9, 65, 10];
+    let engine = [10, 65, 10];
+    let prop = [11, 65, 10];
+    w.blocks
+        .extend([(rear, state(146)), (engine, state(129)), (prop, state(13))]);
+    w.contents.insert(engine, Compound::new());
+    load(&w);
+    lock().glued_boxes.insert(DIM.into(), vec![[rear, prop]]);
+    let (id, _) = assemble_at(&mut w, DIM, engine, None).unwrap();
+    let mut v = lock().vessels.remove(&id).unwrap();
+    let origin = v.body.local_to_world([0.; 3]);
+    w.clock = Some(59);
+    assert_eq!(step(&mut w, &mut v), 0.);
+    assert!(w.sounds.is_empty());
+    w.clock = Some(60);
+    assert_eq!(step(&mut w, &mut v), 0.);
+    let cake = v
+        .body
+        .blocks
+        .iter()
+        .position(|b| b.local == [-1, 0, 0])
+        .unwrap();
+    assert_eq!(v.cargo[cake].state, STATES[147]);
+    assert_eq!(v.body.blocks[cake].shape.as_ref().unwrap()[0][0], 13. / 16.);
+    lock().vessels.insert(id, v);
+    save(&w);
+    clear();
+    load(&w);
+    let mut v = lock().vessels.remove(&id).unwrap();
+    for tick in 61..=120 {
+        w.clock = Some(tick);
+        assert_eq!(step(&mut w, &mut v), 32.);
+    }
+    assert_eq!(v.body.blocks.len(), 2);
+    assert_eq!(v.cargo.len(), 2);
+    assert!(v_len(v_sub(origin, v.body.local_to_world([0.; 3]))) < 1e-8);
+    assert_eq!(
+        w.sounds
+            .iter()
+            .filter(|s| s.as_str() == "minecraft:entity.generic.eat")
+            .count(),
+        2
+    );
+    lock().vessels.insert(id, v);
+    disassemble_vessel(&mut w, id, None).unwrap();
+    assert_eq!(w.blocks[&rear], state(0));
+    assert_eq!(w.blocks[&engine], state(130));
+    assert_eq!(
+        sublevel::number(&w.contents[&engine], "BurnTime"),
+        Some(140)
+    );
     clear();
 }

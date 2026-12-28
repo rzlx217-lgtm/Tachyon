@@ -537,7 +537,9 @@ pub(super) fn transfer_shapes(
 }
 
 pub(super) fn handles(hit: &VesselHit, item: &str, sneak: bool) -> bool {
-    is_auger(item) || (sneak && item == "create:wrench" && is_auger(&hit.block_id))
+    is_auger(item)
+        || portable_engine::handles(item)
+        || (sneak && item == "create:wrench" && is_auger(&hit.block_id))
 }
 
 fn place(
@@ -571,19 +573,25 @@ fn place(
     {
         return Err(error("occupied"));
     }
-    let preferred = preferred_axis(|d| {
+    let neighbour = |d| {
         let at = adjacent(pos, d)?;
         let j = v.body.blocks.iter().position(|b| b.local == at)?;
         Some(CreateState::parse(&v.cargo[j].state))
-    });
+    };
     let local = quat_rotate_inv(v.body.orientation, look);
-    let dot = |d: &Dir| v_dot(local, d.normal().map(f64::from));
-    let nearest = Dir::ALL
-        .into_iter()
-        .min_by(|a, b| dot(b).total_cmp(&dot(a)))
-        .expect("six directions");
-    let axis = placement_axis(preferred, face, sneak, nearest.axis());
-    let text = format!("{item}[axis={}]", axis.name());
+    let text = if portable_engine::handles(item) {
+        let yaw = (-local[0]).atan2(local[2]).to_degrees() as f32;
+        let facing = crate::placement::engine_facing(yaw, sneak, neighbour);
+        format!("{item}[facing={},lit=false]", facing.name())
+    } else {
+        let dot = |d: &Dir| v_dot(local, d.normal().map(f64::from));
+        let nearest = Dir::ALL
+            .into_iter()
+            .min_by(|a, b| dot(b).total_cmp(&dot(a)))
+            .expect("six directions");
+        let axis = placement_axis(preferred_axis(neighbour), face, sneak, nearest.axis());
+        format!("{item}[axis={}]", axis.name())
+    };
     let state = host.block_state_id(&text).ok_or_else(|| error("state"))?;
     let cell = match host.block_states().has_block_entity(state) {
         Some(true) => Cell::empty_with_data(state, mod_api::Compound::new()),
@@ -685,7 +693,7 @@ pub(super) fn onboard(
                     .is_some_and(|cell| cell.local == hit.local && cell.id == hit.block_id)
         })
         .ok_or_else(|| error("missing"))?;
-    let adding = is_auger(item);
+    let adding = is_auger(item) || portable_engine::handles(item);
     if adding {
         if !creative && !held.same_components(&ItemStack::of(held.item())) {
             return Err(error("cargo"));
@@ -710,6 +718,13 @@ pub(super) fn onboard(
             .block_state_id(&v.cargo.last().expect("just placed").state)
             .ok_or_else(|| error("state"))?;
         let mut cell = v.body.blocks.pop().expect("just placed");
+        if portable_engine::handles(item) {
+            sublevel::project_with_inventory(
+                host,
+                &mut cell,
+                v.cargo.last().expect("just placed"),
+            )?;
+        }
         let point = sails::clearance::check(
             host,
             level,

@@ -2632,6 +2632,14 @@ pub(crate) fn right_click_block(
         }
     }
 
+    if !sneaking && portable_engine::handles(&block_id) && held_id == portable_engine::CREATIVE_CAKE
+    {
+        if let Err(message) = portable_engine::cycle_world(host, player, level, pos) {
+            tell_error(host, player_uuid, message);
+        }
+        *event.cancellation_result = InteractionResult::Consume;
+        return Flow::Cancel;
+    }
     if block_id == gimbal::BLOCK
         && !sneaking
         && held_id == "create:wrench"
@@ -3003,6 +3011,15 @@ fn try_interact_vessel(
             lock().last_auger_edit.insert(player_uuid, tick);
         }
         if let Err(message) = result {
+            tell_error(host, player_uuid, message);
+        }
+        return true;
+    }
+    if !sneaking
+        && portable_engine::handles(&hit.block_id)
+        && held_id == portable_engine::CREATIVE_CAKE
+    {
+        if let Err(message) = portable_engine::cycle_vessel(host, player, &hit) {
             tell_error(host, player_uuid, message);
         }
         return true;
@@ -3983,6 +4000,12 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
         let mut dock_sounds = Vec::new();
         let (hull, pose_snap, rotor_angles, gyro_axes) = {
             let mut s = lock();
+            if let Ok(batch) = &changes
+                && let Some(first) = batch.first_removal()
+            {
+                s.viewers
+                    .retain(|_, (vessel, i)| *vessel != id || *i < first);
+            }
             let watching: Vec<_> = s
                 .viewers
                 .iter()
@@ -3994,16 +4017,6 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
             let cannon_changed = changes
                 .as_ref()
                 .is_ok_and(|batch| batch.updates_cannon(&v.body));
-            let mut changed = match changes {
-                Ok(batch) => batch.apply(active),
-                Err(_) => {
-                    if tick % 200 == 0 {
-                        log::error!("Aeronautics: invalid machine cargo on vessel {}", v.body.id);
-                    }
-                    false
-                }
-            };
-            changed |= dock::update_cargo(&mut active.cargo, &mut v.body, &docks, &mut dock_sounds);
             let rpm_changed = active.body.onboard.drives != v.body.onboard.drives
                 || active.body.blade_rpms != v.body.blade_rpms;
             let stroke_changed = active
@@ -4015,15 +4028,31 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
                     old.machine.as_ref().and_then(|m| m.stroke)
                         != new.machine.as_ref().and_then(|m| m.stroke)
                 });
+            let solution_changed = active.body.onboard.solution != v.body.onboard.solution;
+            active.body = v.body;
+            let mut changed = match changes {
+                Ok(batch) => batch.apply(active),
+                Err(_) => {
+                    if tick % 200 == 0 {
+                        log::error!("Aeronautics: invalid machine cargo on vessel {}", id);
+                    }
+                    false
+                }
+            };
+            changed |= dock::update_cargo(
+                &mut active.cargo,
+                &mut active.body,
+                &docks,
+                &mut dock_sounds,
+            );
             if changed
                 || rpm_changed
                 || stroke_changed
-                || active.body.onboard.solution != v.body.onboard.solution
-                || (!v.body.onboard.solution.speeds.is_empty() && tick % 40 == 0)
+                || solution_changed
+                || (!active.body.onboard.solution.speeds.is_empty() && tick % 40 == 0)
             {
-                instruments = Some(sublevel::instruments(&v.body));
+                instruments = Some(sublevel::instruments(&active.body));
             }
-            active.body = v.body;
             active.telemetry = v.telemetry;
             if tick % 5 == 0 {
                 for (uuid, i) in watching {

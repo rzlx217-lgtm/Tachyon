@@ -324,7 +324,7 @@ pub(super) fn project(cell: &mut BlockCell, cargo: &CargoBlock) -> Result<(), Te
     Ok(())
 }
 
-fn project_with_inventory(
+pub(super) fn project_with_inventory(
     host: &dyn ServerHost,
     cell: &mut BlockCell,
     cargo: &CargoBlock,
@@ -432,16 +432,21 @@ pub(super) struct Batch {
     link_level: u8,
     records: Vec<(usize, CargoBlock)>,
     recoil: super::cannon::Recoil,
+    cakes: super::portable_engine::Cakes,
 }
 
 impl Batch {
     pub(super) fn capture(v: &ActiveVessel) -> Self {
+        let mut cakes = super::portable_engine::Cakes::default();
         let records = v
             .body
             .blocks
             .iter()
             .enumerate()
             .filter_map(|(i, cell)| {
+                if cell.id == "minecraft:cake" {
+                    cakes.capture(v, i);
+                }
                 (cell.id.starts_with("create:")
                     || super::receiver::is_receiver(&cell.id)
                     || super::sensors::handles(&cell.id)
@@ -465,6 +470,7 @@ impl Batch {
             dimension: v.dimension.clone(),
             link_level: super::link_level_of(&v.dimension),
             records,
+            cakes,
             ..Self::default()
         }
     }
@@ -494,7 +500,7 @@ impl Batch {
     }
 
     pub(super) fn tick_with_optics(
-        self,
+        mut self,
         host: &mut dyn ServerHost,
         body: &mut RigidContraption,
         rays: &super::optics::VesselRays,
@@ -506,7 +512,16 @@ impl Batch {
         let mut shots = Vec::new();
         let dimension = self.dimension.clone();
         let link_level = self.link_level;
-        let mut records = self.prepare(host, body, &mut shots, rays, pointers)?;
+        let mut cakes = std::mem::take(&mut self.cakes);
+        if !cakes.is_empty()
+            && host
+                .level(&dimension)
+                .and_then(|level| level.game_time(host))
+                .is_none_or(|t| t.rem_euclid(60) != 0)
+        {
+            cakes = Default::default();
+        }
+        let mut records = self.prepare(host, body, &mut shots, rays, pointers, &mut cakes)?;
         // Project all records before exposing even the first machine change.
         let projected = records
             .iter()
@@ -542,8 +557,10 @@ impl Batch {
                 }
             }
         }
+        cakes.play(host, &dimension);
         Ok(Self {
             dimension,
+            cakes,
             link_level,
             records,
             recoil,
@@ -557,6 +574,7 @@ impl Batch {
         shots: &mut Vec<super::cannon::Discharge>,
         rays: &super::optics::VesselRays,
         pointers: &[super::optics::PointerReading],
+        cakes: &mut super::portable_engine::Cakes,
     ) -> Result<Vec<(usize, CargoBlock)>, Text> {
         let mut level = mod_create::sublevel::Sublevel::default();
         let mut records = std::collections::BTreeMap::new();
@@ -603,8 +621,10 @@ impl Batch {
                 continue;
             }
             if super::portable_engine::handles(&cell.id) {
-                if let Some(update) = super::portable_engine::tick(host, cargo)? {
-                    updates.push((index, update));
+                let mut next = cargo;
+                let changed = super::portable_engine::tick(host, &mut next)?;
+                if cakes.feed(body, index, &mut next)? || changed {
+                    updates.push((index, next));
                 }
                 continue;
             }
@@ -695,6 +715,10 @@ impl Batch {
             .any(|(i, _)| body.blocks[*i].id == super::cannon::BLOCK)
     }
 
+    pub(super) fn first_removal(&self) -> Option<usize> {
+        self.cakes.removal()
+    }
+
     pub(super) fn apply(self, v: &mut ActiveVessel) -> bool {
         let mut geometry_changed = false;
         v.recoil.merge(self.recoil);
@@ -702,7 +726,7 @@ impl Batch {
             geometry_changed |= v.cargo[index].state != cargo.state;
             v.cargo[index] = cargo;
         }
-        geometry_changed
+        self.cakes.apply(v) || geometry_changed
     }
 }
 

@@ -694,41 +694,68 @@ fn gearshift_placement(
     (if sneak { left.opposite() } else { left }, first)
 }
 
+fn nearby_block(
+    level: &dyn LevelHost,
+    pos: [i32; 3],
+    side: Dir,
+) -> Option<create_kinetics::rules::contraption::State> {
+    let at = destination(pos, side, false)?;
+    let text = level.state_string(level.block_state(at)?)?;
+    Some(create_kinetics::rules::contraption::State::parse(&text))
+}
+
 fn nearby_axle(level: &dyn LevelHost, pos: [i32; 3]) -> Option<Axis> {
-    preferred_axis(|side| {
-        let at = destination(pos, side, false)?;
-        let text = level.state_string(level.block_state(at)?)?;
-        Some(create_kinetics::rules::contraption::State::parse(&text))
-    })
+    preferred_axis(|side| nearby_block(level, pos, side))
 }
 
 pub(crate) fn preferred_axis(
     mut neighbour: impl FnMut(Dir) -> Option<create_kinetics::rules::contraption::State>,
 ) -> Option<Axis> {
-    use create_kinetics::{generators, state};
-    generators::preferred_shaft(|side| {
-        let block = neighbour(side)?;
-        if block.name.starts_with("minecraft:") {
+    create_kinetics::generators::preferred_shaft(|side| shaft_kind(&neighbour(side)?))
+        .map(Dir::axis)
+}
+
+/// Portable engines expose one horizontal shaft, pointing toward an available
+/// neighbour. Sneaking bypasses alignment and reverses the player's heading.
+pub(crate) fn engine_facing(
+    yaw: f32,
+    sneaking: bool,
+    mut neighbour: impl FnMut(Dir) -> Option<create_kinetics::rules::contraption::State>,
+) -> Dir {
+    let look = deployer::horizontal_direction(yaw);
+    if sneaking {
+        return look.opposite();
+    }
+    create_kinetics::generators::preferred_shaft(|side| {
+        if side.axis() == Axis::Y {
             return None;
         }
-        if crate::server::portable_engine::handles(&block.name) {
-            return Some(create_kinetics::Kind::Motor(block.dir("facing")?));
-        }
-        if auger::is_auger(&block.name) || block.name == crate::server::analog::BLOCK {
-            return Some(create_kinetics::Kind::Shaft(Axis::from_name(
-                block.get("axis")?,
-            )?));
-        }
-        if block.name == crate::server::gearshift::BLOCK {
-            return Some(create_kinetics::rules::gearshift::directional(
-                block.dir("facing")?,
-                block.flag("axis_along_first"),
-                (block.flag("left_powered"), block.flag("right_powered")),
-            ));
-        }
-        state::kind(&block.name, |key| block.get(key), &state::Entity::default())
+        shaft_kind(&neighbour(side)?)
     })
-    .map(Dir::axis)
+    .unwrap_or(look)
+}
+
+fn shaft_kind(block: &create_kinetics::rules::contraption::State) -> Option<create_kinetics::Kind> {
+    use create_kinetics::state;
+    if block.name.starts_with("minecraft:") {
+        return None;
+    }
+    if crate::server::portable_engine::handles(&block.name) {
+        return Some(create_kinetics::Kind::Motor(block.dir("facing")?));
+    }
+    if auger::is_auger(&block.name) || block.name == crate::server::analog::BLOCK {
+        return Some(create_kinetics::Kind::Shaft(Axis::from_name(
+            block.get("axis")?,
+        )?));
+    }
+    if block.name == crate::server::gearshift::BLOCK {
+        return Some(create_kinetics::rules::gearshift::directional(
+            block.dir("facing")?,
+            block.flag("axis_along_first"),
+            (block.flag("left_powered"), block.flag("right_powered")),
+        ));
+    }
+    state::kind(&block.name, |key| block.get(key), &state::Entity::default())
 }
 
 impl Mount {
@@ -865,6 +892,11 @@ impl BlockPart for Mount {
         if id == crate::server::analog::BLOCK {
             return Some(auger::place_pillar(level, state, ctx, face));
         }
+        if crate::server::portable_engine::handles(id) {
+            let pos = [ctx.pos.x, ctx.pos.y, ctx.pos.z];
+            let dir = engine_facing(ctx.yaw, ctx.sneaking, |side| nearby_block(level, pos, side));
+            return Some(level.state_with_property(state, "facing", dir.name()));
+        }
         if id == crate::server::gearshift::BLOCK {
             let preferred = (!ctx.sneaking)
                 .then(|| nearby_axle(level, [ctx.pos.x, ctx.pos.y, ctx.pos.z]))
@@ -926,6 +958,41 @@ impl BlockPart for Mount {
 mod tests {
     use super::*;
     use std::collections::BTreeMap;
+
+    #[test]
+    fn portable_engines_follow_a_horizontal_axle_or_the_players_heading() {
+        use create_kinetics::rules::contraption::State;
+        let axles = |side| match side {
+            Dir::Up => Some(State::parse("create:shaft[axis=y]")),
+            Dir::East => Some(State::parse("simulated:analog_transmission[axis=x]")),
+            _ => None,
+        };
+        for (yaw, look) in [
+            (0., Dir::South),
+            (90., Dir::West),
+            (180., Dir::North),
+            (270., Dir::East),
+        ] {
+            assert_eq!(engine_facing(yaw, false, |_| None), look);
+            assert_eq!(engine_facing(yaw, false, axles), Dir::East);
+            assert_eq!(
+                engine_facing(yaw, true, |_| panic!(
+                    "sneak placement must not inspect neighbours"
+                )),
+                look.opposite()
+            );
+            assert_eq!(
+                engine_facing(yaw, false, |side| {
+                    if side == Dir::South {
+                        Some(State::parse("simulated:auger_shaft[axis=z]"))
+                    } else {
+                        axles(side)
+                    }
+                }),
+                look
+            );
+        }
+    }
 
     #[test]
     fn gearshift_aligns_to_a_perpendicular_shaft_unless_sneaking() {

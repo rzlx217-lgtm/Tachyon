@@ -4,7 +4,7 @@ use aeronautics_physics::math::quat_rotate;
 
 const ROOT: Pos = [10, 65, 10];
 
-fn aim(id: u64, origin: Vec3, direction: Vec3) -> (VesselHit, Vec3, Vec3) {
+pub(super) fn aim(id: u64, origin: Vec3, direction: Vec3) -> (VesselHit, Vec3, Vec3) {
     let s = lock();
     let body = &s.vessels[&id].body;
     let eye = body.local_to_world(origin);

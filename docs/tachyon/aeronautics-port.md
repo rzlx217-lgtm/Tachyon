@@ -2,6 +2,14 @@
 
 **28 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 22 ? Portable Engine di darat dan kapal
+
+Pada 29 Desember 2026, penempatan 16 warna memakai poros horizontal tetangga atau arah pandang pemain. Saat menyelinap, mesin menghadap sebaliknya. Di kapal, arah dihitung di koordinat lambung dan penempatan menggunakan pemeriksaan ruang serta transaksi inventaris yang sama dengan Auger.
+
+Mesin memakan `minecraft:cake` tepat di belakangnya setiap 60 tick dunia. Setiap gigitan memberi 100 tick bakar setelah pemilihan kecepatan, menandai `EatingCake` selama satu tick dan memicu suara makan. Gigitan ketujuh menghilangkan kue. Di kapal, perubahan bentuk dan penghapusan masuk dalam pembaruan kargo bersama mesin. Creative Blaze Cake dapat dipakai berulang untuk menyalakan mesin tanpa batas, mengaktifkan superheat, lalu mematikannya. Besar putaran dari keadaan mati mengikuti 32 ? 64 ? 0 RPM. Slot bahan bakar tetap utuh.
+
+Semua 414 tes `mod-aeronautics --lib` lulus secara serial, termasuk 11 tes terfokus Portable Engine. Uji memasang mesin di kapal miring, menolak penyimpanan dan penghalang, memuat ulang kue yang tersisa satu gigitan serta mendarat tanpa kue. `cargo check --tests` terhenti saat `horizon-mod-vocab` kehabisan memori. Uji pustaka memakai cache kompilasi terpisah. Peta bahan bakar superheat otomatis Create, statistik gigitan terakhir, animasi, kesesuaian stres serta uji langsung tetap terbuka.
+
 ## Milestone 21 — Analog Transmission di darat dan kapal
 
 `server/analog.rs` membaca daya tetangga di darat dan jaringan onboard di kapal. Perubahan kekuatan antara dua nilai positif ikut memperbarui `Signal` meski `powered` tetap aktif. `Oversaturated` mencatat pelepasan roda gigi samping akibat putaran berlebih. Kedua nilai ikut tersimpan dalam data blok saat perakitan, muat ulang dan pendaratan.
