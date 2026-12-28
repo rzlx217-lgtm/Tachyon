@@ -323,11 +323,10 @@ pub(super) fn restore(
     super::auger::reconnect(body, cargo)?;
     for (cell, saved) in body.blocks.iter_mut().zip(cargo) {
         // Older vessels may carry the Java chaser or just the settled block state.
-        if cell.id == super::dock::BASE && cell.dock.is_none() {
-            cell.dock = Some(super::dock::cargo_motion(saved)?);
+        if cell.id == super::dock::BASE {
+            super::dock::restore_cargo(host, cell, saved)?;
         }
-        if (cell.id == super::dock::BASE
-            || crate::placement::auger::is_auger(&cell.id)
+        if (crate::placement::auger::is_auger(&cell.id)
             || super::portable_engine::handles(&cell.id)
             || cell.id == super::ballast::TANK)
             && saved.data()?.is_none()

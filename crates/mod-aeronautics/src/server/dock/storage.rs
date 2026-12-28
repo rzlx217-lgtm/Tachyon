@@ -170,6 +170,125 @@ impl Buffer {
     }
 }
 
+// The Java solo inventory and tank hold received cargo. Move them once into
+// native slot 1, leaving slot 0 (outgoing) and unrelated metadata untouched.
+// Never consume a second copy when both saves already describe the same item.
+pub(super) fn migrate(host: &dyn ServerHost, data: &Compound) -> Option<Compound> {
+    let item = match data.get(&"Inventory".into()) {
+        Some(Tag::Compound(inv)) if inv.contains_key(&"item".into()) => {
+            if inv.get(&"index".into()) != Some(&Tag::Int(0)) {
+                return None;
+            }
+            let Tag::Compound(item) = inv.get(&"item".into())? else {
+                return None;
+            };
+            let stack = sublevel::decode_stack(host, item).ok()?;
+            if stack.count() == 0
+                || stack.count() > host.max_stack_size(stack.item())?.min(64)
+                || item.contains_key(&"Slot".into())
+            {
+                return None;
+            }
+            Some((item, stack))
+        }
+        _ => None,
+    };
+    let fluid = match data.get(&"Tank".into()) {
+        Some(Tag::Compound(tank)) if tank.contains_key(&"Amount".into()) => {
+            let n = match tank.get(&"Amount".into())? {
+                Tag::Long(n) => i32::try_from(*n).ok()?,
+                Tag::Int(n) => *n,
+                _ => return None,
+            };
+            if n == 0 {
+                None
+            } else {
+                let Tag::Compound(variant) = tank.get(&"Variant".into())? else {
+                    return None;
+                };
+                let Tag::String(name) = variant.get(&"Fluid".into())? else {
+                    return None;
+                };
+                let id = name.to_string_lossy();
+                if !(1..=CAPACITY).contains(&n)
+                    || id == "minecraft:empty"
+                    || host.fluid_key(&id).is_none()
+                {
+                    return None;
+                }
+                // A native tank cannot round-trip a non-empty data component patch.
+                if let Some(value) = variant.get(&"data".into())
+                    && !matches!(value, Tag::Compound(patch) if patch.is_empty())
+                {
+                    return None;
+                }
+                Some((id, n))
+            }
+        }
+        _ => None,
+    };
+    if item.is_none() && fluid.is_none() {
+        return None;
+    }
+    let native = Buffer::read(host, data).ok()?;
+    let mut output = data.clone();
+    if let Some((raw, stack)) = item {
+        match &native.items[1] {
+            Some(other) if *other != stack => return None,
+            Some(_) => {}
+            None => {
+                let mut tag = raw.clone();
+                tag.insert("Slot".into(), Tag::Byte(1));
+                let Tag::List(list) = output
+                    .entry("Items".into())
+                    .or_insert_with(|| Tag::List(Vec::new()))
+                else {
+                    return None;
+                };
+                list.push(Tag::Compound(tag));
+            }
+        }
+        let Tag::Compound(inv) = output.get_mut(&"Inventory".into())? else {
+            return None;
+        };
+        inv.remove(&"item".into());
+    }
+    if let Some((id, n)) = fluid {
+        match &native.tanks[1] {
+            Some((other, count)) if *other != id || *count != n => return None,
+            Some(_) => {}
+            None => {
+                let Tag::List(list) = output
+                    .entry("fluids".into())
+                    .or_insert_with(|| Tag::List(Vec::new()))
+                else {
+                    return None;
+                };
+                let tank = |name: &str, amount| {
+                    Tag::Compound(Compound::from([
+                        ("Fluid".into(), Tag::String(name.into())),
+                        ("Amount".into(), Tag::Int(amount)),
+                    ]))
+                };
+                if list.is_empty() {
+                    list.push(tank("minecraft:empty", 0));
+                }
+                list.truncate(1);
+                list.push(tank(&id, n));
+            }
+        }
+        let Tag::Compound(tank) = output.get_mut(&"Tank".into())? else {
+            return None;
+        };
+        tank.insert("Amount".into(), Tag::Long(0));
+        let Tag::Compound(variant) = tank.get_mut(&"Variant".into())? else {
+            return None;
+        };
+        variant.insert("Fluid".into(), Tag::String("minecraft:empty".into()));
+    }
+    Some(output)
+}
+
 struct Endpoint {
     address: Address,
     before: Option<Cell>,

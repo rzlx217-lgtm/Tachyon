@@ -249,7 +249,7 @@ fn imported_ground_dock_resumes_once_and_does_not_replay_after_retraction() {
     w.contents.insert(BASE, java_dock(0.70000005, 1.));
     let holder = w.block_entity(w.level(DIM).unwrap(), BASE).unwrap();
     load(&w);
-    dock::loaded(&w, holder);
+    dock::loaded(&mut w, holder);
     tick(&mut w);
     assert_eq!(w.contents[&BASE], java_dock(0.6, 0.));
     assert_eq!(w.sounds, ["simulated:block.docking_connector.retract"]);
@@ -257,11 +257,11 @@ fn imported_ground_dock_resumes_once_and_does_not_replay_after_retraction() {
     load(&w);
     // Simulate an older chunk snapshot accompanying the newer native save.
     w.contents.insert(BASE, java_dock(0.8, 1.));
-    dock::loaded(&w, holder);
+    dock::loaded(&mut w, holder);
     advance(&mut w, 6);
     assert_eq!(w.contents[&BASE], java_dock(0., 0.));
     assert_eq!(w.sounds.len(), 1);
-    dock::loaded(&w, holder);
+    dock::loaded(&mut w, holder);
     w.signal = 15;
     tick(&mut w);
     assert_eq!(w.contents[&BASE], java_dock(0.1, 1.));
@@ -734,6 +734,135 @@ fn assert_received(data: &Compound, id: &str, count: i32, fluid: &str, amount: i
         Some(&Tag::String(fluid.into()))
     );
     assert_eq!(sublevel::number(data, "custom"), Some(7));
+}
+
+fn java_cargo(n: i64, patch: Compound) -> Compound {
+    let item = Compound::from([
+        ("id".into(), Tag::String("minecraft:potato".into())),
+        ("count".into(), Tag::Int(19)),
+        (
+            "components".into(),
+            Tag::Compound(Compound::from([(
+                "minecraft:custom_name".into(),
+                Tag::String("Imported".into()),
+            )])),
+        ),
+    ]);
+    let inventory = Compound::from([
+        ("index".into(), Tag::Int(0)),
+        ("item".into(), Tag::Compound(item)),
+    ]);
+    let variant = Compound::from([
+        ("Fluid".into(), Tag::String("minecraft:water".into())),
+        ("data".into(), Tag::Compound(patch)),
+    ]);
+    let tank = Compound::from([
+        ("Amount".into(), Tag::Long(n)),
+        ("Variant".into(), Tag::Compound(variant)),
+    ]);
+    Compound::from([
+        ("Inventory".into(), Tag::Compound(inventory)),
+        ("Tank".into(), Tag::Compound(tank)),
+        ("custom".into(), Tag::Int(7)),
+    ])
+}
+
+#[test]
+fn a_java_dock_imports_receipts_once_without_sending_them_back_to_a_peer() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut w = setup();
+    let original = java_cargo(735, Compound::new());
+    w.contents.insert(BASE, original.clone());
+    let holder = w.block_entity(w.level(DIM).unwrap(), BASE).unwrap();
+    dock::loaded(&mut w, holder);
+    let check =
+        |data: &Compound| assert_received(data, "minecraft:potato", 19, "minecraft:water", 735);
+    check(&w.contents[&BASE]);
+    // Equal native and Java receipts denote one physical slot.
+    w.contents.get_mut(&BASE).unwrap().extend(original);
+    dock::loaded(&mut w, holder);
+    advance(&mut w, 12);
+    assert_eq!(reading(&w), 15);
+    check(&w.contents[&BASE]);
+    assert!(w.contents[&OTHER].is_empty());
+    let local = w.contents.get_mut(&BASE).unwrap();
+    local.remove(&"Items".into());
+    local.remove(&"fluids".into());
+    dock::loaded(&mut w, holder);
+    tick(&mut w);
+    assert!(!w.contents[&BASE].contains_key(&"Items".into()));
+    assert!(!w.contents[&BASE].contains_key(&"fluids".into()));
+    clear();
+}
+
+#[test]
+fn java_receipts_survive_failed_lift_and_keep_native_outgoing_cargo_separate() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut w = setup();
+    let mut original = java_cargo(735, Compound::new());
+    original.extend(payload("minecraft:cobblestone", 7, "minecraft:lava", 800));
+    w.contents.insert(OTHER, original.clone());
+    w.contents
+        .get_mut(&BASE)
+        .unwrap()
+        .insert("custom".into(), Tag::Int(7));
+    w.refuse_save = true;
+    assert!(assemble(&mut w, DIM, OTHER, None, None).is_err());
+    assert_eq!(w.contents[&OTHER], original);
+    w.refuse_save = false;
+    let (id, _) = assemble(&mut w, DIM, OTHER, None, None).unwrap();
+    load(&w);
+    assert_eq!(
+        lock().vessels[&id].cargo[0].read_items(),
+        [
+            (0, "minecraft:cobblestone".into(), 7),
+            (1, "minecraft:potato".into(), 19)
+        ]
+    );
+    disassemble_vessel(&mut w, id, None).unwrap();
+    advance(&mut w, 11);
+    assert_received(
+        &w.contents[&BASE],
+        "minecraft:cobblestone",
+        7,
+        "minecraft:lava",
+        800,
+    );
+    assert_received(
+        &w.contents[&OTHER],
+        "minecraft:potato",
+        19,
+        "minecraft:water",
+        735,
+    );
+    clear();
+}
+
+#[test]
+fn conflicting_or_unrepresentable_dock_cargo_is_preserved_as_a_whole() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut w = setup();
+    let holder = w.block_entity(w.level(DIM).unwrap(), BASE).unwrap();
+    w.contents.insert(BASE, java_cargo(735, Compound::new()));
+    dock::loaded(&mut w, holder);
+    let mut mixed = w.contents[&BASE].clone();
+    mixed.extend(java_cargo(736, Compound::new()));
+    let patch = Compound::from([("minecraft:custom_data".into(), Tag::Int(1))]);
+    for data in [
+        mixed,
+        java_cargo(500, patch),
+        java_cargo(1001, Compound::new()),
+        java_cargo(-1, Compound::new()),
+    ] {
+        w.contents.insert(BASE, data.clone());
+        let holder = w.block_entity(w.level(DIM).unwrap(), BASE).unwrap();
+        dock::loaded(&mut w, holder);
+        assert_eq!(w.contents[&BASE], data);
+        let (id, _) = assemble(&mut w, DIM, BASE, None, None).unwrap();
+        disassemble_vessel(&mut w, id, None).unwrap();
+        assert_eq!(w.contents[&BASE], data);
+    }
+    clear();
 }
 
 #[test]

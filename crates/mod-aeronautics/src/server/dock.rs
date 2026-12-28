@@ -67,7 +67,7 @@ fn motion_tags(motion: Travel) -> Compound {
     ])
 }
 
-pub(super) fn cargo_motion(cargo: &CargoBlock) -> Result<Travel, Text> {
+fn cargo_motion(cargo: &CargoBlock) -> Result<Travel, Text> {
     let extended = CreateState::parse(&cargo.state).flag("extended");
     let mut motion = cargo
         .data()?
@@ -78,7 +78,26 @@ pub(super) fn cargo_motion(cargo: &CargoBlock) -> Result<Travel, Text> {
     Ok(motion)
 }
 
-pub(super) fn loaded(host: &dyn ServerHost, entity: mod_api::BlockEntityRef) {
+pub(super) fn restore_cargo(
+    host: &dyn ServerHost,
+    cell: &mut BlockCell,
+    saved: &mut CargoBlock,
+) -> Result<(), Text> {
+    if cell.dock.is_none() {
+        cell.dock = Some(cargo_motion(saved)?);
+    }
+    match saved.data()? {
+        None => saved.replace_data(&Compound::new())?,
+        Some(data) => {
+            if let Some(migrated) = storage::migrate(host, &data) {
+                saved.replace_data(&migrated)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn loaded(host: &mut dyn ServerHost, entity: mod_api::BlockEntityRef) {
     if gust::transfer_in_progress() {
         return;
     }
@@ -91,7 +110,13 @@ pub(super) fn loaded(host: &dyn ServerHost, entity: mod_api::BlockEntityRef) {
     let Some(face) = base.get("facing").and_then(Facing::from_name) else {
         return;
     };
-    let motion = entity.data(host).as_ref().and_then(imported);
+    let data = entity.data(&*host);
+    let motion = data.as_ref().and_then(imported);
+    if let Some(migrated) = data.as_ref().and_then(|d| storage::migrate(&*host, d))
+        && entity.replace_data(host, migrated) != Ok(true)
+    {
+        log::debug!("Aeronautics: dock cargo import deferred at {pos:?}");
+    }
     let key = (level.dimension_id().to_owned(), pos);
     let mut s = lock();
     s.docks.insert(key.clone(), Part::Base);

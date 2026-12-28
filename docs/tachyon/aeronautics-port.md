@@ -2,6 +2,12 @@
 
 **29 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 53 — migrasi isi Docking Connector
+
+Saat pangkal dimuat di darat atau kargo kapal dipulihkan, `Inventory.item` pada indeks 0 dan `Tank.Amount` bersama `Tank.Variant.Fluid` masuk ke slot dan tangki penerima Tachyon (indeks 1). `DockingConnectorDuoInventory` dan `DockingConnectorTank` membaca hasil kiriman dari sisi lokal. Migrasi satu arah ini mengosongkan nilai asal setelah dipindahkan, mempertahankan antrean keluar, komponen item dan metadata lain. Salinan identik tidak dijumlahkan. Konflik, jumlah di luar kapasitas 1.000 mB dan komponen cairan yang belum didukung membatalkan migrasi isi.
+
+Pada 29 Desember, `cargo check` dan 460 tes `mod-aeronautics --lib` lulus dengan `--offline -j 1`. Tiga uji memakai data sintetis untuk memastikan isi tidak dikirim balik, tidak muncul lagi setelah diambil, tetap utuh saat perakitan gagal dan terpisah dari kiriman keluar setelah pendaratan. Periksa impor dunia nyata dan port otomatisasi. Penulisan kembali isi ke format Java belum tersedia.
+
 ## Milestone 52 — posisi piston dari NBT Simulated
 
 Pemuatan pangkal di darat, perakitan dan pemulihan kapal lama membaca pasangan float `Extension` dan `Target` dari `DockingConnectorBlockEntity`. Nilai linear 0–1 dibulatkan ke langkah terdekat dari sepuluh langkah. Tujuan harus 0 atau 1. Data gerak asli Tachyon yang sudah tersimpan didahulukan. Selama bergerak di darat dan saat mendarat, NBT impor yang valid diperbarui bersama `IsPowered` sesuai tujuan efektif. Posisi `Feet` dan alamat pasangan Java belum dipakai untuk membangun kunci.
