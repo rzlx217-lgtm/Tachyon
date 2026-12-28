@@ -203,8 +203,10 @@ def check_bell(host, observer):
     host("command gamemode creative @s")
     equip(host, "minecraft:air")
     host("setblock 0 132 0 minecraft:stone")
-    host("setblock 0 131 0 minecraft:bell[attachment=ceiling,facing=north]")
+    # /fill writes the default rope state. Adding the bell last updates its tie.
     host("fill 0 106 0 0 130 0 " + ROPE)
+    host("setblock 0 131 0 minecraft:bell[attachment=ceiling,facing=north]")
+    expect(observer, 131, "minecraft:bell", "attachment=ceiling")
     expect(observer, 130, ROPE, "tied_to_bell=true")
     # The sensor is far from the player and outside redstone range of the bell.
     host("setblock 4 130 0 minecraft:stone")

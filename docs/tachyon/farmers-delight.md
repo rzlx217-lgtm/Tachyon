@@ -798,6 +798,15 @@ mengamati getaran. Tambahkan `--lan` agar tamu memeriksa blok dan sensor.
 python tools/farmersdelight/rope_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --headless --pull
 ```
 
+Pada EXE `34c15e14` dari build Windows 52260987113 dengan paket `144e057a`,
+lima skenario `--pull` lulus di solo dan LAN dua proses. Mode kreatif tidak
+memberi item, mode petualangan dan tangan kedua yang terisi mencegah
+penggulungan, dan mode bertahan hidup mengembalikan satu tali tanpa item
+jatuh. Air sumber tertinggal. Sensor sculk mendeteksi lonceng pada jarak 24
+blok dengan tangan kosong atau tongkat, dan tetap diam pada 25 blok atau jika
+jalurnya terputus oleh udara atau blok uji `quark:rope`. Uji menempatkan
+lonceng sesudah `/fill` agar ruas teratas menerima pembaruan tetangga.
+
 ### Pratinjau tali
 
 Pratinjau HTML memakai tekstur blok dan item dari paket `144e057a` serta
