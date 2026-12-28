@@ -352,6 +352,17 @@ impl KeysHost for World {
         }
     }
 }
+const EXTRA_WHEEL_ITEMS: [(u32, &str); 8] = [
+    (25, "offroad:small_tire"),
+    (26, "offroad:large_tire"),
+    (27, "offroad:monstrous_tire"),
+    (28, "create:crushing_wheel"),
+    (29, "create:water_wheel"),
+    (30, "create:large_water_wheel"),
+    (31, "offroad:rockcutting_wheel"),
+    (32, "create:mechanical_roller"),
+];
+
 impl KeysBackend for World {
     fn fluid_key_id(&self, key: api::FluidKey) -> String {
         if key == api::__private::parts_installation::fluid_key(3) {
@@ -368,7 +379,10 @@ impl KeysBackend for World {
             (22, "minecraft:soul_torch"),
             (23, "minecraft:flint_and_steel"),
             (24, "minecraft:campfire"),
-        ] {
+        ]
+        .into_iter()
+        .chain(EXTRA_WHEEL_ITEMS)
+        {
             if key == api::__private::parts_installation::item_key(n) {
                 return id.into();
             }
@@ -463,7 +477,9 @@ impl ItemsHost for World {
             crate::plunger::ITEM => Some(api::__private::parts_installation::item_key(3)),
             "minecraft:cobblestone" => Some(api::__private::parts_installation::item_key(4)),
             "minecraft:potato" => Some(api::__private::parts_installation::item_key(5)),
-            _ => None,
+            name => EXTRA_WHEEL_ITEMS.iter().find_map(|&(n, wheel)| {
+                (name == wheel).then(|| api::__private::parts_installation::item_key(n))
+            }),
         }
     }
 }

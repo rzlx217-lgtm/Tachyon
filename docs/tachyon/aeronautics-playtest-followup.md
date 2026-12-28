@@ -1,8 +1,8 @@
 # Aeronautics Playtest Follow-up Plan
 
-## M20–M58 serial validation
+## M20–M59 serial validation
 
-The 29 December runs passed 473 Aeronautics library tests, including 13 Portable Engine and 38 Docking Connector server tests. The physics suite passed 168 tests including the parked-vessel benchmark. Keep unit-test results separate from host integration and in-game observations.
+The 29 December runs passed 475 Aeronautics library tests, including 13 Portable Engine and 38 Docking Connector server tests. The physics suite passed 168 tests including the parked-vessel benchmark. Keep unit-test results separate from host integration and in-game observations.
 
 | Area | Check after the matching build | Current boundary |
 | --- | --- | --- |
@@ -212,7 +212,7 @@ Milestone 8 reads each active transmitter on a matching Create frequency pair. M
 | --- | --- | --- |
 | Access and exchange | In Survival, mount a named tire from the front, exchange it for a Flywheel from below and remove it with an empty hand. Repeat from the back, top and sides, without build permission, in Creative and with a full inventory. | Check the selected stack, returned item and its components, one sound per successful exchange and the ground model. Try two players at once. A hopper should have no access to the slot. |
 | Transfer and migration | Load an older save with one grounded mount and one mounted vessel. Leave a second chunk unloaded. Lift, save, reload, try a blocked landing, then land and break the mount. Return to the other chunk. | Count the tire once across player inventory, cargo, mounted slot and drops. Look for lost components, a stale tire after replacing a block, a duplicated drop during transfer and a stale model after a late join. This test covers the mount slot only. Test docking transfers separately. |
-| Wheel variants | Run the four Offroad tires, Crushing Wheel, Water Wheel, Flywheel, Large Water Wheel, Rockcutting Wheel and Mechanical Roller over the same slope. Turn the axle through each horizontal direction. | Compare radius, ground contact, suspension, grip, sound and render scale. The physics tests cover all ten radii. The server fixture exercises the standard tire and Flywheel. |
+| Wheel variants | Run the four Offroad tires, Crushing Wheel, Water Wheel, Flywheel, Large Water Wheel, Rockcutting Wheel and Mechanical Roller over the same slope. Turn the axle through each horizontal direction. | Compare radius, ground contact, suspension, grip, sound and render scale. The physics tests cover all ten radii. M59 covers all ten wheels on both grids, restores the model ID from the physical slot, decodes vessel snapshots and returns each named wheel. Check the model after chunk reload, a failed write and landing with a second client watching. |
 | Steering and braking | Apply power to either side of one mount, then both equally with neutral pilot input. Try power 1, 8 and 15 above one wheel, then brake as pilot. | Compare the steering sign and gradual approach to 30 degrees at full side power. Check that top power scales that wheel’s brake. Watch the other axle for unintended movement and compare both clients. |
 
 See the [1.3.3 sound inventory](aeronautics-registry-1.3.3.md#audit-efek-suara) for local import checks. The next section records the previous input thresholds and horizontal bar for historical comparisons.

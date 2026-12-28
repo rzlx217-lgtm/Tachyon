@@ -241,3 +241,141 @@ fn migrate_only_loaded_positions_and_clear_stale_wheels() {
     assert_eq!(w.held, Some(tire));
     clear();
 }
+
+#[test]
+fn all_wheels_restore_the_slot_model_and_return_the_same_stack_on_both_grids() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    for (name, kind) in [
+        ("offroad:small_tire", TireKind::Small),
+        ("offroad:tire", TireKind::Standard),
+        ("offroad:large_tire", TireKind::Large),
+        ("offroad:monstrous_tire", TireKind::Monstrous),
+        ("create:crushing_wheel", TireKind::CrushingWheel),
+        ("create:water_wheel", TireKind::WaterWheel),
+        ("create:flywheel", TireKind::Flywheel),
+        ("create:large_water_wheel", TireKind::LargeWaterWheel),
+        ("offroad:rockcutting_wheel", TireKind::RockcuttingWheel),
+        ("create:mechanical_roller", TireKind::MechanicalRoller),
+    ] {
+        let (mut w, player, level, pos, _) = fixture();
+        let original = Compound::from([
+            ("id".into(), Tag::String(name.into())),
+            ("count".into(), Tag::Int(1)),
+            (
+                "components".into(),
+                Tag::Compound(Compound::from([(
+                    "minecraft:custom_name".into(),
+                    Tag::String("Front axle".into()),
+                )])),
+            ),
+        ]);
+        let wheel = ItemStack::from_nbt(&w, &original).unwrap();
+        w.held = Some(wheel.clone());
+        assert!(tires::ground(
+            &mut w,
+            player,
+            level,
+            pos,
+            Dir::East.normal()
+        ));
+        assert!(w.held.is_none());
+        assert_eq!(
+            w.contents[&pos][&"MountedTire".into()],
+            Tag::String(name.into())
+        );
+        // A stale render hint from another stack must not override the physical slot.
+        w.contents.get_mut(&pos).unwrap().insert(
+            "MountedTire".into(),
+            Tag::String("offroad:old_model".into()),
+        );
+        let (id, _) = assemble_at(&mut w, DIM, pos, None).unwrap();
+        load(&w);
+        assert_eq!(lock().vessels[&id].body.blocks[0].tire, Some(kind));
+        disassemble_vessel(&mut w, id, None).unwrap();
+        assert_eq!(
+            w.contents[&pos][&"MountedTire".into()],
+            Tag::String(name.into())
+        );
+        let (id, _) = assemble_at(&mut w, DIM, pos, None).unwrap();
+        let hit = VesselHit {
+            vessel_id: id,
+            block_index: 0,
+            local: [0; 3],
+            local_point: [1., 0.5, 0.5],
+            hit_face: Some(Dir::Down),
+            block_id: tires::BLOCK.into(),
+            distance: 1.,
+        };
+        w.sent.clear();
+        assert!(tires::onboard(&mut w, player, DIM, &hit));
+        assert_eq!(w.held, Some(wheel.clone()));
+        assert!(tires::onboard(&mut w, player, DIM, &hit));
+        assert!(w.held.is_none());
+        let visuals: Vec<_> = w
+            .sent
+            .iter()
+            .filter_map(|(_, bytes)| match ServerMsg::decode(&bytes.0)? {
+                ServerMsg::Snapshot(s) if s.id == id => Some(s.blocks[0].tire),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(visuals, [None, Some(kind)]);
+        load(&w);
+        disassemble_vessel(&mut w, id, None).unwrap();
+        assert!(tires::ground(
+            &mut w,
+            player,
+            level,
+            pos,
+            Dir::Down.normal()
+        ));
+        assert_eq!(w.held, Some(wheel));
+        assert_eq!(
+            w.contents[&pos],
+            Compound::from([("ScrollValue".into(), Tag::Int(90))])
+        );
+        assert!(w.drops.is_empty());
+    }
+    clear();
+}
+
+#[test]
+fn chunk_load_repairs_only_a_stale_wheel_hint_and_retries_failed_writes() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let (mut w, player, level, pos, mut tire) = fixture();
+    let holder = w.block_entity(level, pos).unwrap();
+    tire.set_damage(3);
+    w.held = Some(tire);
+    assert!(tires::ground(
+        &mut w,
+        player,
+        level,
+        pos,
+        Dir::East.normal()
+    ));
+    w.synced.clear();
+    let original = w.contents[&pos].clone();
+    w.contents
+        .get_mut(&pos)
+        .unwrap()
+        .remove(&"MountedTire".into());
+    w.refuse_tire = true;
+    tires::loaded(&mut w, holder);
+    assert!(w.synced.is_empty());
+    w.refuse_tire = false;
+    tires::loaded(&mut w, holder);
+    tires::loaded(&mut w, holder);
+    assert_eq!(w.synced, [pos]);
+    assert_eq!(w.contents[&pos], original);
+    let mut bad = original.clone();
+    bad.insert("Items".into(), Tag::Int(3));
+    w.contents.insert(pos, bad.clone());
+    tires::loaded(&mut w, holder);
+    assert_eq!(w.contents[&pos], bad);
+    assert_eq!(w.synced, [pos]);
+    w.contents.get_mut(&pos).unwrap().remove(&"Items".into());
+    tires::loaded(&mut w, holder);
+    assert!(!w.contents[&pos].contains_key(&"MountedTire".into()));
+    assert_eq!(w.synced, [pos, pos]);
+    clear();
+}

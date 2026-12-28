@@ -2,6 +2,12 @@
 
 **29 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 59 — model Wheel Mount setelah pemuatan dan pendaratan
+
+Saat chunk dimuat, kargo dipulihkan atau peta ban lama dimigrasikan, server menyelaraskan ID model `MountedTire` dengan item pada slot roda. Slot kosong menghapus model lama. Perbaikan mempertahankan komponen privat item dan pengaturan mount. Jika slot rusak, data dibiarkan utuh. Penulisan yang ditolak dapat dicoba lagi saat dimuat ulang.
+
+Pada 29 Desember, `cargo check` dan 475 tes `mod-aeronautics --lib` lulus dengan `--offline -j 1`. Uji awal gagal karena Small Tire mendarat dengan ID model lama. Uji ulang mencakup empat ukuran ban, Crushing Wheel, Water Wheel, Flywheel, Large Water Wheel, Rockcutting Wheel dan Mechanical Roller. Setiap varian melewati pemasangan di darat, perakitan, pemuatan ulang, pendaratan, lepas-pasang di kapal, dekode snapshot dan pengembalian item bernama tanpa duplikasi. Uji kedua mencakup penolakan penulisan dan penghapusan model usang. Tampilan aktual, kemudi, gesekan dan suspensi masih perlu dibandingkan di game.
+
 ## Milestone 58 — pemulihan `Feet` dan perpindahan pangkal
 
 Saat `Extension` dan `Target` valid, dock membaca `Feet` linear 0–1 dari NBT Simulated. Posisi native tersimpan didahulukan. Perubahan nilai kaki juga memperbarui kolom Java yang semula valid. Perakitan dan pendaratan memindahkan posisi gerak ke alamat baru di dalam transaksi penyimpanan. Klien menerima koreksi untuk alamat lama dan baru setelah perubahan berhasil. Alamat pasangan Java belum dipakai untuk mengunci sambungan.

@@ -35,6 +35,16 @@ impl BlockEntityPart for Mount {
         Some(Compound::new())
     }
 
+    fn block_entity_on_load(
+        &self,
+        host: mod_api::HostSide<'_>,
+        event: &mut mod_api::BlockEntityOnLoadEvent,
+    ) {
+        if let mod_api::HostSide::Server(host) = host {
+            loaded(host, event.entity);
+        }
+    }
+
     fn block_entity_update_tag(
         &self,
         event: &mut mod_api::BlockEntityUpdateTagEvent<'_>,
@@ -134,6 +144,35 @@ fn read(data: &Compound) -> Result<Option<&Compound>, Text> {
     }
 }
 
+// MountedTire is a client hint. Repair it from the actual slot without
+// rewriting the stack, its count, or any private item components.
+fn sync_model(data: &mut Compound, wheel: Option<TireKind>) -> bool {
+    let Some(wheel) = wheel else {
+        return data.remove(&"MountedTire".into()).is_some();
+    };
+    let model = Tag::String(wheel.item_id().into());
+    if data.get(&"MountedTire".into()) == Some(&model) {
+        return false;
+    }
+    data.insert("MountedTire".into(), model);
+    true
+}
+
+pub(super) fn loaded(host: &mut dyn ServerHost, entity: mod_api::BlockEntityRef) {
+    if gust::transfer_in_progress() {
+        return;
+    }
+    let (Some(pos), Some(mut data)) = (entity.position(&*host), entity.data(&*host)) else {
+        return;
+    };
+    let Ok(wheel) = read(&data).and_then(|item| item.map(kind).transpose()) else {
+        return;
+    };
+    if sync_model(&mut data, wheel) && entity.replace_data(host, data) == Ok(true) {
+        host.block_entity_sync(pos);
+    }
+}
+
 fn store(data: &mut Compound, item: Option<Compound>) {
     if let Some(mut item) = item {
         if let Some(id) = item.get(&"id".into()) {
@@ -161,6 +200,9 @@ pub(super) fn restore(cell: &mut BlockCell, cargo: &mut CargoBlock) -> Result<()
     let mut data = cargo.data()?.unwrap_or_default();
     if let Some(item) = read(&data)? {
         cell.tire = Some(kind(item)?);
+        if sync_model(&mut data, cell.tire) {
+            cargo.replace_data(&data)?;
+        }
     } else {
         store(&mut data, cell.tire.map(legacy));
         cargo.replace_data(&data)?;
@@ -436,7 +478,12 @@ pub(super) fn migrate_landed(host: &mut dyn ServerHost, level: LevelRef, dimensi
                     store(&mut data, Some(legacy(tire)));
                     updates.push((pos, entity, data));
                 }
-                Ok(Some(_)) => {}
+                Ok(Some(item)) => {
+                    let Ok(wheel) = kind(item) else { continue };
+                    if sync_model(&mut data, Some(wheel)) {
+                        updates.push((pos, entity, data));
+                    }
+                }
                 Err(_) => continue,
             }
         }
