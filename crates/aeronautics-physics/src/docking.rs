@@ -16,6 +16,7 @@ pub type Locks = BTreeSet<[Address; 2]>;
 pub struct Docks {
     world: BTreeMap<Pos, Facing>,
     readings: BTreeMap<Address, u8>,
+    heads: HashMap<u64, Vec<Pos>>,
     pub locks: Locks,
 }
 
@@ -98,8 +99,14 @@ impl Docks {
         self.readings.get(&(grid, pos)).copied()
     }
 
+    /// Extended cells in the vessel frame. The base is already in the hull.
+    pub(crate) fn heads(&self, grid: u64) -> &[Pos] {
+        self.heads.get(&grid).map_or(&[], Vec::as_slice)
+    }
+
     pub(crate) fn solve(&mut self, bodies: &[&mut RigidContraption]) -> Vec<Connection> {
         self.readings.clear();
+        self.heads.clear();
         let prior = std::mem::take(&mut self.locks);
         let mut ports: Vec<_> = self
             .world
@@ -121,6 +128,7 @@ impl Docks {
                 let dir = cell.facing.unit();
                 let front = [0, 1, 2].map(|i| cell.local[i] + dir[i] as i32);
                 if occupied.insert(front) {
+                    self.heads.entry(v.id).or_default().push(front);
                     ports.push(Port::new(cell.local, cell.facing, Some((index, v))));
                 }
             }
@@ -293,6 +301,45 @@ mod tests {
         assert!((b.position[0] - a.position[0] - 3.).abs() < 0.01);
         assert!(b.position[0] > 4. && a.position[1] < 63.);
     }
+    #[test]
+    fn a_downward_head_supports_the_hull_until_it_retracts_without_changing_mass() {
+        let mut lever = BlockCell::new([0, 1, 0], "minecraft:lever", Facing::Up);
+        lever.powered = true;
+        let mut vessel = RigidContraption::from_blocks(
+            7,
+            [0., 65., 0.],
+            vec![BlockCell::new([0; 3], CONNECTOR, Facing::Down), lever],
+        );
+        let com = vessel.mass.center_of_mass;
+        let mut docks = Docks::default();
+        let floor = |p: Pos| {
+            if p[1] == 63 {
+                vec![[0., 0., 0., 1., 1., 1.]]
+            } else {
+                Vec::new()
+            }
+        };
+        for _ in 0..30 {
+            step_with_docks(&mut [&mut vessel], &[], &mut docks, 0.05, &floor);
+        }
+        assert!(
+            (vessel.position[1] - 65.).abs() < 0.02,
+            "{:?}",
+            vessel.position
+        );
+        assert_eq!(vessel.mass.center_of_mass, com);
+        vessel.blocks[1].powered = false;
+        for _ in 0..30 {
+            step_with_docks(&mut [&mut vessel], &[], &mut docks, 0.05, &floor);
+        }
+        assert!(
+            (vessel.position[1] - 64.).abs() < 0.02,
+            "{:?}",
+            vessel.position
+        );
+        assert_eq!(vessel.mass.center_of_mass, com);
+    }
+
     #[test]
     fn rotation_between_quarter_turns_prevents_premature_lock() {
         let a = Port::new([0, 64, 0], Facing::East, None);

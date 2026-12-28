@@ -4074,12 +4074,13 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
                     false
                 }
             };
-            changed |= dock::update_cargo(
+            let dock_changed = dock::update_cargo(
                 &mut active.cargo,
                 &mut active.body,
                 &docks,
                 &mut dock_sounds,
             );
+            changed |= dock_changed;
             if changed
                 || rpm_changed
                 || stroke_changed
@@ -4110,7 +4111,11 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
                 }
             }
             if changed || heat_changed {
-                geometry = Some(active.snapshot(v.grabbed_by));
+                let snapshot = active.snapshot(v.grabbed_by);
+                if dock_changed {
+                    active.hull = Some(Arc::new(crate::entity_collision::Hull::new(&snapshot)));
+                }
+                geometry = Some(snapshot);
             }
 
             let pos_delta = v_len(v_sub(active.body.position, active.last_broadcast_pos));

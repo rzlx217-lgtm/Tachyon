@@ -2,6 +2,12 @@
 
 **29 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 33 — tumbukan kepala Docking Connector di kapal
+
+Kepala yang memanjang mengisi satu sel di depan pangkal. Bentuk acuan menutupi dua sel termasuk pangkal, yang sudah ada di lambung. Rapier menambahkan tumbukan dan memperluas batas pencarian medan tanpa menambah kargo, massa atau inersia. Server membangun ulang bentuk lambung dari snapshot saat status konektor berubah. Mematikan daya dermaga melepas sambungan, tetapi kepala kapal tetap keluar selama kapal masih memasok daya.
+
+Pada 29 Desember, 7 tes fisika docking, 11 tes server docking, seluruh 428 tes `mod-aeronautics --lib` dan 166 tes `aeronautics-physics --lib` lulus secara serial. Satu benchmark fisika diabaikan. Tes memeriksa penyangga vertikal yang ditarik, tumbukan tali di server dan snapshot yang diterima pemain terlambat. Tumbukan pemain di LAN, pembongkaran kepala, animasi dan perbandingan kontak kapal miring tetap terbuka.
+
 ## Milestone 32 — pengiriman FE saat pengirim ikut terangkat
 
 Jika konektor darat ikut menjadi kapal setelah menerima FE tetapi sebelum pertukaran, kedua kapal sekarang dapat menyelesaikan pengiriman saat terkunci kembali. Hanya cadangan dengan ID kapal dan posisi lokal tujuan yang cocok yang dikirim. Energi yang sebelumnya sudah tersimpan tetap di masing-masing konektor. Ini memperbaiki antrean M23. Mesin yang sudah berada di kapal masih belum bisa memulai pengiriman baru melalui port FE.

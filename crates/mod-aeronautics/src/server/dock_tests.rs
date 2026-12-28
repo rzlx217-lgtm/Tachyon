@@ -172,11 +172,34 @@ fn ship_relocks_after_reload_shows_the_tip_to_a_late_joiner_and_falls_when_relea
     assert_eq!(snapshot.blocks.len(), 3);
     assert_eq!(snapshot.blocks[2].state.as_deref(), Some(STATES[71]));
     assert_eq!(snapshot.blocks[2].local, [-1, 0, 0]);
+    let hits_tip = |hull: &crate::entity_collision::Hull| {
+        hull.clip_knot([-0.5, 2., 0.5], [-0.5, -1., 0.5], 0.05, &mut Vec::new())
+            .is_some()
+    };
+    assert!(hits_tip(&crate::entity_collision::Hull::new(&snapshot)));
+    assert!(hits_tip(lock().vessels[&id].hull.as_ref().unwrap()));
     assert_eq!(lock().vessels[&id].cargo.len(), 2);
     w.signal = 0;
     tick(&mut w);
     assert_eq!(reading(&w), 0);
     assert!(lock().vessels[&id].body.velocity[1] < -0.2);
+    // Disconnecting shore power releases the lock. The ship's own redstone
+    // block keeps its head extended until that source is removed too.
+    assert!(hits_tip(lock().vessels[&id].hull.as_ref().unwrap()));
+    {
+        let mut state = lock();
+        let vessel = state.vessels.get_mut(&id).unwrap();
+        let i = vessel
+            .body
+            .blocks
+            .iter()
+            .position(|b| b.id == "minecraft:redstone_block")
+            .unwrap();
+        vessel.body.blocks[i].id = "minecraft:stone".into();
+        vessel.cargo[i].state = "minecraft:stone".into();
+    }
+    tick(&mut w);
+    assert!(!hits_tip(lock().vessels[&id].hull.as_ref().unwrap()));
     clear();
 }
 #[test]

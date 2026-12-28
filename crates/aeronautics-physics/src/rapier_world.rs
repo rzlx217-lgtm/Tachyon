@@ -146,9 +146,15 @@ fn clamp_vec(v: Vec3, max_len: f64) -> Vec3 {
     }
 }
 
-fn body_world_bounds(body: &RigidContraption) -> (Vec3, Vec3) {
+fn body_world_bounds(body: &RigidContraption, heads: &[Pos]) -> (Vec3, Vec3) {
     let mut lo = body.mass.bounds_min;
     let mut hi = body.mass.bounds_max;
+    for tip in heads {
+        for i in 0..3 {
+            lo[i] = lo[i].min(f64::from(tip[i]));
+            hi[i] = hi[i].max(f64::from(tip[i]) + 1.);
+        }
+    }
     for rotor in &body.rotor_colliders {
         for i in 0..3 {
             lo[i] = lo[i].min(rotor.bounds.0[i]);
@@ -256,9 +262,9 @@ fn needs_soft_alignment(
 
 fn has_floor_support<S: AsRef<[[f64; 6]]>>(
     body: &RigidContraption,
+    (center, ext): (Vec3, Vec3),
     shapes: &impl Fn(Pos) -> S,
 ) -> bool {
-    let (center, ext) = body_world_bounds(body);
     let x0 = (center[0] - ext[0] + 0.05).floor() as i32;
     let x1 = (center[0] + ext[0] - 0.05).floor() as i32;
     let z0 = (center[2] - ext[2] + 0.05).floor() as i32;
@@ -296,6 +302,7 @@ fn has_floor_support<S: AsRef<[[f64; 6]]>>(
 fn build_terrain_colliders<S: AsRef<[[f64; 6]]>>(
     bodies: &[&mut RigidContraption],
     active: &[bool],
+    bounds: &[(Vec3, Vec3)],
     dt: f64,
     shapes: &impl Fn(Pos) -> S,
 ) -> (Vec<I64Vec3>, Vec<(DPose3, SharedShape)>) {
@@ -307,7 +314,7 @@ fn build_terrain_colliders<S: AsRef<[[f64; 6]]>>(
         if !active[idx] {
             continue;
         }
-        let (center, mut ext) = body_world_bounds(body);
+        let (center, mut ext) = bounds[idx];
         let pad = 1.0_f64;
         let step_v = [
             body.velocity[0] * dt,
@@ -584,6 +591,7 @@ pub fn step_prepared_with_magnets<S: AsRef<[[f64; 6]]>>(
     }
     let drives = effective_drives.as_slice();
 
+    let connections = docks.solve(bodies);
     let mut backups = Vec::with_capacity(bodies.len());
     let mut resting = vec![false; bodies.len()];
     let mut bounds = Vec::with_capacity(bodies.len());
@@ -594,7 +602,7 @@ pub fn step_prepared_with_magnets<S: AsRef<[[f64; 6]]>>(
             body.velocity,
             body.angular_velocity,
         ));
-        bounds.push(body_world_bounds(body));
+        bounds.push(body_world_bounds(body, docks.heads(body.id)));
         let drive = drives.get(idx).copied().unwrap_or_default();
         if body.grounded
             && v_len(body.velocity) < 0.005
@@ -602,13 +610,12 @@ pub fn step_prepared_with_magnets<S: AsRef<[[f64; 6]]>>(
             && drive_is_neutral(&drive)
             && !needs_soft_alignment(body, &drive, &body.onboard)
             && !has_active_lift_or_thrust(body, &body.onboard)
-            && has_floor_support(body, shapes)
+            && has_floor_support(body, bounds[idx], shapes)
         {
             resting[idx] = true;
         }
     }
 
-    let connections = docks.solve(bodies);
     for connection in &connections {
         for index in connection.bodies.iter().flatten() {
             resting[*index] = false;
@@ -827,7 +834,8 @@ pub fn step_prepared_with_magnets<S: AsRef<[[f64; 6]]>>(
     let mut rb_set = RigidBodySet::new();
     let mut col_set = ColliderSet::new();
 
-    let (terrain_voxels, terrain_custom) = build_terrain_colliders(bodies, &active, dt, shapes);
+    let (terrain_voxels, terrain_custom) =
+        build_terrain_colliders(bodies, &active, &bounds, dt, shapes);
     if !terrain_voxels.is_empty() {
         col_set.insert(
             ColliderBuilder::new(SharedShape::voxels(DVec3::ONE, &terrain_voxels))
@@ -1081,6 +1089,16 @@ pub fn step_prepared_with_magnets<S: AsRef<[[f64; 6]]>>(
         };
         for &(offset, half) in &body.cached_colliders {
             insert_box(offset, half, IDENTITY_QUAT);
+        }
+        // A piston extension changes contact geometry without adding another
+        // cargo block, mass or inertia to the vessel.
+        for tip in docks.heads(body.id) {
+            let center = tip.map(|n| f64::from(n) + 0.5);
+            insert_box(
+                v_sub(center, body.mass.center_of_mass),
+                [0.5; 3],
+                IDENTITY_QUAT,
+            );
         }
         for rotor in &body.rotor_colliders {
             rotor.transformed(body, &mut insert_box);
@@ -2350,7 +2368,7 @@ mod tests {
             tips.iter()
                 .any(|p| v_len(v_sub(*p, [0.5, 1.5, -1.5])) < 1e-6)
         );
-        let (center, extent) = body_world_bounds(&hull);
+        let (center, extent) = body_world_bounds(&hull, &[]);
         assert!(center[2] - extent[2] <= -2.);
         hull.blocks.truncate(1);
         hull.refresh_structure();

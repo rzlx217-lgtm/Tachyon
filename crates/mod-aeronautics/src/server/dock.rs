@@ -394,7 +394,9 @@ pub(super) fn append_heads(snapshot: &mut crate::net::VesselSnapshot) {
         tip.block_id = HEAD.into();
         tip.state = Some(head(face));
         tip.facing = Facing::from_name(face.opposite().name()).expect("cardinal face");
-        tip.shape = Some(Vec::new());
+        // The reference shape spans the head and its base. The base already
+        // contributes its own cube to the hull, so add only the new cell.
+        tip.shape = None;
         snapshot.blocks.push(tip);
     }
 }
