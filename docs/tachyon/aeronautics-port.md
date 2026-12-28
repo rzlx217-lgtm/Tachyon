@@ -2,6 +2,12 @@
 
 **29 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 28 — RPM sumber untuk efek mesin
+
+Kecepatan yang dihasilkan mesin memperhitungkan arah poros, `ScrollValue` dan superheat. Klien kapal menerima `EngineSpeeds` sesudah snapshot, termasuk saat masuk terlambat. Data ini terpisah dari pengukuran poros supaya mesin yang masih membakar bahan bakar tetap mengeluarkan asap dan bunyi ketika poros macet. Koneksi ke server lama tetap memakai pengukuran poros bila paket tambahan tidak tersedia. Paket baru tidak mengubah format lambung atau instrumen.
+
+Pada 29 Desember, 18 tes terfokus dan 424 tes `mod-aeronautics --lib` lulus dengan `--offline -j 1`. Tes mencakup siklus Creative Blaze Cake, muat ulang dan login, poros macet, indeks salah, duplikat serta RPM di luar mode mesin. Pengiriman paket diuji lewat host simulasi. Uji dua klien LAN dan perbandingan waktu dengan acuan masih terbuka.
+
 ## Milestone 27 — asap knalpot Portable Engine
 
 Klien menguji dua lubang knalpot secara terpisah setiap tick mesin berjalan. Peluang asap tiap lubang 25%. Pusat emisi berada 3/16 blok di atas pusat mesin, setengah blok ke arah poros dan setengah blok ke samping. Pose kapal memutar ketiga arah tersebut. Acuan memakai sumber acak terpisah untuk sebaran. Port memakai satu generator lokal khusus asap dan membatasi emisi ke mesin yang terlacak dalam jarak 16 blok.

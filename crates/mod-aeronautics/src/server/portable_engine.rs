@@ -72,6 +72,11 @@ pub(crate) fn rpm(data: &Compound) -> i32 {
     }
 }
 
+pub(crate) fn directed_rpm(speed: i32, facing: aeronautics_physics::Facing) -> i8 {
+    let dir = Dir::from_name(facing.as_str()).expect("cardinal facing");
+    generators::motor_speed(speed, dir) as i8
+}
+
 fn advance(
     host: &dyn ServerHost,
     data: &mut Compound,

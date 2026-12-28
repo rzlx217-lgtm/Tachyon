@@ -308,11 +308,27 @@ fn creative_cake_cycles_ground_and_vessel_power_without_spending_fuel_or_skippin
     w.clip = None;
     click(&mut w);
     assert_eq!(rpm(), 64.);
+    let generated = |w: &World| {
+        w.sent
+            .iter()
+            .rev()
+            .find_map(|(_, bytes)| match ServerMsg::decode(&bytes.0) {
+                Some(ServerMsg::EngineSpeeds { vessel_id, speeds }) if vessel_id == id => {
+                    Some(speeds)
+                }
+                _ => None,
+            })
+    };
+    assert_eq!(generated(&w), Some(vec![(0, 64)]));
     clear();
     load(&w);
+    w.sent.clear();
+    player_logged_in(&mut w, 7);
+    assert_eq!(generated(&w), Some(vec![(0, 64)]));
     assert_eq!(rpm(), 64.);
     click(&mut w);
     assert_eq!(rpm(), 0.);
+    assert_eq!(generated(&w), Some(vec![(0, 0)]));
     disassemble_vessel(&mut w, id, None).unwrap();
     let data = &w.contents[&engine];
     assert_eq!(sublevel::number(data, "Custom"), Some(11));

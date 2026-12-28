@@ -581,6 +581,8 @@ pub struct VesselSnapshot {
     pub blocks: Vec<RenderBlock>,
     pub cannon_visuals: std::sync::Arc<Vec<CannonVisual>>,
     pub receiver_visuals: ReceiverVisuals,
+    /// Indexed, signed generated RPM. Sent separately from the hull and shaft speeds.
+    pub engine_speeds: Vec<(u16, i8)>,
 }
 
 /// Compact per-tick server -> client delta update (omits static block list).
@@ -663,6 +665,10 @@ impl ReceiverReading {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ServerMsg {
+    EngineSpeeds {
+        vessel_id: u64,
+        speeds: Vec<(u16, i8)>,
+    },
     /// Separate from Snapshot so clients without receiver rendering can still load the hull.
     ReceiverVisuals {
         vessel_id: u64,
@@ -982,6 +988,7 @@ pub fn snapshot_from(
         blocks: render_blocks_from(&vessel.blocks),
         cannon_visuals: Default::default(),
         receiver_visuals: ReceiverVisuals::new(),
+        engine_speeds: Vec::new(),
     }
 }
 
@@ -1314,6 +1321,14 @@ impl ServerMsg {
     pub fn encode(&self) -> Vec<u8> {
         let mut out = Vec::new();
         match self {
+            ServerMsg::EngineSpeeds { vessel_id, speeds } => {
+                out.push(31);
+                out.extend_from_slice(&vessel_id.to_le_bytes());
+                for &(index, rpm) in speeds {
+                    out.extend_from_slice(&index.to_le_bytes());
+                    out.push(rpm as u8);
+                }
+            }
             ServerMsg::ReceiverVisuals { vessel_id, visuals } => {
                 out.push(28);
                 out.extend_from_slice(&vessel_id.to_le_bytes());
@@ -1682,6 +1697,25 @@ impl ServerMsg {
     pub fn decode(data: &[u8]) -> Option<Self> {
         let mut r = Reader(data);
         match r.u8()? {
+            31 => {
+                let vessel_id = r.u64()?;
+                if r.0.is_empty() || r.0.len() > 3 * 2048 || !r.0.len().is_multiple_of(3) {
+                    return None;
+                }
+                let mut speeds = Vec::with_capacity(r.0.len() / 3);
+                while !r.0.is_empty() {
+                    let index = u16::from_le_bytes(r.take(2)?.try_into().ok()?);
+                    let rpm = r.u8()? as i8;
+                    if index >= 2048
+                        || !matches!(rpm, -64 | -32 | 0 | 32 | 64)
+                        || speeds.last().is_some_and(|&(last, _)| last >= index)
+                    {
+                        return None;
+                    }
+                    speeds.push((index, rpm));
+                }
+                Some(Self::EngineSpeeds { vessel_id, speeds })
+            }
             30 => GroundDiagram::decode(r).map(Self::OpenGroundDiagram),
             29 => {
                 let dimension = r.identifier()?;
@@ -2067,6 +2101,7 @@ impl ServerMsg {
                     blocks,
                     cannon_visuals: cannon_visuals.into(),
                     receiver_visuals: ReceiverVisuals::new(),
+                    engine_speeds: Vec::new(),
                 }))
             }
             9 => {
@@ -2179,6 +2214,25 @@ fn valid_altitude_thresholds(min_y: i32, max_y: i32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn generated_engine_speeds_require_ordered_unique_indices_and_known_modes() {
+        let packet = |speeds| ServerMsg::EngineSpeeds {
+            vessel_id: 9,
+            speeds,
+        };
+        let valid = packet(vec![(0, 0), (2, -32), (2047, 64)]);
+        assert_eq!(ServerMsg::decode(&valid.encode()), Some(valid));
+        for invalid in [
+            vec![],
+            vec![(2048, 0)],
+            vec![(0, 48)],
+            vec![(1, 32), (1, 0)],
+            vec![(2, -64), (0, 32)],
+        ] {
+            assert!(ServerMsg::decode(&packet(invalid).encode()).is_none());
+        }
+    }
 
     #[test]
     fn mixed_gyro_and_ordinary_drives_validate_direction_and_keep_strokes_aligned() {
@@ -2465,6 +2519,7 @@ mod tests {
             propeller_angle: 1.75,
             cannon_visuals: Default::default(),
             receiver_visuals: Default::default(),
+            engine_speeds: Vec::new(),
             wheel_visuals: vec![WheelVisualState {
                 local: [1, 0, -2],
                 compression: 0.25,

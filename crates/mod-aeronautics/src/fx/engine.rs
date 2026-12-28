@@ -166,7 +166,7 @@ pub(super) fn tick(host: &mut dyn ClientHost, camera: Vec3) {
                 grid: 0,
                 local: p,
                 at: p.map(|n| f64::from(n) + 0.5),
-                rpm: speed as f32,
+                rpm: f32::from(crate::server::portable_engine::directed_rpm(speed, facing)),
                 forward: facing.unit(),
                 up: Facing::Up.unit(),
             });

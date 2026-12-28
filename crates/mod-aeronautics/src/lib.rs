@@ -385,6 +385,9 @@ impl IPayloadHandler for NetHandler {
             _ => {
                 if let Some(msg) = net::ServerMsg::decode(&payload.0) {
                     match msg {
+                        net::ServerMsg::EngineSpeeds { vessel_id, speeds } => {
+                            solid::set_engine_speeds(vessel_id, speeds)
+                        }
                         net::ServerMsg::Drives {
                             vessel_id,
                             sequence,

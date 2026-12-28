@@ -215,26 +215,38 @@ pub fn render_vessels(dimension: &str, partial: f64) -> Vec<RenderVessel> {
         .collect()
 }
 
-/// Read only drive samples for running engines, without building wheel and cog
-/// render frames or holding the vessel lock during client sound callbacks.
+pub(crate) fn set_engine_speeds(id: u64, speeds: Vec<(u16, i8)>) {
+    let mut map = vessels();
+    let Some(v) = map.get_mut(&id) else { return };
+    if speeds.iter().all(|&(index, _)| {
+        v.blocks
+            .get(usize::from(index))
+            .is_some_and(|b| crate::server::portable_engine::handles(&b.block_id))
+    }) {
+        v.snapshot.engine_speeds = speeds;
+    }
+}
+
+/// The engine generates its own speed even on an overloaded or externally
+/// driven shaft. Older servers only publish the measured shaft speed.
 pub(crate) fn running_engines(dimension: &str) -> Vec<crate::fx::engine::EngineSource> {
     let mut sources = Vec::new();
     for v in vessels()
         .values()
         .filter(|v| v.snapshot.dimension == dimension)
     {
-        for drive in v.drives.iter() {
-            let Some(b) = v.blocks.get(usize::from(drive.index)) else {
-                continue;
+        let mut sample = |index: u16, rpm: f32| {
+            let Some(b) = v.blocks.get(usize::from(index)) else {
+                return;
             };
             if !crate::server::portable_engine::handles(&b.block_id)
                 || !b.state.as_deref().is_some_and(|s| s.contains("lit=true"))
-                || drive.rpm == 0.
-                || !drive.rpm.is_finite()
+                || rpm == 0.
+                || !rpm.is_finite()
             {
-                continue;
+                return;
             }
-            let point = to_world(
+            let at = to_world(
                 v.render_position,
                 v.render_orientation,
                 v.snapshot.center_of_mass,
@@ -243,11 +255,20 @@ pub(crate) fn running_engines(dimension: &str) -> Vec<crate::fx::engine::EngineS
             sources.push(crate::fx::engine::EngineSource {
                 grid: v.snapshot.id,
                 local: b.local,
-                at: point,
-                rpm: drive.rpm,
+                at,
+                rpm,
                 forward: quat_rotate(v.render_orientation, b.facing.unit()),
                 up: quat_rotate(v.render_orientation, Facing::Up.unit()),
             });
+        };
+        if v.snapshot.engine_speeds.is_empty() {
+            for drive in v.drives.iter() {
+                sample(drive.index, drive.rpm);
+            }
+        } else {
+            for &(index, rpm) in &v.snapshot.engine_speeds {
+                sample(index, f32::from(rpm));
+            }
         }
     }
     sources
@@ -1464,6 +1485,22 @@ mod tests {
         assert!(v_len(v_sub(v_add(at, up), body.local_to_world([1.5, 1.5, 0.5]))) < 1e-6);
         assert_eq!((id, pos, rpm), (8, [1, 0, 0], -64.));
         assert!(v_len(v_sub(at, body.local_to_world([1.5, 0.5, 0.5]))) < 1e-6);
+        set_engine_speeds(8, vec![(0, 0), (1, 32)]);
+        set_drives(
+            8,
+            100,
+            vec![crate::net::DriveReading {
+                index: 1,
+                rpm: 0.,
+                stalled: true,
+                ..Default::default()
+            }],
+        );
+        assert_eq!(running_engines(dim)[0].rpm, 32.);
+        set_engine_speeds(8, vec![(1, -64), (5, 32)]);
+        assert_eq!(running_engines(dim)[0].rpm, 32.);
+        set_engine_speeds(8, vec![(1, 0)]);
+        assert!(running_engines(dim).is_empty());
         remove_vessel(8);
         assert!(running_engines(dim).is_empty());
     }
@@ -1583,6 +1620,7 @@ mod tests {
             propeller_angle: 0.0,
             cannon_visuals: Default::default(),
             receiver_visuals: Default::default(),
+            engine_speeds: Vec::new(),
             wheel_visuals: Vec::new(),
             telemetry: StepTelemetry::default(),
             blocks: vec![RenderBlock {
@@ -1663,6 +1701,7 @@ mod tests {
             propeller_angle: 0.0,
             cannon_visuals: Default::default(),
             receiver_visuals: Default::default(),
+            engine_speeds: Vec::new(),
             wheel_visuals: Vec::new(),
             telemetry: StepTelemetry::default(),
             blocks: vec![RenderBlock {
@@ -1750,6 +1789,7 @@ mod tests {
             propeller_angle: 0.0,
             cannon_visuals: Default::default(),
             receiver_visuals: Default::default(),
+            engine_speeds: Vec::new(),
             wheel_visuals: Vec::new(),
             telemetry: StepTelemetry::default(),
             blocks: vec![RenderBlock {
@@ -1815,6 +1855,7 @@ mod tests {
             propeller_angle: 0.0,
             cannon_visuals: Default::default(),
             receiver_visuals: Default::default(),
+            engine_speeds: Vec::new(),
             wheel_visuals: Vec::new(),
             telemetry: StepTelemetry::default(),
             blocks: Vec::new(),

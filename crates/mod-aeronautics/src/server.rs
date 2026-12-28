@@ -173,6 +173,19 @@ impl ActiveVessel {
         snap.grabbed_by = grabbed_by;
         snap.cannon_visuals = self.cannon_visuals().into();
         snap.receiver_visuals = receiver::visuals(self);
+        snap.engine_speeds = self
+            .body
+            .blocks
+            .iter()
+            .enumerate()
+            .filter_map(|(i, cell)| {
+                if !portable_engine::handles(&cell.id) {
+                    return None;
+                }
+                let rpm = cell.machine.as_ref()?.generated as i32;
+                Some((i as u16, portable_engine::directed_rpm(rpm, cell.facing)))
+            })
+            .collect();
         for (block, cargo) in snap.blocks.iter_mut().zip(&self.cargo) {
             if cargo.state != block.block_id {
                 block.state = Some(cargo.state.clone());
@@ -239,6 +252,7 @@ impl ActiveVessel {
             blocks: Vec::new(),
             cannon_visuals: Default::default(),
             receiver_visuals: Default::default(),
+            engine_speeds: Vec::new(),
         }
     }
 }
@@ -642,18 +656,39 @@ fn tell(host: &mut dyn ServerHost, uuid: u128, msg: &str) {
     }
 }
 
+// Old clients can keep reading the hull and instruments even if they do not
+// understand a newer block entity's presentation data.
+fn snapshot_extras(msg: &ServerMsg) -> impl Iterator<Item = Vec<u8>> {
+    let mut extras = Vec::new();
+    if let ServerMsg::Snapshot(s) = msg {
+        if !s.receiver_visuals.is_empty() {
+            extras.push(
+                ServerMsg::ReceiverVisuals {
+                    vessel_id: s.id,
+                    visuals: s.receiver_visuals.clone(),
+                }
+                .encode(),
+            );
+        }
+        if !s.engine_speeds.is_empty() {
+            extras.push(
+                ServerMsg::EngineSpeeds {
+                    vessel_id: s.id,
+                    speeds: s.engine_speeds.clone(),
+                }
+                .encode(),
+            );
+        }
+    }
+    extras.into_iter()
+}
+
 fn send_to_player(host: &mut dyn ServerHost, uuid: u128, msg: &ServerMsg) {
     if let Some(player) = host.player(uuid) {
         let channel = PayloadId(PAYLOAD_ID.to_owned());
         let _ = player.send_payload(host, &channel, PayloadBytes(msg.encode()));
-        if let ServerMsg::Snapshot(snapshot) = msg
-            && !snapshot.receiver_visuals.is_empty()
-        {
-            let visuals = ServerMsg::ReceiverVisuals {
-                vessel_id: snapshot.id,
-                visuals: snapshot.receiver_visuals.clone(),
-            };
-            let _ = player.send_payload(host, &channel, PayloadBytes(visuals.encode()));
+        for bytes in snapshot_extras(msg) {
+            let _ = player.send_payload(host, &channel, PayloadBytes(bytes));
         }
     }
 }
@@ -709,19 +744,14 @@ fn parse_state_props(state_text: &str) -> (String, Facing, bool, String) {
 }
 
 fn broadcast_msg(host: &mut dyn ServerHost, msg: &ServerMsg) {
+    let extras = snapshot_extras(msg).collect::<Vec<_>>();
     let bytes = msg.encode();
     let channel = PayloadId(PAYLOAD_ID.to_owned());
     let players = host.players().server_players();
     for player in players {
         let _ = player.send_payload(host, &channel, PayloadBytes(bytes.clone()));
-        if let ServerMsg::Snapshot(snapshot) = msg
-            && !snapshot.receiver_visuals.is_empty()
-        {
-            let visuals = ServerMsg::ReceiverVisuals {
-                vessel_id: snapshot.id,
-                visuals: snapshot.receiver_visuals.clone(),
-            };
-            let _ = player.send_payload(host, &channel, PayloadBytes(visuals.encode()));
+        for packet in &extras {
+            let _ = player.send_payload(host, &channel, PayloadBytes(packet.clone()));
         }
     }
 }
@@ -4028,6 +4058,11 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
                     old.machine.as_ref().and_then(|m| m.stroke)
                         != new.machine.as_ref().and_then(|m| m.stroke)
                 });
+            // A fuel change can leave the block lit while changing the overlay and cadence.
+            let heat_changed = active.body.blocks.iter().zip(&v.body.blocks).any(|(a, b)| {
+                a.machine.as_ref().map(|m| m.generated) != b.machine.as_ref().map(|m| m.generated)
+                    && portable_engine::handles(&a.id)
+            });
             let solution_changed = active.body.onboard.solution != v.body.onboard.solution;
             active.body = v.body;
             let mut changed = match changes {
@@ -4074,7 +4109,7 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
                     }
                 }
             }
-            if changed {
+            if changed || heat_changed {
                 geometry = Some(active.snapshot(v.grabbed_by));
             }
 
