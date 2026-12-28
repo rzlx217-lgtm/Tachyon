@@ -181,35 +181,7 @@ pub(super) fn number(data: &Compound, key: &str) -> Option<i32> {
 }
 
 fn ballast_fill(data: &Compound) -> f64 {
-    let amount = match data.get(&"Tank".into()) {
-        Some(Tag::Compound(tank)) => match tank.get(&"Fluid".into()) {
-            Some(Tag::Compound(fluid)) => {
-                let water = matches!(
-                    fluid.get(&"id".into()),
-                    Some(Tag::String(id)) if id.to_string_lossy() == "minecraft:water"
-                );
-                match (water, fluid.get(&"amount".into())) {
-                    (true, Some(Tag::Int(amount))) => *amount,
-                    _ => 0,
-                }
-            }
-            _ => 0,
-        },
-        _ => match data.get(&"fluids".into()) {
-            Some(Tag::List(tanks)) => tanks.first().map_or(0, |tank| {
-                let Tag::Compound(tank) = tank else { return 0 };
-                let water = matches!(
-                    tank.get(&"Fluid".into()),
-                    Some(Tag::String(id)) if id.to_string_lossy() == "minecraft:water"
-                );
-                match (water, tank.get(&"Amount".into())) {
-                    (true, Some(Tag::Int(amount))) => *amount,
-                    _ => 0,
-                }
-            }),
-            _ => 0,
-        },
-    };
+    let amount = super::ballast::water_amount(data).unwrap_or_default();
     f64::from(amount.clamp(0, super::ballast::CAPACITY)) / f64::from(super::ballast::CAPACITY)
 }
 

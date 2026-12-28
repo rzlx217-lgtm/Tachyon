@@ -1,6 +1,6 @@
 # Inventaris registrasi Create Aeronautics 1.3.3
 
-Audit awal pada `f5e49decf9`, diperbarui 29 Desember 2026 hingga M23 (importer v28). Inventaris ini memecah [issue #10](https://github.com/rzlx217-lgtm/Tachyon/issues/10) per registrasi Java. Setiap tabel memisahkan konten yang dibentuk importer, perilaku Rust yang ditemukan, bukti yang tersedia, dan pekerjaan yang belum selesai. Entri dengan status parsial masih memerlukan perbandingan perilaku dengan referensi. Kolom bukti menunjukkan cakupan kode uji. Lihat [catatan validasi](aeronautics-port.md) untuk hasil eksekusi.
+Audit awal pada `f5e49decf9`, diperbarui 29 Desember 2026 hingga M24 (importer v28). Inventaris ini memecah [issue #10](https://github.com/rzlx217-lgtm/Tachyon/issues/10) per registrasi Java. Setiap tabel memisahkan konten yang dibentuk importer, perilaku Rust yang ditemukan, bukti yang tersedia, dan pekerjaan yang belum selesai. Entri dengan status parsial masih memerlukan perbandingan perilaku dengan referensi. Kolom bukti menunjukkan cakupan kode uji. Lihat [catatan validasi](aeronautics-port.md) untuk hasil eksekusi.
 
 ## Cara mengulang audit
 
@@ -154,7 +154,7 @@ Pendaftaran sebuah event belum menjamin permainan memicunya. [Skenario uji suara
 
 ## Integrasi lintas pack di luar hitungan registri
 
-Create Submarines ballast (`create_submarine:ballast_tank`) tercatat sebagai integrasi di luar 328 registrasi Aeronautics. Tank native berkapasitas 8.000 mB. Gaya ballast mengarah ke bawah di dunia, bekerja di pusat tank dan mengikuti volume air. Besarnya setara berat 75 unit massa saat penuh, 37,5 saat setengah penuh, dan nol saat kosong. Otomasi pompa dan ventilasi, pemeriksaan air sekitar, pembatasan hanya-air, validasi serial dan playtest masih terbuka.
+Create Submarines ballast (`create_submarine:ballast_tank`) tercatat sebagai integrasi di luar 328 registrasi Aeronautics. Tank native berkapasitas 8.000 mB. Gaya ballast mengarah ke bawah di dunia, bekerja di pusat tank dan mengikuti volume air. Besarnya setara berat 75 unit massa saat penuh, 37,5 saat setengah penuh, dan nol saat kosong. M24 membatasi port ke air tanpa komponen. Uji serial memeriksa enam muka, pembatalan transaksi bertingkat, sinkronisasi volume impor dan native, pemuatan ulang di kapal dan pengurasan setelah mendarat. Otomasi pompa dan ventilasi, pemeriksaan air sekitar serta playtest masih terbuka.
 
 ## offroad
 

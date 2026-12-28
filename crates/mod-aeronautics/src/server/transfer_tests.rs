@@ -6,7 +6,7 @@ use mod_api::{self as api, Compound, ConfigFileError, ConfigFiles, ConfigPath, L
 use std::cell::RefCell;
 
 const DIM: &str = "minecraft:overworld";
-const STATES: [&str; 148] = [
+const STATES: [&str; 149] = [
     "minecraft:air",
     "minecraft:stone",
     "minecraft:oak_planks",
@@ -155,6 +155,7 @@ const STATES: [&str; 148] = [
     "minecraft:cake[bites=4]",
     "minecraft:cake[bites=5]",
     "minecraft:cake[bites=6]",
+    "create_submarine:ballast_tank",
 ];
 
 fn state(i: u32) -> BlockState {
@@ -422,6 +423,14 @@ impl EntitiesHost for World {
     }
 }
 impl BlockStatesHost for World {
+    fn fluid_key(&self, id: &str) -> Option<api::FluidKey> {
+        let i = match id {
+            "minecraft:water" => 1,
+            "minecraft:lava" => 2,
+            _ => return None,
+        };
+        Some(api::__private::parts_installation::fluid_key(i))
+    }
     fn block_state_id(&self, name: &str) -> Option<BlockState> {
         match name {
             "simulated:auger_shaft[axis=x]" => return Some(state(119)),
@@ -734,6 +743,7 @@ impl BlockStatesBackend for World {
                 .chain(90..=93)
                 .chain(99..=114)
                 .chain(119..=140)
+                .chain([148])
                 .any(|i| s == state(i)),
         )
     }
@@ -1914,6 +1924,9 @@ mod tires_tests;
 mod borehead_tests;
 #[path = "cannon_tests.rs"]
 mod cannon_tests;
+
+#[path = "ballast_tests.rs"]
+mod ballast_tests;
 
 #[path = "dock_tests.rs"]
 mod dock_tests;

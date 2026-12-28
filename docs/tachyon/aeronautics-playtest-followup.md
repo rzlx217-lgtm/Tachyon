@@ -1,8 +1,8 @@
 # Aeronautics Playtest Follow-up Plan
 
-## M20–M23 serial validation
+## M20–M24 serial validation
 
-The 29 December runs passed 417 Aeronautics library tests, including 11 Portable Engine and 10 Docking Connector tests. Keep unit-test results separate from host integration and in-game observations.
+The 29 December runs passed 419 Aeronautics library tests, including 11 Portable Engine and 10 Docking Connector tests. Keep unit-test results separate from host integration and in-game observations.
 
 | Area | Check after the matching build | Current boundary |
 | --- | --- | --- |
@@ -11,7 +11,7 @@ The 29 December runs passed 417 Aeronautics library tests, including 11 Portable
 | Portable Engines | Test each dye, accepted fuels, lava bucket remainder, exhaustion, direction, saved superheated flag, slot hopper access, ground reload and vessel landing. | Compare the fuel gauge on land and aboard. Include queued fuel and check strength 0 at zero ticks, 1 at a single tick and 15 at 2,800 ticks. Place cake behind the engine on land and on a banked vessel. Verify a bite every 60 ticks, 100 ticks of fuel per bite and removal after seven bites. Cycle Creative Blaze Cake through 32, 64 and 0 RPM. Compare sound, hatch animation, statistics and automatic superheat in game. |
 | Docking Connector | Lock a ground-to-vessel pair and vessel-to-vessel pair. Transfer compatible and incompatible stacks and fluids in both directions. Force a refused world edit and a vessel save failure, then unlock and relock. | Send 10,000 FE both ways on land. Check local extraction after release. Ground-to-ship FE needs spare space at the sender until the next cargo exchange. Disconnect before delivery and recover it at the sender. Onboard ports, ship-to-ship FE, head animation, live LAN and audio checks remain open. |
 | Backtank | Fire with Copper and Netherite Backtanks at full, partial and final-positive air. Repeat without a tank and in Creative. | Launcher air consumption is implemented. Automatic Backtank charging is not. |
-| Create Submarines ballast | Fill an 8,000 mB tank with water through the native capability, assemble it, rotate it, land and reload. Compare empty, half-full and full tanks upright and rolled. | An empty tank adds zero ballast force. Half-full and full tanks add force equivalent to the weight of 37.5 and 75 mass units along world down, applied at the tank center. Torque is calculated in the vessel frame. Pump and vent automation, ambient-water checks and water-only acceptance remain open. |
+| Create Submarines ballast | Fill an 8,000 mB tank with water through the native capability, assemble it, rotate it, land and reload. Compare empty, half-full and full tanks upright and rolled. | An empty tank adds zero ballast force. Half-full and full tanks add force equivalent to the weight of 37.5 and 75 mass units along world down, applied at the tank center. Torque is calculated in the vessel frame. Unit tests cover water-only ports on six faces and imported tank persistence. Test pump and vent automation, ambient-water checks and host capability dispatch in game. |
 | Gimbal and glue | Open the Gimbal ValueBox with a wrench aboard and on the ground without sneaking. Edit both signed limits, assemble the vessel, land and reload. Test a blocked ray, no build permission and a dimension change with the panel open. Inspect the diagram aboard and place or remove `merging_glue` around groups. | The ground payload uses dimension, position and face. The vessel payload uses vessel ID and block index. Inspect a glued build on land without assembling it and compare all three views with the vessel diagram. Merging Glue still needs group joining. |
 
 ## Milestone 18–19 verification
