@@ -101,11 +101,50 @@ impl EngineSource {
 struct Motor {
     speed: f32,
     angle: f32,
+    previous_heat: f32,
+    heat: f32,
+    lit: bool,
+    superheated: bool,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Heat {
+    pub lit: bool,
+    pub superheated: bool,
+    pub strength: f32,
+}
+
+pub(crate) fn heat_frames(dimension: &str, partial: f32) -> HashMap<(u64, Pos), Heat> {
+    let state = MOTORS.lock().unwrap_or_else(PoisonError::into_inner);
+    if state.dimension != dimension {
+        return HashMap::new();
+    }
+    state
+        .motors
+        .iter()
+        .map(|(&key, motor)| (key, motor.frame(partial)))
+        .collect()
 }
 
 impl Motor {
+    fn frame(&self, partial: f32) -> Heat {
+        Heat {
+            lit: self.lit,
+            superheated: self.superheated,
+            strength: self.previous_heat + (self.heat - self.previous_heat) * partial.clamp(0., 1.),
+        }
+    }
+
     // The client checks the previous angle before applying this tick's rotation.
     fn step(&mut self, target: f32) -> bool {
+        self.lit = target != 0.;
+        self.superheated = target.abs() == 64.;
+        self.previous_heat = self.heat;
+        self.heat += if self.lit {
+            (1. - self.heat) * 0.02
+        } else {
+            -self.heat * 0.1
+        };
         self.speed += (target - self.speed) * 0.125;
         let step = self.speed * 3. / 10.;
         let past = (self.angle % 90.).abs() - 45.;
@@ -221,6 +260,14 @@ pub(super) fn tick(host: &mut dyn ClientHost, camera: Vec3) {
         }
         next.insert(key, motor);
     }
+    // Only the exhaust stays hot after shutdown. The renderer checks that the
+    // original cell still contains an engine before submitting a cooling frame.
+    for (key, mut motor) in state.motors.drain() {
+        motor.step(0.);
+        if motor.previous_heat >= 1. / 255. {
+            next.insert(key, motor);
+        }
+    }
     state.motors = next;
     drop(state);
     if let Some(&key) = SMOKE.get() {
@@ -266,11 +313,25 @@ mod tests {
     }
 
     #[test]
+    fn pipe_heat_interpolates_across_superheat_and_cools_after_the_hatch_goes_dark() {
+        let mut motor = Motor::default();
+        motor.step(-32.);
+        assert_eq!(motor.frame(0.5).strength, 0.01);
+        assert!(!motor.frame(1.).superheated);
+        motor.step(-64.);
+        assert!(motor.frame(1.).superheated);
+        assert!((motor.frame(1.).strength - 0.0396).abs() < 1e-6);
+        motor.step(0.);
+        assert!(!motor.frame(0.).lit);
+        assert!((motor.frame(0.5).strength - 0.03762).abs() < 1e-6);
+    }
+
+    #[test]
     fn puff_tracks_quarter_turns_in_both_directions_and_respects_the_eight_block_cutoff() {
         for rpm in [32., -32., 64., -64.] {
             let mut motor = Motor {
                 speed: rpm,
-                angle: 0.,
+                ..Default::default()
             };
             let pulses: Vec<_> = (1..=20).filter(|_| motor.step(rpm)).collect();
             if rpm.abs() == 32. {

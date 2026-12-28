@@ -13,6 +13,7 @@ use mod_api::{
 use crate::solid;
 
 pub(crate) mod borehead;
+mod engine;
 mod flight;
 
 const PROPELLER_WOOD: &str = "aeronautics:block/wooden_propeller/propeller";
@@ -297,6 +298,7 @@ static MODELS: LazyLock<Mutex<HashMap<&'static str, ModelRef>>> = LazyLock::new(
 pub(crate) fn register_models(event: &mut StandaloneModelsEvent<'_>) {
     for id in STANDALONE_MODELS
         .into_iter()
+        .chain(engine::models())
         .chain(CANNON_BASES)
         .chain(CANNON_PARTS)
         .chain(
@@ -314,7 +316,7 @@ pub(crate) fn register_models(event: &mut StandaloneModelsEvent<'_>) {
 
 pub(crate) fn on_models_baked(host: &mut dyn ClientHost) {
     let mut resolved = HashMap::new();
-    for &name in &STANDALONE_MODELS {
+    for name in STANDALONE_MODELS.into_iter().chain(engine::models()) {
         if let Ok(id) = Identifier::parse(name)
             && let Ok(model) = host.render_assets().model(&id)
         {
@@ -371,7 +373,7 @@ fn inductor_signal_color(signal: u8) -> u32 {
         | (blue * 255.0) as u32
 }
 
-fn inductor_facing_rotation(facing: aeronautics_physics::Facing) -> Quat {
+fn horizontal_rotation(facing: aeronautics_physics::Facing) -> Quat {
     let yaw = match facing {
         aeronautics_physics::Facing::North => 0.0,
         aeronautics_physics::Facing::East => -std::f64::consts::FRAC_PI_2,
@@ -396,7 +398,8 @@ pub(crate) fn draw_animated_parts(
     let rope = crate::rope::draw(host, event, &vessels, rope_model, knot, aim);
     crate::guide::publish(spring.or(rope));
     crate::plunger::draw(host, event, &vessels);
-    if vessels.is_empty() {
+    let heat = crate::fx::engine::heat_frames(host.dimension(), event.view.partial_tick);
+    if vessels.is_empty() && heat.is_empty() {
         return;
     }
     let models = MODELS
@@ -410,6 +413,7 @@ pub(crate) fn draw_animated_parts(
     let mut by_model: HashMap<&'static str, Vec<ModelInstance>> = HashMap::new();
     let time = event.view.game_time as f32 + event.view.partial_tick;
 
+    engine::ground(host, &heat, &mut by_model);
     for vessel in &vessels {
         if (models.contains_key(borehead::TOP) || models.contains_key(borehead::WHEEL_MODEL))
             && let Some(cutters) = solid::render_cutters(vessel)
@@ -429,6 +433,18 @@ pub(crate) fn draw_animated_parts(
             });
         }
         for b in vessel.blocks.iter() {
+            if !heat.is_empty()
+                && let Some(&frame) = heat.get(&(vessel.id, b.local))
+                && crate::server::portable_engine::handles(&b.block_id)
+            {
+                let origin = solid::to_world(
+                    vessel.position,
+                    vessel.orientation,
+                    vessel.center_of_mass,
+                    b.local.map(|n| f64::from(n) + 0.5),
+                );
+                engine::draw(&mut by_model, frame, origin, vessel.orientation, b.facing);
+            }
             if b.block_id == "aeronautics:adjustable_burner"
                 && vessel.burner_heat > 0
                 && models.contains_key(BURNER_FIRE)
@@ -478,7 +494,7 @@ pub(crate) fn draw_animated_parts(
                 );
                 let rotation = aeronautics_physics::math::quat_mul(
                     vessel.orientation,
-                    inductor_facing_rotation(b.facing),
+                    horizontal_rotation(b.facing),
                 );
                 by_model
                     .entry(INDUCTOR_INDICATOR)
@@ -811,7 +827,7 @@ fn inductor_indicator_tint_and_facing_match_vanilla_redstone_power() {
         (Facing::South, [0.0, 0.0, 1.0]),
         (Facing::West, [-1.0, 0.0, 0.0]),
     ] {
-        let actual = q_rotate(inductor_facing_rotation(facing), [0.0, 0.0, -1.0]);
+        let actual = q_rotate(horizontal_rotation(facing), [0.0, 0.0, -1.0]);
         assert!(
             actual
                 .iter()

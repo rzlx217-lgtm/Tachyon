@@ -2,6 +2,12 @@
 
 **29 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 29 — lapisan panas Portable Engine
+
+Renderer memakai tujuh model `heated` atau `superheated` dari paket lokal di atas mesin statis. Saat mesin menyala, mulut dan kedua bagian palka langsung terang. Kekuatan empat bagian knalpot mendekati target sebesar 2% selisih per tick ketika memanas dan 10% ketika mendingin. Klien menginterpolasi kekuatan dan pose kapal setiap frame. Lapisan diperbesar 0,2% untuk memisahkan kedalaman dari permukaan dasar. Importer tetap v28.
+
+Pada 29 Desember, 20 tes terfokus dan 426 tes `mod-aeronautics --lib` lulus dengan `--offline -j 1`. Pemeriksaan `simulated-reference.jar` lokal menemukan 14 model dengan tekstur tersedia dan koordinat serta rotasi elemen yang cocok dengan bagian dingin. Tes mengukur alpha, pemilihan model, pencahayaan, transformasi kapal dan pendinginan. Tampilan piksel, arah bagian statis terhadap poros, sebaran cahaya, jangkauan dan gerakan palka serta pipa belum diverifikasi di game.
+
 ## Milestone 28 — RPM sumber untuk efek mesin
 
 Kecepatan yang dihasilkan mesin memperhitungkan arah poros, `ScrollValue` dan superheat. Klien kapal menerima `EngineSpeeds` sesudah snapshot, termasuk saat masuk terlambat. Data ini terpisah dari pengukuran poros supaya mesin yang masih membakar bahan bakar tetap mengeluarkan asap dan bunyi ketika poros macet. Koneksi ke server lama tetap memakai pengukuran poros bila paket tambahan tidak tersedia. Paket baru tidak mengubah format lambung atau instrumen.
