@@ -302,6 +302,36 @@ impl Scene<'_> {
     }
 }
 
+// Inventory's armor slots are numbered feet-to-head from 36 to 39.
+const CHEST_SLOT: u32 = 38;
+const SHOTS_PER_TANK: i32 = 100;
+
+fn charged_backtank(host: &dyn ServerHost, slots: &[(u32, ItemStack)]) -> Option<ItemStack> {
+    use create_kinetics::rules::backtank;
+    let mut tank = slots
+        .iter()
+        .find(|(slot, _)| *slot == CHEST_SLOT)?
+        .1
+        .clone();
+    if tank.count() != 1 || !backtank::is_backtank(&tank.item().id(host)) {
+        return None;
+    }
+    let mut patch = tank.components()?.as_nbt().clone();
+    let mod_api::Tag::Int(air) = patch.get_mut(&backtank::COMPONENT.into())? else {
+        return None;
+    };
+    if *air <= 0 {
+        return None;
+    }
+    *air = backtank::consume(
+        *air,
+        backtank::max_air(0),
+        backtank::AIR_IN_BACKTANK / SHOTS_PER_TANK,
+    );
+    tank.set_components(patch).ok()?;
+    Some(tank)
+}
+
 fn launcher(host: &dyn ServerHost, player: PlayerRef) -> Option<(u32, ItemStack)> {
     let key = host.item_key(&Identifier::parse(ITEM).ok()?)?;
     let slot = player.selected_slot(host)? as u32;
@@ -384,11 +414,16 @@ pub(super) fn fire(host: &mut dyn ServerHost, player: PlayerRef, eye: Vec3, look
         if stack.count() != 1 {
             return;
         }
-        let replacement = if stack.damage() >= 99 {
-            None
+        let Some(slots) = player.inventory_slots(host) else {
+            return;
+        };
+        let (slot, replacement) = if let Some(tank) = charged_backtank(host, &slots) {
+            (CHEST_SLOT, Some(tank))
+        } else if stack.damage() >= 99 {
+            (slot, None)
         } else {
             stack.set_damage(stack.damage() + 1);
-            Some(stack)
+            (slot, Some(stack))
         };
         if player.set_inventory_slot(host, slot, replacement).is_err() {
             return;

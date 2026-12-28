@@ -41,7 +41,7 @@ enum Port {
 struct Inputs {
     rear: u8,
     side: u8,
-    spring: Option<u8>,
+    analog: Option<u8>,
     pending: usize,
 }
 
@@ -55,7 +55,7 @@ impl Inputs {
     }
 
     // ComparatorBlock.getInputSignal and calculateOutputSignal. A strong
-    // signal of 15 into a conductor takes precedence over a spring behind it.
+    // signal of 15 into a conductor takes precedence over an analog source behind it.
     fn output(&self, cell: &BlockCell) -> u8 {
         if cell.id == "minecraft:repeater" {
             // This snapshot does not model repeater delays or locking.
@@ -73,7 +73,7 @@ impl Inputs {
         let rear = if self.rear >= 15 {
             15
         } else {
-            self.spring.unwrap_or(self.rear)
+            self.analog.unwrap_or(self.rear)
         };
         if cell.machine.as_deref().and_then(|m| m.get("mode")) == Some("subtract") {
             rear.saturating_sub(self.side)
@@ -141,10 +141,13 @@ pub(super) fn solve(
             let side = facing.clockwise_about(Axis::Y);
             connect(gate.local, side, Port::Side, false);
             connect(gate.local, side.opposite(), Port::Side, false);
-            let spring_at = |pos: Pos| {
-                let spring = cell(*index.get(&pos)?);
-                (spring.id == "simulated:torsion_spring").then(|| {
-                    spring
+            let analog_at = |pos: Pos| {
+                let source = cell(*index.get(&pos)?);
+                if source.id.starts_with("simulated:") && crate::catalog::is_engine(&source.id) {
+                    return Some(source.machine.as_deref().map_or(0, |m| m.signal.min(15)));
+                }
+                (source.id == "simulated:torsion_spring").then(|| {
+                    source
                         .machine
                         .as_deref()
                         .and_then(|m| m.torsion_reading)
@@ -152,16 +155,16 @@ pub(super) fn solve(
                         .map_or(0, |(_, n)| n)
                 })
             };
-            let mut spring = spring_at(rear);
-            if spring.is_none() && conductors.contains(&rear) {
+            let mut analog = analog_at(rear);
+            if analog.is_none() && conductors.contains(&rear) {
                 for dir in Dir::ALL {
                     if dir != facing.opposite() {
                         connect(rear, dir, Port::Rear, true);
                     }
                 }
-                spring = spring_at(offset(rear, facing));
+                analog = analog_at(offset(rear, facing));
             }
-            ports.spring = spring;
+            ports.analog = analog;
         } else if gate.id == "minecraft:repeater"
             && !index.contains_key(&rear)
             && !supports.contains_key(&rear)

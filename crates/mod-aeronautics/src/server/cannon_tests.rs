@@ -145,7 +145,7 @@ fn pulse_survives_reload_and_the_tilted_ship_receives_off_center_recoil() {
     );
     run(&mut w, &mut v, 2);
     let mut v: ActiveVessel = serde_json::from_slice(&serde_json::to_vec(&v).unwrap()).unwrap();
-    sublevel::restore(&mut v.body, &mut v.cargo).unwrap();
+    sublevel::restore(&w, &mut v.body, &mut v.cargo).unwrap();
     v.body.onboard = Default::default();
     v.body.orientation = quat_from_euler(0.6, 0.4, -0.3);
     run(&mut w, &mut v, 1);

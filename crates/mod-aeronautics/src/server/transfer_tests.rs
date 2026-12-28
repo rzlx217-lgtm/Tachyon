@@ -6,7 +6,7 @@ use mod_api::{self as api, Compound, ConfigFileError, ConfigFiles, ConfigPath, L
 use std::cell::RefCell;
 
 const DIM: &str = "minecraft:overworld";
-const STATES: [&str; 129] = [
+const STATES: [&str; 139] = [
     "minecraft:air",
     "minecraft:stone",
     "minecraft:oak_planks",
@@ -136,6 +136,16 @@ const STATES: [&str; 129] = [
     "simulated:auger_cog[axis=x,encased=false,section=middle]",
     "simulated:auger_shaft[axis=x,encased=false,section=single,up=true]",
     "simulated:auger_shaft[axis=x,encased=false,section=single,up=false]",
+    "simulated:black_portable_engine[facing=east,lit=false]",
+    "simulated:black_portable_engine[facing=east,lit=true]",
+    "simulated:gimbal_sensor[axis=x]",
+    "simulated:gimbal_sensor[axis=z]",
+    "simulated:auger_shaft[axis=y,encased=false,section=single]",
+    "simulated:auger_shaft[axis=z,encased=false,section=single]",
+    "simulated:auger_cog[axis=y,encased=false,section=single]",
+    "simulated:auger_cog[axis=z,encased=false,section=single]",
+    "simulated:redstone_magnet[facing=east,powered=false]",
+    "simulated:redstone_magnet[facing=east,powered=true]",
 ];
 
 fn state(i: u32) -> BlockState {
@@ -165,10 +175,22 @@ impl api::Tags for TestTags {
     }
 }
 
+struct JournalSnapshot {
+    held: Option<ItemStack>,
+    offhand: Option<ItemStack>,
+    drops: usize,
+    shots: usize,
+    returned: usize,
+    contents: HashMap<Pos, Compound>,
+}
+
 #[derive(Default)]
 struct World {
     blocks: HashMap<Pos, BlockState>,
     contents: HashMap<Pos, Compound>,
+    holder_generations: HashMap<Pos, u64>,
+    chest_item_faces: HashMap<Pos, api::Direction>,
+    refuse_item_slot: Option<Pos>,
     glue: api::Attachments,
     file: RefCell<Option<Vec<u8>>>,
     refuse_save: bool,
@@ -182,14 +204,17 @@ struct World {
     comparator_updates: Vec<Pos>,
     held: Option<ItemStack>,
     offhand: Option<ItemStack>,
+    chest: Option<ItemStack>,
+    refuse_chest: bool,
     tags: TestTags,
     returned: Vec<ItemStack>,
-    journal: api::testing::FakeJournal<(Option<ItemStack>, Option<ItemStack>, usize, usize, usize)>,
+    journal: api::testing::FakeJournal<JournalSnapshot>,
     shots: Vec<(Vec3, Compound)>,
     refuse_shot: Option<usize>,
     refuse_ammo: bool,
     refuse_tire: bool,
     refuse_receiver: bool,
+    refuse_gimbal: bool,
     refuse_block: Option<Pos>,
     clip: Option<Pos>,
     damage: Vec<(u32, String, f32)>,
@@ -204,6 +229,43 @@ struct World {
     online: Vec<PlayerRef>,
     sent: Vec<(u128, PayloadBytes)>,
     drops: Vec<(Pos, ItemStack)>,
+}
+
+impl World {
+    fn holder_data(&self, holder: api::BlockEntityRef) -> Option<&Compound> {
+        let fields = holder.fields();
+        (self.block_entity(fields.level, fields.position) == Some(holder))
+            .then(|| self.contents.get(&fields.position))
+            .flatten()
+    }
+
+    fn chest_port(&self, at: api::BlockSide) -> bool {
+        self.level(DIM) == Some(at.level)
+            && self
+                .chest_item_faces
+                .get(&at.pos)
+                .copied()
+                .is_some_and(|side| at.side == Some(side))
+            && self.blocks.get(&at.pos) == Some(&state(3))
+            && self.contents.contains_key(&at.pos)
+    }
+
+    fn saved_slot_zero(&self, pos: Pos) -> Option<ItemStack> {
+        sublevel::read_single(self, self.contents.get(&pos)?)
+            .ok()
+            .flatten()
+    }
+
+    fn write_slot_zero(&mut self, pos: Pos, stack: Option<&ItemStack>) -> bool {
+        let Some(mut data) = self.contents.get(&pos).cloned() else {
+            return false;
+        };
+        if sublevel::write_single(self, &mut data, stack).is_err() {
+            return false;
+        }
+        self.contents.insert(pos, data);
+        true
+    }
 }
 
 impl ConfigFiles for World {
@@ -251,6 +313,12 @@ api::impl_host_areas!(
 );
 impl KeysBackend for World {
     fn item_key_id(&self, key: api::ItemKey) -> String {
+        if key == api::__private::parts_installation::item_key(15) {
+            return "create:copper_backtank".into();
+        }
+        if key == api::__private::parts_installation::item_key(16) {
+            return "create:netherite_backtank".into();
+        }
         if key == api::__private::parts_installation::item_key(11) {
             return "simulated:auger_shaft".into();
         }
@@ -291,6 +359,9 @@ impl KeysBackend for World {
     }
 }
 impl ItemsHost for World {
+    fn item_burn_time(&self, item: api::ItemKey) -> Option<i32> {
+        (item == api::__private::parts_installation::item_key(13)).then_some(16_000)
+    }
     fn max_stack_size(&self, _: api::ItemKey) -> Option<u32> {
         Some(64)
     }
@@ -354,10 +425,21 @@ impl BlockStatesHost for World {
     }
 }
 impl BlockEntitiesHost for World {
+    fn block_entity_identity(&self, level: LevelRef, pos: Pos) -> Option<api::BlockEntityRef> {
+        self.block_entity(level, pos)
+    }
     fn block_entity(&self, level: LevelRef, pos: Pos) -> Option<api::BlockEntityRef> {
-        self.contents
-            .contains_key(&pos)
-            .then(|| api::__private::game::block_entity_ref(level, pos, 0))
+        if self.level(DIM) != Some(level) || !self.contents.contains_key(&pos) {
+            return None;
+        }
+        let generation = self
+            .holder_generations
+            .get(&pos)
+            .copied()
+            .unwrap_or_default();
+        Some(api::__private::game::block_entity_ref(
+            level, pos, generation,
+        ))
     }
 }
 impl ModStateHost for World {
@@ -404,21 +486,23 @@ impl EntitiesServerHost for World {
 }
 impl ModStateServerHost for World {
     fn transaction_open(&mut self) -> api::TransactionSeal {
-        self.journal.open((
-            self.held.clone(),
-            self.offhand.clone(),
-            self.drops.len(),
-            self.shots.len(),
-            self.returned.len(),
-        ))
+        self.journal.open(JournalSnapshot {
+            held: self.held.clone(),
+            offhand: self.offhand.clone(),
+            drops: self.drops.len(),
+            shots: self.shots.len(),
+            returned: self.returned.len(),
+            contents: self.contents.clone(),
+        })
     }
     fn transaction_close(&mut self, seal: &api::TransactionSeal, commit: bool) {
-        if let Some((held, offhand, drops, shots, returned)) = self.journal.close(seal, commit) {
-            self.held = held;
-            self.offhand = offhand;
-            self.drops.truncate(drops);
-            self.shots.truncate(shots);
-            self.returned.truncate(returned);
+        if let Some(before) = self.journal.close(seal, commit) {
+            self.held = before.held;
+            self.offhand = before.offhand;
+            self.drops.truncate(before.drops);
+            self.shots.truncate(before.shots);
+            self.returned.truncate(before.returned);
+            self.contents = before.contents;
         }
     }
 }
@@ -447,9 +531,39 @@ api::impl_backend_areas!(
         players,
         entities,
         living,
-        keys
+        keys,
+        items
     )
 );
+impl ItemsBackend for World {
+    fn container_size(&self, at: api::BlockSide) -> Option<usize> {
+        self.chest_port(at).then_some(1)
+    }
+
+    fn container_stack(&self, at: api::BlockSide, slot: usize) -> Option<ItemStack> {
+        (slot == 0 && self.chest_port(at))
+            .then(|| self.saved_slot_zero(at.pos))
+            .flatten()
+    }
+}
+impl ItemsBackendMut for World {
+    fn container_extract(
+        &mut self,
+        at: api::BlockSide,
+        slot: usize,
+        max: u32,
+        tx: &api::Transaction,
+    ) -> Option<ItemStack> {
+        if !self.journal.holds(tx) {
+            return None;
+        }
+        let split = self.container_stack(at, slot)?.split(max);
+        if split.taken.is_none() || !self.write_slot_zero(at.pos, split.remainder.as_ref()) {
+            return None;
+        }
+        split.taken
+    }
+}
 impl EntitiesBackend for World {
     fn entity_vehicle(&self, _: api::EntityRef) -> Option<api::EntityRef> {
         None
@@ -499,6 +613,7 @@ impl PlayersBackend for World {
                 .clone()
                 .map(|stack| (3, stack))
                 .into_iter()
+                .chain(self.chest.clone().map(|stack| (38, stack)))
                 .chain(self.offhand.clone().map(|stack| (40, stack)))
                 .collect(),
         )
@@ -595,24 +710,39 @@ impl BlockStatesBackend for World {
         Some(
             (3..=4)
                 .chain(9..=12)
+                .chain(64..=69)
                 .chain(77..=80)
                 .chain(83..=84)
                 .chain(90..=93)
                 .chain(99..=114)
-                .chain(119..=128)
+                .chain(119..=138)
                 .any(|i| s == state(i)),
         )
     }
 }
 impl BlockEntitiesBackend for World {
     fn block_entity_data(&self, be: api::BlockEntityRef) -> Option<Compound> {
-        self.contents.get(&be.fields().position).cloned()
+        self.holder_data(be).cloned()
+    }
+
+    fn block_entity_item_slot(
+        &self,
+        be: api::BlockEntityRef,
+        slot: u32,
+    ) -> Result<Option<ItemStack>, api::BlockEntityItemError> {
+        let data = self
+            .holder_data(be)
+            .ok_or(api::BlockEntityItemError::Stale)?;
+        if slot != 0 {
+            return Err(api::BlockEntityItemError::SlotOutOfBounds { slot, slots: 1 });
+        }
+        sublevel::read_single(self, data).map_err(|_| api::BlockEntityItemError::InvalidStack)
     }
 }
 impl api::BackendMut for World {}
 api::impl_backend_mut_areas!(
     World,
-    except(levels, block_entities, players, payloads, entities)
+    except(levels, block_entities, players, payloads, entities, items)
 );
 impl EntitiesBackendMut for World {
     fn entity_uuid(&mut self, _: api::EntityRef) -> Option<u128> {
@@ -686,6 +816,8 @@ impl PlayersBackendMut for World {
     ) -> Result<(), api::PlayerDataRefusal> {
         match slot {
             3 => self.held = stack,
+            38 if self.refuse_chest => return Err(api::PlayerDataRefusal::Stale),
+            38 => self.chest = stack,
             40 => self.offhand = stack,
             _ => panic!("unexpected inventory slot {slot}"),
         }
@@ -786,6 +918,7 @@ impl LevelsBackendMut for World {
         let old = self.blocks.insert(pos, s).unwrap_or_else(|| state(0));
         if api::LevelHost::state_block(self, old) != api::LevelHost::state_block(self, s) {
             self.contents.remove(&pos);
+            *self.holder_generations.entry(pos).or_default() += 1;
             if self.block_state_has_block_entity(s) == Some(true) {
                 self.contents.insert(pos, Compound::new());
             }
@@ -869,12 +1002,46 @@ impl LevelsBackendMut for World {
     }
 }
 impl BlockEntitiesBackendMut for World {
+    fn block_entity_merge_data(
+        &mut self,
+        be: api::BlockEntityRef,
+        patch: Compound,
+    ) -> Result<bool, api::BlockEntityError> {
+        let old = self.holder_data(be).ok_or(api::BlockEntityError::Stale)?;
+        let mut merged = old.clone();
+        for (key, value) in patch {
+            merged.insert(key, value);
+        }
+        if merged == *old {
+            return Ok(false);
+        }
+        self.block_entity_replace_data(be, merged)
+    }
+
+    fn block_entity_set_item_slot(
+        &mut self,
+        be: api::BlockEntityRef,
+        tx: &api::Transaction,
+        slot: u32,
+        stack: Option<ItemStack>,
+    ) -> Result<bool, api::BlockEntityItemError> {
+        let current = self.block_entity_item_slot(be, slot)?;
+        let pos = be.fields().position;
+        if !self.journal.holds(tx) || self.refuse_item_slot == Some(pos) || current == stack {
+            return Ok(false);
+        }
+        Ok(self.write_slot_zero(pos, stack.as_ref()))
+    }
+
     fn block_entity_replace_data(
         &mut self,
         be: api::BlockEntityRef,
         data: Compound,
     ) -> Result<bool, api::BlockEntityError> {
         if self.refuse_receiver && data.contains_key(&"MinRange".into()) {
+            return Ok(false);
+        }
+        if self.refuse_gimbal && data.contains_key(&"ScrollValue1".into()) {
             return Ok(false);
         }
         if self.refuse_tire && data.contains_key(&"MountedTire".into()) {
@@ -1125,8 +1292,9 @@ fn staff_releases_regrabs_and_places_before_shutdown() {
     world.blocks.insert(pos, state(5));
     load(&world);
     let (id, _) = assemble_at(&mut world, DIM, pos, None).unwrap();
-    let grab = || StaffGrab {
+    let grab = || VesselGrab {
         vessel_id: id,
+        handle_index: None,
         grab_local: [0.5; 3],
         hold_dist: 3.0,
     };
@@ -1709,6 +1877,9 @@ fn only_a_seated_owner_drives_and_switching_is_transactional() {
 #[path = "smart_tests.rs"]
 mod smart_tests;
 
+#[path = "portable_engine_tests.rs"]
+mod portable_engine_tests;
+
 #[path = "auger_tests.rs"]
 mod auger_tests;
 
@@ -1734,8 +1905,12 @@ mod rope_tests;
 
 #[path = "gearshift_tests.rs"]
 mod gearshift_tests;
+#[path = "gimbal_tests.rs"]
+mod gimbal_tests;
 #[path = "inductor_tests.rs"]
 mod inductor_tests;
+#[path = "magnet_tests.rs"]
+mod magnet_tests;
 #[path = "receiver_tests.rs"]
 mod receiver_tests;
 
@@ -1966,6 +2141,57 @@ fn assembler_checks_reach_obstructions_and_target_again_before_both_transfers() 
     );
     assert_eq!(w.blocks[&pos], state(82));
     assert!(!lock().vessels.contains_key(&id));
+}
+
+#[test]
+fn ground_diagram_scans_only_glued_blocks_without_changing_the_world_or_save() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut world = World::default();
+    let live_vessel = [100, 65, 100];
+    world.blocks.insert(live_vessel, state(1));
+    load(&world);
+    let (vessel_id, _) = assemble_at(&mut world, DIM, live_vessel, None).unwrap();
+
+    let [origin, east, north] = [[10, 65, 10], [11, 65, 10], [10, 65, 11]];
+    for pos in [origin, east, north] {
+        world.blocks.insert(pos, state(1));
+    }
+    lock().glued_boxes.insert(DIM.into(), vec![[origin, east]]);
+    let create_glue = GlueSet::new(vec![GlueBox::span(origin, east)]);
+    mod_create::write_super_glue(&mut world, &create_glue).unwrap();
+    let persisted = lock().clone();
+    persist(&world, &persisted).unwrap();
+
+    let blocks_before = world.blocks.clone();
+    let save_before = world.file.borrow().clone();
+    let state_before = serde_json::to_vec(&*lock()).unwrap();
+    let glue_before = mod_create::read_super_glue(&mut world).unwrap();
+
+    let ServerMsg::OpenGroundDiagram(diagram) = ground_diagram(&mut world, DIM, origin).unwrap()
+    else {
+        panic!("ground inspection should return a diagram");
+    };
+    assert_eq!(diagram.dimension, DIM);
+    assert_eq!(diagram.origin, origin);
+    assert_eq!(diagram.target_id, "minecraft:stone");
+    assert_eq!(diagram.glue_zones, 2);
+    let mut geometry: Vec<_> = diagram.blocks.iter().map(|cell| cell.local).collect();
+    geometry.sort_unstable();
+    assert_eq!(geometry, [[0, 0, 0], [1, 0, 0]]);
+
+    assert_eq!(world.blocks, blocks_before);
+    assert_eq!(world.file.borrow().clone(), save_before);
+    assert_eq!(serde_json::to_vec(&*lock()).unwrap(), state_before);
+    assert_eq!(
+        mod_create::read_super_glue(&mut world).unwrap(),
+        glue_before
+    );
+    assert_eq!(lock().next_id, vessel_id);
+    assert_eq!(
+        lock().vessels.keys().copied().collect::<Vec<_>>(),
+        vec![vessel_id]
+    );
+    clear();
 }
 
 #[test]

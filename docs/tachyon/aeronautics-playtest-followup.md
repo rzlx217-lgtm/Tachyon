@@ -1,14 +1,33 @@
 # Aeronautics Playtest Follow-up Plan
 
-## Milestone 18 verification
+## M20 serial validation
 
-The focused Rust run passed 152 `aeronautics-physics` tests with one benchmark ignored and 356 `mod-aeronautics` tests. Added coverage checks independent gimbal and navigation outputs on six faces, vessel landing rotation, and the navigation table's strong top output. No bundle-based or live-world sensor comparison was run. Optical sensing, the laser pointer/receiver path, gimbal UI settings and mobile playtests remain open.
+The 28 December worktree additions have a serialized crate run for `mod-aeronautics` and `aeronautics-physics`. Keep unit-test results separate from host integration and in-game observations.
+
+| Area | Check after the matching build | Current boundary |
+| --- | --- | --- |
+| Augers | Feed a stack into a powered shaft and cog run, reverse rotation, reload, land and repeat. On the ground, test all three shaft axes, six faces, both RPM signs, a 16-item intake, partial destinations and a chest beyond the final auger. Compare RPM and stress with ordinary Create shafts/cogs. | Unit tests pass for onboard and ground routing, rollback, signed flow, terminal retention and the Shaft radial port. Direct hopper integration and host capability fallback remain unverified. Ground Cog has no external item port. |
+| Analog Transmission | Check signal levels 0, 1, 7, 14 and 15 on a cog mesh in both directions. Observe the solver after a reduced-ratio mesh overspeeds. | The onboard mesh ratio is implemented. Ground behavior and exact stress parity remain open. |
+| Portable Engines | Test each dye, accepted fuels, lava bucket remainder, exhaustion, direction, saved superheated flag, slot hopper access, ground reload and vessel landing. | Compare the fuel gauge on land and aboard. Include queued fuel and check strength 0 at zero ticks, 1 at a single tick and 15 at 2,800 ticks. Automatic superheat, cake feeding and effects remain open. |
+| Docking Connector | Lock a ground-to-vessel pair and vessel-to-vessel pair. Transfer compatible and incompatible stacks and fluids in both directions. Force a refused world edit and a vessel save failure, then unlock and relock. | Item and fluid mailboxes are implemented with rollback intent. Energy, animated head lifecycle, live LAN and audio remain open. |
+| Backtank | Fire with Copper and Netherite Backtanks at full, partial and final-positive air. Repeat without a tank and in Creative. | Launcher air consumption is implemented. Automatic Backtank charging is not. |
+| Create Submarines ballast | Fill an 8,000 mB tank with water through the native capability, assemble it, rotate it, land and reload. Compare empty, half-full and full tanks upright and rolled. | An empty tank adds zero ballast force. Half-full and full tanks add force equivalent to the weight of 37.5 and 75 mass units along world down, applied at the tank center. Torque is calculated in the vessel frame. Pump and vent automation, ambient-water checks and water-only acceptance remain open. |
+| Gimbal and glue | Open the Gimbal ValueBox with a wrench aboard and on the ground without sneaking. Edit both signed limits, assemble the vessel, land and reload. Test a blocked ray, no build permission and a dimension change with the panel open. Inspect the diagram aboard and place or remove `merging_glue` around groups. | The ground payload uses dimension, position and face. The vessel payload uses vessel ID and block index. Inspect a glued build on land without assembling it and compare all three views with the vessel diagram. Merging Glue still needs group joining. |
+
+## Milestone 18–19 verification
+
+On 28 December, the serial library runs passed 405 tests in `mod-aeronautics` and 165 in `aeronautics-physics` with one physics benchmark ignored. The Create runs passed 2,648 tests in `create-kinetics` and 208 in `mod-create`, with one ignored in `mod-create`. The no-default-features `horizon-client` library check passed with warnings. None of these runs exercised a live game, Android or LAN.
+
+The server tests cover Gimbal controls on the ground and aboard vessels, per-face outputs, landing rotation and the Navigation Table's strong top output. Optical tests check first hits on solids and fluid shapes, shallow and stacked fluids, view obstruction, pointer inversion, per-dimension visibility and target faces. Beams stop at the nearest vessel hull, including a rotated receiver on another vessel. A carried pointer can light a ground sensor until that dimension stops reporting it. Confirm those cases against the reference bundle and in a live world.
 
 | Area | Check on the matching build | Evidence to record |
 | --- | --- | --- |
-| Gimbal | Tilt, roll and yaw a vessel with the Gimbal Sensor on each axis. Land and reassemble it. | Six independent outputs, threshold settings, persistence and the exact face powered after landing. |
+| Gimbal | Open the onboard ValueBox with a wrench from each local face. Set both signed limits, pitch/roll the vessel, land and reassemble it. | Six independent outputs, both threshold settings, cargo persistence and the exact face powered after landing. See the M20 checklist for ground configuration. |
 | Navigation Table | Test compass, recovery compass, marked map and magnet on ground and in a rotating vessel. Put a conductor above and wire at each side. | Needle angle, per-face strength, strong top output on horizontal placement, inventory preservation and recovery-compass owner data. |
-| Optical and laser sensors | Use block and fluid filters, occlusion, dye opacity, inverter, range and rotated vessels. | First obstruction, beam colour and power, side outputs, receiver pulse timing and saved hit position. |
+| Optical and laser sensors | Use block and fluid filters with ordinary solids, waterlogged blocks, a shallow flow cell and stacked fluid cells. Repeat on ground and aboard a vessel, add an occluding solid before a fluid cell, then check dye opacity, inverter, range and rotation. | First solid or fluid obstruction, water-versus-lava filter matching, entry face, beam colour and power, side outputs, receiver pulse timing and saved hit position. Fluid checks must only inspect loaded blocks. |
+| Redstone Magnet | On two powered vessels, align the magnet faces, then test equal and opposite poles at 3, 7.5 and 8 blocks. Change one input from 15 to 7 and rotate one vessel. | Pull/repel direction, signal-scaled motion, field torque, exact 8-block cutoff, vessel collision and repeatability after save/load. Repeat with a ground magnet and a moving vessel. Check `SignalStrength` and `IsPowered` through assembly, reload and landing. Remove or unload the ground anchor and verify that it stops exerting force. |
+| Handles | Use each of the 18 handle variants on an assembled vessel. Hold Use while moving the view, release it, click to toggle, then change dimension or disconnect. | Pull follows the view target, onboard redstone is 15 only while held, and stale grabs clear after release, dimension change or disconnect. |
+| Auger kinetics | Connect auger shafts and cogs to a motor and ordinary Create shafts/cogs, on ground and aboard a vessel. Check a Shaft hopper on each radial face and a hopper beside the terminal auger. | Compare RPM, direction, stress and port behavior across the same layouts. Unit coverage now includes ground transport and onboard cargo. Direct hopper behavior and Create stress parity still need live integration checks. |
 
 ## Playtest on 26 December 2026
 

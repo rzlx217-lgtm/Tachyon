@@ -36,6 +36,21 @@ pub(crate) const VALUE_VELOCITY_MAX: u8 = 6;
 pub(crate) const VALUE_RPM: u8 = 7;
 pub(crate) const VALUE_SIGNAL: u8 = 8;
 pub(crate) const VALUE_TORSION: u8 = 9;
+pub(crate) const VALUE_GIMBAL_BASE: u8 = 10;
+
+pub(crate) fn gimbal_kind(face: create_kinetics::Dir) -> u8 {
+    VALUE_GIMBAL_BASE + face as u8
+}
+
+pub(crate) fn gimbal_face(kind: u8) -> Option<create_kinetics::Dir> {
+    (kind >= VALUE_GIMBAL_BASE)
+        .then(|| {
+            create_kinetics::Dir::ALL
+                .get((kind - VALUE_GIMBAL_BASE) as usize)
+                .copied()
+        })
+        .flatten()
+}
 pub(crate) const DIAGRAM_ITEM: &str = "simulated:contraption_diagram";
 
 #[derive(Clone, Debug, PartialEq)]
@@ -74,11 +89,21 @@ pub(crate) enum VesselInteraction {
         hit_point_local: Vec3,
         distance: f64,
     },
+    HandleGrabToggle {
+        vessel_id: u64,
+        block_index: usize,
+        hit_point_local: Vec3,
+        distance: f64,
+    },
     ToggleBlock {
         vessel_id: u64,
         block_index: usize,
     },
     OpenContainer {
+        vessel_id: u64,
+        block_index: usize,
+    },
+    ConfigureOptics {
         vessel_id: u64,
         block_index: usize,
     },
@@ -309,6 +334,14 @@ pub(crate) fn classify_hit(
             distance: hit.distance,
         });
     }
+    if aeronautics_physics::handle::is_handle(&hit.block_id) {
+        return Some(VesselInteraction::HandleGrabToggle {
+            vessel_id: hit.vessel_id,
+            block_index: hit.block_index,
+            hit_point_local: hit.local_point,
+            distance: hit.distance,
+        });
+    }
     match hit.block_id.as_str() {
         create_kinetics::rules::value_box_blocks::TORSION if !sneaking => {
             return Some(VesselInteraction::OpenValueBox {
@@ -382,6 +415,19 @@ pub(crate) fn classify_hit(
     }
     if crate::is_nameplate(&hit.block_id) {
         return Some(VesselInteraction::OpenNameplate {
+            vessel_id: hit.vessel_id,
+            block_index: hit.block_index,
+        });
+    }
+    if hit.block_id == "simulated:gimbal_sensor" && configuring {
+        return Some(VesselInteraction::OpenValueBox {
+            vessel_id: hit.vessel_id,
+            block_index: hit.block_index,
+            kind: gimbal_kind(hit.face(create_kinetics::Dir::North)),
+        });
+    }
+    if crate::server::optics::supports_item(&hit.block_id, held_id) {
+        return Some(VesselInteraction::ConfigureOptics {
             vessel_id: hit.vessel_id,
             block_index: hit.block_index,
         });
@@ -461,6 +507,119 @@ pub(crate) fn player_eye_and_look(host: &dyn Host, player: PlayerRef) -> Option<
 mod tests {
     use super::*;
     use aeronautics_physics::{BlockCell, Facing, quat_from_euler};
+
+    #[test]
+    fn gimbal_value_box_kind_keeps_the_clicked_local_face() {
+        for face in create_kinetics::Dir::ALL {
+            let kind = gimbal_kind(face);
+            assert_eq!(gimbal_face(kind), Some(face));
+            assert_eq!(
+                classify_hit(
+                    &VesselHit {
+                        vessel_id: 4,
+                        block_index: 2,
+                        local: [0, 0, 0],
+                        local_point: face.normal().map(|n| f64::from(n) * 0.5 + 0.5),
+                        hit_face: Some(face),
+                        block_id: "simulated:gimbal_sensor".into(),
+                        distance: 2.0,
+                    },
+                    "create:wrench",
+                    false,
+                ),
+                Some(VesselInteraction::OpenValueBox {
+                    vessel_id: 4,
+                    block_index: 2,
+                    kind,
+                })
+            );
+        }
+        assert_eq!(gimbal_face(VALUE_GIMBAL_BASE + 6), None);
+    }
+
+    #[test]
+    fn all_handle_variants_classify_as_onboard_grab_points() {
+        for name in aeronautics_physics::handle::VARIANTS {
+            let hit = VesselHit {
+                vessel_id: 71,
+                block_index: 9,
+                local: [2, 3, 4],
+                local_point: [2.75, 3.5, 4.25],
+                hit_face: Some(create_kinetics::Dir::East),
+                block_id: format!("simulated:{name}"),
+                distance: 3.25,
+            };
+            assert_eq!(
+                classify_hit(&hit, "minecraft:air", false),
+                Some(VesselInteraction::HandleGrabToggle {
+                    vessel_id: 71,
+                    block_index: 9,
+                    hit_point_local: hit.local_point,
+                    distance: 3.25,
+                })
+            );
+        }
+    }
+
+    #[test]
+    fn onboard_optical_sensors_open_their_filter_containers() {
+        for id in ["simulated:optical_sensor", "simulated:laser_sensor"] {
+            let hit = VesselHit {
+                vessel_id: 12,
+                block_index: 5,
+                local: [1, 2, 3],
+                local_point: [1.5, 2.5, 3.5],
+                hit_face: Some(create_kinetics::Dir::North),
+                block_id: id.into(),
+                distance: 2.0,
+            };
+            assert!(crate::transfer::is_container_block(id));
+            assert_eq!(
+                classify_hit(&hit, "minecraft:air", false),
+                Some(VesselInteraction::OpenContainer {
+                    vessel_id: 12,
+                    block_index: 5,
+                })
+            );
+        }
+    }
+
+    #[test]
+    fn supported_optical_items_classify_for_onboard_configuration() {
+        let mut hit = VesselHit {
+            vessel_id: 12,
+            block_index: 5,
+            local: [1, 2, 3],
+            local_point: [1.5, 2.5, 3.5],
+            hit_face: Some(create_kinetics::Dir::North),
+            block_id: "simulated:optical_sensor".into(),
+            distance: 2.0,
+        };
+        for (block, held) in [
+            ("simulated:optical_sensor", "minecraft:gray_dye"),
+            ("simulated:laser_pointer", "minecraft:red_dye"),
+            ("simulated:laser_pointer", "minecraft:nether_star"),
+            ("simulated:laser_pointer", "minecraft:amethyst_shard"),
+        ] {
+            hit.block_id = block.into();
+            assert_eq!(
+                classify_hit(&hit, held, false),
+                Some(VesselInteraction::ConfigureOptics {
+                    vessel_id: 12,
+                    block_index: 5,
+                })
+            );
+        }
+
+        hit.block_id = "simulated:optical_sensor".into();
+        assert_eq!(
+            classify_hit(&hit, "minecraft:red_dye", false),
+            Some(VesselInteraction::OpenContainer {
+                vessel_id: 12,
+                block_index: 5,
+            })
+        );
+    }
 
     #[test]
     fn diagram_inspects_the_first_visible_vessel_without_activating_its_assembler() {

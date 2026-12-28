@@ -100,6 +100,19 @@ pub fn rope_winch_rpm(dimension: &'static str, pos: [i32; 3], axis: Axis) -> f32
     report_shaft(&mut networks(), dimension, pos, axis, 0.)
 }
 
+/// Report a stationary add-on's shaft or cog to the same network that drives Create.
+/// A changed shape must wait for the next solve before using its speed.
+pub fn report_kinetic_node(dimension: &'static str, pos: [i32; 3], node: Node) -> (f32, bool) {
+    let mut table = networks();
+    let unchanged = table.kind_at(dimension, pos) == Some(node.kind);
+    let (speed, broken) = table.report(dimension, pos, node);
+    if unchanged {
+        (speed, broken)
+    } else {
+        (0., false)
+    }
+}
+
 /// A stationary Simulated gearshift reports the same split shaft as a moving one.
 pub fn report_directional_gearshift(
     dimension: &'static str,

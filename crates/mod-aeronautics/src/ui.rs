@@ -44,9 +44,14 @@ const SLOT_BG: u32 = 0xFF_382B20;
 const SLOT_HOVER: u32 = 0x55_FFE07A;
 
 #[derive(Clone, Debug)]
+enum ValueBoxTarget {
+    Vessel { vessel_id: u64, block_index: u32 },
+    GroundGimbal { dimension: String, pos: [i32; 3] },
+}
+
+#[derive(Clone, Debug)]
 struct ValueBoxUi {
-    vessel_id: u64,
-    block_index: u32,
+    target: ValueBoxTarget,
     kind: u8,
     value: i32,
     min: i32,
@@ -57,6 +62,26 @@ struct ValueBoxUi {
 }
 
 impl ValueBoxUi {
+    fn setting_message(&self) -> ClientMsg {
+        match &self.target {
+            ValueBoxTarget::Vessel {
+                vessel_id,
+                block_index,
+            } => ClientMsg::SetBlockSetting {
+                vessel_id: *vessel_id,
+                block_index: *block_index,
+                kind: self.kind,
+                value: self.value,
+            },
+            ValueBoxTarget::GroundGimbal { dimension, pos } => ClientMsg::SetGroundGimbalSetting {
+                dimension: dimension.clone(),
+                pos: *pos,
+                kind: self.kind,
+                value: self.value,
+            },
+        }
+    }
+
     fn set_pointer(&mut self, bar: [f32; 4], mouse_x: f32) {
         if !self.dragging || !mouse_x.is_finite() {
             return;
@@ -127,14 +152,17 @@ pub(crate) fn clear() {
 }
 
 pub(crate) fn queue_diagram(vessel_id: u64, block_index: u32, mass_kg: f64, glue_zones: u32) {
+    open_diagram(Diagram::new(vessel_id, block_index, mass_kg, glue_zones));
+}
+
+pub(crate) fn queue_ground_diagram(data: crate::net::GroundDiagram) {
+    open_diagram(Diagram::ground(data));
+}
+
+fn open_diagram(diagram: Diagram) {
     let mut s = lock();
     s.close_active();
-    s.active = Some(ActiveUi::Diagram(Diagram::new(
-        vessel_id,
-        block_index,
-        mass_kg,
-        glue_zones,
-    )));
+    s.active = Some(ActiveUi::Diagram(diagram));
     s.want_open = true;
     s.want_close = false;
 }
@@ -177,8 +205,10 @@ pub(crate) fn queue_value_box(
     let mut s = lock();
     s.close_active();
     s.active = Some(ActiveUi::ValueBox(ValueBoxUi {
-        vessel_id,
-        block_index,
+        target: ValueBoxTarget::Vessel {
+            vessel_id,
+            block_index,
+        },
         kind,
         value: snap_value(current, min, max, step),
         min,
@@ -186,6 +216,28 @@ pub(crate) fn queue_value_box(
         step: step.max(1),
         dragging: false,
         last_shown: snap_value(current, min, max, step),
+    }));
+    s.want_open = true;
+    s.want_close = false;
+}
+
+pub(crate) fn queue_ground_gimbal_value_box(
+    dimension: String,
+    pos: [i32; 3],
+    kind: u8,
+    current: i32,
+) {
+    let mut s = lock();
+    s.close_active();
+    s.active = Some(ActiveUi::ValueBox(ValueBoxUi {
+        target: ValueBoxTarget::GroundGimbal { dimension, pos },
+        kind,
+        value: current.clamp(-90, 90),
+        min: -90,
+        max: 90,
+        step: 1,
+        dragging: false,
+        last_shown: current.clamp(-90, 90),
     }));
     s.want_open = true;
     s.want_close = false;
@@ -366,7 +418,18 @@ pub(crate) fn tick(host: &mut dyn ClientHost) {
         let mut s = lock();
         match s.active.as_mut() {
             Some(ActiveUi::LinkedTypewriter(typewriter)) => typewriter.poll(host),
-            Some(ActiveUi::Receiver(screen)) if screen.dimension != host.dimension() => {
+            Some(ActiveUi::Diagram(diagram)) if !diagram.in_dimension(host.dimension()) => {
+                // Ground diagrams are snapshots of one dimension and cannot follow a world change.
+                s.active = None;
+                s.want_open = false;
+                s.want_close = true;
+                Vec::new()
+            }
+            Some(ActiveUi::Receiver(receiver::ReceiverRange { dimension, .. }))
+            | Some(ActiveUi::ValueBox(ValueBoxUi {
+                target: ValueBoxTarget::GroundGimbal { dimension, .. },
+                ..
+            })) if dimension.as_str() != host.dimension() => {
                 // Do not commit an edit to matching coordinates in another world.
                 s.active = None;
                 s.want_open = false;
@@ -388,7 +451,8 @@ pub(crate) fn tick(host: &mut dyn ClientHost) {
         (open_now, close_now, msgs)
     };
     for msg in msgs {
-        if let ClientMsg::SetReceiverRange { dimension, .. } = &msg
+        if let ClientMsg::SetReceiverRange { dimension, .. }
+        | ClientMsg::SetGroundGimbalSetting { dimension, .. } = &msg
             && dimension != host.dimension()
         {
             continue;
@@ -423,6 +487,9 @@ fn format_value(kind: u8, value: i32) -> (&'static str, String) {
         VALUE_ALTITUDE_MIN => ("Altitude Min (Y)", format!("Y {value}")),
         VALUE_ALTITUDE_MAX => ("Altitude Max (Y)", format!("Y {value}")),
         VALUE_VELOCITY_MAX => ("Velocity Max", format!("{value} b/s")),
+        kind if crate::interact::gimbal_face(kind).is_some() => {
+            ("tachyon_aeronautics.gimbal.tilt_limit", format!("{value}°"))
+        }
         _ => ("Setting", value.to_string()),
     }
 }
@@ -701,6 +768,11 @@ pub(crate) fn screen_render_post(host: &dyn ClientHost, event: &mut ScreenRender
                     translated = host.translate(key).unwrap_or_else(|| key.into());
                     (translated.as_str(), vb.value.to_string())
                 }
+                kind if crate::interact::gimbal_face(kind).is_some() => {
+                    let (key, value) = format_value(vb.kind, vb.value);
+                    translated = host.translate(key).unwrap_or_else(|| key.into());
+                    (translated.as_str(), value)
+                }
                 _ => format_value(vb.kind, vb.value),
             };
             let label = fit_label(event.draw, title, panel[2] - 14.);
@@ -865,12 +937,7 @@ pub(crate) fn screen_key_pressed_pre(
         }
         Some(ActiveUi::ValueBox(vb)) => {
             if event.key == "key.keyboard.enter" || event.key == "key.keyboard.kp.enter" {
-                s.outbox.push(ClientMsg::SetBlockSetting {
-                    vessel_id: vb.vessel_id,
-                    block_index: vb.block_index,
-                    kind: vb.kind,
-                    value: vb.value,
-                });
+                s.outbox.push(vb.setting_message());
                 s.want_close = true;
                 return Flow::Cancel;
             }
@@ -1063,12 +1130,7 @@ pub(crate) fn screen_mouse_button_pressed_pre(
                     return Flow::Cancel;
                 }
                 if in_rect(mouse, ok_btn) {
-                    let msg = ClientMsg::SetBlockSetting {
-                        vessel_id: vb.vessel_id,
-                        block_index: vb.block_index,
-                        kind: vb.kind,
-                        value: vb.value,
-                    };
+                    let msg = vb.setting_message();
                     s.outbox.push(msg);
                     s.active = None;
                     s.want_close = true;
@@ -1193,8 +1255,10 @@ mod tests {
     #[test]
     fn vessel_slider_handles_release_only_travel_and_limits_on_compact_screens() {
         let mut vb = ValueBoxUi {
-            vessel_id: 1,
-            block_index: 0,
+            target: ValueBoxTarget::Vessel {
+                vessel_id: 1,
+                block_index: 0,
+            },
             kind: crate::interact::VALUE_RPM,
             value: 0,
             min: -256,

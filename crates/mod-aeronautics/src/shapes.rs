@@ -389,6 +389,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn every_simulated_handle_variant_uses_the_shared_oriented_shape() {
+        for name in aeronautics_physics::handle::VARIANTS {
+            let id = format!("simulated:{name}");
+            let state = format!("{id}[facing=east,axis_along_first=true]");
+            let properties = shape_properties(name).expect("handle shape properties");
+            assert_eq!(properties.len(), 2);
+            assert!(properties.contains(&"facing"));
+            assert!(properties.contains(&"axis_along_first"));
+            assert_eq!(
+                block_boxes(&id, &state, true),
+                block_boxes(&id, &state, false)
+            );
+            assert_eq!(block_boxes(&id, &state, true).unwrap().len(), 1, "{name}");
+        }
+    }
+
+    #[test]
     fn auger_corner_rays_clear_the_pole_and_hit_only_the_exposed_end_or_casing() {
         use create_kinetics::rules::value_box::ray_boxes;
         for id in ["simulated:auger_shaft", "simulated:auger_cog"] {

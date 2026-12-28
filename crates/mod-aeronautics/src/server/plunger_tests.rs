@@ -129,6 +129,44 @@ fn creative_preserves_durability_and_the_hundredth_survival_shot_breaks_the_tool
 }
 
 #[test]
+fn worn_tanks_pay_once_per_valid_shot_and_failed_air_updates_cancel_the_shot() {
+    use create_kinetics::rules::backtank;
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    for key in [15, 16] {
+        let mut w = world();
+        let mut tank = ItemStack::of(api::__private::parts_installation::item_key(key));
+        tank.set_components(Compound::from([
+            (backtank::COMPONENT.into(), Tag::Int(10)),
+            ("minecraft:custom_name".into(), Tag::String("Diver".into())),
+        ]))
+        .unwrap();
+        w.chest = Some(tank.clone());
+        let air = |w: &World| {
+            let patch = w.chest.as_ref().unwrap().components().unwrap().as_nbt();
+            assert_eq!(
+                patch.get(&"minecraft:custom_name".into()),
+                Some(&Tag::String("Diver".into()))
+            );
+            patch.get(&backtank::COMPONENT.into()).unwrap().clone()
+        };
+        w.refuse_chest = true;
+        fire(&mut w, 10, 1.);
+        assert_eq!(w.chest.as_ref(), Some(&tank));
+        assert!(lock().plungers.is_empty());
+        w.refuse_chest = false;
+        fire(&mut w, 10, 1.);
+        fire(&mut w, 11, 1.);
+        assert_eq!(air(&w), Tag::Int(1));
+        fire(&mut w, 14, -1.);
+        assert_eq!(air(&w), Tag::Int(0));
+        assert_eq!(w.held.as_ref().unwrap().damage(), 0);
+        fire(&mut w, 30, 1.);
+        assert_eq!(w.held.as_ref().unwrap().damage(), 1);
+        clear();
+    }
+}
+
+#[test]
 fn nearest_support_respects_slab_height_and_releases_when_mined() {
     let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
     let mut w = world();

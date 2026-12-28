@@ -22,8 +22,12 @@ pub(crate) fn new_data() -> Compound {
 }
 
 // The setting on a side adjusts the pair of outputs perpendicular to that side.
+pub(crate) fn uses_primary(axis: Axis, side: Dir) -> bool {
+    side.axis() != Axis::Y && side.axis() != axis
+}
+
 fn setting_key(axis: Axis, side: Dir) -> &'static str {
-    if side.axis() != Axis::Y && side.axis() != axis {
+    if uses_primary(axis, side) {
         PRIMARY
     } else {
         SECONDARY
@@ -58,6 +62,8 @@ pub(crate) fn signal(data: &Compound, face: Dir) -> u8 {
 
 pub(super) fn project(machine: &mut Machine, data: &Compound) {
     machine.face_power = Some(Dir::ALL.map(|face| signal(data, face)));
+    machine.target = Some(limit(data, PRIMARY));
+    machine.modifier = limit(data, SECONDARY);
 }
 
 fn tilt(orientation: Quat) -> [f64; 2] {
@@ -188,6 +194,21 @@ mod tests {
         assert!(configure(&mut data, Axis::X, Dir::East, 0));
         assert_eq!(measure(&data, Axis::X, angles), [0, 0, 0, 0, 5, 0]);
         assert_eq!(measure(&data, Axis::Z, angles), [0, 0, 5, 0, 0, 0]);
+    }
+
+    #[test]
+    fn axis_side_mapping_selects_and_saves_the_two_independent_limits() {
+        let mut data = new_data();
+        assert!(uses_primary(Axis::X, Dir::North));
+        assert!(!uses_primary(Axis::X, Dir::East));
+        assert!(configure(&mut data, Axis::X, Dir::North, -30));
+        assert!(configure(&mut data, Axis::X, Dir::East, 75));
+        assert_eq!(setting(&data, Axis::X, Dir::South), -30);
+        assert_eq!(setting(&data, Axis::X, Dir::West), 75);
+        let mut machine = Machine::default();
+        project(&mut machine, &data);
+        assert_eq!(machine.target, Some(-30));
+        assert_eq!(machine.modifier, 75);
     }
 
     #[test]

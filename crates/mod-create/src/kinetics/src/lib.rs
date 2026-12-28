@@ -807,6 +807,19 @@ pub fn solve_with_shaft_sources(
     links: &BTreeMap<Pos, Vec<Pos>>,
     sources: &BTreeMap<Pos, ShaftSource>,
 ) -> Solution {
+    solve_with_cog_ratios(nodes, links, sources, &BTreeMap::new())
+}
+
+/// The RPM at an adjustable cog's teeth relative to its through shaft. The
+/// solution reports shaft speeds. Only meshing teeth use the multiplier, in
+/// either direction, so the load on the far shaft uses its actual speed.
+/// Zero or a non-finite multiplier disconnects the teeth, leaving the shaft live.
+pub fn solve_with_cog_ratios(
+    nodes: &BTreeMap<Pos, Node>,
+    links: &BTreeMap<Pos, Vec<Pos>>,
+    sources: &BTreeMap<Pos, ShaftSource>,
+    cog_ratios: &BTreeMap<Pos, f32>,
+) -> Solution {
     let mut inputs = BTreeMap::<Pos, Vec<ShaftSource>>::new();
     for (&origin, &source) in sources {
         let target = add(origin, source.face.normal());
@@ -818,7 +831,7 @@ pub fn solve_with_shaft_sources(
             inputs.entry(target).or_default().push(source);
         }
     }
-    let solve = |parts: &BTreeMap<Pos, Node>| solve_driven(parts, links, &inputs);
+    let solve = |parts: &BTreeMap<Pos, Node>| solve_driven(parts, links, &inputs, cog_ratios);
     rules::speed_controller::resolve_with(nodes, solve(nodes), &solve)
 }
 
@@ -862,13 +875,14 @@ pub(crate) fn solve_once_with_links(
     nodes: &BTreeMap<Pos, Node>,
     links: &BTreeMap<Pos, Vec<Pos>>,
 ) -> Solution {
-    solve_driven(nodes, links, &BTreeMap::new())
+    solve_driven(nodes, links, &BTreeMap::new(), &BTreeMap::new())
 }
 
 fn solve_driven(
     nodes: &BTreeMap<Pos, Node>,
     links: &BTreeMap<Pos, Vec<Pos>>,
     sources: &BTreeMap<Pos, Vec<ShaftSource>>,
+    cog_ratios: &BTreeMap<Pos, f32>,
 ) -> Solution {
     // Chains join both ways, whichever end lists them.
     let mut chained: BTreeMap<Pos, Vec<Pos>> = BTreeMap::new();
@@ -956,6 +970,24 @@ fn solve_driven(
                 let Some(mut ratio) = found else {
                     continue;
                 };
+                if !cog_ratios.is_empty()
+                    && !chain
+                    && kind.cog().is_some()
+                    && node.kind.cog().is_some()
+                    && !Dir::from_normal(offset).is_some_and(|face| {
+                        kind.has_shaft(face) && node.kind.has_shaft(face.opposite())
+                    })
+                {
+                    let from = cog_ratios.get(&pos).copied().unwrap_or(1.0);
+                    let to = cog_ratios.get(&next).copied().unwrap_or(1.0);
+                    if from == 0.0 || to == 0.0 || !from.is_finite() || !to.is_finite() {
+                        continue;
+                    }
+                    ratio *= from / to;
+                    if !ratio.is_finite() {
+                        continue;
+                    }
+                }
                 // A powered clutch already in a network (this one or another) isn't joined again,
                 // and nor is a Sequenced Gearshift: its two ends aren't one connection (an idle
                 // one's output joins nothing), so another network can reach it from its far end.
@@ -1189,6 +1221,41 @@ mod tests {
             passive([-1, 0, 0], Kind::Shaft(Axis::X)),
         ]);
         assert_eq!(solve(&nodes).speeds[&[-1, 0, 0]], 0.0);
+    }
+
+    #[test]
+    fn variable_cog_scales_only_the_mesh_in_both_directions_and_accounts_for_load() {
+        let origin = [0, 0, 0];
+        let side = [1, 0, 0];
+        let through = [0, 1, 0];
+        let mut load = Node::passive(Kind::Cogwheel(Axis::Y));
+        load.impact = 2.0;
+        let mut nodes = world([
+            ([0, -1, 0], motor(Dir::Up, 16.0)),
+            passive(origin, Kind::Cogwheel(Axis::Y)),
+            passive(through, Kind::Shaft(Axis::Y)),
+            (side, load),
+        ]);
+        let run = |nodes: &BTreeMap<Pos, Node>, ratios: &BTreeMap<Pos, f32>| {
+            solve_with_cog_ratios(nodes, &BTreeMap::new(), &BTreeMap::new(), ratios)
+        };
+        assert_eq!(run(&nodes, &BTreeMap::new()), solve(&nodes));
+        let ratios = BTreeMap::from([(origin, 0.5), (side, -2.0)]);
+        let result = run(&nodes, &ratios);
+        assert_eq!(result.speeds[&through], 16.0);
+        assert_eq!(result.speeds[&side], 4.0);
+        assert_eq!(result.networks[result.network_of[&side]].stress, 8.0);
+        for stopped in [0.0, f32::NAN, f32::INFINITY] {
+            let result = run(&nodes, &BTreeMap::from([(origin, stopped)]));
+            assert_ne!(result.network_of[&origin], result.network_of[&side]);
+            assert_eq!(result.speeds[&side], 0.0);
+            assert_eq!(result.speeds[&through], 16.0);
+        }
+        nodes.remove(&[0, -1, 0]);
+        nodes.insert([1, -1, 0], motor(Dir::Up, 4.0));
+        let result = run(&nodes, &ratios);
+        assert_eq!(result.speeds[&through], 16.0);
+        assert!(result.breaks.is_empty());
     }
 
     #[test]

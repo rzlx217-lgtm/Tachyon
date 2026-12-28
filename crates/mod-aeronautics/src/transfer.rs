@@ -14,7 +14,12 @@ pub(crate) fn error(key: &str) -> Text {
 pub(crate) fn is_container_block(block_id: &str) -> bool {
     matches!(
         block_id,
-        "minecraft:chest"
+        "simulated:optical_sensor"
+            | "simulated:laser_sensor"
+            | "simulated:docking_connector"
+            | "simulated:auger_shaft"
+            | "simulated:auger_cog"
+            | "minecraft:chest"
             | "minecraft:trapped_chest"
             | "minecraft:barrel"
             | "minecraft:shulker_box"
@@ -22,6 +27,7 @@ pub(crate) fn is_container_block(block_id: &str) -> bool {
             | "create:basin"
             | "create:depot"
     ) || block_id.ends_with("_shulker_box")
+        || super::server::portable_engine::handles(block_id)
 }
 
 #[derive(Clone, Serialize, Deserialize)]

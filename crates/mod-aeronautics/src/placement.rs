@@ -745,7 +745,12 @@ impl Mount {
         match self {
             Self::Sail => set("axis", sail_normal(yaw, pitch).axis().name()),
             Self::Axis => set("axis", face.axis().name()),
-            Self::Facing if id == aeronautics_physics::docking::CONNECTOR => {
+            Self::Facing
+                if matches!(
+                    id,
+                    aeronautics_physics::docking::CONNECTOR | crate::server::magnet::BLOCK
+                ) =>
+            {
                 let look = funnel::nearest_looking(yaw, pitch)[0];
                 set("facing", orient(look.opposite()).name());
             }
@@ -938,21 +943,25 @@ mod tests {
     }
 
     #[test]
-    fn docking_connector_faces_the_player_unless_sneaking() {
-        let id = aeronautics_physics::docking::CONNECTOR;
-        for (pitch, sneak, expected) in [
-            (0., false, "north"),
-            (0., true, "south"),
-            (85., false, "up"),
-            (-85., false, "down"),
+    fn docking_connector_and_magnet_face_the_player_unless_sneaking() {
+        for id in [
+            aeronautics_physics::docking::CONNECTOR,
+            crate::server::magnet::BLOCK,
         ] {
-            let mut facing = String::new();
-            Mount::Facing.properties(id, Dir::West, 0., pitch, false, sneak, |k, v| {
-                if k == "facing" {
-                    facing = v.to_owned();
-                }
-            });
-            assert_eq!(facing, expected);
+            for (pitch, sneak, expected) in [
+                (0., false, "north"),
+                (0., true, "south"),
+                (85., false, "up"),
+                (-85., false, "down"),
+            ] {
+                let mut facing = String::new();
+                Mount::Facing.properties(id, Dir::West, 0., pitch, false, sneak, |k, v| {
+                    if k == "facing" {
+                        facing = v.to_owned();
+                    }
+                });
+                assert_eq!(facing, expected);
+            }
         }
     }
 

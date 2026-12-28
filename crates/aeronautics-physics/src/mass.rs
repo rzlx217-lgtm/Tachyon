@@ -24,6 +24,8 @@ pub struct Machine {
     pub modifier: i32,
     pub turn_angle: Option<create_kinetics::TurnAngle>,
     pub generated: f32,
+    /// Fraction of a Create Submarines ballast tank capacity filled with water.
+    pub ballast_fill: f64,
     /// Active press or mixer stroke, in the machine's own progress units.
     pub stroke: Option<(u16, u8)>,
     pub links: Vec<Pos>,

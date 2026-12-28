@@ -53,8 +53,10 @@ fn node(cell: &BlockCell, signal: u8, machine: &Machine, terminals: (bool, bool)
         });
     }
     if role == BlockRole::Engine && id != "create:creative_motor" {
-        let rpm = if machine.get("lit") == Some("false") {
-            0
+        // Old physics-only hulls have no serialized machine. Live vessels
+        // project the fuel timer to generated RPM on assembly and every tick.
+        let rpm = if cell.machine.is_some() {
+            machine.generated as i32
         } else {
             64
         };
@@ -65,6 +67,8 @@ fn node(cell: &BlockCell, signal: u8, machine: &Machine, terminals: (bool, bool)
         });
     }
     let kind = match id {
+        "simulated:auger_shaft" => Kind::Shaft(axis),
+        "simulated:auger_cog" => Kind::Cogwheel(axis),
         "create:vertical_gearbox" => Kind::Gearbox(axis),
         "create:flywheel" | "create:crushing_wheel" | "create:powered_shaft" => Kind::Shaft(axis),
         "create:mechanical_press" => Kind::Shaft(facing.axis()),
@@ -113,7 +117,7 @@ fn node(cell: &BlockCell, signal: u8, machine: &Machine, terminals: (bool, bool)
         "simulated:directional_gearshift" => {
             rules::gearshift::directional(facing, along, terminals)
         }
-        "simulated:analog_transmission" => Kind::Shaft(axis),
+        "simulated:analog_transmission" => Kind::Cogwheel(axis),
         _ if id.ends_with("_encased_shaft") => Kind::Shaft(axis),
         _ => state::kind(id, prop, &entity)?,
     };
@@ -149,6 +153,7 @@ pub(super) fn solve(
     let mut nodes = BTreeMap::new();
     let mut links = BTreeMap::new();
     let mut sources = BTreeMap::new();
+    let mut cog_ratios = BTreeMap::new();
     let mut actuators = Vec::new();
     let mut wired = false;
     let defaults = Machine::default();
@@ -190,6 +195,16 @@ pub(super) fn solve(
                 },
             );
         }
+        if cell.id == "simulated:analog_transmission" {
+            // Its straight shaft never changes speed. Only the side cog is
+            // reduced by the redstone input, or disengaged at full power.
+            let ratio = match power {
+                0 => 1.0,
+                1..=14 => f32::from(15 - power) / 16.0,
+                _ => 0.0,
+            };
+            cog_ratios.insert(pos, ratio);
+        }
         if !m.links.is_empty() {
             links.insert(pos, m.links.clone());
         }
@@ -202,7 +217,7 @@ pub(super) fn solve(
             }
             // Old portable-only builds had no wiring. Direct coupling still
             // opts in, as does any actual Create transmission or source.
-            BlockRole::Engine if cell.id.starts_with("simulated:") => {}
+            BlockRole::Engine if cell.id.starts_with("simulated:") && cell.machine.is_none() => {}
             _ => wired = true,
         }
         nodes.insert(pos, part);
@@ -231,7 +246,29 @@ pub(super) fn solve(
         );
         wired = true;
     }
-    let solution = create_kinetics::solve_with_shaft_sources(&nodes, &links, &sources);
+    let mut solution =
+        create_kinetics::solve_with_cog_ratios(&nodes, &links, &sources, &cog_ratios);
+    // When the side cog is driving, the reciprocal ratio can overspeed
+    // the through shaft. Isolate this mesh and leave the driver running.
+    if !solution.breaks.is_empty() && !cog_ratios.is_empty() {
+        let mut retry = false;
+        for (pos, ratio) in &mut cog_ratios {
+            if *ratio > 0.0
+                && *ratio < 1.0
+                && solution
+                    .breaks
+                    .iter()
+                    .any(|at| solution.network_of.get(at) == solution.network_of.get(pos))
+            {
+                *ratio = 0.0;
+                retry = true;
+            }
+        }
+        if retry {
+            solution =
+                create_kinetics::solve_with_cog_ratios(&nodes, &links, &sources, &cog_ratios);
+        }
+    }
     for (pos, source) in sources {
         let rpm = source.solved_speed(pos, &nodes, &solution);
         net.spring_outputs.insert(pos, rpm);
@@ -300,6 +337,98 @@ mod tests {
             net.solution.speeds.get(&[2, 0, 0]).copied().unwrap_or(0.),
             0.
         );
+    }
+
+    #[test]
+    fn analog_transmission_keeps_its_shaft_and_varies_only_the_side_gear() {
+        for (signal, side) in [(0, -16.), (1, -14.), (7, -8.), (14, -1.), (15, 0.)] {
+            let mut lever = BlockCell::new([1, 0, 1], "create:analog_lever", East);
+            lever.machine = Some(Box::new(Machine {
+                signal,
+                ..Default::default()
+            }));
+            let blocks = [
+                BlockCell::new([0; 3], "create:creative_motor", East),
+                BlockCell::new([1, 0, 0], "simulated:analog_transmission", East),
+                BlockCell::new([2, 0, 0], "create:shaft", East),
+                BlockCell::new([1, 1, 0], "create:cogwheel", East),
+                BlockCell::new([2, 1, 0], "aeronautics:wooden_propeller", East),
+                lever,
+            ];
+            let net = evaluate_onboard(&blocks, 64., 0.);
+            assert_eq!(net.solution.speeds[&[2, 0, 0]], 16.);
+            assert_eq!(net.drives[&[2, 1, 0]], side);
+        }
+    }
+
+    #[test]
+    fn analog_transmission_is_reciprocal_and_isolates_an_overspeed() {
+        for (power, target, out) in [(7, 16, -32.), (14, 32, 0.)] {
+            let mut lever = BlockCell::new([1, 0, 1], "create:analog_lever", East);
+            lever.machine = Some(Box::new(Machine {
+                signal: power,
+                ..Default::default()
+            }));
+            let mut motor = BlockCell::new([0, 1, 0], "create:creative_motor", East);
+            motor.machine = Some(Box::new(Machine {
+                target: Some(target),
+                ..Default::default()
+            }));
+            let blocks = [
+                motor,
+                BlockCell::new([1, 1, 0], "create:cogwheel", East),
+                BlockCell::new([1, 0, 0], "simulated:analog_transmission", East),
+                BlockCell::new([2, 0, 0], "create:shaft", East),
+                lever,
+            ];
+            let net = evaluate_onboard(&blocks, 64., 0.);
+            assert_eq!(net.solution.speeds[&[1, 1, 0]], target as f32);
+            assert_eq!(net.solution.speeds[&[2, 0, 0]], out);
+            assert!(net.solution.breaks.is_empty());
+        }
+    }
+
+    #[test]
+    fn auger_parts_use_shaft_and_small_cog_kinetics() {
+        let defaults = Machine::default();
+        let auger_shaft = BlockCell::new([1, 0, 0], "simulated:auger_shaft", East);
+        let auger_cog = BlockCell::new([0; 3], "simulated:auger_cog", East);
+        assert_eq!(
+            node(&auger_shaft, 0, &defaults, (false, false))
+                .unwrap()
+                .kind,
+            Kind::Shaft(Axis::X)
+        );
+        assert_eq!(
+            node(&auger_cog, 0, &defaults, (false, false)).unwrap().kind,
+            Kind::Cogwheel(Axis::X)
+        );
+
+        let shaft_line = [
+            BlockCell::new([0; 3], "create:creative_motor", East),
+            auger_shaft,
+            BlockCell::new([2, 0, 0], "create:shaft", East),
+        ];
+        let ordinary_shaft_line = [
+            BlockCell::new([0; 3], "create:creative_motor", East),
+            BlockCell::new([1, 0, 0], "create:shaft", East),
+            BlockCell::new([2, 0, 0], "create:shaft", East),
+        ];
+        assert_eq!(
+            evaluate_onboard(&shaft_line, 64., 0.).solution.speeds,
+            evaluate_onboard(&ordinary_shaft_line, 64., 0.)
+                .solution
+                .speeds
+        );
+
+        let cog_drive = [
+            BlockCell::new([0, 0, 0], "create:creative_motor", East),
+            BlockCell::new([1, 0, 0], "create:large_cogwheel", East),
+            BlockCell::new([1, 1, 1], "simulated:auger_cog", East),
+            BlockCell::new([2, 1, 1], "aeronautics:wooden_propeller", East),
+        ];
+        let net = evaluate_onboard(&cog_drive, 64., 0.);
+        assert_eq!(net.drives.get(&[2, 1, 1]), Some(&-32.));
     }
 
     #[test]

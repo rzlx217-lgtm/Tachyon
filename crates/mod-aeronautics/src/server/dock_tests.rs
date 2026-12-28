@@ -191,3 +191,124 @@ fn unloaded_front_cell_defers_extension_without_losing_its_base() {
     assert!(lock().docks.contains_key(&(DIM.into(), edge)));
     clear();
 }
+
+fn payload(id: &str, count: i32, fluid: &str, amount: i32) -> Compound {
+    let item = Compound::from([
+        ("Slot".into(), Tag::Byte(0)),
+        ("id".into(), Tag::String(id.into())),
+        ("count".into(), Tag::Int(count)),
+        (
+            "components".into(),
+            Tag::Compound(Compound::from([(
+                "minecraft:custom_name".into(),
+                Tag::String("Cargo".into()),
+            )])),
+        ),
+    ]);
+    let tank = Compound::from([
+        ("Fluid".into(), Tag::String(fluid.into())),
+        ("Amount".into(), Tag::Int(amount)),
+    ]);
+    Compound::from([
+        ("Items".into(), Tag::List(vec![Tag::Compound(item)])),
+        ("fluids".into(), Tag::List(vec![Tag::Compound(tank)])),
+        ("custom".into(), Tag::Int(7)),
+    ])
+}
+
+fn assert_received(data: &Compound, id: &str, count: i32, fluid: &str, amount: i32) {
+    let Tag::List(items) = &data[&"Items".into()] else {
+        panic!()
+    };
+    let [Tag::Compound(item)] = items.as_slice() else {
+        panic!()
+    };
+    assert_eq!(sublevel::saved_slot(item), Some(1));
+    assert_eq!(item.get(&"id".into()), Some(&Tag::String(id.into())));
+    assert_eq!(sublevel::number(item, "count"), Some(count));
+    assert!(item.contains_key(&"components".into()));
+    let Tag::List(tanks) = &data[&"fluids".into()] else {
+        panic!()
+    };
+    let [Tag::Compound(out), Tag::Compound(received)] = tanks.as_slice() else {
+        panic!()
+    };
+    assert_eq!(sublevel::number(out, "Amount"), Some(0));
+    assert_eq!(sublevel::number(received, "Amount"), Some(amount));
+    assert_eq!(
+        received.get(&"Fluid".into()),
+        Some(&Tag::String(fluid.into()))
+    );
+    assert_eq!(sublevel::number(data, "custom"), Some(7));
+}
+
+#[test]
+fn locked_docks_exchange_both_ways_once_and_rollback_when_vessel_save_fails() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut w = setup();
+    let power = [14, 65, 10];
+    place(&mut w, power, 72);
+    let shore = payload("minecraft:potato", 21, "minecraft:water", 600);
+    let ship = payload("minecraft:cobblestone", 7, "minecraft:lava", 800);
+    w.contents.insert(BASE, shore.clone());
+    w.contents.insert(OTHER, ship.clone());
+    lock().glued_boxes.insert(DIM.into(), vec![[OTHER, power]]);
+    let (id, _) = assemble(&mut w, DIM, OTHER, None, None).unwrap();
+    let onboard = || {
+        let s = lock();
+        let v = &s.vessels[&id];
+        let i = v
+            .body
+            .blocks
+            .iter()
+            .position(|b| b.id == dock::BASE)
+            .unwrap();
+        v.cargo[i].data().unwrap().unwrap()
+    };
+    w.refuse_save = true;
+    tick(&mut w);
+    assert_eq!(reading(&w), 15);
+    assert_eq!(w.contents[&BASE], shore);
+    assert_eq!(onboard(), ship);
+    w.refuse_save = false;
+    tick(&mut w);
+    tick(&mut w);
+    assert_received(
+        &w.contents[&BASE],
+        "minecraft:cobblestone",
+        7,
+        "minecraft:lava",
+        800,
+    );
+    assert_received(&onboard(), "minecraft:potato", 21, "minecraft:water", 600);
+    load(&w);
+    assert_received(&onboard(), "minecraft:potato", 21, "minecraft:water", 600);
+    clear();
+}
+
+#[test]
+fn unlocked_ground_pair_keeps_queued_items_until_lock_and_never_recirculates() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut w = setup();
+    let payload = payload("minecraft:potato", 12, "minecraft:water", 1000);
+    w.contents
+        .get_mut(&OTHER)
+        .unwrap()
+        .insert("custom".into(), Tag::Int(7));
+    w.contents.insert(BASE, payload.clone());
+    w.signal = 0;
+    tick(&mut w);
+    assert_eq!(w.contents[&BASE], payload);
+    w.signal = 15;
+    tick(&mut w);
+    tick(&mut w);
+    assert_received(
+        &w.contents[&OTHER],
+        "minecraft:potato",
+        12,
+        "minecraft:water",
+        1000,
+    );
+    assert!(!w.contents[&BASE].contains_key(&"Items".into()));
+    clear();
+}

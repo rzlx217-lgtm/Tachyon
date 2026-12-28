@@ -46,6 +46,21 @@ pub fn assemble_connected(
     read_block: impl Fn(Pos) -> Option<WorldBlockSample>,
     connected: impl Fn(Pos, Pos) -> bool,
 ) -> Result<RigidContraption, AssemblyError> {
+    let cells = scan_connected(origin, max_blocks, read_block, connected)?;
+    Ok(RigidContraption::from_blocks(
+        id,
+        origin.map(f64::from),
+        cells,
+    ))
+}
+
+/// Read connected movable cells without creating a rigid body or its runtime systems.
+pub fn scan_connected(
+    origin: Pos,
+    max_blocks: usize,
+    read_block: impl Fn(Pos) -> Option<WorldBlockSample>,
+    connected: impl Fn(Pos, Pos) -> bool,
+) -> Result<Vec<BlockCell>, AssemblyError> {
     let limit = max_blocks.max(1);
     let Some(root) = read_block(origin) else {
         return Err(AssemblyError::Empty);
@@ -113,14 +128,5 @@ pub fn assemble_connected(
         }
     }
 
-    if cells.is_empty() {
-        return Err(AssemblyError::Empty);
-    }
-
-    let world_origin = [
-        f64::from(origin[0]),
-        f64::from(origin[1]),
-        f64::from(origin[2]),
-    ];
-    Ok(RigidContraption::from_blocks(id, world_origin, cells))
+    Ok(cells)
 }

@@ -8,6 +8,59 @@ use create_kinetics::{Axis, generators, rules::large_water_wheel};
 use mod_api::{Compound, LevelRef, ServerHost, Tag};
 use mod_api::{ItemStack, PlayerRef};
 
+pub(super) fn decode_stack(host: &dyn ServerHost, item: &Compound) -> Result<ItemStack, Text> {
+    if let Some(count) = item.get(&"Count".into()) {
+        if item.contains_key(&"count".into()) || item.contains_key(&"tag".into()) {
+            return Err(error("cargo"));
+        }
+        let mut normalized = item.clone();
+        normalized.insert("count".into(), count.clone());
+        return ItemStack::from_nbt(host, &normalized).ok_or_else(|| error("cargo"));
+    }
+    ItemStack::from_nbt(host, item).ok_or_else(|| error("cargo"))
+}
+
+pub(super) fn read_single(
+    host: &dyn ServerHost,
+    data: &Compound,
+) -> Result<Option<ItemStack>, Text> {
+    let Some(Tag::List(items)) = data.get(&"Items".into()) else {
+        return if data.contains_key(&"Items".into()) {
+            Err(error("cargo"))
+        } else {
+            Ok(None)
+        };
+    };
+    match items.as_slice() {
+        [] => Ok(None),
+        [Tag::Compound(item)] if saved_slot(item) == Some(0) => decode_stack(host, item).map(Some),
+        _ => Err(error("cargo")),
+    }
+}
+
+pub(super) fn write_single(
+    host: &dyn ServerHost,
+    data: &mut Compound,
+    stack: Option<&ItemStack>,
+) -> Result<(), Text> {
+    if let Some(stack) = stack {
+        let mut item = stack.to_nbt(host).ok_or_else(|| error("cargo"))?;
+        item.insert("Slot".into(), Tag::Byte(0));
+        data.insert("Items".into(), Tag::List(vec![Tag::Compound(item)]));
+    } else {
+        data.remove(&"Items".into());
+    }
+    Ok(())
+}
+
+pub(super) fn saved_slot(tag: &Compound) -> Option<u8> {
+    match tag.get(&"Slot".into())? {
+        Tag::Byte(value) if *value >= 0 => u8::try_from(*value).ok(),
+        Tag::Int(value) => u8::try_from(*value).ok(),
+        _ => None,
+    }
+}
+
 pub(super) enum Move {
     Set(Option<ItemStack>),
     Give(ItemStack),
@@ -24,7 +77,16 @@ pub(super) fn move_stack(
     slot: u8,
     half: bool,
 ) -> Option<Move> {
-    let data = cargo.data().ok()??;
+    let mut data = cargo.data().ok()??;
+    let single = crate::placement::auger::is_auger(id)
+        || super::optics::handles(id)
+        || super::portable_engine::handles(id);
+    let inputs = match id {
+        _ if single => 1,
+        "create:millstone" | "create:depot" | super::dock::BASE => 1,
+        "create:basin" => 9,
+        _ => 27,
+    };
     let mut slots = std::collections::BTreeMap::new();
     if let Some(list) = data.get(&"Items".into()) {
         let Tag::List(entries) = list else {
@@ -33,7 +95,11 @@ pub(super) fn move_stack(
         for entry in entries {
             let Tag::Compound(c) = entry else { return None };
             let index = u8::try_from(number(c, "Slot")?).ok()?;
-            if index >= 27 || slots.insert(index, c.clone()).is_some() {
+            if index >= 27
+                || (single && index != 0)
+                || (id == super::dock::BASE && index >= 2)
+                || slots.insert(index, c.clone()).is_some()
+            {
                 return None;
             }
         }
@@ -47,12 +113,12 @@ pub(super) fn move_stack(
             .inventory_slots(host)?
             .into_iter()
             .find(|(i, _)| *i == u32::from(slot))?;
+        if super::portable_engine::handles(id)
+            && super::portable_engine::fuel_time(host, &stack) <= 0
+        {
+            return None;
+        }
         let limit = host.max_stack_size(stack.item())?.min(64);
-        let inputs = match id {
-            "create:millstone" | "create:depot" => 1,
-            "create:basin" => 9,
-            _ => 27,
-        };
         let mut remaining = amount(stack.count());
         for (_, tag) in slots.range_mut(..inputs) {
             let other = ItemStack::from_nbt(host, tag)?;
@@ -95,6 +161,9 @@ pub(super) fn move_stack(
         }
         Move::Give(split.taken?)
     };
+    if crate::placement::auger::is_auger(id) {
+        data.remove(&super::auger::AUGER_PROGRESS.into());
+    }
     cargo.store_slots(data, slots).ok()?;
     Some(change)
 }
@@ -111,11 +180,45 @@ pub(super) fn number(data: &Compound, key: &str) -> Option<i32> {
     }
 }
 
+fn ballast_fill(data: &Compound) -> f64 {
+    let amount = match data.get(&"Tank".into()) {
+        Some(Tag::Compound(tank)) => match tank.get(&"Fluid".into()) {
+            Some(Tag::Compound(fluid)) => {
+                let water = matches!(
+                    fluid.get(&"id".into()),
+                    Some(Tag::String(id)) if id.to_string_lossy() == "minecraft:water"
+                );
+                match (water, fluid.get(&"amount".into())) {
+                    (true, Some(Tag::Int(amount))) => *amount,
+                    _ => 0,
+                }
+            }
+            _ => 0,
+        },
+        _ => match data.get(&"fluids".into()) {
+            Some(Tag::List(tanks)) => tanks.first().map_or(0, |tank| {
+                let Tag::Compound(tank) = tank else { return 0 };
+                let water = matches!(
+                    tank.get(&"Fluid".into()),
+                    Some(Tag::String(id)) if id.to_string_lossy() == "minecraft:water"
+                );
+                match (water, tank.get(&"Amount".into())) {
+                    (true, Some(Tag::Int(amount))) => *amount,
+                    _ => 0,
+                }
+            }),
+            _ => 0,
+        },
+    };
+    f64::from(amount.clamp(0, super::ballast::CAPACITY)) / f64::from(super::ballast::CAPACITY)
+}
+
 pub(super) fn project(cell: &mut BlockCell, cargo: &CargoBlock) -> Result<(), Text> {
     if cell.id != "minecraft:comparator"
         && !cell.id.starts_with("create:")
         && !cell.id.starts_with("aeronautics:")
         && !cell.id.starts_with("simulated:")
+        && !cell.id.starts_with("create_submarine:")
         && !cell.id.starts_with("offroad:")
     {
         return Ok(());
@@ -159,6 +262,17 @@ pub(super) fn project(cell: &mut BlockCell, cargo: &CargoBlock) -> Result<(), Te
             m.crank_ticks = int("InUse").clamp(0, create_kinetics::generators::CRANK_TICKS);
             m.backwards = int("Backwards") != 0;
         }
+        id if super::portable_engine::handles(id) => {
+            m.generated = super::portable_engine::rpm(&data) as f32;
+        }
+        super::ballast::TANK => {
+            m.ballast_fill = ballast_fill(&data);
+        }
+        id if super::optics::handles(id) => super::optics::project(id, powered, &data, &mut m),
+        id if aeronautics_physics::handle::is_handle(id) => {
+            aeronautics_physics::handle::project(&mut m);
+        }
+        super::magnet::BLOCK => cell.powered = powered,
         super::gimbal::BLOCK => super::gimbal::project(&mut m, &data),
         super::navigation::BLOCK => super::navigation::project(&mut m, &data),
         id if super::receiver::is_receiver(id) => {
@@ -210,12 +324,40 @@ pub(super) fn project(cell: &mut BlockCell, cargo: &CargoBlock) -> Result<(), Te
     Ok(())
 }
 
-pub(super) fn restore(body: &mut RigidContraption, cargo: &mut [CargoBlock]) -> Result<(), Text> {
+fn project_with_inventory(
+    host: &dyn ServerHost,
+    cell: &mut BlockCell,
+    cargo: &CargoBlock,
+) -> Result<(), Text> {
+    project(cell, cargo)?;
+    if super::portable_engine::handles(&cell.id)
+        && let Some(m) = &mut cell.machine
+    {
+        let data = cargo.data()?.unwrap_or_default();
+        let stack = read_single(host, &data)?;
+        m.signal = super::portable_engine::comparator(host, &data, stack.as_ref());
+    }
+    Ok(())
+}
+
+pub(super) fn restore(
+    host: &dyn ServerHost,
+    body: &mut RigidContraption,
+    cargo: &mut [CargoBlock],
+) -> Result<(), Text> {
     if body.blocks.len() != cargo.len() {
         return Err(error("cargo"));
     }
     super::auger::reconnect(body, cargo)?;
     for (cell, saved) in body.blocks.iter_mut().zip(cargo) {
+        if (cell.id == super::dock::BASE
+            || crate::placement::auger::is_auger(&cell.id)
+            || super::portable_engine::handles(&cell.id)
+            || cell.id == super::ballast::TANK)
+            && saved.data()?.is_none()
+        {
+            saved.replace_data(&Compound::new())?;
+        }
         // Upgrade vessels carrying these as plain blocks before their first landing.
         if matches!(
             cell.id.as_str(),
@@ -226,12 +368,23 @@ pub(super) fn restore(body: &mut RigidContraption, cargo: &mut [CargoBlock]) -> 
                 | super::gearshift::BLOCK
                 | super::navigation::BLOCK
                 | super::gimbal::BLOCK
+                | super::magnet::BLOCK
+                | super::optics::OPTICAL
+                | super::optics::LASER
+                | super::optics::POINTER
         ) && saved.data()?.is_none()
         {
-            saved.replace_data(&super::sensors::initial(&cell.id))?;
+            let data = if super::optics::handles(&cell.id) {
+                super::optics::initial(&cell.id)
+            } else if cell.id == super::magnet::BLOCK {
+                super::magnet::initial()
+            } else {
+                super::sensors::initial(&cell.id)
+            };
+            saved.replace_data(&data)?;
         }
         super::tires::restore(cell, saved)?;
-        project(cell, saved)?;
+        project_with_inventory(host, cell, saved)?;
     }
     super::borehead::connect(body);
     Ok(())
@@ -289,6 +442,9 @@ impl Batch {
                 (cell.id.starts_with("create:")
                     || super::receiver::is_receiver(&cell.id)
                     || super::sensors::handles(&cell.id)
+                    || super::optics::handles(&cell.id)
+                    || super::portable_engine::handles(&cell.id)
+                    || cell.id.starts_with("create_submarine:")
                     || matches!(
                         cell.id.as_str(),
                         super::cannon::BLOCK
@@ -296,6 +452,7 @@ impl Batch {
                             | super::inductor::BLOCK
                             | super::inductor::ACCUMULATOR
                             | super::gearshift::BLOCK
+                            | super::magnet::BLOCK
                     ))
                 .then(|| (i, v.cargo[i].clone()))
             })
@@ -308,10 +465,36 @@ impl Batch {
         }
     }
 
+    pub(super) fn sample_optics(
+        &self,
+        host: &dyn ServerHost,
+        level: LevelRef,
+        body: &RigidContraption,
+        vessels: &[(u64, &RigidContraption)],
+    ) -> super::optics::VesselRays {
+        super::optics::VesselRays::sample(host, level, body, &self.records, vessels)
+    }
+
+    #[cfg(test)]
     pub(super) fn tick(
         self,
         host: &mut dyn ServerHost,
         body: &mut RigidContraption,
+    ) -> Result<Self, Text> {
+        let rays = host
+            .level(&self.dimension)
+            .map(|level| self.sample_optics(host, level, body, &[(body.id, body)]))
+            .unwrap_or_default();
+        let pointers: Vec<_> = rays.readings().collect();
+        self.tick_with_optics(host, body, &rays, &pointers)
+    }
+
+    pub(super) fn tick_with_optics(
+        self,
+        host: &mut dyn ServerHost,
+        body: &mut RigidContraption,
+        rays: &super::optics::VesselRays,
+        pointers: &[super::optics::PointerReading],
     ) -> Result<Self, Text> {
         if self.records.is_empty() {
             return Ok(self);
@@ -319,14 +502,14 @@ impl Batch {
         let mut shots = Vec::new();
         let dimension = self.dimension.clone();
         let link_level = self.link_level;
-        let mut records = self.prepare(host, body, &mut shots)?;
+        let mut records = self.prepare(host, body, &mut shots, rays, pointers)?;
         // Project all records before exposing even the first machine change.
         let projected = records
             .iter()
             .filter(|(index, _)| body.blocks[*index].id != super::cannon::BLOCK)
             .map(|(index, cargo)| {
                 let mut cell = body.blocks[*index].clone();
-                project(&mut cell, cargo)?;
+                project_with_inventory(host, &mut cell, cargo)?;
                 Ok((*index, cell.machine, cell.powered))
             })
             .collect::<Result<Vec<_>, Text>>()?;
@@ -368,6 +551,8 @@ impl Batch {
         host: &mut dyn ServerHost,
         body: &mut RigidContraption,
         shots: &mut Vec<super::cannon::Discharge>,
+        rays: &super::optics::VesselRays,
+        pointers: &[super::optics::PointerReading],
     ) -> Result<Vec<(usize, CargoBlock)>, Text> {
         let mut level = mod_create::sublevel::Sublevel::default();
         let mut records = std::collections::BTreeMap::new();
@@ -386,6 +571,13 @@ impl Batch {
                 }
                 continue;
             }
+            if cell.id == super::magnet::BLOCK {
+                let signal = body.onboard.signals.get(&cell.local).copied().unwrap_or(0);
+                if let Some(update) = super::magnet::tick_vessel(cargo, signal)? {
+                    updates.push((index, update));
+                }
+                continue;
+            }
             if cell.id == super::gearshift::BLOCK {
                 let inputs = body
                     .onboard
@@ -398,6 +590,21 @@ impl Batch {
                 }
                 continue;
             }
+            if super::portable_engine::handles(&cell.id) {
+                if let Some(update) = super::portable_engine::tick(host, cargo)? {
+                    updates.push((index, update));
+                }
+                continue;
+            }
+            if super::optics::handles(&cell.id) {
+                if let Some(update) =
+                    super::optics::tick_vessel(&self.dimension, body, index, rays, pointers, cargo)?
+                {
+                    updates.push((index, update));
+                }
+                continue;
+            }
+
             if super::sensors::handles(&cell.id) {
                 let update = match cell.id.as_str() {
                     super::gimbal::BLOCK => super::gimbal::tick(body, cargo)?,
@@ -572,5 +779,32 @@ pub(super) fn instruments(body: &RigidContraption) -> super::ServerMsg {
         vessel_id: body.id,
         sequence,
         readings,
+    }
+}
+
+#[cfg(test)]
+mod ballast_tests {
+    use super::*;
+
+    fn imported(fluid_id: &str, amount: i32) -> Compound {
+        let fluid = Compound::from([
+            ("id".into(), Tag::String(fluid_id.into())),
+            ("amount".into(), Tag::Int(amount)),
+        ]);
+        let tank = Compound::from([("Fluid".into(), Tag::Compound(fluid))]);
+        Compound::from([("Tank".into(), Tag::Compound(tank))])
+    }
+
+    #[test]
+    fn ballast_fill_reads_imported_and_native_tank_shapes_and_clamps_amount() {
+        assert_eq!(ballast_fill(&imported("minecraft:water", 4_000)), 0.5);
+        assert_eq!(ballast_fill(&imported("minecraft:lava", 8_000)), 0.0);
+
+        let tank = Compound::from([
+            ("Fluid".into(), Tag::String("minecraft:water".into())),
+            ("Amount".into(), Tag::Int(12_000)),
+        ]);
+        let native = Compound::from([("fluids".into(), Tag::List(vec![Tag::Compound(tank)]))]);
+        assert_eq!(ballast_fill(&native), 1.0);
     }
 }

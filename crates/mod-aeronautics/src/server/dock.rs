@@ -7,6 +7,9 @@ use mod_api::{
     NeighbourUpdate, OnBlockStateChangeEvent, RandomSource,
 };
 
+mod storage;
+pub(crate) use storage::register;
+
 pub(super) const HEAD: &str = "simulated:paired_docking_connector";
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -211,6 +214,11 @@ pub(super) fn publish(
     dimension: &str,
     docks: &mut Docks,
 ) {
+    for &pair in &docks.locks {
+        if storage::exchange(host, level, dimension, pair).is_err() {
+            log::debug!("Aeronautics: dock transfer deferred in {dimension} at {pair:?}");
+        }
+    }
     if docks.locks.is_empty() {
         lock().dock_locks.remove(dimension);
     } else {

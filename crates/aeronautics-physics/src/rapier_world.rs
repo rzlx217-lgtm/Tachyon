@@ -188,6 +188,13 @@ fn has_active_lift_or_thrust(
     if !body.gusts.is_empty()
         || body.burner_heat > 0
         || body.balloons.iter().any(|p| p.gas_fill > 1e-6)
+        || body.blocks.iter().any(|cell| {
+            cell.id == "create_submarine:ballast_tank"
+                && cell
+                    .machine
+                    .as_ref()
+                    .is_some_and(|machine| machine.ballast_fill > 1e-6)
+        })
         || net.redstone_burner_heat > 0
         || !net.powered_steam_vents.is_empty()
         || body.blade_rpms.iter().any(|(_, rpm)| *rpm != 0.)
@@ -549,7 +556,33 @@ pub fn step_prepared<S: AsRef<[[f64; 6]]>>(
     dt: f64,
     shapes: &impl Fn(Pos) -> S,
 ) -> Vec<StepTelemetry> {
+    step_prepared_with_magnets(bodies, drives, docks, tethers, springs, &[], dt, shapes)
+}
+
+/// Step with the stationary magnets sampled in this dimension on the current tick.
+#[allow(clippy::too_many_arguments)]
+pub fn step_prepared_with_magnets<S: AsRef<[[f64; 6]]>>(
+    bodies: &mut [&mut RigidContraption],
+    drives: &[VesselDrive],
+    docks: &mut crate::docking::Docks,
+    tethers: &[crate::rope::Tether],
+    springs: &[crate::spring::Connection],
+    stationary: &[crate::redstone_magnet::Magnet],
+    dt: f64,
+    shapes: &impl Fn(Pos) -> S,
+) -> Vec<StepTelemetry> {
     let dt = dt.clamp(0.001, 0.1);
+
+    let body_refs: Vec<&RigidContraption> = bodies.iter().map(|body| &**body).collect();
+    let magnet_impulses = crate::redstone_magnet::vessel_pair_impulses(&body_refs, stationary, dt);
+    let mut effective_drives: Vec<_> = (0..bodies.len())
+        .map(|index| drives.get(index).copied().unwrap_or_default())
+        .collect();
+    for (drive, (linear, angular)) in effective_drives.iter_mut().zip(magnet_impulses) {
+        drive.impulse_linear = v_add(drive.impulse_linear, linear);
+        drive.impulse_angular = v_add(drive.impulse_angular, angular);
+    }
+    let drives = effective_drives.as_slice();
 
     let mut backups = Vec::with_capacity(bodies.len());
     let mut resting = vec![false; bodies.len()];
@@ -1108,6 +1141,7 @@ pub fn step_prepared<S: AsRef<[[f64; 6]]>>(
             weight_n,
             lift_n: buoy.hot_air_lift_n
                 + buoy.levitite_lift_n
+                + buoy.ballast_force_n
                 + aero.wing_lift_n
                 + aero.vertical_thrust_n,
             grounded_wheels: wheel_res.grounded_wheels,
@@ -2347,6 +2381,81 @@ mod tests {
             "must rest on floor instead of falling: y={}",
             hull.position[1]
         );
+    }
+
+    #[test]
+    fn powered_onboard_magnets_pull_separate_vessels_toward_each_other() {
+        let powered_hull = |id, position| {
+            RigidContraption::from_blocks(
+                id,
+                position,
+                vec![
+                    BlockCell::new([0, 0, 0], crate::redstone_magnet::BLOCK_ID, Facing::East),
+                    BlockCell::new([0, 0, 1], "minecraft:redstone_block", Facing::North),
+                ],
+            )
+        };
+        let mut west = powered_hull(80, [0.0, 64.0, 0.0]);
+        let mut east = powered_hull(81, [4.0, 64.0, 0.0]);
+        let no_floor = |_: Pos| -> &[[f64; 6]] { &[] };
+
+        step_vessels_with_drives(
+            &mut [&mut west, &mut east],
+            &[VesselDrive::default(); 2],
+            0.05,
+            &no_floor,
+        );
+
+        assert!(
+            west.velocity[0] > 0.0,
+            "west vessel should move east: {:?}",
+            west.velocity
+        );
+        assert!(
+            east.velocity[0] < 0.0,
+            "east vessel should move west: {:?}",
+            east.velocity
+        );
+    }
+
+    #[test]
+    fn ground_magnet_polarity_and_power_change_a_vessels_motion_across_bucket_edges() {
+        use crate::redstone_magnet::{BLOCK_ID, Magnet};
+        let run = |axis: crate::Facing, signal, x| {
+            let mut hull = RigidContraption::from_blocks(
+                90,
+                [-2., 64., 0.],
+                vec![
+                    BlockCell::new([0, 0, 0], BLOCK_ID, Facing::East),
+                    BlockCell::new([0, 0, 1], "minecraft:redstone_block", Facing::North),
+                ],
+            );
+            let ground = Magnet {
+                position: [x, 64.5, 0.5],
+                axis: axis.unit(),
+                signal,
+            };
+            prepare_onboard(&mut hull, None);
+            step_prepared_with_magnets(
+                &mut [&mut hull],
+                &[],
+                &mut crate::docking::Docks::default(),
+                &[],
+                &[],
+                &[ground],
+                0.05,
+                &|_| -> &[[f64; 6]] { &[] },
+            );
+            (hull.velocity[0], hull.angular_velocity[1])
+        };
+        let (pull, yaw) = run(Facing::East, 15, 2.5);
+        assert!(pull > 0. && yaw < 0.);
+        let (push, yaw) = run(Facing::West, 15, 2.5);
+        assert!(push < 0. && yaw > 0.);
+        let weaker = run(Facing::East, 7, 2.5).0;
+        assert!(weaker > 0. && weaker < pull);
+        assert_eq!(run(Facing::East, 0, 2.5), (0., 0.));
+        assert_eq!(run(Facing::East, 15, 6.5), (0., 0.));
     }
 
     #[test]

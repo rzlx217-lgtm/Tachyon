@@ -309,7 +309,6 @@ impl BlockEntityPart for Instrument {
         }
     }
 }
-use super::*;
 
 #[cfg(test)]
 mod tests {

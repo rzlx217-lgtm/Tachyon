@@ -110,6 +110,10 @@ fn source_redstone_power(cell: &BlockCell, world_y: f64, speed_mps: f64) -> u8 {
         | "minecraft:redstone_torch"
         | "minecraft:redstone_wall_torch" => 15,
         id if is_linked_receiver(id) => cell.machine.as_deref().map_or(0, |m| m.signal.min(15)),
+        id if crate::handle::is_handle(id) => cell
+            .machine
+            .as_deref()
+            .map_or(0, |machine| machine.signal.min(15)),
         "create:analog_lever" => cell
             .machine
             .as_ref()
@@ -162,6 +166,7 @@ fn is_potential_redstone_source(id: &str) -> bool {
             | "simulated:linked_typewriter"
     ) || id.ends_with("_button")
         || is_linked_receiver(id)
+        || crate::handle::is_handle(id)
         || is_face_source(id)
 }
 
@@ -179,7 +184,10 @@ fn mechanical(id: &str) -> bool {
         )
         || matches!(
             id,
-            "simulated:directional_gearshift" | "simulated:analog_transmission"
+            "simulated:directional_gearshift"
+                | "simulated:analog_transmission"
+                | "simulated:auger_shaft"
+                | "simulated:auger_cog"
         )
 }
 
@@ -194,6 +202,7 @@ fn is_onboard_active_cell(cell: &BlockCell) -> bool {
     if is_potential_redstone_source(&cell.id)
         || mechanical(&cell.id)
         || cell.id == crate::docking::CONNECTOR
+        || cell.id == crate::redstone_magnet::BLOCK_ID
         || cell.id == "minecraft:comparator"
         || is_redstone_wire(&cell.id)
     {
@@ -387,6 +396,9 @@ pub(crate) fn evaluate_with_bearing(
             continue;
         }
         let sig = signal[sparse_idx];
+        if cell.id == crate::redstone_magnet::BLOCK_ID {
+            signals.insert(cell.local, sig.min(15));
+        }
         if sig == 0 {
             continue;
         }
@@ -611,6 +623,36 @@ mod tests {
         lever.throttle_level = 0.65;
         let net = evaluate_onboard(&[lever], 64.0, 0.0);
         assert!((net.analog_throttle_trim - 0.65).abs() < 1e-5);
+    }
+
+    #[test]
+    fn every_handle_variant_feeds_onboard_redstone_only_while_occupied() {
+        for name in crate::handle::VARIANTS {
+            let mut handle = BlockCell::new([0, 0, 0], format!("simulated:{name}"), Facing::North);
+            handle.machine = Some(Box::new(crate::mass::Machine {
+                signal: crate::handle::signal(true),
+                ..Default::default()
+            }));
+            let vent = BlockCell::new([1, 0, 0], "aeronautics:steam_vent", Facing::North);
+            let powered = evaluate_onboard(&[handle.clone(), vent.clone()], 64.0, 0.0);
+            assert_eq!(powered.powered_steam_vents, vec![1], "{name}");
+
+            handle.machine.as_deref_mut().unwrap().signal = crate::handle::signal(false);
+            let idle = evaluate_onboard(&[handle, vent], 64.0, 0.0);
+            assert!(idle.powered_steam_vents.is_empty(), "{name}");
+        }
+    }
+
+    #[test]
+    fn redstone_magnet_receives_analog_onboard_power() {
+        let mut lever = BlockCell::new([0, 0, 0], "create:analog_lever", Facing::East);
+        lever.machine = Some(Box::new(crate::mass::Machine {
+            signal: 7,
+            ..Default::default()
+        }));
+        let magnet = BlockCell::new([1, 0, 0], crate::redstone_magnet::BLOCK_ID, Facing::East);
+        let network = evaluate_onboard(&[lever, magnet], 64.0, 0.0);
+        assert_eq!(network.signals.get(&[1, 0, 0]), Some(&7));
     }
 
     #[test]

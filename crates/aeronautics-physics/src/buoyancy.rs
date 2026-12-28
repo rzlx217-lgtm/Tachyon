@@ -13,6 +13,7 @@ const LIFT_UNIT_KG: f64 = 80.0;
 pub(crate) const MAX_CAVITY_CELLS: usize = 512;
 const HORIZONTAL_RADIUS: i32 = 6;
 pub(crate) const VERTICAL_REACH: i32 = 12;
+const BALLAST_FULL_MASS_UNITS: f64 = 75.0;
 
 /// Lifting medium contained inside an enclosed/domed envelope pocket.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -61,6 +62,8 @@ pub struct BalloonPocket {
 pub struct BuoyancySummary {
     pub hot_air_lift_n: f64,
     pub levitite_lift_n: f64,
+    /// Signed vertical force of stored ballast water, negative when filled.
+    pub ballast_force_n: f64,
     pub force_world: Vec3,
     pub torque_local: Vec3,
 }
@@ -289,10 +292,27 @@ pub fn solve_buoyancy(
         }
     }
 
-    let total = hot_air_lift_n + levitite_lift_n;
+    let mut ballast_force_n = 0.0_f64;
+    for cell in blocks {
+        if cell.id != "create_submarine:ballast_tank" {
+            continue;
+        }
+        let fill = cell
+            .machine
+            .as_ref()
+            .map_or(0.0, |machine| machine.ballast_fill)
+            .clamp(0.0, 1.0);
+        let force = -BALLAST_FULL_MASS_UNITS * LIFT_UNIT_KG * GRAVITY * fill;
+        ballast_force_n += force;
+        let r = [0, 1, 2].map(|i| f64::from(cell.local[i]) + 0.5 - center_of_mass[i]);
+        torque_local = v_add(torque_local, v_cross(r, v_scale(up_local, force)));
+    }
+
+    let total = hot_air_lift_n + levitite_lift_n + ballast_force_n;
     BuoyancySummary {
         hot_air_lift_n,
         levitite_lift_n,
+        ballast_force_n,
         force_world: [0.0, total, 0.0],
         torque_local,
     }
@@ -376,6 +396,43 @@ mod tests {
         assert_eq!(solve(&pockets).hot_air_lift_n, full.hot_air_lift_n * 0.5);
         pockets[0].gas_fill = 0.;
         assert_eq!(solve(&pockets), BuoyancySummary::default());
+    }
+
+    #[test]
+    fn ballast_water_adds_downward_force_with_torque_in_the_vessel_frame() {
+        let mut tank = BlockCell::new([1, 0, 0], "create_submarine:ballast_tank", Facing::North);
+        let solve = |tank: &BlockCell, orientation| {
+            solve_buoyancy(
+                64.0,
+                orientation,
+                [0.5; 3],
+                std::slice::from_ref(tank),
+                &[],
+                None,
+                0.0,
+            )
+        };
+        let expected = -75.0 * LIFT_UNIT_KG * GRAVITY;
+        assert_eq!(
+            solve(&tank, crate::IDENTITY_QUAT),
+            BuoyancySummary::default()
+        );
+        tank.machine = Some(Box::new(crate::mass::Machine::default()));
+        for fill in [0.0_f64, 0.5, 1.0, 1.5] {
+            tank.machine.as_mut().unwrap().ballast_fill = fill;
+            let force = expected * fill.min(1.0);
+            let summary = solve(&tank, crate::IDENTITY_QUAT);
+            assert_eq!(summary.ballast_force_n, force);
+            assert_eq!(summary.force_world, [0.0, force, 0.0]);
+            assert_eq!(summary.torque_local, [0.0, 0.0, force]);
+        }
+        // After a quarter roll the tank sits above/below the centre of mass.
+        let rolled = solve(
+            &tank,
+            crate::math::quat_from_euler(0., 0., std::f64::consts::FRAC_PI_2),
+        );
+        assert_eq!(rolled.force_world, [0.0, expected, 0.0]);
+        assert!(rolled.torque_local.iter().all(|n| n.abs() < 1e-9));
     }
 
     #[test]

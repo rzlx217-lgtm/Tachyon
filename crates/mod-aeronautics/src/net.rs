@@ -130,6 +130,12 @@ pub enum ClientMsg {
         kind: u8,
         value: i32,
     },
+    SetGroundGimbalSetting {
+        dimension: String,
+        pos: Pos,
+        kind: u8,
+        value: i32,
+    },
     CargoClick {
         vessel_id: u64,
         block_index: u32,
@@ -159,6 +165,8 @@ pub enum ClientMsg {
         slot: u8,
         item_id: String,
     },
+    /// Releases an onboard handle grab after the Use key comes up.
+    ReleaseHandleGrab,
 }
 
 impl ClientMsg {
@@ -214,6 +222,20 @@ impl ClientMsg {
                 out.push(1);
                 out.extend_from_slice(&vessel_id.to_le_bytes());
                 out.extend_from_slice(&block_index.to_le_bytes());
+                out.push(kind);
+                out.extend_from_slice(&value.to_le_bytes());
+            }
+            Self::SetGroundGimbalSetting {
+                ref dimension,
+                pos,
+                kind,
+                value,
+            } => {
+                out.push(15);
+                push_identifier(&mut out, dimension);
+                for coord in pos {
+                    out.extend_from_slice(&coord.to_le_bytes());
+                }
                 out.push(kind);
                 out.extend_from_slice(&value.to_le_bytes());
             }
@@ -275,6 +297,7 @@ impl ClientMsg {
                 out.push(len);
                 out.extend_from_slice(&bytes[..usize::from(len)]);
             }
+            Self::ReleaseHandleGrab => out.push(14),
         }
         out
     }
@@ -285,6 +308,22 @@ impl ClientMsg {
         }
         let mut r = Reader(&data[1..]);
         match r.u8()? {
+            14 if r.0.is_empty() => Some(Self::ReleaseHandleGrab),
+            15 => {
+                let dimension = r.identifier()?;
+                let pos = [r.i32()?, r.i32()?, r.i32()?];
+                let kind = r.u8()?;
+                let value = r.i32()?;
+                (crate::interact::gimbal_face(kind).is_some()
+                    && (-90..=90).contains(&value)
+                    && r.0.is_empty())
+                .then_some(Self::SetGroundGimbalSetting {
+                    dimension,
+                    pos,
+                    kind,
+                    value,
+                })
+            }
             13 => {
                 let session = r.u64()?;
                 let range = match r.u8()? {
@@ -398,6 +437,95 @@ pub struct RenderBlock {
     pub rgb: u32,
     pub tire: Option<TireKind>,
     pub shape: Option<Vec<[f32; 6]>>,
+}
+
+/// Only the grid and palette color are needed for each cell in a ground diagram.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DiagramCell {
+    pub local: Pos,
+    pub rgb: u32,
+}
+
+impl From<&BlockCell> for DiagramCell {
+    fn from(cell: &BlockCell) -> Self {
+        Self {
+            local: cell.local,
+            rgb: block_rgb(&cell.id, catalog::classify(&cell.id).role),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct GroundDiagram {
+    pub dimension: String,
+    pub origin: Pos,
+    pub target_id: String,
+    pub mass_kg: f64,
+    pub center: Vec3,
+    pub glue_zones: u32,
+    pub blocks: Vec<DiagramCell>,
+}
+
+impl GroundDiagram {
+    fn encode(&self, out: &mut Vec<u8>) {
+        push_identifier(out, &self.dimension);
+        for coord in self.origin {
+            out.extend_from_slice(&coord.to_le_bytes());
+        }
+        push_identifier(out, &self.target_id);
+        push_f64(out, self.mass_kg);
+        push_vec3(out, self.center);
+        out.extend_from_slice(&self.glue_zones.to_le_bytes());
+        out.extend_from_slice(&(self.blocks.len() as u16).to_le_bytes());
+        for block in &self.blocks {
+            for coord in block.local {
+                out.extend_from_slice(&coord.to_le_bytes());
+            }
+            out.extend_from_slice(&block.rgb.to_le_bytes());
+        }
+    }
+
+    fn decode(mut r: Reader<'_>) -> Option<Self> {
+        let dimension = r.identifier()?;
+        let origin = [r.i32()?, r.i32()?, r.i32()?];
+        let target_id = r.identifier()?;
+        let mass_kg = r.f64()?;
+        let center = r.vec3()?;
+        let glue_zones = r.u32()?;
+        let count = usize::from(r.u16()?);
+        let limit = crate::server::MAX_BLOCKS;
+        if !mass_kg.is_finite()
+            || mass_kg <= 0.0
+            || !(1..=limit).contains(&count)
+            || center.iter().any(|v| v.abs() > limit as f64)
+            || r.0.len() != count * 16
+        {
+            return None;
+        }
+        let mut blocks = Vec::with_capacity(count);
+        let mut seen = std::collections::HashSet::with_capacity(count);
+        for i in 0..count {
+            let local = [r.i32()?, r.i32()?, r.i32()?];
+            let rgb = r.u32()?;
+            if (i == 0 && local != [0; 3])
+                || local.iter().any(|c| c.unsigned_abs() as usize >= limit)
+                || rgb > 0xFF_FFFF
+                || !seen.insert(local)
+            {
+                return None;
+            }
+            blocks.push(DiagramCell { local, rgb });
+        }
+        Some(Self {
+            dimension,
+            origin,
+            target_id,
+            mass_kg,
+            center,
+            glue_zones,
+            blocks,
+        })
+    }
 }
 
 /// Client -> Server pilot input & action frame.
@@ -600,6 +728,7 @@ pub enum ServerMsg {
         mass_kg: f64,
         glue_zones: u32,
     },
+    OpenGroundDiagram(GroundDiagram),
     OpenAltitudeSensor {
         vessel_id: u64,
         block_index: u32,
@@ -622,6 +751,12 @@ pub enum ServerMsg {
         min: i32,
         max: i32,
         step: i32,
+    },
+    OpenGroundGimbalValueBox {
+        dimension: String,
+        pos: Pos,
+        kind: u8,
+        current: i32,
     },
     OpenCargo {
         vessel_id: u64,
@@ -934,13 +1069,13 @@ fn push_wheels(out: &mut Vec<u8>, wheels: &[WheelVisualState]) {
     }
 }
 
-fn push_dimension(out: &mut Vec<u8>, dimension: &str) {
-    out.extend_from_slice(&(dimension.len() as u16).to_le_bytes());
-    out.extend_from_slice(dimension.as_bytes());
+fn push_identifier(out: &mut Vec<u8>, id: &str) {
+    out.extend_from_slice(&(id.len() as u16).to_le_bytes());
+    out.extend_from_slice(id.as_bytes());
 }
 
 fn push_receiver_range(out: &mut Vec<u8>, dimension: &str, pos: Pos, range: [i32; 2]) {
-    push_dimension(out, dimension);
+    push_identifier(out, dimension);
     for value in pos.into_iter().chain(range) {
         out.extend_from_slice(&value.to_le_bytes());
     }
@@ -962,18 +1097,18 @@ impl<'a> Reader<'a> {
         let name = std::str::from_utf8(self.take(len)?).ok()?;
         (self.0.is_empty() && valid_name(name)).then(|| name.to_owned())
     }
-    fn dimension(&mut self) -> Option<String> {
+    fn identifier(&mut self) -> Option<String> {
         let len = usize::from(self.u16()?);
-        let dimension = std::str::from_utf8(self.take(len)?).ok()?;
-        mod_api::Identifier::parse(dimension).ok()?;
-        Some(dimension.to_owned())
+        let id = std::str::from_utf8(self.take(len)?).ok()?;
+        mod_api::Identifier::parse(id).ok()?;
+        Some(id.to_owned())
     }
     fn receiver_bounds(&mut self) -> Option<[i32; 2]> {
         let range = [self.i32()?, self.i32()?];
         crate::server::receiver::valid(range).then_some(range)
     }
     fn receiver_range(&mut self) -> Option<(String, Pos, [i32; 2])> {
-        let dimension = self.dimension()?;
+        let dimension = self.identifier()?;
         let pos = [self.i32()?, self.i32()?, self.i32()?];
         Some((dimension, pos, self.receiver_bounds()?))
     }
@@ -1192,7 +1327,7 @@ impl ServerMsg {
             } => {
                 out.push(26);
                 out.extend_from_slice(&session.to_le_bytes());
-                push_dimension(&mut out, dimension);
+                push_identifier(&mut out, dimension);
                 for value in range {
                     out.extend_from_slice(&value.to_le_bytes());
                 }
@@ -1292,6 +1427,10 @@ impl ServerMsg {
                 push_f64(&mut out, *mass_kg);
                 out.extend_from_slice(&glue_zones.to_le_bytes());
             }
+            ServerMsg::OpenGroundDiagram(diagram) => {
+                out.push(30);
+                diagram.encode(&mut out);
+            }
             ServerMsg::OpenNameplate {
                 vessel_id,
                 block_index,
@@ -1359,6 +1498,20 @@ impl ServerMsg {
                 out.extend_from_slice(&min.to_le_bytes());
                 out.extend_from_slice(&max.to_le_bytes());
                 out.extend_from_slice(&step.to_le_bytes());
+            }
+            ServerMsg::OpenGroundGimbalValueBox {
+                dimension,
+                pos,
+                kind,
+                current,
+            } => {
+                out.push(29);
+                push_identifier(&mut out, dimension);
+                for coord in pos {
+                    out.extend_from_slice(&coord.to_le_bytes());
+                }
+                out.push(*kind);
+                out.extend_from_slice(&current.to_le_bytes());
             }
             ServerMsg::OpenCargo {
                 vessel_id,
@@ -1529,10 +1682,26 @@ impl ServerMsg {
     pub fn decode(data: &[u8]) -> Option<Self> {
         let mut r = Reader(data);
         match r.u8()? {
+            30 => GroundDiagram::decode(r).map(Self::OpenGroundDiagram),
+            29 => {
+                let dimension = r.identifier()?;
+                let pos = [r.i32()?, r.i32()?, r.i32()?];
+                let kind = r.u8()?;
+                let current = r.i32()?;
+                (crate::interact::gimbal_face(kind).is_some()
+                    && (-90..=90).contains(&current)
+                    && r.0.is_empty())
+                .then_some(ServerMsg::OpenGroundGimbalValueBox {
+                    dimension,
+                    pos,
+                    kind,
+                    current,
+                })
+            }
             28 => receivers::decode(r),
             26 => {
                 let session = r.u64()?;
-                let dimension = r.dimension()?;
+                let dimension = r.identifier()?;
                 let range = r.receiver_bounds()?;
                 let reading = r.receiver_reading()?;
                 (session != 0 && r.0.is_empty()).then_some(Self::OpenVesselReceiver {
@@ -2107,6 +2276,43 @@ mod tests {
     }
 
     #[test]
+    fn ground_diagram_preserves_its_grid_and_rejects_invalid_geometry() {
+        let mut diagram = GroundDiagram {
+            dimension: "minecraft:the_nether".into(),
+            origin: [-99, 67, 22],
+            target_id: "minecraft:spruce_planks".into(),
+            mass_kg: 315.25,
+            center: [0.5, 0.5, -0.25],
+            glue_zones: 1,
+            blocks: vec![
+                DiagramCell {
+                    local: [0; 3],
+                    rgb: 0x6E_4F2E,
+                },
+                DiagramCell {
+                    local: [0, 0, -1],
+                    rgb: 0x7D_8085,
+                },
+            ],
+        };
+        let encode = |d: &GroundDiagram| ServerMsg::OpenGroundDiagram(d.clone()).encode();
+        let mut bytes = encode(&diagram);
+        assert_eq!(
+            ServerMsg::decode(&bytes),
+            Some(ServerMsg::OpenGroundDiagram(diagram.clone()))
+        );
+        assert!(ServerMsg::decode(&bytes[..bytes.len() - 1]).is_none());
+        bytes.push(0);
+        assert!(ServerMsg::decode(&bytes).is_none());
+        diagram.blocks[1].local = [0; 3];
+        assert!(ServerMsg::decode(&encode(&diagram)).is_none());
+        diagram.blocks[1].local = [i32::MIN, 0, -1];
+        assert!(ServerMsg::decode(&encode(&diagram)).is_none());
+        diagram.blocks.clear();
+        assert!(ServerMsg::decode(&encode(&diagram)).is_none());
+    }
+
+    #[test]
     fn altitude_sensor_screen_packet_requires_a_valid_eight_block_range() {
         let message = ServerMsg::OpenAltitudeSensor {
             vessel_id: 12,
@@ -2391,6 +2597,13 @@ mod tests {
         };
         assert!(PilotPacket::decode(&c1.encode()).is_none());
         assert_eq!(ClientMsg::decode(&c1.encode()), Some(c1));
+        let ground = ClientMsg::SetGroundGimbalSetting {
+            dimension: "minecraft:overworld".into(),
+            pos: [11, 65, -2],
+            kind: crate::interact::gimbal_kind(create_kinetics::Dir::North),
+            value: -30,
+        };
+        assert_eq!(ClientMsg::decode(&ground.encode()), Some(ground));
 
         let c2 = ClientMsg::CargoClick {
             vessel_id: 3,
@@ -2405,6 +2618,10 @@ mod tests {
             ClientMsg::decode(&ClientMsg::CargoClose.encode()),
             Some(ClientMsg::CargoClose)
         );
+        assert_eq!(
+            ClientMsg::decode(&ClientMsg::ReleaseHandleGrab.encode()),
+            Some(ClientMsg::ReleaseHandleGrab)
+        );
 
         let s1 = ServerMsg::OpenValueBox {
             vessel_id: 3,
@@ -2416,6 +2633,13 @@ mod tests {
             step: 15,
         };
         assert_eq!(ServerMsg::decode(&s1.encode()), Some(s1));
+        let ground = ServerMsg::OpenGroundGimbalValueBox {
+            dimension: "minecraft:overworld".into(),
+            pos: [11, 65, -2],
+            kind: crate::interact::gimbal_kind(create_kinetics::Dir::South),
+            current: 45,
+        };
+        assert_eq!(ServerMsg::decode(&ground.encode()), Some(ground));
 
         let s2 = ServerMsg::OpenCargo {
             vessel_id: 3,

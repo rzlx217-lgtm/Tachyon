@@ -69,6 +69,7 @@ static LATEST_INPUT: LazyLock<Mutex<PilotInput>> = LazyLock::new(Mutex::default)
 static MOUSE_STEER_ANCHOR: LazyLock<Mutex<Option<(f32, f32)>>> = LazyLock::new(Mutex::default);
 static SNEAK_DISMOUNT_SENT: AtomicBool = AtomicBool::new(false);
 static PENDING_DISMOUNT: AtomicBool = AtomicBool::new(false);
+static USE_CLICK_TRACKED: AtomicBool = AtomicBool::new(false);
 static BRAKING: AtomicBool = AtomicBool::new(false);
 
 // Client-side only. The server receives the usual bounded control packets and
@@ -449,6 +450,13 @@ impl IPayloadHandler for NetHandler {
                         } => {
                             ui::queue_diagram(vessel_id, block_index, mass_kg, glue_zones);
                         }
+                        net::ServerMsg::OpenGroundDiagram(diagram) => {
+                            if context.client_host().map_err(failed)?.dimension()
+                                == diagram.dimension
+                            {
+                                ui::queue_ground_diagram(diagram);
+                            }
+                        }
                         net::ServerMsg::OpenVesselReceiver {
                             session,
                             dimension,
@@ -492,6 +500,16 @@ impl IPayloadHandler for NetHandler {
                                 held_item,
                                 frequencies,
                             );
+                        }
+                        net::ServerMsg::OpenGroundGimbalValueBox {
+                            dimension,
+                            pos,
+                            kind,
+                            current,
+                        } => {
+                            if context.client_host().map_err(failed)?.dimension() == dimension {
+                                ui::queue_ground_gimbal_value_box(dimension, pos, kind, current);
+                            }
                         }
                         net::ServerMsg::OpenValueBox {
                             vessel_id,
@@ -581,8 +599,16 @@ impl Hooks for Mod {
             server::torsion::register(r);
             server::inductor::register(r);
             server::gearshift::register(r);
+            server::auger::register(r);
+            server::dock::register(r);
+            server::portable_engine::register(r);
             server::receiver::register(r);
+            server::optics::register(r);
             server::sensors::register(r);
+            server::magnet::register(r);
+        }
+        if cx.mods().get("create_submarine").is_some() {
+            server::ballast::register(r);
         }
         if cx.mods().get("offroad").is_some() {
             server::tires::register(r);
@@ -911,10 +937,24 @@ impl Hooks for Mod {
             event.swing_hand = false;
             return Flow::Cancel;
         }
+        if event.key == mod_api::InteractionKey::Use
+            && event.hand == mod_api::Hand::Main
+            && event.attempt == mod_api::InteractionAttempt::Press
+        {
+            USE_CLICK_TRACKED.store(true, Ordering::Relaxed);
+        }
         Flow::Continue
     }
 
     fn client_tick_post(&self, host: &mut dyn ClientHost, _event: &mut ClientTickPostEvent) {
+        let use_down = matches!(host.mapping("key.use"), Ok(Some(mapping)) if mapping.down);
+        if USE_CLICK_TRACKED.load(Ordering::Relaxed) && !use_down {
+            USE_CLICK_TRACKED.store(false, Ordering::Relaxed);
+            let _ = host.send_payload_to_server(
+                &PayloadId(net::PAYLOAD_ID.to_owned()),
+                PayloadBytes(net::ClientMsg::ReleaseHandleGrab.encode()),
+            );
+        }
         inductor_panel::tick(host);
         placement::client_tick(host);
         solid::client_tick();
