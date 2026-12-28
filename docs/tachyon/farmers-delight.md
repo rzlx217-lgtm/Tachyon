@@ -383,7 +383,7 @@ dan 7 selalu menghasilkan nol. Komposter biasa pada tingkat 5 menghasilkan
 sinyal 5 pada rangkaian yang sama.
 
 Setiap tick acak, kompos menghitung blok dalam tag `compost_activators`
-di ruang 3 ? 3 ? 3 yang berpusat pada dirinya sendiri. Setiap pengaktif
+di ruang 3 × 3 × 3 yang berpusat pada dirinya sendiri. Setiap pengaktif
 menambah dua poin persentase. Cahaya langit tertinggi di atas masing-masing
 blok menyumbang sepuluh poin jika melebihi 12 atau lima poin jika lebih
 rendah atau sama. Adanya air menambah sepuluh poin, termasuk air di dalam
@@ -408,6 +408,14 @@ yang sama atau satu blok lebih tinggi, atau hujan di atas lahan, menaikkan
 kelembapan menjadi 7. Percepatan pertumbuhan baru bisa terjadi pada tick
 acak berikutnya jika lahan masih basah.
 
+Melon dan labu utuh di atas lahan mempertahankan bentuk serta kelembapan
+lahan saat dipasang. Labu ukir dan batu mengembalikannya menjadi `rich_soil`
+pada tick terjadwal berikutnya. Jatuh di atas lahan tetap melukai pemain
+tanpa merusak lahan. Pada EXE `f8a2ad0f` dengan paket `144e057a`, pemasangan
+melon atau labu utuh dan jatuh dari Y 112 masing-masing merusak lahan.
+Uji `--farmland` membandingkan keempat penutup serta kerusakan jatuh
+dengan lahan Minecraft biasa di dunia yang sama.
+
 `rich_soil` yang belum dicangkul bisa mempercepat pertumbuhan tanpa air.
 Sesudah memeriksa jamur kecil, tanah mengundi peluang bawaan 20% per tick
 acak. Tanaman yang menerima tepung tulang di atas tanah mendapat prioritas.
@@ -430,6 +438,8 @@ gandum pada cahaya 8 di dua baris lahan basah dan kering.
 ```powershell
 python tools/farmersdelight/soil_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --headless
 python tools/farmersdelight/soil_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --headless --lan
+python tools/farmersdelight/soil_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --headless --farmland
+python tools/farmersdelight/soil_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --headless --farmland --lan
 ```
 
 ### Padi dan tomat

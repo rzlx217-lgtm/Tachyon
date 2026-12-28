@@ -652,6 +652,14 @@ impl LevelAccess for GameLevel<'_> {
         } else if self.fd_colony_age(state).is_some() {
             let floor = self.world.block(pos.x, pos.y - 1, pos.z);
             *survives = Some(self.fd_colony_supported(pos, state, floor));
+        } else if self.native_state_block(state) == Some(mod_farmers_delight::RICH_FARMLAND)
+            && matches!(
+                self.native_state_block(self.world.block(pos.x, pos.y + 1, pos.z)),
+                Some("minecraft:melon" | "minecraft:pumpkin")
+            )
+        {
+            // Keep the farmland template's scheduled conversion for other covers.
+            *survives = Some(true);
         } else if self.native_state_block(state) == Some("farmersdelight:canvas_rug") {
             // CanvasRugBlock inherits plain Block survival despite its carpet shape.
             *survives = Some(true);

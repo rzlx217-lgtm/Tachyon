@@ -4,7 +4,9 @@ use super::{Game, ItemStack, OWNERS, Owner, Shown, Vertex};
 use glam::{DVec3, Mat4, Vec3};
 use horizon_assets::item_model::DisplayContext;
 use horizon_core::random::RandomSource;
-use mod_farmers_delight::{BUD, HANGING, ROPE, Stack, Station, VINE, feast, tomato_stage, tool};
+use mod_farmers_delight::{
+    BUD, HANGING, RICH_FARMLAND, ROPE, Stack, Station, VINE, feast, tomato_stage, tool,
+};
 
 use horizon_client::crafting::delight::skillet::{restore, snapshot};
 use horizon_client::particles::{ParticleOptions, ParticleType};
@@ -65,7 +67,7 @@ impl Game<'_> {
     pub(in crate::game) fn fd_rice_placement_hint(&mut self, pos: Pos) {
         // RiceItem.useOn also checks instanceof FarmBlock for the message.
         let target = self.fd_block(pos);
-        if target == "farmersdelight:rich_soil_farmland" || rice_soil(self.res.items(), target) {
+        if target == RICH_FARMLAND || rice_soil(self.res.items(), target) {
             self.send_overlay_message(Text::translate(
                 "block.farmersdelight.rice.invalid_placement",
                 &[],
@@ -675,9 +677,7 @@ impl Game<'_> {
                 return held.as_ref().is_some_and(|s| self.fd_use_stove(pos, s));
             }
             "farmersdelight:rich_soil" => {
-                if self.fd_block(above) == "minecraft:air"
-                    && self.fd_replace(pos, "farmersdelight:rich_soil_farmland")
-                {
+                if self.fd_block(above) == "minecraft:air" && self.fd_replace(pos, RICH_FARMLAND) {
                     self.damage_held(1);
                     self.fd_sound(pos, "minecraft:item.hoe.till");
                     return true;
@@ -1550,7 +1550,7 @@ impl super::super::GameLevel<'_> {
                     }
                 }
             }
-            "farmersdelight:rich_soil_farmland" => {
+            RICH_FARMLAND => {
                 let moisture = s
                     .properties
                     .get("moisture")
@@ -1727,12 +1727,7 @@ impl super::super::GameLevel<'_> {
                 *new = if d == Direction::Down
                     && !matches!(
                         self.native_state_block(neighbour),
-                        Some(
-                            BUD | VINE
-                                | HANGING
-                                | "minecraft:farmland"
-                                | "farmersdelight:rich_soil_farmland"
-                        )
+                        Some(BUD | VINE | HANGING | "minecraft:farmland" | RICH_FARMLAND)
                     ) {
                     let source = s
                         .properties

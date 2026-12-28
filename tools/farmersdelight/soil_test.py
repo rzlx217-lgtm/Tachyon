@@ -15,6 +15,45 @@ FIELD = "farmersdelight:rich_soil_farmland"
 VINES = "minecraft:cave_vines[age=25,berries=false]"
 
 
+def check_farmland(host, observer):
+    # A solid cover schedules conversion on the next tick. Only the two
+    # uncarved fruits are exceptions on rich farmland.
+    for ground, base in ((FIELD, RICH), ("minecraft:farmland", "minecraft:dirt")):
+        for cover in ("melon", "pumpkin", "carved_pumpkin", "stone"):
+            host("setblock 0 106 0 minecraft:air")
+            host(f"setblock 0 105 0 {ground}[moisture=5]")
+            expect(observer, 105, ground, "moisture=5")
+            host(f"setblock 0 106 0 minecraft:{cover}")
+            expect(observer, 106, "minecraft:" + cover)
+            host("wait 8")
+            if ground == FIELD and cover in ("melon", "pumpkin"):
+                assert observer("block 0 105 0")["state"] == FIELD + "[moisture=5]", cover
+            else:
+                expect(observer, 105, base)
+    print("PASS melon and pumpkin preserve rich farmland only, stone and carved pumpkins revert it", flush=True)
+
+    host("setblock 0 106 0 minecraft:air")
+    host("command gamerule minecraft:natural_health_regeneration false")
+    host("command gamemode survival @s")
+    wait_for(lambda: not host("status")["creative"])
+    damage = []
+    for ground, result, top in (("minecraft:farmland", "minecraft:dirt", 106), (FIELD, FIELD, 105 + 15 / 16)):
+        host(f"setblock 0 105 0 {ground}[moisture=5]")
+        expect(observer, 105, ground, "moisture=5")
+        host("wait 22")
+        before = host("status")["player"]["health"]
+        host("command tp @s 0.5 112 0.5 0 90")
+        wait_for(lambda: host("status")["player"]["position"][1] > 110)
+        host("wait 35")
+        player = host("status")["player"]
+        assert player["on_ground"] and player["position"][1] == top, player
+        damage.append(before - player["health"])
+        expect(observer, 105, result)
+    assert damage[0] == damage[1] > 0, damage
+    assert observer("block 0 105 0")["state"] == FIELD + "[moisture=5]"
+    print("PASS a fall hurts equally on both fields but tramples only vanilla farmland", damage, flush=True)
+
+
 def check_support(host, observer):
     # A neighbour update must recheck the supporting block even in full sun.
     for ground, plant in ((FIELD, "minecraft:wheat"), (FIELD, VINE),
@@ -157,6 +196,7 @@ def main():
         parser.add_argument(name, type=Path)
     parser.add_argument("--lan", action="store_true", help="Read block states from a second loopback client")
     parser.add_argument("--headless", action="store_true", help="Run without a renderer")
+    parser.add_argument("--farmland", action="store_true", help="Check solid covers and trampling only")
     args = parser.parse_args()
     with instance(args) as (host, _):
         host("command gamerule random_tick_speed 0")
@@ -164,6 +204,9 @@ def main():
         host("fill -6 105 -6 6 112 6 minecraft:air")
         host("command tp @s 0.5 105 -5.5")
         with observe(args, host) as observer:
+            if args.farmland:
+                check_farmland(host, observer)
+                return
             check_support(host, observer)
             check_dispenser(host, observer)
             check_compost(host, observer)

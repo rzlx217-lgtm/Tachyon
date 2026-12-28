@@ -10,6 +10,7 @@ pub mod loot;
 
 pub const SAFETY_NET: &str = "farmersdelight:safety_net";
 pub const RICE_BALE: &str = "farmersdelight:rice_bale";
+pub const RICH_FARMLAND: &str = "farmersdelight:rich_soil_farmland";
 
 pub const BASKET_TITLE: &str = "container.farmersdelight.basket";
 
