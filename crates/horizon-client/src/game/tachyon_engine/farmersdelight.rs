@@ -1733,11 +1733,20 @@ impl super::super::GameLevel<'_> {
                     Some(state)
                 };
             }
-            "farmersdelight:rice_panicles"
-                if d == Direction::Down
-                    && self.native_state_block(neighbour) != Some("farmersdelight:rice") =>
-            {
-                *new = self.registry.default_state("minecraft:air");
+            "farmersdelight:rice_panicles" => {
+                // BushBlock.updateShape checks survival on every side. canSeeSky
+                // implies sky light 15, already included in raw brightness at 0.
+                let below = if d == Direction::Down {
+                    neighbour
+                } else {
+                    self.world.block(pos.x, pos.y - 1, pos.z)
+                };
+                let light = self.world.light(pos.x, pos.y, pos.z);
+                if self.native_state_block(below) != Some("farmersdelight:rice")
+                    || (light >> 4).max(light & 15) < 8
+                {
+                    *new = self.registry.default_state("minecraft:air");
+                }
             }
             HANGING => {
                 // The inherited beetroot survival rule would break a supported vine.

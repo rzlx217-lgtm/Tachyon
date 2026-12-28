@@ -131,6 +131,36 @@ def check_dry_placement(host, observer):
     print("PASS only the planter sees the shallow-water hint on dry dirt", flush=True)
 
 
+def check_shade(host, observer):
+    # Change the light from two blocks away, then trigger updateShape from
+    # the side. A light change alone does not break an existing panicle.
+    host("command tp @s 0.5 105 -3.5")
+    host("fill -10 111 -10 10 111 10 minecraft:stone")
+    host("setblock 0 105 0 minecraft:dirt")
+    host("setblock 0 107 2 minecraft:light[level=10]")
+    host(f"setblock 0 106 0 {RICE}[age=3]")
+
+    def at_light(level):
+        light = host("light 0 107 0 0 107 0")
+        return light["block"] == str(level) and int(light["sky"], 16) < 8
+
+    wait_for(lambda: at_light(8))
+    host(f"setblock 0 107 0 {PANICLE}[age=2]")
+    expect(observer, 106, RICE, "supporting=true")
+    expect(observer, 107, PANICLE, "age=2")
+    host("setblock 1 107 0 minecraft:stone")
+    host("wait 8")
+    expect(observer, 107, PANICLE, "age=2")
+    host("setblock 0 107 2 minecraft:light[level=9]")
+    wait_for(lambda: at_light(7))
+    expect(observer, 107, PANICLE, "age=2")
+    host("setblock 1 107 0 minecraft:air")
+    expect(observer, 107, "minecraft:air")
+    expect(observer, 106, RICE, "age=3", "supporting=false")
+    host("setblock 0 107 2 minecraft:air")
+    print("PASS side updates keep panicles at light 8 and detach them at 7", flush=True)
+
+
 def check_light(host, observer):
     # Swap the light at the plant and the block above. Both rows have enough
     # light to survive, but only the first has enough for CropBlock.randomTick.
@@ -139,9 +169,6 @@ def check_light(host, observer):
     host("fill 0 105 -1 13 106 5 minecraft:dirt")
     host("fill 1 107 -1 12 107 -1 minecraft:light[level=10]")
     host("fill 1 108 5 12 108 5 minecraft:light[level=10]")
-    for z in (0, 4):
-        host(f"fill 1 106 {z} 12 106 {z} {RICE}[age=3]")
-        host(f"fill 1 107 {z} 12 107 {z} {PANICLE}[age=0]")
 
     def ages(z):
         states = [observer(f"block {x} 107 {z}")["state"] for x in range(1, 13)]
@@ -154,6 +181,9 @@ def check_light(host, observer):
                 and max(int(v, 16) for v in light["sky"]) < 8)
 
     wait_for(lambda: lighting(0, "9", "8") and lighting(4, "8", "9"))
+    for z in (0, 4):
+        host(f"fill 1 106 {z} 12 106 {z} {RICE}[age=3]")
+        host(f"fill 1 107 {z} 12 107 {z} {PANICLE}[age=0]")
     wait_for(lambda: ages(0) == ages(4) == [0] * 12)
     # Check whether any plant grows, never an exact frequency. At 512 draws
     # per section for 200 ticks the bright row gets about 300 random ticks.
@@ -174,7 +204,7 @@ def main():
         parser.add_argument(name, type=Path)
     parser.add_argument("--lan", action="store_true", help="Observe rice from a loopback guest")
     parser.add_argument("--headless", action="store_true", help="Run without a renderer")
-    parser.add_argument("--light", action="store_true", help="Isolate panicle growth at light levels 8 and 9")
+    parser.add_argument("--light", action="store_true", help="Check panicle survival and growth at light levels 7 to 9")
     args = parser.parse_args()
     with instance(args) as (host, _):
         host("command gamerule random_tick_speed 0")
@@ -182,6 +212,7 @@ def main():
         host("fill -5 105 -5 15 112 5 minecraft:air")
         with observe(args, host) as observer:
             if args.light:
+                check_shade(host, observer)
                 check_light(host, observer)
             else:
                 check_rice(host, observer)

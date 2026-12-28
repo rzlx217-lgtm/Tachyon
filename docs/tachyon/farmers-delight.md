@@ -379,7 +379,14 @@ tidak lagi mengambil undian. Uji logika menghitung batas peluang untuk
 lahan kering dan basah serta susunan tetangga. Pengukuran frekuensi alami
 per bioma belum dilakukan.
 
-Opsi `--light` membandingkan dua baris berisi 12 malai dengan cahaya
+Saat blok di sisi mana pun berubah, malai memerlukan batang di bawahnya
+dan cahaya minimal 8 di posisi malai. Cahaya langit penuh memenuhi syarat
+ini. Uji `--light` mengubah sumber cahaya dari jarak dua blok, lalu
+mengubah tetangga samping. Pada cahaya 8 malai bertahan. Pada cahaya 7
+malai harus lepas dan batang kembali ke `supporting=false`. Pada EXE
+`1fbba38f` malai umur 2 masih menempel setelah pembaruan tersebut.
+
+Uji berikutnya dalam `--light` membandingkan dua baris berisi 12 malai dengan cahaya
 9 dan 8. Di ruang tepat di atas masing-masing baris, nilainya dibalik.
 Uji memeriksa hasil setelah 200 tick dengan 512 pengambilan acak per bagian
 chunk per tick. Pada EXE `1fbba38f` hanya baris bercahaya 8 yang tumbuh.
@@ -398,6 +405,16 @@ python tools/farmersdelight/rice_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD
 python tools/farmersdelight/rice_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --headless --lan
 python tools/farmersdelight/rice_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --headless --light
 python tools/farmersdelight/rice_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --headless --light --lan
+```
+
+Pratinjau offline `../Pratinjau-Padi-FarmersDelight.html` membaca model dan
+tekstur dari paket. Pilih satu dari empat umur batang atau empat umur malai,
+lalu ubah cahaya, air, tanah, dan ruang di atas batang. Pratinjau menjelaskan
+syarat pertumbuhan tanaman tunggal. Uji lokal di Edge memeriksa 1.024
+kombinasi pilihan pada dua lebar layar. Hasil ini terpisah dari uji EXE.
+
+```powershell
+python tools/farmersdelight/rice_preview.py $env:FD_HMOD ../Pratinjau-Padi-FarmersDelight.html
 ```
 
 Uji tomat memakai dunia sementara. Uji ini memeriksa panen buah di tanah
