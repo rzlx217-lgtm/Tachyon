@@ -107,7 +107,7 @@ impl Behaviours {
         self.is_face_sturdy(neighbour, face) || self.collision_face_full(neighbour, face)
     }
     /// `Block.isExceptionForConnection`.
-    pub(crate) fn is_exception_for_connection(&self, state: BlockStateId) -> bool {
+    pub fn is_exception_for_connection(&self, state: BlockStateId) -> bool {
         let n = &self.named;
         let block = self.table.block(state);
         self.instance_of(state, Class::Leaves)

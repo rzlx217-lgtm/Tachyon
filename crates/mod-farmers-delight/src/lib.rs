@@ -207,8 +207,8 @@ pub fn tomato_stage(block: &str, age: u8, growth: u8) -> Option<(&'static str, u
     }
 }
 
-/// IDs in the release's optional ropes tag. Store the namespace in the vine
-/// state so losing support restores the right kind of rope after a reload.
+/// Known source namespaces in the release's ropes tag. The stored property
+/// remains readable in old worlds. It does not select the replacement block.
 pub fn rope_source(block: &str) -> Option<&'static str> {
     match block {
         ROPE => Some("farmersdelight"),

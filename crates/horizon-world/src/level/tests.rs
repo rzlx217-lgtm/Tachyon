@@ -49,6 +49,7 @@ pub(crate) struct TestLevel {
     pub sky_light: Option<i32>,
     /// `Level.isClientSide`.
     pub client_side: bool,
+    leave_on_removal: Option<(BlockStateId, BlockStateId)>,
     pub cake_answer: Option<bool>,
     pub cake_asks: std::cell::Cell<u32>,
     pub tick_ready: bool,
@@ -135,6 +136,7 @@ impl TestLevel {
             block_light: HashMap::new(),
             sky_light: None,
             client_side: false,
+            leave_on_removal: None,
             tick_ready: true,
             block_events_ready: true,
             guarded: HashSet::new(),
@@ -168,6 +170,11 @@ impl TestLevel {
 }
 impl crate::level::BlockEntityNeighbors for TestLevel {}
 impl LevelAccess for TestLevel {
+    fn block_left_on_removal(&self, _pos: BlockPos, old: BlockStateId) -> Option<BlockStateId> {
+        self.leave_on_removal
+            .filter(|(from, _)| *from == old)
+            .map(|(_, left)| left)
+    }
     fn cake_can_eat(&self, vanilla: bool) -> bool {
         self.cake_asks.set(self.cake_asks.get() + 1);
         self.cake_answer.unwrap_or(vanilla)
@@ -742,6 +749,40 @@ fn removal_notices(f: &Fixture, state: BlockStateId, asks: bool) -> Vec<BlockPos
     b.sim(&mut level, &mut ticks)
         .affect_neighbors_after_removal(state, BlockPos::new(0, 0, 0), false);
     level.seen.into_inner()
+}
+
+#[test]
+fn a_block_left_on_removal_supersedes_the_first_write_except_for_pistons_and_clients() {
+    let Some(f) = fixture() else { return };
+    let b = &f.behaviours;
+    let id = |name| f.registry.default_state(name).unwrap();
+    let source = id("minecraft:stone");
+    let left = id("minecraft:gold_block");
+    let requested = id("minecraft:dirt");
+    let pos = BlockPos::new(0, 64, 0);
+    for (client, moved) in [(false, false), (false, true), (true, false)] {
+        let mut level = TestLevel::new(b);
+        level.client_side = client;
+        level.leave_on_removal = Some((source, left));
+        level.set_raw(pos, source);
+        let mut ticks = Ticks::new(0);
+        let flags = flags::UPDATE_ALL
+            | if moved {
+                flags::UPDATE_MOVE_BY_PISTON
+            } else {
+                0
+            };
+        let accepted = b
+            .sim(&mut level, &mut ticks)
+            .set_block(pos, requested, flags);
+        assert_eq!(accepted, client || moved);
+        assert_eq!(
+            level.block_state(pos),
+            if client || moved { requested } else { left }
+        );
+        assert!(b.sim(&mut level, &mut ticks).set_block(pos, b.air(), flags));
+        assert_eq!(level.block_state(pos), b.air());
+    }
 }
 
 #[test]

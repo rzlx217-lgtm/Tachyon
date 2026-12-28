@@ -1161,6 +1161,11 @@ pub trait LevelAccess: BlockEntityNeighbors {
     ) -> bool {
         vanilla
     }
+    /// A block left behind by `onRemove` after a different block has been
+    /// written at `pos`. Called on the server, excluding piston moves.
+    fn block_left_on_removal(&self, _pos: BlockPos, _old: BlockStateId) -> Option<BlockStateId> {
+        None
+    }
     /// Replacement for `Level.removeBlock`; the default keeps the fluid block.
     fn adjust_remove_block(
         &self,

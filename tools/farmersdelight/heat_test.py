@@ -208,6 +208,8 @@ def instance(args, port=None):
                "--width", "640", "--height", "400", "--no-pause", "--render-distance", "2",
                "--name", "PantryGuest" if port else "HeatTest", "--control-socket", endpoint,
                "--dev-mod", args.hmod.resolve(strict=True), "--timeout-seconds", "420"]
+    for package in getattr(args, "extra_packages", ()):
+        command.extend(["--dev-mod", package.resolve(strict=True)])
     if port:
         command.extend(["--server", f"127.0.0.1:{port}"])
     else:

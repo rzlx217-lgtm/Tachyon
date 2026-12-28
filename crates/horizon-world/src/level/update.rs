@@ -438,6 +438,16 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
         {
             self.affect_neighbors_after_removal(old, pos, moved);
         }
+        if block_changed
+            && !moved
+            && !self.level.is_client_side()
+            && let Some(left) = self.level.block_left_on_removal(pos, old)
+            && left != state
+        {
+            // Like an onRemove that calls setBlock, let the nested write
+            // notify neighbours and skip onPlace for the displaced block.
+            self.set_block_and_update(pos, left);
+        }
         if self.block_of(self.state(pos)) != new_block {
             return None;
         }

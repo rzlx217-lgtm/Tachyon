@@ -466,6 +466,9 @@ impl LevelAccess for GameLevel<'_> {
         );
         connected
     }
+    fn block_left_on_removal(&self, pos: BlockPos, old: BlockStateId) -> Option<BlockStateId> {
+        self.fd_leftover_rope(pos, old)
+    }
     fn adjust_remove_block(
         &self,
         pos: BlockPos,
@@ -473,6 +476,11 @@ impl LevelAccess for GameLevel<'_> {
         moved_by_piston: bool,
         vanilla: BlockStateId,
     ) -> BlockStateId {
+        // HangingTomatoBlock.onDestroyedByPlayer places the rope directly,
+        // so the player's removal succeeds and can award the crop drops.
+        if !moved_by_piston && let Some(rope) = self.fd_leftover_rope(pos, state) {
+            return rope;
+        }
         self.removal_replacement(pos, state, moved_by_piston, vanilla)
     }
     fn has_connection_hook(&self) -> bool {
@@ -597,6 +605,9 @@ impl LevelAccess for GameLevel<'_> {
             // Any block the hook writes moves the world's revision on.
             let revision = self.world.revision;
             self.native_tick_block(ticks, self.dimension, pos, *state, handled);
+            if !*handled && self.world.revision == revision {
+                *handled = self.fd_tick_vine(ticks, pos, *state);
+            }
             if !*handled && self.world.revision != revision {
                 *state = self.block_state(pos);
             }

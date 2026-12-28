@@ -59,7 +59,7 @@ cargo build -j 1 --locked -p horizon-client --bin tachyon-desktop --profile fast
 | Hidangan | Ambil satu porsi dari hidangan besar dengan mangkuk. Sushi dapat diambil dengan tangan kosong. Potong pie menjadi empat bagian. |
 | Koloni jamur | Gunakan gunting untuk memanen satu jamur atau pisau untuk mengambil semua jamur yang siap dipanen. Sisakan koloninya agar bisa tumbuh kembali di rich soil. |
 | Padi | Tanam pada sumber air di atas tanah yang sesuai. Sisakan satu blok kosong untuk malai. Gunakan tepung tulang untuk mempercepat pertumbuhan. |
-| Tomat | Letakkan tali di atas tanaman. Sulur dapat memanjat dua blok tali. Tanaman muda tumbuh dengan tepung tulang. Klik kanan tomat matang untuk menjatuhkan satu atau dua buah, termasuk saat tepung tulang di tangan. |
+| Tomat | Letakkan tali di atas tanaman. Sulur dapat memanjat hingga tiga blok tali di atas tanaman dasar. Tanaman muda tumbuh dengan tepung tulang. Klik kanan tomat matang untuk menjatuhkan satu atau dua buah, termasuk saat tepung tulang di tangan. |
 
 Dalam mode bertahan hidup, bahan tertentu membuka resep untuk pemain yang
 memilikinya. Mode kreatif menampilkan semua 28 resep. Pada layar lebar,
@@ -695,9 +695,42 @@ rapuh, penyajian tegak di belt, dan bahan tanaman. Uji impor memeriksa keenam
 berkas terhadap JAR. Untuk menguji transfer dengan
 `pot_test.py --create`, gunakan paket native Create hasil staging atau
 deklarasi lokal dari `create_fixture.py`.
-Tomat menyimpan asal tali Farmer’s Delight, Quark, atau Supplementaries
-agar jenis tali bisa dikembalikan saat penyangga hilang. Pemrosesan
-Immersive Engineering masih membutuhkan mesin pendamping yang sesuai.
+Pemrosesan Immersive Engineering masih membutuhkan mesin pendamping yang sesuai.
+
+### Tali penyangga tomat
+
+Sulur memeriksa tag `farmersdelight:ropes` untuk pertumbuhan acak dan
+tepung tulang. JAR mencantumkan tali Farmer’s Delight serta dua ID opsional,
+`quark:rope` dan `supplementaries:rope`. Saat memanjat, tanaman menghitung
+blok sejenis yang berturut-turut di bawahnya. Tanaman di tanah dan sulur
+gantung berbeda jenis. Karena itu, sulur gantung dapat mencapai tiga blok
+di atas tanaman dasar. Pencarian sasaran tepung tulang hanya melihat dua
+blok di atas bagian yang diberi tepung tulang.
+
+Dengan pengaturan bawaan JAR, ketika pemain mematahkan sulur gantung,
+tali yang muncul selalu `farmersdelight:rope`. Properti `rope_source`
+tetap terbaca dari simpanan lama. Tali tersambung lagi ke dinding, jeruji,
+panel kaca dan tali di sampingnya. Pemasangan horizontal dengan tangan
+juga bisa mengikat tali ke sisi kokoh. Sulur memerlukan tingkat cahaya
+minimal 8 dan penyangga yang sesuai. Saat tetangga berubah, sulur yang
+tidak memenuhi syarat memeriksa ulang kondisi pada tick berikutnya.
+
+Penggantian sulur dengan perintah juga meninggalkan tali. Ulangi perintah
+untuk mengganti talinya. Pemindahan oleh piston dikecualikan. Pada EXE
+`c1dfcb84`, perintah pertama langsung menempatkan batu dan pembaruan
+samping pada cahaya 2 tidak melepaskan sulur. Uji di bawah memakai tiga
+deklarasi blok sementara untuk memeriksa kedua ID opsional serta satu tali
+di luar tag. Uji ini tidak memuat kode atau aset Quark dan Supplementaries.
+
+Pratinjau HTML membaca empat tahap umur dari paket `144e057a`. Di Edge,
+128 kombinasi umur, cahaya, dan penyangga lulus pada masing-masing lebar
+492 dan 1.150 piksel. Simulasi juga memeriksa pematahan dan pemulihan sulur.
+
+```powershell
+python tools/farmersdelight/tomato_preview.py $env:FD_HMOD ../Pratinjau-Tomat-FarmersDelight.html
+python tools/farmersdelight/rope_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --headless
+python tools/farmersdelight/rope_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --headless --lan
+```
 
 ### Cakupan dan batas pengujian
 

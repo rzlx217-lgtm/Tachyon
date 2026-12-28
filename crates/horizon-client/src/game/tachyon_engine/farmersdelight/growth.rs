@@ -7,7 +7,8 @@ use horizon_world::{
     registry::BlockStateId,
 };
 use mod_farmers_delight::{
-    BUD, HANGING, VINE, grow_rice, rope_source, tomato_can_bonemeal, tomato_can_climb, tomato_stage,
+    BUD, HANGING, ROPE, VINE, grow_rice, rope_source, tomato_can_bonemeal, tomato_can_climb,
+    tomato_stage,
 };
 
 const RICE: &str = "farmersdelight:rice";
@@ -24,6 +25,19 @@ impl crate::game::GameLevel<'_> {
             .and_then(|v| v.parse().ok())
             .unwrap_or(0);
         (&state.name, age)
+    }
+
+    // Resolve the loaded tag for both random growth and the two-block
+    // bonemeal scan. An untagged block named rope is not a climbing target.
+    fn fd_tomato_target(&self, p: BlockPos) -> (&str, u8) {
+        let (name, age) = self.fd_plant(p);
+        if self.items.block_in_tag("farmersdelight:ropes", name) {
+            (ROPE, 0)
+        } else if name == HANGING {
+            (HANGING, age)
+        } else {
+            ("", 0)
+        }
     }
 
     pub(in crate::game) fn fd_handles_bonemeal(&self, state: BlockStateId) -> bool {
@@ -44,7 +58,14 @@ impl crate::game::GameLevel<'_> {
             BROWN_COLONY | RED_COLONY | PANICLE => above(0).1 < 3,
             RICE => above(1) != (PANICLE, 3),
             BUD => true,
-            VINE | HANGING => tomato_can_bonemeal(block, above(0).1, [above(1), above(2)]),
+            VINE | HANGING => tomato_can_bonemeal(
+                block,
+                above(0).1,
+                [
+                    self.fd_tomato_target(p.offset(0, 1, 0)),
+                    self.fd_tomato_target(p.offset(0, 2, 0)),
+                ],
+            ),
             _ => return None,
         })
     }
@@ -103,8 +124,9 @@ impl crate::game::GameLevel<'_> {
             self.native_state_block(self.world.block(p.x, p.y + dy, p.z))
                 .unwrap_or("")
         };
-        if tomato_can_climb(at(1), stem, at(-1), at(-2))
-            && let Some(source) = rope_source(at(1))
+        let target = self.fd_tomato_target(p.offset(0, 1, 0)).0;
+        let source = rope_source(at(1)).unwrap_or("farmersdelight");
+        if tomato_can_climb(target, stem, at(-1), at(-2))
             && let Some(base) = self.registry.default_state(HANGING)
             && let Some(top) = self
                 .native_state_with_property(base, "rope_source", source)
@@ -153,8 +175,8 @@ impl crate::game::GameLevel<'_> {
             // Overflow goes to the rope or hanging plant above. Java checks the
             // upper state at the current position, so the scan includes it.
             let upper = BlockPos::new(p.x, p.y + 1, p.z);
-            let above = self.fd_plant(upper);
-            if rope_source(above.0).is_some() {
+            let above = self.fd_tomato_target(upper);
+            if above.0 == ROPE {
                 self.fd_try_climb(ticks, p, name);
                 return;
             }
@@ -162,7 +184,7 @@ impl crate::game::GameLevel<'_> {
                 || !tomato_can_bonemeal(
                     HANGING,
                     above.1,
-                    [above, self.fd_plant(BlockPos::new(p.x, p.y + 2, p.z))],
+                    [above, self.fd_tomato_target(p.offset(0, 2, 0))],
                 )
             {
                 return;

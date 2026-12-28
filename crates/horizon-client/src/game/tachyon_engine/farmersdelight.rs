@@ -1144,12 +1144,8 @@ impl super::super::GameLevel<'_> {
             return;
         }
         if name == "rope" {
-            for d in Direction::ALL {
-                let [x, y, z] = d.normal();
-                let neighbour = self.world.block(p.x + x, p.y + y, p.z + z);
-                state = self.fd_rope(state, d, neighbour).unwrap_or(state);
-            }
-            *answer = Some(Some(state));
+            let horizontal = !matches!(context.face, Direction::Up | Direction::Down);
+            *answer = Some(Some(self.fd_connected_rope(p, state, horizontal)));
             return;
         }
         if name == "rice_bale" {
@@ -1604,11 +1600,49 @@ impl super::super::GameLevel<'_> {
         self.native_state_with_property(state, "support", support)
     }
 
+    fn fd_connected_rope(
+        &self,
+        p: BlockPos,
+        mut state: BlockStateId,
+        horizontal: bool,
+    ) -> BlockStateId {
+        for d in Direction::ALL {
+            let [x, y, z] = d.normal();
+            let neighbour = self.world.block(p.x + x, p.y + y, p.z + z);
+            state = self
+                .fd_rope(state, d, neighbour, horizontal)
+                .unwrap_or(state);
+        }
+        state
+    }
+
+    pub(in crate::game) fn fd_leftover_rope(
+        &self,
+        p: BlockPos,
+        old: BlockStateId,
+    ) -> Option<BlockStateId> {
+        if self.native_state_block(old) != Some(HANGING) {
+            return None;
+        }
+        // HangingTomatoBlock.placeRope uses defaultTomatoVineRope even when
+        // the vine climbed another mod's rope. Reconnect as a vertical placement.
+        let mut rope = self.registry.default_state(ROPE)?;
+        if self.behaviours.fluid(self.block_state(p)).kind()
+            == horizon_world::fluid::FluidKind::Water
+        {
+            rope = self
+                .native_state_with_property(rope, "waterlogged", "true")
+                .unwrap_or(rope);
+        }
+        Some(self.fd_connected_rope(p, rope, false))
+    }
+
     fn fd_rope(
         &self,
         state: BlockStateId,
         d: Direction,
         neighbour: BlockStateId,
+        horizontal_placement: bool,
     ) -> Option<BlockStateId> {
         let name = self.native_state_block(neighbour)?;
         let (property, connects) = match d {
@@ -1619,11 +1653,40 @@ impl super::super::GameLevel<'_> {
                 matches!(
                     name,
                     "farmersdelight:rope" | "minecraft:iron_bars" | "minecraft:glass_pane"
-                ) || name.ends_with("_wall")
-                    || name.ends_with("_glass_pane"),
+                ) || self.items.block_in_tag("minecraft:walls", name)
+                    || name.ends_with("_glass_pane")
+                    || (horizontal_placement
+                        && !self.behaviours.is_exception_for_connection(neighbour)
+                        && self.behaviours.is_face_sturdy(neighbour, d.opposite())),
             ),
         };
         self.native_state_with_property(state, property, if connects { "true" } else { "false" })
+    }
+
+    fn fd_vine_supported(&self, p: BlockPos) -> bool {
+        let light = self.world.light(p.x, p.y, p.z);
+        (light >> 4).max(light & 15) >= 8
+            && self
+                .native_state_block(self.world.block(p.x, p.y - 1, p.z))
+                .is_some_and(|name| {
+                    matches!(name, VINE | HANGING | "minecraft:farmland" | RICH_FARMLAND)
+                        || self.items.block_in_tag("minecraft:supports_crops", name)
+                })
+    }
+
+    pub(in crate::game) fn fd_tick_vine(
+        &mut self,
+        ticks: &mut Ticks,
+        p: BlockPos,
+        state: BlockStateId,
+    ) -> bool {
+        if !matches!(self.native_state_block(state), Some(VINE | HANGING)) {
+            return false;
+        }
+        if !self.fd_vine_supported(p) {
+            self.behaviours.destroy_block(self, ticks, p, true);
+        }
+        true
     }
 
     pub(in crate::game) fn fd_update_shape(
@@ -1722,26 +1785,20 @@ impl super::super::GameLevel<'_> {
                     *new = self.registry.default_state("minecraft:air");
                 }
             }
-            HANGING => {
-                // The inherited beetroot survival rule would break a supported vine.
-                *new = if d == Direction::Down
-                    && !matches!(
-                        self.native_state_block(neighbour),
-                        Some(BUD | VINE | HANGING | "minecraft:farmland" | RICH_FARMLAND)
-                    ) {
-                    let source = s
-                        .properties
-                        .get("rope_source")
-                        .map(String::as_str)
-                        .unwrap_or("farmersdelight");
-                    self.registry
-                        .default_state(&format!("{source}:rope"))
-                        .or_else(|| self.registry.default_state(ROPE))
-                } else {
-                    Some(state)
-                };
+            VINE | HANGING => {
+                // TomatoBlock waits a tick, including when light changed on a side update.
+                if !self.fd_vine_supported(pos) {
+                    ticks.schedule_block(
+                        self.game_time(),
+                        pos,
+                        self.behaviours.block(state),
+                        1,
+                        horizon_core::ticks::TickPriority::Normal,
+                    );
+                }
+                *new = Some(state);
             }
-            "farmersdelight:rope" => *new = self.fd_rope(state, d, neighbour),
+            ROPE => *new = self.fd_rope(state, d, neighbour, false),
             TATAMI
                 if s.properties.get("paired").is_some_and(|v| v == "true")
                     && s.properties.get("facing").is_some_and(|v| v == face(d))
