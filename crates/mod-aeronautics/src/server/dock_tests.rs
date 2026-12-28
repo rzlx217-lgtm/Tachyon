@@ -1174,6 +1174,116 @@ fn fluid(w: &World, name: &str) -> api::FluidResource {
     api::FluidResource::of(&api::FluidStack::new(w.fluid_key(name).unwrap(), 1))
 }
 
+fn water_patch(batch: i32) -> Compound {
+    Compound::from([
+        (
+            "minecraft:custom_data".into(),
+            Tag::Compound(Compound::from([("batch".into(), Tag::Int(batch))])),
+        ),
+        (
+            "!minecraft:custom_name".into(),
+            Tag::Compound(Compound::new()),
+        ),
+    ])
+}
+
+fn batch_water(w: &World, batch: i32) -> api::FluidResource {
+    let mut stack = api::FluidStack::new(w.fluid_key("minecraft:water").unwrap(), 1);
+    stack.components = Some(Box::new(water_patch(batch).into()));
+    api::FluidResource::of(&stack)
+}
+
+#[test]
+fn dock_pipes_keep_the_imported_variant_separate_until_it_drains() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut w = setup();
+    let a = fluid_port(&mut w, BASE);
+    let b = fluid_port(&mut w, OTHER);
+    let plain = fluid(&w, "minecraft:water");
+    let cold = batch_water(&w, 1);
+    let warm = batch_water(&w, 2);
+    let holder = w.block_entity(w.level(DIM).unwrap(), OTHER).unwrap();
+    let imported = java_cargo(600, water_patch(1));
+    w.contents.insert(OTHER, imported.clone());
+    dock::loaded(&mut w, holder);
+    let migrated = w.contents[&OTHER].clone();
+    assert_eq!(b.resource(&mut w, 0), Some(cold.clone()));
+    assert!(!a.is_valid(&mut w, 0, &cold));
+    let mut conflict = migrated.clone();
+    conflict.extend(java_cargo(600, water_patch(2)));
+    w.contents.insert(OTHER, conflict.clone());
+    dock::loaded(&mut w, holder);
+    assert_eq!(w.contents[&OTHER], conflict);
+    w.contents.get_mut(&OTHER).unwrap().extend(imported);
+    dock::loaded(&mut w, holder);
+    assert_eq!(w.contents[&OTHER], migrated);
+    advance(&mut w, 11);
+    assert!(a.is_valid(&mut w, 0, &cold));
+    w.transaction(|h, tx| {
+        assert_eq!(a.insert_any(h, tx, &warm, 400), 0);
+        assert_eq!(a.insert_any(h, tx, &plain, 400), 0);
+        assert_eq!(a.insert_any(h, tx, &cold, 450), 400);
+        assert_eq!(b.extract_any(h, tx, &plain, 800), 0);
+        assert_eq!(b.extract_any(h, tx, &warm, 800), 0);
+        assert_eq!(b.extract_any(h, tx, &cold, 800), 800);
+        assert_eq!(b.resource(h, 0), Some(cold.clone()));
+        assert_eq!(b.extract_any(h, tx, &cold, 800), 200);
+        assert_eq!(a.insert_any(h, tx, &plain, 990), 990);
+        Ok::<_, ()>(())
+    })
+    .unwrap();
+    dock::loaded(&mut w, holder);
+    assert_eq!(b.resource(&mut w, 0), Some(plain));
+    assert_eq!(b.amount(&mut w, 0), 990);
+    clear();
+}
+
+#[test]
+fn dock_fluid_components_survive_a_reserved_fill_retry_reload_and_landing() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut w = setup();
+    advance(&mut w, 10);
+    let power = [14, 65, 10];
+    place(&mut w, power, 72);
+    lock().glued_boxes.insert(DIM.into(), vec![[OTHER, power]]);
+    let (ship, _) = assemble(&mut w, DIM, OTHER, None, None).unwrap();
+    tick(&mut w);
+    let port = fluid_port(&mut w, BASE);
+    let cold = batch_water(&w, 1);
+    let warm = batch_water(&w, 2);
+    w.transaction(|h, tx| {
+        assert_eq!(port.insert_any(h, tx, &warm, 250), 250);
+        assert_eq!(port.insert_any(h, tx, &cold, 750), 0);
+        Ok::<_, ()>(())
+    })
+    .unwrap();
+    w.refuse_save = true;
+    tick(&mut w);
+    w.refuse_save = false;
+    tick(&mut w);
+    w.transaction(|h, tx| {
+        assert_eq!(port.insert_any(h, tx, &cold, 1), 0);
+        assert_eq!(port.insert_any(h, tx, &warm, 1000), 750);
+        Ok::<_, ()>(())
+    })
+    .unwrap();
+    tick(&mut w);
+    load(&w);
+    disassemble_vessel(&mut w, ship, None).unwrap();
+    let landed = fluid_port(&mut w, OTHER);
+    assert_eq!(landed.resource(&mut w, 0), Some(warm.clone()));
+    assert_eq!(landed.amount(&mut w, 0), 1000);
+    w.transaction(|h, tx| {
+        assert_eq!(landed.extract_any(h, tx, &cold, 1000), 0);
+        assert_eq!(landed.extract_any(h, tx, &warm, 1000), 1000);
+        Ok::<_, ()>(())
+    })
+    .unwrap();
+    tick(&mut w);
+    assert_eq!(landed.resource(&mut w, 0), None);
+    clear();
+}
+
 #[test]
 fn dock_pipes_fill_only_a_live_peer_and_drain_only_local_receipts() {
     let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);

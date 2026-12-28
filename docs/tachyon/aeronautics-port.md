@@ -2,6 +2,12 @@
 
 **29 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 56 — komponen cairan Docking Connector
+
+`CFluidType` dan `SingleTank` membandingkan komponen saat mengisi dan menguras tangki. Dock kini menyimpan `Tank.Variant.data` dari Java sebagai `components` di tangki asal dan tujuan Tachyon. Komponen yang dihapus tetap ditandai. Tangki generik tidak membuka sisi transfer karena penulisnya hanya menyimpan ID dan jumlah. Port `FLUIDS` khusus tetap tersedia dan melaporkan izin pengisian hanya ketika ada pasangan.
+
+Pada 29 Desember, `cargo check` dan 467 tes `mod-aeronautics --lib` lulus dengan `--offline -j 1`. Dua uji memakai air dengan dua nilai `minecraft:custom_data` dan penghapusan `minecraft:custom_name`. Uji memeriksa konflik impor, deduplikasi, pengisian, pengurasan sebagian, kegagalan simpan, pemuatan ulang dan pendaratan. Validasi struktur NBT belum mencakup seluruh codec Java. Perbandingan alias cairan sumber dan aliran serta pengujian pipa di game masih terbuka.
+
 ## Milestone 55 — port item Docking Connector
 
 Kapabilitas `ITEMS` pada pangkal darat mengikuti `DockingConnectorSoloInventory` dan `DockingConnectorDuoInventory`. Saat terlepas, slot 0 hanya mengeluarkan barang lokal. Saat terkunci, slot 0 menunjukkan isi penerima di seberang dan menerima kiriman, sedangkan slot 1 mengeluarkan barang lokal. Transaksi antarport darat langsung memperbarui kedua tampilan dan membedakan komponen pada item sejenis.

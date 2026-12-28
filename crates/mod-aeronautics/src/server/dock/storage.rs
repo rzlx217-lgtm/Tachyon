@@ -19,7 +19,7 @@ pub(crate) fn register(r: &mut dyn mod_api::Registrar) {
         &key,
         ModContainer {
             slots: 2,
-            faces: faces.clone(),
+            faces,
             inputs: vec![0],
             outputs: vec![1],
             menu: None,
@@ -27,9 +27,8 @@ pub(crate) fn register(r: &mut dyn mod_api::Registrar) {
     );
     let mut fluids = ModFluidTanks::default();
     fluids.tanks = vec![CAPACITY; 2];
-    fluids.faces = faces;
-    fluids.inputs = vec![0];
-    fluids.outputs = vec![1];
+    // The generic writer only preserves the id and amount. Leave its faces
+    // closed so the dock's component-aware capability owns all transfers.
     r.block_fluids(&key, fluids);
     r.block_entity_capability_before_game(&mod_api::ITEMS, &kind, super::items::provide);
     r.block_entity_capability_before_game(&mod_api::FLUIDS, &kind, super::fluids::provide);
@@ -129,23 +128,12 @@ pub(super) fn migrate(host: &dyn ServerHost, data: &Compound) -> Option<Compound
                 let Tag::Compound(variant) = tank.get(&"Variant".into())? else {
                     return None;
                 };
-                let Tag::String(name) = variant.get(&"Fluid".into())? else {
-                    return None;
-                };
-                let id = name.to_string_lossy();
-                if !(1..=CAPACITY).contains(&n)
-                    || id == "minecraft:empty"
-                    || host.fluid_key(&id).is_none()
-                {
+                if !(1..=CAPACITY).contains(&n) {
                     return None;
                 }
-                // A native tank cannot round-trip a non-empty data component patch.
-                if let Some(value) = variant.get(&"data".into())
-                    && !matches!(value, Tag::Compound(patch) if patch.is_empty())
-                {
-                    return None;
-                }
-                Some((id, n))
+                let fluid = fluids::Variant::read(variant, "data")?;
+                fluid.resource(host)?;
+                Some((fluid, n))
             }
         }
         _ => None,
@@ -153,7 +141,7 @@ pub(super) fn migrate(host: &dyn ServerHost, data: &Compound) -> Option<Compound
     if item.is_none() && fluid.is_none() {
         return None;
     }
-    let native = Buffer::read(host, data).ok()?;
+    let mut native = Buffer::read(host, data).ok()?;
     let mut output = data.clone();
     if let Some((raw, stack)) = item {
         match &native.items.slots[1] {
@@ -176,28 +164,13 @@ pub(super) fn migrate(host: &dyn ServerHost, data: &Compound) -> Option<Compound
         };
         inv.remove(&"item".into());
     }
-    if let Some((id, n)) = fluid {
+    if let Some(receipt) = fluid {
         match &native.tanks.slots[1] {
-            Some((other, count)) if *other != id || *count != n => return None,
+            Some(other) if *other != receipt => return None,
             Some(_) => {}
             None => {
-                let Tag::List(list) = output
-                    .entry("fluids".into())
-                    .or_insert_with(|| Tag::List(Vec::new()))
-                else {
-                    return None;
-                };
-                let tank = |name: &str, amount| {
-                    Tag::Compound(Compound::from([
-                        ("Fluid".into(), Tag::String(name.into())),
-                        ("Amount".into(), Tag::Int(amount)),
-                    ]))
-                };
-                if list.is_empty() {
-                    list.push(tank("minecraft:empty", 0));
-                }
-                list.truncate(1);
-                list.push(tank(&id, n));
+                native.tanks.slots[1] = Some(receipt);
+                native.tanks.store(&mut output);
             }
         }
         let Tag::Compound(tank) = output.get_mut(&"Tank".into())? else {
@@ -208,6 +181,7 @@ pub(super) fn migrate(host: &dyn ServerHost, data: &Compound) -> Option<Compound
             return None;
         };
         variant.insert("Fluid".into(), Tag::String("minecraft:empty".into()));
+        variant.remove(&"data".into());
     }
     Some(output)
 }

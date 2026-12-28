@@ -1,14 +1,75 @@
 //! Simulated exposes one local tank. Pipes fill the connected tank and drain
 //! the local one. A ship receives a journaled reservation at the next exchange.
 use super::*;
-use mod_api::{FluidResource, FluidStack, ResourceHandler, Transaction};
+use mod_api::{ComponentId, FluidResource, FluidStack, ResourceHandler, Transaction};
 
 pub(super) const CAPACITY: i32 = 1000;
 const TARGET: &str = "TachyonDockFluidTarget";
 
+// CFluidType compares both the fluid and its component patch. Keep the saved
+// id even when a previous world's registry is unavailable during an exchange.
+#[derive(Clone, PartialEq)]
+pub(super) struct Variant {
+    id: String,
+    patch: Compound,
+}
+
+impl Variant {
+    fn new(id: String, patch: Compound) -> Option<Self> {
+        for (key, value) in &patch {
+            let key = key.to_string_lossy();
+            if let Some(removed) = key.strip_prefix('!') {
+                ComponentId::new(removed)?;
+                if !matches!(value, Tag::Compound(empty) if empty.is_empty())
+                    || patch.contains_key(&removed.into())
+                {
+                    return None;
+                }
+            } else {
+                ComponentId::new(&key)?;
+                if key == "minecraft:custom_data" && !matches!(value, Tag::Compound(_)) {
+                    return None;
+                }
+            }
+        }
+        (id != "minecraft:empty").then_some(Self { id, patch })
+    }
+
+    pub(super) fn read(data: &Compound, key: &str) -> Option<Self> {
+        let Tag::String(id) = data.get(&"Fluid".into())? else {
+            return None;
+        };
+        let patch = match data.get(&key.into()) {
+            None => Compound::new(),
+            Some(Tag::Compound(patch)) => patch.clone(),
+            _ => return None,
+        };
+        Self::new(id.to_string_lossy(), patch)
+    }
+
+    fn from_resource(host: &dyn ServerHost, resource: &FluidResource) -> Option<Self> {
+        let stack = resource.to_stack(1);
+        let id = stack.key()?.id(host);
+        let patch = stack
+            .components
+            .as_deref()
+            .map(Compound::from)
+            .unwrap_or_default();
+        Self::new(id, patch)
+    }
+
+    pub(super) fn resource(&self, host: &dyn ServerHost) -> Option<FluidResource> {
+        let mut stack = FluidStack::new(host.fluid_key(&self.id)?, 1);
+        if !self.patch.is_empty() {
+            stack.components = Some(Box::new(self.patch.clone().into()));
+        }
+        Some(FluidResource::of(&stack))
+    }
+}
+
 #[derive(Default, Clone, PartialEq)]
 pub(super) struct Tanks {
-    pub(super) slots: [Option<(String, i32)>; 2],
+    pub(super) slots: [Option<(Variant, i32)>; 2],
     target: Option<Address>,
 }
 
@@ -32,14 +93,17 @@ impl Tanks {
                     return Err(error("cargo"));
                 };
                 let id = id.to_string_lossy();
-                if tank.len() != 2
+                if tank.len() != 2 + usize::from(tank.contains_key(&"components".into()))
+                    || (*amount == 0 && tank.len() != 2)
                     || !(0..=CAPACITY).contains(amount)
                     || (id == "minecraft:empty") != (*amount == 0)
                 {
                     return Err(error("cargo"));
                 }
                 if *amount > 0 {
-                    buffer.slots[i] = Some((id, *amount));
+                    let variant =
+                        Variant::read(tank, "components").ok_or_else(|| error("cargo"))?;
+                    buffer.slots[i] = Some((variant, *amount));
                 }
             }
         }
@@ -56,13 +120,18 @@ impl Tanks {
                 .slots
                 .iter()
                 .map(|tank| {
-                    let (id, amount) = tank
-                        .as_ref()
-                        .map_or(("minecraft:empty", 0), |(id, n)| (id.as_str(), *n));
-                    Tag::Compound(Compound::from([
-                        ("Fluid".into(), Tag::String(id.into())),
-                        ("Amount".into(), Tag::Int(amount)),
-                    ]))
+                    let mut tag = Compound::new();
+                    let (id, amount) = if let Some((fluid, n)) = tank {
+                        if !fluid.patch.is_empty() {
+                            tag.insert("components".into(), Tag::Compound(fluid.patch.clone()));
+                        }
+                        (fluid.id.as_str(), *n)
+                    } else {
+                        ("minecraft:empty", 0)
+                    };
+                    tag.insert("Fluid".into(), Tag::String(id.into()));
+                    tag.insert("Amount".into(), Tag::Int(amount));
+                    Tag::Compound(tag)
                 })
                 .collect();
             data.insert("fluids".into(), Tag::List(tanks));
@@ -88,7 +157,7 @@ impl Tanks {
         }
     }
 
-    fn space(&self, fluid: &str) -> u32 {
+    fn space(&self, fluid: &Variant) -> u32 {
         match &self.slots[1] {
             None => CAPACITY as u32,
             Some((id, n)) if id == fluid => (CAPACITY - *n) as u32,
@@ -105,15 +174,6 @@ pub(in crate::server) fn provide(
         at,
         holder: host.block_entity(at.level, at.pos)?,
     }))
-}
-
-fn fluid_id(host: &dyn ServerHost, resource: &FluidResource) -> Option<String> {
-    let stack = resource.to_stack(1);
-    if stack.has_components() {
-        return None;
-    }
-    let id = stack.key()?.id(host);
-    (id != "minecraft:empty").then_some(id)
 }
 
 impl Port {
@@ -143,7 +203,7 @@ impl Port {
         resource: &FluidResource,
         amount: u32,
     ) -> Option<u32> {
-        let id = fluid_id(&*host, resource)?;
+        let id = Variant::from_resource(&*host, resource)?;
         let (mut data, mut tanks) = self.tanks(&*host, index)?;
         let peer = self.peer(&*host)?;
         let (holder, moved) = if peer.0 == 0 {
@@ -179,11 +239,8 @@ impl ResourceHandler<FluidResource> for Port {
     }
     fn resource(&self, host: &mut dyn ServerHost, index: usize) -> Option<FluidResource> {
         let (_, tanks) = self.tanks(host, index)?;
-        let (name, n) = tanks.slots[self.drain_slot(host, &tanks)].as_ref()?;
-        Some(FluidResource::of(&FluidStack::new(
-            host.fluid_key(name)?,
-            *n as u32,
-        )))
+        let (fluid, _) = tanks.slots[self.drain_slot(host, &tanks)].as_ref()?;
+        fluid.resource(host)
     }
     fn amount(&self, host: &mut dyn ServerHost, index: usize) -> u32 {
         let Some((_, tanks)) = self.tanks(host, index) else {
@@ -194,11 +251,14 @@ impl ResourceHandler<FluidResource> for Port {
             .map_or(0, |(_, n)| *n as u32)
     }
     fn capacity(&self, host: &mut dyn ServerHost, index: usize, resource: &FluidResource) -> u32 {
-        if self.tanks(host, index).is_some() && fluid_id(host, resource).is_some() {
+        if self.tanks(host, index).is_some() && Variant::from_resource(host, resource).is_some() {
             CAPACITY as u32
         } else {
             0
         }
+    }
+    fn is_valid(&self, host: &mut dyn ServerHost, index: usize, resource: &FluidResource) -> bool {
+        self.peer(host).is_some() && self.capacity(host, index, resource) > 0
     }
     fn insert(
         &self,
@@ -231,7 +291,7 @@ impl ResourceHandler<FluidResource> for Port {
         let Some((name, n)) = &mut tanks.slots[slot] else {
             return 0;
         };
-        if fluid_id(&*host, resource).as_ref() != Some(name) {
+        if Variant::from_resource(&*host, resource).as_ref() != Some(name) {
             return 0;
         }
         let moved = amount.min(*n as u32);
