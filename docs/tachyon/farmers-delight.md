@@ -58,7 +58,7 @@ cargo build -j 1 --locked -p horizon-client --bin tachyon-desktop --profile fast
 | Sup bawang | Masukkan dua bawang di dua slot terpisah, roti, dan seember susu. Setelah matang, ember kembali dan satu mangkuk dapat dipakai untuk mengambil satu porsi. |
 | Hidangan | Ambil satu porsi dari hidangan besar dengan mangkuk. Sushi dapat diambil dengan tangan kosong. Potong pie menjadi empat bagian. |
 | Padi | Tanam pada sumber air di atas tanah yang sesuai. Sisakan satu blok kosong untuk malai. Gunakan tepung tulang untuk mempercepat pertumbuhan. |
-| Tomat | Letakkan tali di atas tanaman. Sulur dapat memanjat dua blok tali dan bisa diberi tepung tulang. Klik kanan buah matang untuk memanen. |
+| Tomat | Letakkan tali di atas tanaman. Sulur dapat memanjat dua blok tali. Tanaman muda tumbuh dengan tepung tulang. Klik kanan tomat matang untuk menjatuhkan satu atau dua buah, termasuk saat tepung tulang di tangan. |
 
 Dalam mode bertahan hidup, bahan tertentu membuka resep untuk pemain yang
 memilikinya. Mode kreatif menampilkan semua 28 resep. Pada layar lebar,
@@ -312,6 +312,15 @@ jalankan dua perintah ini secara bergantian.
 ```powershell
 python tools/farmersdelight/tatami_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD
 python tools/farmersdelight/tatami_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --lan
+```
+
+Uji tomat memakai dunia sementara. Uji ini memeriksa panen buah di tanah
+maupun pada tali, pemakaian tepung tulang, serta aturan `block_drops`.
+Pengamat LAN membaca perubahan tanaman dan item yang jatuh dari klien kedua.
+
+```powershell
+python tools/farmersdelight/tomato_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --headless
+python tools/farmersdelight/tomato_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --lan
 ```
 
 ### Keranjang kayu dan bambu

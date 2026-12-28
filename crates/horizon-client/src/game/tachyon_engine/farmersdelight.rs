@@ -558,6 +558,33 @@ impl Game<'_> {
             return true;
         }
         let block = self.fd_block(pos).to_owned();
+        if matches!(block.as_str(), BUD | VINE | HANGING) {
+            let budding = block == BUD;
+            let ripe = self.fd_property(pos, "age") == Some(if budding { "7" } else { "3" });
+            if hand == Some("minecraft:bone_meal") && !ripe {
+                return self.fd_fertilize_tomato(pos);
+            }
+            if ripe {
+                if self.fd_set(pos, "age", if budding { "4" } else { "0" }) {
+                    let count = 1 + self.world.random.next_int_bound(2).unwrap() as u32;
+                    self.pop_resource(pos, ItemStack::new("farmersdelight:tomato", count));
+                    if self.world.random.next_float() < 0.05 {
+                        self.pop_resource(pos, ItemStack::new("farmersdelight:rotten_tomato", 1));
+                    }
+                    let pitch = 0.8 + 0.4 * self.world.random.next_float();
+                    self.fd_sound_at(
+                        pos,
+                        "farmersdelight:block.tomatoes.pick_tomatoes",
+                        1.,
+                        pitch,
+                    );
+                    if block == HANGING {
+                        self.trigger_default_block_use(pos);
+                    }
+                }
+                return true;
+            }
+        }
         let above = [pos[0], pos[1] + 1, pos[2]];
         if block.starts_with("minecraft:")
             && let Some(knife) = hand
@@ -688,37 +715,6 @@ impl Game<'_> {
                     return true;
                 }
                 return false;
-            }
-            BUD | VINE | HANGING if hand == Some("minecraft:bone_meal") => {
-                return self.fd_fertilize_tomato(pos);
-            }
-            "farmersdelight:budding_tomatoes"
-            | "farmersdelight:tomatoes"
-            | "farmersdelight:tomatoes_on_rope" => {
-                if self.fd_set(
-                    pos,
-                    "age",
-                    if block.ends_with("budding_tomatoes") {
-                        "4"
-                    } else {
-                        "0"
-                    },
-                ) {
-                    let count = if self.world.random.next_float() < 0.5 {
-                        1
-                    } else {
-                        2
-                    };
-                    self.give_or_drop(ItemStack::new("farmersdelight:tomato", count));
-                    if self.world.random.next_float() < 0.05 {
-                        self.give_or_drop(ItemStack::new("farmersdelight:rotten_tomato", 1));
-                    }
-                    self.fd_sound(pos, "farmersdelight:block.tomatoes.pick_tomatoes");
-                    if block == HANGING {
-                        self.trigger_default_block_use(pos);
-                    }
-                }
-                return true;
             }
             _ => {}
         }
@@ -884,7 +880,7 @@ impl Game<'_> {
         {
             let name = self.tachyon_item_name(id);
             lines.push(if let Some(container) = container {
-                format!("{} → {name}", self.tachyon_item_name(container))
+                format!("{} â†’ {name}", self.tachyon_item_name(container))
             } else {
                 format!("{name}  {progress}%")
             });
@@ -900,7 +896,7 @@ impl Game<'_> {
                 *counts.entry(id).or_insert(0u32) += count;
             }
             for (id, count) in counts {
-                lines.push(format!("{count} × {}", self.tachyon_item_name(&id)));
+                lines.push(format!("{count} Ã— {}", self.tachyon_item_name(&id)));
             }
         }
         Some(lines)
