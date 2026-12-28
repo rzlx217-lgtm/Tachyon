@@ -191,6 +191,10 @@ def instance(args, port=None):
                 "XDG_CONFIG_HOME", "APPDATA", "LOCALAPPDATA", "TMP", "TEMP"):
         (home / key).mkdir()
         env[key] = str(home / key)
+    # Only the world owner has the override. LAN guests keep the defaults.
+    if port is None and getattr(args, "fd_common_toml", None) is not None:
+        (home / "config").mkdir()
+        (home / "config/farmersdelight-common.toml").write_text(args.fd_common_toml, encoding="utf-8")
     resources = args.resources.resolve(strict=True)
     env.update(HORIZON_TEST_LOOPBACK="1", HORIZON_LAUNCHER_NO_SELF_UPDATE="1", HORIZON_NO_AUDIO="1", HORIZON_NO_DISCORD="1",
                HORIZON_NO_HEARTBEAT="1", TACHYON_GAME="1", TACHYON_RESOURCES=str(resources))

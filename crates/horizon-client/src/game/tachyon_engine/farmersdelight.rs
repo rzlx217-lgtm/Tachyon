@@ -15,6 +15,8 @@ use mod_farmers_delight::stove::{self, Action};
 
 mod automation;
 mod board;
+mod config;
+pub(in crate::game) use config::CommonConfig;
 mod growth;
 mod screen;
 mod skillet;
@@ -451,8 +453,13 @@ impl Game<'_> {
 
     fn fd_rope_use(&self, [x, y, z]: Pos, held: Option<&ItemStack>) -> Option<RopeUse> {
         if self.tachyon_sneaking() {
-            return (self.may_build() && held.is_none() && self.offhand.is_none())
-                .then_some(RopeUse::Reel);
+            if held.is_some() || self.offhand.is_some() {
+                return None;
+            }
+            if self.res.delight.reel {
+                return self.may_build().then_some(RopeUse::Reel);
+            }
+            // With reeling disabled a sneaking empty-hand click can still ring.
         }
         // RopeItem skips the block's default interaction to extend the rope.
         if held.is_some_and(|s| &*s.item == ROPE) {
@@ -1762,8 +1769,11 @@ impl super::super::GameLevel<'_> {
         if self.native_state_block(old) != Some(HANGING) {
             return None;
         }
-        // HangingTomatoBlock.placeRope uses defaultTomatoVineRope even when
-        // the vine climbed another mod's rope. Reconnect as a vertical placement.
+        // HangingTomatoBlock.placeRope reconnects only its own rope. A configured
+        // alternative uses its default state, regardless of which rope was climbed.
+        if let Some(rope) = self.delight.other_rope {
+            return Some(rope);
+        }
         let mut rope = self.registry.default_state(ROPE)?;
         if self.behaviours.fluid(self.block_state(p)).kind()
             == horizon_world::fluid::FluidKind::Water

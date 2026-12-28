@@ -768,6 +768,7 @@ pub(super) fn load_resources(
     let suffocation =
         horizon_client::mobs::suffocation::bind(collision.clone(), &motion.causes_suffocation)?;
     let resources = Resources {
+        delight: tachyon_engine::DelightConfig::load(&Game::game_dir(), assets.registry),
         core: WorldCore {
             item_data,
             facts,

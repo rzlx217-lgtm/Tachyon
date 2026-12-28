@@ -31,7 +31,12 @@ impl crate::game::GameLevel<'_> {
     // bonemeal scan. An untagged block named rope is not a climbing target.
     fn fd_tomato_target(&self, p: BlockPos) -> (&str, u8) {
         let (name, age) = self.fd_plant(p);
-        if self.items.block_in_tag("farmersdelight:ropes", name) {
+        let climb = if self.delight.climb_tagged {
+            self.items.block_in_tag("farmersdelight:ropes", name)
+        } else {
+            name == ROPE
+        };
+        if climb {
             (ROPE, 0)
         } else if name == HANGING {
             (HANGING, age)
@@ -194,8 +199,9 @@ impl crate::game::GameLevel<'_> {
     }
 
     pub(super) fn fd_boost_plants(&mut self, ticks: &mut Ticks, p: BlockPos) {
-        // The default richSoilBoostChance applies once to both sides together.
-        if f64::from(self.world.random.next_float()) > 0.2 {
+        // One draw for both sides together. A disabled boost consumes no RNG.
+        let chance = self.delight.boost_chance;
+        if chance == 0.0 || f64::from(self.world.random.next_float()) > chance {
             return;
         }
         for dy in [1, -1] {

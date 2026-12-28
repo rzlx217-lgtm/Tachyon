@@ -30,6 +30,7 @@ mod create_recipes;
 mod crusher;
 mod fan;
 mod farmersdelight;
+pub(super) use farmersdelight::CommonConfig as DelightConfig;
 mod girder;
 pub(super) mod loading;
 mod millstone;

@@ -392,6 +392,7 @@ struct InteractTarget {
 
 /// The client world as seen by the vanilla block-behaviour library.
 struct GameLevel<'w> {
+    delight: tachyon_engine::DelightConfig,
     cake_probe: bool,
     cake_requested: std::cell::Cell<bool>,
     cake_answer: Option<bool>,
@@ -690,6 +691,7 @@ fn falling_block_visible(state: BlockStateId, cell: BlockStateId) -> bool {
 /// recipes, biomes, mobs, collision and motion. Read-only and `Send + Sync`,
 /// so the client and an integrated server thread can share one copy.
 pub struct Resources {
+    delight: tachyon_engine::DelightConfig,
     core: WorldCore,
     rest: std::sync::OnceLock<WorldRest>,
     /// Immutable reach flags share the lifetime of these facts, including across a resource reload.
@@ -3017,6 +3019,7 @@ impl Game<'_> {
         let environment = self.res.environment_of(&self.dimension_type().id);
         let other_entities = entity::entity_lists_of!(self, without_carts);
         let mut level = GameLevel {
+            delight: self.res.delight,
             cake_probe: false,
             cake_requested: std::cell::Cell::new(false),
             cake_answer: None,

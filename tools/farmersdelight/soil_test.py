@@ -138,7 +138,7 @@ def check_compost(host, observer):
     print("PASS compost signals 8 through 1 then clears, and submerged plants hydrate rich farmland", flush=True)
 
 
-def check_boost(host, observer):
+def check_boost(host, observer, *, disabled=False):
     # A vine with age 25 cannot extend. A crop at light 8 survives but cannot
     # grow on its own. Use dry farmland and plain dirt as negative controls.
     host("command weather clear")
@@ -188,6 +188,14 @@ def check_boost(host, observer):
         assert controlled_light(z), host(f"light -3 108 {z} 3 108 {z}")
     assert row(108, 0) == ["minecraft:short_grass"] * 7, row(108, 0)
     assert row(106, 1) == [VINES] * 7, row(106, 1)
+    if disabled:
+        assert row(107, 3) == [FIELD + "[moisture=7]"] * 7, row(107, 3)
+        for z in (-3, 3):
+            assert row(108, z) == ["minecraft:wheat[age=0]"] * 7, row(108, z)
+        for z in (-3, 0, 3):
+            assert row(106, z) == [VINES] * 7, row(106, z)
+        print("PASS zero boost chance leaves wheat and vines unchanged on both kinds of soil", flush=True)
+        return
     assert all("berries=true" in v for v in row(106, 0)), row(106, 0)
     print("PASS rich soil skips short grass and feeds vines below, plain dirt does neither", flush=True)
     assert row(107, -3) == [FIELD + "[moisture=0]"] * 7, row(107, -3)

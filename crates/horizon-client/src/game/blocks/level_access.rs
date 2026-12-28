@@ -467,7 +467,13 @@ impl LevelAccess for GameLevel<'_> {
         connected
     }
     fn block_left_on_removal(&self, pos: BlockPos, old: BlockStateId) -> Option<BlockStateId> {
-        self.fd_leftover_rope(pos, old)
+        // The debug setting only controls onRemove. Player mining below
+        // still places the configured rope through onDestroyedByPlayer.
+        if self.delight.keep_rope {
+            self.fd_leftover_rope(pos, old)
+        } else {
+            None
+        }
     }
     fn adjust_remove_block(
         &self,

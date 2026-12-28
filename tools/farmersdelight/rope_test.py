@@ -394,7 +394,42 @@ def check_reeling(host, observer):
     print("PASS reeling a submerged segment leaves its water source", flush=True)
 
 
-def check_bell(host, observer):
+def check_config(host, observer):
+    from soil_test import check_boost
+
+    check_bell(host, observer, reeling_disabled=True)
+    host("fill 0 105 0 0 132 0 minecraft:air")
+    host("setblock 0 105 0 minecraft:farmland[moisture=7]")
+    host(f"setblock 0 106 0 {VINE}[age=3]")
+    host("setblock 0 106 1 minecraft:dispenser[facing=north]")
+    host("command item replace block 0 106 1 container.0 with " + MEAL + " 3")
+    equip(host, "minecraft:air")
+    for block, action in (("quark:rope", "ignore"), (ROPE, "break"), (ROPE, "replace")):
+        host("setblock 0 107 0 " + block)
+        expect(observer, 107, block)
+        host("setblock 0 106 2 minecraft:redstone_block")
+        host("wait 12")
+        host("setblock 0 106 2 minecraft:air")
+        host("wait 6")
+        if action == "ignore":
+            expect(observer, 107, block)
+            print("PASS tagged companion rope cannot be climbed when disabled", flush=True)
+            continue
+        expect(observer, 107, HANGING, "age=0")
+        if action == "break":
+            aim(host, 107)
+            host("mouse left click")
+            expect(observer, 107, "supplementaries:rope")
+            print("PASS player removal uses the configured replacement even without permanence", flush=True)
+        else:
+            host("setblock 0 107 0 minecraft:stone")
+            expect(observer, 107, "minecraft:stone")
+            print("PASS replacing a vine with a command respects disabled permanence", flush=True)
+    host("command tp @s 0.5 105 -5.5")
+    check_boost(host, observer, disabled=True)
+
+
+def check_bell(host, observer, *, reeling_disabled=False):
     host("command gamemode creative @s")
     equip(host, "minecraft:air")
     host("setblock 0 132 0 minecraft:stone")
@@ -412,6 +447,12 @@ def check_bell(host, observer):
 
     host("wait 45")
     assert phase("inactive")
+    if reeling_disabled:
+        pull(host, upper=True, sneak=True)
+        wait_for(lambda: phase("active"), 3)
+        expect(observer, 106, ROPE)
+        print("PASS sneak use rings at 24 without reeling when disabled", flush=True)
+        return
     pull(host)
     assert phase("inactive"), "bell rang at 25"
     for gap in ("minecraft:air", "quark:rope"):
@@ -437,6 +478,7 @@ def main():
     parser.add_argument("--lan", action="store_true", help="Observe the dispenser and rope from a loopback guest")
     parser.add_argument("--headless", action="store_true", help="Run without a renderer")
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--config", action="store_true", help="Override rope and rich soil settings on the host")
     mode.add_argument("--support", action="store_true", help="Check a torch above and hanging lantern below a rope")
     mode.add_argument("--joins", action="store_true", help="Check rope connections in both directions")
     mode.add_argument("--lead", action="store_true", help="Tie a cow to a rope fence and remove it")
@@ -445,6 +487,16 @@ def main():
     mode.add_argument("--extend", action="store_true", help="Check downward and sideways placement")
     mode.add_argument("--pull", action="store_true", help="Check reeling and ringing a ceiling bell")
     args = parser.parse_args()
+    if args.config:
+        args.fd_common_toml = """[settings]
+enableRopeReeling = false
+[farming]
+enableTomatoVineClimbingTaggedRopes = false
+defaultTomatoVineRope = "supplementaries:rope"
+richSoilBoostChance = 0.0
+[debug]
+enableTomatoRopePermanence = false
+"""
     with tempfile.TemporaryDirectory(prefix="KitchenRopes-") as scratch:
         args.extra_packages = [rope_fixture(Path(scratch), ns) for ns in ("quark", "supplementaries", "ropetest")]
         with instance(args) as (host, _):
@@ -453,6 +505,9 @@ def main():
             host("fill -5 105 -5 5 112 5 minecraft:air")
             host("command tp @s 0.5 105 -3.5")
             with observe(args, host) as observer:
+                if args.config:
+                    check_config(host, observer)
+                    return
                 if args.support:
                     check_support(host, observer)
                     return

@@ -724,6 +724,44 @@ berkas terhadap JAR. Untuk menguji transfer dengan
 deklarasi lokal dari `create_fixture.py`.
 Pemrosesan Immersive Engineering masih membutuhkan mesin pendamping yang sesuai.
 
+### Pengaturan tali dan rich soil
+
+Tachyon membaca lima opsi dari `config/farmersdelight-common.toml` di
+folder permainan ketika memuat data blok. Tutup dan buka kembali profil
+setelah mengubah berkas. Dalam LAN, pengaturan pemilik dunia menentukan
+hasil interaksi dan pertumbuhan. Berikut nilai bawaan JAR 1.3.4.
+
+```toml
+[settings]
+enableRopeReeling = true
+
+[farming]
+enableTomatoVineClimbingTaggedRopes = true
+defaultTomatoVineRope = "farmersdelight:rope"
+richSoilBoostChance = 0.2
+
+[debug]
+enableTomatoRopePermanence = true
+```
+
+Jika penggulungan dimatikan, pemain yang jongkok dengan kedua tangan kosong
+masih bisa membunyikan lonceng. Jika pemanjatan tali bertag dimatikan, tomat
+hanya memanjat tali Farmer’s Delight. `defaultTomatoVineRope` memilih blok
+yang ditinggalkan sulur. Menonaktifkan `enableTomatoRopePermanence` membuat
+perintah penggantian blok berlaku sekali jalan. Pemain yang mematahkan sulur
+secara langsung tetap meninggalkan blok yang dipilih. Peluang percepatan
+pertumbuhan menerima nilai 0 sampai 1. Nilai 0 menonaktifkan percepatan.
+
+Jika berkas tidak ada atau TOML gagal dibaca, permainan memakai nilai bawaan.
+ID pengganti yang tidak ditemukan memakai tali Farmer’s Delight. Opsi di luar
+lima pengaturan ini belum dibaca. Uji berikut memakai profil sementara dengan
+pengaturan berbeda dari bawaan. Tambahkan `--lan` untuk mengamati dari tamu
+yang masih memakai pengaturan bawaan.
+
+```powershell
+python tools/farmersdelight/rope_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --headless --config
+```
+
 ### Tali penyangga tomat
 
 Sulur memeriksa tag `farmersdelight:ropes` untuk pertumbuhan acak dan
@@ -856,7 +894,7 @@ python tools/farmersdelight/rope_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD
 ### Penopang tali dan cahaya pada pagar
 
 Tali biasa menopang lentera gantung di bawahnya melalui bidang tengah
-berukuran 2 ? 2 piksel dengan tinggi 1/16 blok. Obor di atas tali harus
+berukuran 2 × 2 piksel dengan tinggi 1/16 blok. Obor di atas tali harus
 jatuh. Jeruji besi dan pagar tali bisa menopang keduanya. Setelah penopang
 dilepas, lentera dan obor juga terlepas. Pada EXE `819f4dfa` dengan paket
 `1585ade3`, mengganti batu dengan tali masih menyisakan obor di atasnya.
