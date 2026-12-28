@@ -3,6 +3,8 @@
 use super::{Change, RECIPES, Stack, tool};
 use serde::{Deserialize, Serialize};
 
+pub const DEFAULT_FORTUNE_BONUS: f64 = 0.1;
+
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
 pub struct Board {
     id: String,
@@ -99,12 +101,17 @@ impl Board {
         taken
     }
 
+    pub fn cut(&mut self, hand: &str, fortune: u32, roll: impl FnMut() -> f32) -> Option<Change> {
+        self.cut_with_bonus(hand, fortune, DEFAULT_FORTUNE_BONUS, roll)
+    }
+
     /// ChanceResult.rollOutput draws for each unit, including certain outputs.
     /// The base chance is a float, the configured Fortune bonus a double.
-    pub fn cut(
+    pub fn cut_with_bonus(
         &mut self,
         hand: &str,
         fortune: u32,
+        bonus_per_level: f64,
         mut roll: impl FnMut() -> f32,
     ) -> Option<Change> {
         if self.carved || self.count == 0 {
@@ -121,7 +128,7 @@ impl Board {
             ..Change::default()
         };
         for (item, count, chance) in &recipe.2 {
-            let threshold = f64::from(*chance) + 0.1 * f64::from(fortune);
+            let threshold = f64::from(*chance) + bonus_per_level * f64::from(fortune);
             let kept = (0..*count)
                 .filter(|_| f64::from(roll()) <= threshold)
                 .count() as u32;

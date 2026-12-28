@@ -199,7 +199,20 @@ Satu pulsa memotong satu bahan dan mengurangi ketahanan alat satu poin.
 Jika talenan kosong atau alat tidak cocok, item tetap di dispenser tanpa
 keausan. Pemotongan otomatis tidak memberi statistik atau advancement
 pemain. Ini mengikuti setelan bawaan `enableCuttingBoardDispenserBehavior`
-pada JAR 1.3.4. Sakelar konfigurasi NeoForge belum tersedia di Tachyon.
+pada JAR 1.3.4. Jika opsi ini dimatikan, dispenser kembali menjalankan
+perilaku normal item. Pisau keluar tanpa memotong bahan di talenan.
+
+`cuttingBoardFortuneBonus` menambah peluang setiap unit hasil per tingkat
+Fortune. Nilai bawaan 0,1 berarti tambahan 10 poin persentase per tingkat.
+Nilai 0 meniadakan bonus. Uji `--config` menyetel bonus 0,5 sehingga dua
+pewarna kuning dengan peluang dasar 50% pasti keluar dari setiap kol liar
+yang dipotong dengan Fortune I. Uji juga memeriksa pisau yang dikeluarkan
+dispenser dan sinyal komparator dari 32 daging yang tetap utuh. Tambahkan
+`--lan` untuk mengamati hasil dari klien kedua.
+
+```powershell
+python tools/farmersdelight/board_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --config
+```
 
 Hopper di atas talenan memasukkan satu bahan per transfer. Hopper di bawah
 mengambil bahan dari slot talenan. Hasil potongan keluar ke samping sebagai
@@ -724,9 +737,9 @@ berkas terhadap JAR. Untuk menguji transfer dengan
 deklarasi lokal dari `create_fixture.py`.
 Pemrosesan Immersive Engineering masih membutuhkan mesin pendamping yang sesuai.
 
-### Pengaturan tali dan rich soil
+### Pengaturan tali, rich soil dan talenan
 
-Tachyon membaca lima opsi dari `config/farmersdelight-common.toml` di
+Tachyon membaca tujuh opsi dari `config/farmersdelight-common.toml` di
 folder permainan ketika memuat data blok. Tutup dan buka kembali profil
 setelah mengubah berkas. Dalam LAN, pengaturan pemilik dunia menentukan
 hasil interaksi dan pertumbuhan. Berikut nilai bawaan JAR 1.3.4.
@@ -739,6 +752,12 @@ enableRopeReeling = true
 enableTomatoVineClimbingTaggedRopes = true
 defaultTomatoVineRope = "farmersdelight:rope"
 richSoilBoostChance = 0.2
+
+[crafting]
+cuttingBoardFortuneBonus = 0.1
+
+[overrides]
+enableCuttingBoardDispenserBehavior = true
 
 [debug]
 enableTomatoRopePermanence = true
@@ -754,7 +773,7 @@ pertumbuhan menerima nilai 0 sampai 1. Nilai 0 menonaktifkan percepatan.
 
 Jika berkas tidak ada atau TOML gagal dibaca, permainan memakai nilai bawaan.
 ID pengganti yang tidak ditemukan memakai tali Farmer’s Delight. Opsi di luar
-lima pengaturan ini belum dibaca. Uji berikut memakai profil sementara dengan
+tujuh pengaturan ini belum dibaca. Uji tali berikut memakai profil sementara dengan
 pengaturan berbeda dari bawaan. Tambahkan `--lan` untuk mengamati dari tamu
 yang masih memakai pengaturan bawaan.
 
@@ -1006,6 +1025,11 @@ python tools/farmersdelight/rope_preview.py $env:FD_HMOD ../Pratinjau-Tali-Farme
 ```
 
 ### Cakupan dan batas pengujian
+
+Dengan paket `1585ade3`, 55 uji logika dan satu uji konten lulus setelah
+penambahan opsi talenan. Pengujian mencakup batas peluang inklusif, pengali
+Fortune per tingkat, bonus nol, 2.603 keadaan blok dan 8.174 bidang Java
+tanpa selisih. Uji ini tidak menjalankan EXE Windows.
 
 Uji Rust untuk panci mencakup dua kali memasak nasi dan sekali membuat saus
 tomat, pengambilan melalui hopper dan wadah di tangan, muat ulang, dua

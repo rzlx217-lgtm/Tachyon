@@ -644,7 +644,9 @@ impl Game<'_> {
         let shears = self.stack_shears(&stack, ability::SHEARS_HARVEST);
         let (x, y, z) = offset(pos, facing);
         let (left, event) = match item.as_str() {
-            _ if self.fd_block([x, y, z]) == "farmersdelight:cutting_board" => {
+            _ if self.res.delight.dispenser_tools
+                && self.fd_block([x, y, z]) == "farmersdelight:cutting_board" =>
+            {
                 if self.fd_dispense_board([x, y, z], &stack) {
                     (self.hurt_and_break(stack, 1), CLICK)
                 } else {

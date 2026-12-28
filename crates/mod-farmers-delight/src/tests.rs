@@ -192,6 +192,26 @@ fn cutting_board_keeps_the_remainder_and_rolls_each_unit_with_fortune() {
 }
 
 #[test]
+fn cutting_board_fortune_bonus_applies_per_level_and_can_be_disabled() {
+    let mut board = board::Board::default();
+    board.insert("farmersdelight:wild_cabbages", 2, None, 64, false);
+    let knife = "farmersdelight:iron_knife";
+    // Each dye has base chance 0.5. At level 2, 0.125 per level brings
+    // the inclusive threshold to 0.75. The seed always drops.
+    let mut rolls = [0.9, 0.75, 0.76].into_iter();
+    let boosted = board
+        .cut_with_bonus(knife, 2, 0.125, || rolls.next().unwrap())
+        .unwrap();
+    let seed = Stack("farmersdelight:cabbage_seeds".into(), 1);
+    assert_eq!(
+        boosted.output,
+        [seed.clone(), Stack("minecraft:yellow_dye".into(), 1)]
+    );
+    let disabled = board.cut_with_bonus(knife, 3, 0.0, || 0.51).unwrap();
+    assert_eq!(disabled.output, [seed]);
+}
+
+#[test]
 fn cutting_board_automation_preserves_partial_stacks_and_empties_the_slot() {
     let mut board = board::Board::default();
     let raw = "minecraft:egg";

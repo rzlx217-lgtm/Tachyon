@@ -159,6 +159,45 @@ def check_dispenser(host, observer, home):
     print("PASS dispenser cut one beef, produced two minced beef and wore knife once", flush=True)
 
 
+def check_config(host, observer):
+    setup_board(host)
+    knife = "farmersdelight:iron_knife"
+    host("setblock 0 105 1 minecraft:dispenser[facing=north]")
+    equip(host, "farmersdelight:wild_cabbages", 4)
+    host("mouse right click")
+    expect(observer, 2, "power=1")
+    # One Fortune level plus the configured 0.5 makes both dye rolls certain.
+    host('command item replace entity @s weapon.mainhand with ' + knife
+         + '[minecraft:enchantments={"minecraft:fortune":1}]')
+    wait_for(lambda: (host("inventory").get("held") or {}).get("item") == knife)
+    for _ in range(4):
+        host("wait 7")
+        host("mouse right click")
+    expect(observer, 2, "power=0")
+
+    def drops(item):
+        return sum(e["item"]["count"] for e in observer("entities 12 minecraft:item")["entities"]
+                   if e["item"]["item"] == item)
+
+    wait_for(lambda: drops("farmersdelight:cabbage_seeds") == 4)
+    wait_for(lambda: drops("minecraft:yellow_dye") == 8)
+    print("PASS four wild cabbages give four seeds and eight dyes with configured Fortune I", flush=True)
+
+    equip(host, "minecraft:beef", 32)
+    host("wait 7")
+    host("mouse right click")
+    expect(observer, 2, "power=8")
+    host("command item replace block 0 105 1 container.0 with " + knife)
+    # Stay away from the ejected knife so the guest can observe the drop.
+    host("command tp @s 4.5 105 -3.5")
+    host("setblock 0 105 2 minecraft:redstone_block")
+    wait_for(lambda: drops(knife) == 1)
+    host("wait 8")
+    expect(observer, 2, "power=8")
+    assert drops("farmersdelight:minced_beef") == 0
+    print("PASS disabled cutting ejects the knife without cutting beef", flush=True)
+
+
 def check_automation(host, observer):
     setup_board(host)
     marker = (4, 105, 4)
@@ -230,14 +269,25 @@ def main():
     for name in ("exe", "resources", "hmod"):
         parser.add_argument(name, type=Path)
     parser.add_argument("--lan", action="store_true", help="Read the circuit from a second loopback client")
-    parser.add_argument("--dispenser", action="store_true", help="Exercise dispenser tools and failed pulses")
-    parser.add_argument("--automation", action="store_true", help="Exercise hopper and dropper transfers")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--config", action="store_true", help="Check Fortune and disabled dispenser cutting")
+    mode.add_argument("--dispenser", action="store_true", help="Exercise dispenser tools and failed pulses")
+    mode.add_argument("--automation", action="store_true", help="Exercise hopper and dropper transfers")
     args = parser.parse_args()
+    if args.config:
+        args.headless = True
+        args.fd_common_toml = """[crafting]
+cuttingBoardFortuneBonus = 0.5
+[overrides]
+enableCuttingBoardDispenserBehavior = false
+"""
     with instance(args) as (host, home):
         host("fill -5 104 -5 5 104 5 minecraft:stone")
         host("fill -5 105 -5 5 111 5 minecraft:air")
         with observe(args, host) as observer:
-            if args.automation:
+            if args.config:
+                check_config(host, observer)
+            elif args.automation:
                 check_automation(host, observer)
             elif args.dispenser:
                 check_dispenser(host, observer, home)

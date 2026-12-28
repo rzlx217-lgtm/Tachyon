@@ -222,7 +222,11 @@ impl Game<'_> {
         by_player: bool,
     ) -> bool {
         let fortune = held.enchantment_level("minecraft:fortune");
-        let Some(change) = board.cut(&held.item, fortune, || self.world.random.next_float()) else {
+        let Some(change) =
+            board.cut_with_bonus(&held.item, fortune, self.res.delight.fortune_bonus, || {
+                self.world.random.next_float()
+            })
+        else {
             return false;
         };
         let left = board.count();
