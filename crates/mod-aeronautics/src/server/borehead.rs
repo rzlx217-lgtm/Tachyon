@@ -29,6 +29,13 @@ pub(super) struct Drive {
     progress: HashMap<Pos, BreakProgress>,
 }
 
+impl Drive {
+    pub(super) fn relocate(&mut self, transform: &Transform) {
+        self.socket = self.socket.map(|pos| transform.apply(pos));
+        self.progress.clear();
+    }
+}
+
 #[derive(Clone, Copy)]
 struct BreakProgress {
     state: BlockState,

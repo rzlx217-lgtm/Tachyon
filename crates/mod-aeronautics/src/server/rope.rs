@@ -315,11 +315,11 @@ pub(super) fn lift(
     })
 }
 
-pub(super) fn land(s: &mut State, id: u64, t: &Transform) -> Changes {
+pub(super) fn transfer(s: &mut State, id: u64, target: Option<u64>, t: &Transform) -> Changes {
     relocate(s, |_, h| {
         let a = &mut h.anchor;
         if a.vessel == Some(id) {
-            a.vessel = None;
+            a.vessel = target;
             a.pos = t.apply(a.pos);
             a.facing = Facing::from_name(rotate_dir(a.dir(), t.axis, t.quarters).name()).unwrap();
         }

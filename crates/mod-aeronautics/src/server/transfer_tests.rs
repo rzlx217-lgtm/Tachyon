@@ -173,6 +173,9 @@ impl api::Tags for TestTags {
     fn is_in_tag(&self, item: api::ItemKey, tag: api::TagKey) -> Option<bool> {
         api::__private::with_tag_name(tag, |name| {
             Some(match name? {
+                "simulated:merging_glue" => {
+                    item == api::__private::parts_installation::item_key(20)
+                }
                 "aeronautics:burner_fire" => {
                     item == api::__private::parts_installation::item_key(13)
                 }
@@ -340,6 +343,9 @@ impl KeysHost for World {
 }
 impl KeysBackend for World {
     fn item_key_id(&self, key: api::ItemKey) -> String {
+        if key == api::__private::parts_installation::item_key(20) {
+            return "minecraft:slime_ball".into();
+        }
         if key == api::__private::parts_installation::item_key(19) {
             return dock::BASE.into();
         }
@@ -2036,6 +2042,9 @@ mod receiver_tests;
 
 #[path = "torsion_tests.rs"]
 mod torsion_tests;
+
+#[path = "merging_tests.rs"]
+mod merging_tests;
 
 #[path = "spring_tests.rs"]
 mod spring_tests;

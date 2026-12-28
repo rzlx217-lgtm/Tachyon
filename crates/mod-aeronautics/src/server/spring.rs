@@ -302,19 +302,24 @@ pub(super) fn lift(
     Ok(changes)
 }
 
-pub(super) fn land(next: &mut State, id: u64, transform: &Transform) -> Changes {
+pub(super) fn transfer(
+    next: &mut State,
+    id: u64,
+    target: Option<u64>,
+    transform: &Transform,
+) -> Changes {
     let mut changes = Changes::default();
-    let to_world = |e: &mut Anchor| {
+    let to_target = |e: &mut Anchor| {
         e.pos = transform.apply(e.pos);
         let dir = rotate_dir(e.dir(), transform.axis, transform.quarters);
         e.facing = Facing::from_name(dir.name()).unwrap();
-        e.vessel = None;
+        e.vessel = target;
     };
     for l in &mut next.springs {
         let old = l.ends;
         for e in &mut l.ends {
             if e.vessel == Some(id) {
-                to_world(e);
+                to_target(e);
                 l.timer = SnapTimer::default();
             }
         }
@@ -324,7 +329,7 @@ pub(super) fn land(next: &mut State, id: u64, transform: &Transform) -> Changes 
     }
     for (&uuid, start) in &mut next.spring_start {
         if start.anchor.vessel == Some(id) {
-            to_world(&mut start.anchor);
+            to_target(&mut start.anchor);
             changes.starts.push((uuid, start.clone()));
         }
     }

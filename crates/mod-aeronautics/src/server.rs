@@ -15,6 +15,7 @@ mod honey;
 pub(crate) mod inductor;
 pub(crate) mod items;
 pub(crate) mod magnet;
+mod merging;
 pub(crate) mod nameplate;
 mod navigation;
 pub(crate) mod optics;
@@ -336,6 +337,14 @@ struct State {
     #[serde(skip)]
     engine_outputs: HashMap<(String, Pos), u8>,
     #[serde(skip)]
+    merge_start: HashMap<u128, crate::spring::Anchor>,
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "merging::read_pairs"
+    )]
+    merging: Vec<merging::Pair>,
+    #[serde(skip)]
     glue_first_corner: HashMap<u128, (String, Pos)>,
     #[serde(skip)]
     last_block_click: HashMap<u128, i64>,
@@ -581,6 +590,7 @@ pub(crate) fn player_logged_out(host: &mut dyn ServerHost, player_uuid: u128) {
         let mut s = lock();
         s.glue_first_corner.remove(&player_uuid);
         s.spring_start.remove(&player_uuid);
+        s.merge_start.remove(&player_uuid);
         s.rope_start.remove(&player_uuid);
         s.smart.remove(&player_uuid);
         s.glue_release.remove(&player_uuid);
@@ -1182,6 +1192,7 @@ pub(crate) fn disassemble_vessel(
         .vessels
         .remove(&vessel_id)
         .ok_or_else(|| error("missing"))?;
+    merging::detach(&mut next, vessel_id);
     next.viewers.retain(|_, (id, _)| *id != vessel_id);
     let mut riders: HashMap<Pos, u128> = next
         .passengers
@@ -1274,9 +1285,9 @@ pub(crate) fn disassemble_vessel(
     }
 
     dock::release_vessel(&mut next, &vessel.dimension, vessel_id);
-    let springs = spring::land(&mut next, vessel_id, &transform);
-    let ropes = rope::land(&mut next, vessel_id, &transform);
-    let plungers = plunger::land(&mut next, vessel_id, &transform);
+    let springs = spring::transfer(&mut next, vessel_id, None, &transform);
+    let ropes = rope::transfer(&mut next, vessel_id, None, &transform);
+    let plungers = plunger::transfer(&mut next, vessel_id, None, &transform);
     let zones = next
         .glued_boxes
         .entry(vessel.dimension.clone())
@@ -3032,6 +3043,25 @@ fn try_interact_vessel(
             .collect();
         crate::interact::raycast_vessel_blocks(&candidates, eye, look, reach)
     };
+    if let Some(item) = merging::held(host, player, held_id) {
+        if sneaking {
+            return merging::cancel(host, player_uuid);
+        }
+        if let Some(hit) = hit {
+            if let Err(msg) = merging::click(host, player, &dim, &hit, eye, look, item) {
+                tell_error(host, player_uuid, msg);
+            }
+            return true;
+        }
+        if max_dist_limit.is_some() {
+            tell_error(
+                host,
+                player_uuid,
+                merging::message("only_between_sub_levels"),
+            );
+        }
+        return false;
+    }
     let Some(hit) = hit else { return false };
     if auger::handles(&hit, held_id, sneaking) {
         let result = auger::onboard(host, player, &dim, &hit, held_id, eye, look);
@@ -3750,6 +3780,7 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
     items::tick(host, level, dimension, bottom, height);
     tires::migrate_landed(host, level, dimension);
     swivel::tick(host, level, dimension);
+    merging::tick(host, level, dimension, bottom, height);
     let springs = spring::tick(host, level, dimension, bottom, height);
     plunger::tick(host, level, dimension, bottom, height);
     let mut docks = dock::prepare(host, level, dimension);

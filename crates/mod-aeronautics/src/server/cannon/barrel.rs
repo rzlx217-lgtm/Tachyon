@@ -105,6 +105,11 @@ impl Recoil {
         self.0.insert(index, f64::from(split) * 0.5 * 0.2);
     }
 
+    pub(crate) fn append(&mut self, offset: usize, other: Self) {
+        self.0
+            .extend(other.0.into_iter().map(|(i, value)| (i + offset, value)));
+    }
+
     pub(crate) fn merge(&mut self, new: Self) {
         self.0.extend(new.0);
     }
