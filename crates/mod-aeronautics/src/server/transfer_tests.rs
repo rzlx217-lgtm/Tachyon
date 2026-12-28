@@ -6,7 +6,7 @@ use mod_api::{self as api, Compound, ConfigFileError, ConfigFiles, ConfigPath, L
 use std::cell::RefCell;
 
 const DIM: &str = "minecraft:overworld";
-const STATES: [&str; 149] = [
+const STATES: [&str; 150] = [
     "minecraft:air",
     "minecraft:stone",
     "minecraft:oak_planks",
@@ -156,6 +156,7 @@ const STATES: [&str; 149] = [
     "minecraft:cake[bites=5]",
     "minecraft:cake[bites=6]",
     "create_submarine:ballast_tank",
+    "minecraft:chest[facing=west,type=single,waterlogged=false]",
 ];
 
 fn state(i: u32) -> BlockState {
@@ -804,7 +805,7 @@ impl BlockStatesBackend for World {
                 .chain(90..=93)
                 .chain(99..=114)
                 .chain(119..=140)
-                .chain([148])
+                .chain([148, 149])
                 .any(|i| s == state(i)),
         )
     }

@@ -168,3 +168,41 @@ fn merging_glue_does_not_overwrite_a_new_block_or_revive_a_landed_endpoint() {
     assert_eq!(w.blocks[&B], state(3));
     clear();
 }
+
+#[test]
+fn merging_glue_moves_both_bodies_before_joining_without_magnetic_locks() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let (mut w, p, a, b) = setup();
+    choose(&mut w, p, a, Dir::East).unwrap();
+    choose(&mut w, p, b, Dir::North).unwrap();
+    let level = w.level(DIM).unwrap();
+    let sample = || {
+        let s = lock();
+        let first = &s.vessels[&a].body;
+        let second = &s.vessels[&b].body;
+        let pa = first.local_to_world([1., 0.5, 0.5]);
+        let pb = second.local_to_world([0.5, 0.5, 0.]);
+        let normal = first.world_to_local(second.local_to_world([0.5; 3]));
+        (
+            v_len(v_sub(pa, pb)),
+            normal,
+            first.position[0],
+            second.position[0],
+        )
+    };
+    let initial = sample();
+    level_tick(&mut w, level);
+    assert!((sample().0 - initial.0).abs() < 0.01);
+    for _ in 1..13 {
+        level_tick(&mut w, level);
+    }
+    let (gap, center, x, y) = sample();
+    assert!(gap < 0.4, "gap {gap}, center {center:?}");
+    assert!(x > initial.2 && y < initial.3, "{x} {y}");
+    assert!(v_len(v_sub(center, [1.5, 0.5, 0.5])) < 0.45, "{center:?}");
+    assert!(lock().dock_locks.values().all(|l| l.is_empty()));
+    level_tick(&mut w, level);
+    assert_eq!(lock().vessels[&a].cargo[1].state, STATES[149]);
+    assert_eq!(lock().vessels.len(), 1);
+    clear();
+}

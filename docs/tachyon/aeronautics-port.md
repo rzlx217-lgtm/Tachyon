@@ -2,6 +2,12 @@
 
 **29 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 36 — sambungan fisika Merging Glue
+
+Rapier sekarang menahan kedua kapal dengan sambungan tetap selama pendekatan M35. Setiap tick, posisi titik kontak bergerak menurut `min(usia / 10, 1)^5`. Rotasi relatif memakai interpolasi sferis dengan bobot dua kali lipat hingga 1. Kerangka sambungan mengikuti pusat massa masing-masing kapal. Jika satu kapal tidak aktif, sambungan tidak menambatkan kapal lain ke dunia. Hilangnya penyangga atau terisinya sel lem membatalkan pasangan. Kunci dan pembacaan sinyal Docking Connector tetap terpisah.
+
+Pada 29 Desember, 435 tes pustaka Aeronautics dan 166 tes fisika lulus secara serial dengan `--offline -j 1`. Satu benchmark fisika diabaikan. Uji server menjalankan 14 tick dengan dua kapal berbeda massa. Keduanya bergerak, celah kedua muka turun di bawah 0,4 blok sebelum penggabungan, dan peti akhirnya menghadap barat. Acuan memakai pecahan tick fisika. Port memperbarui sasaran sekali per tick server. Perbandingan lintasan, tabrakan di dekat medan dan bentuk visual tetap terbuka.
+
 ## Milestone 35 — Merging Glue antarkapal
 
 Server menyimpan pilihan pertama per pemain. Klik utama dengan bola lendir atau item bertag `simulated:merging_glue` atau `c:slime_balls` memilih muka lokal kapal. Klik sambil jongkok membatalkan pilihan. Jarak maksimum bawaan 4 blok dihitung dari pusat penyangga di ruang dunia. Server menolak penghalang, sel terisi, arah campuran horizontal dan vertikal, dua muka atas atau dua muka bawah, serta dua titik di kapal yang sama. Pasangan yang berhasil disimpan menambah statistik pemakaian satu kali tanpa mengurangi tumpukan.

@@ -2,7 +2,9 @@
 //! neither endpoint contributes mass or shifts a container's block index.
 use super::*;
 use crate::spring::Anchor;
-use aeronautics_physics::math::{quat_conj, quat_mul, quat_to_yaw_pitch_roll, v_len_sq};
+use aeronautics_physics::math::{
+    quat_conj, quat_from_euler, quat_mul, quat_slerp, quat_to_yaw_pitch_roll, v_len_sq,
+};
 use create_kinetics::rules::contraption::{rotate_dir, rotate_pos};
 use mod_api::{ClipBlock, ClipFluid, Identifier, LevelRef};
 
@@ -68,6 +70,8 @@ pub(super) fn read_pairs<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<P
             let [a, b] = p.ends;
             a.vessel != b.vessel
                 && p.age <= 200
+                && (p.start_rotation.iter().map(|n| n * n).sum::<f64>() - 1.).abs() < 1e-6
+                && p.start_position.iter().all(|n| n.abs() <= 30_000_010.)
                 && (0..4).contains(&p.turns)
                 && p.ends
                     .iter()
@@ -86,10 +90,14 @@ fn face_point(e: Anchor) -> Vec3 {
     v_sub(center(e.pos), v_scale(e.facing.unit(), 0.5))
 }
 
-fn support<'a>(s: &'a State, dim: &str, end: Anchor) -> Result<&'a ActiveVessel, Text> {
+fn support<'a>(
+    vessels: &'a HashMap<u64, ActiveVessel>,
+    dim: &str,
+    end: Anchor,
+) -> Result<&'a ActiveVessel, Text> {
     let vessel = end
         .vessel
-        .and_then(|id| s.vessels.get(&id))
+        .and_then(|id| vessels.get(&id))
         .filter(|v| v.dimension == dim)
         .ok_or_else(|| message("only_between_sub_levels"))?;
     if vessel.body.blocks.iter().any(|b| b.local == end.pos) {
@@ -143,8 +151,8 @@ impl Pair {
     }
 
     fn new(s: &State, dim: &str, a: Anchor, b: Anchor) -> Result<Self, Text> {
-        let first = &support(s, dim, a)?.body;
-        let second = &support(s, dim, b)?.body;
+        let first = &support(&s.vessels, dim, a)?.body;
+        let second = &support(&s.vessels, dim, b)?.body;
         let pa = first.local_to_world(center(a.support().unwrap()));
         let pb = second.local_to_world(center(b.support().unwrap()));
         if v_len_sq(v_sub(pa, pb)) > RANGE * RANGE {
@@ -172,8 +180,8 @@ impl Pair {
     // For equal masses Java disassembles the controller (first click).
     fn plan(&self, s: &State, dim: &str) -> Result<(u64, u64, Transform), Text> {
         let [a, b] = self.ends;
-        let first = support(s, dim, a)?;
-        let second = support(s, dim, b)?;
+        let first = support(&s.vessels, dim, a)?;
+        let second = support(&s.vessels, dim, b)?;
         let (src, dst, from, to, turns) =
             if first.body.mass.total_mass > second.body.mass.total_mass {
                 (second, first, b, a, self.turns)
@@ -245,7 +253,7 @@ pub(super) fn click(
     let uuid = player.uuid();
     let next = {
         let mut s = lock();
-        support(&s, dim, end)?;
+        support(&s.vessels, dim, end)?;
         if s.merging.iter().any(|p| p.includes(hit.vessel_id)) {
             return Err(message("block_exists"));
         }
@@ -395,6 +403,28 @@ fn finish(
     Ok(())
 }
 
+/// Generate fresh frames each step because the centre of mass can change
+/// between selection and joining. The source mod eases rotation twice as fast.
+pub(super) fn constrain(docks: &mut aeronautics_physics::docking::Docks, dim: &str) {
+    let s = lock();
+    for pair in &s.merging {
+        let [a, b] = pair.ends;
+        let [Some(first), Some(second)] = [a.vessel, b.vessel] else {
+            continue;
+        };
+        if !s.vessels.get(&first).is_some_and(|v| v.dimension == dim) {
+            continue;
+        }
+        let t = (f64::from(pair.age) / 10.).min(1.).powi(5);
+        let from = pair.start_position;
+        let pos = v_add(from, v_scale(v_sub(face_point(a), from), t));
+        let orientation =
+            quat_from_euler(f64::from(pair.turns) * std::f64::consts::FRAC_PI_2, 0., 0.);
+        let rotation = quat_slerp(pair.start_rotation, orientation, (2. * t).min(1.));
+        docks.fix_vessels([first, second], [pos, face_point(b)], rotation);
+    }
+}
+
 pub(super) fn tick(
     host: &mut dyn ServerHost,
     level: LevelRef,
@@ -424,6 +454,9 @@ pub(super) fn tick(
                     .iter()
                     .all(|v| vessel_active(host, level, &v.body, bottom, height))
             {
+                if pair.ends.iter().any(|&e| support(vessels, dim, e).is_err()) {
+                    return false;
+                }
                 pair.age += 1;
                 if pair.age > 13 {
                     due.push(pair.clone());

@@ -1,6 +1,6 @@
 //! Powered docking magnets. Both anchors stay in their own grid, including after locking.
 use crate::RigidContraption;
-use crate::math::{Facing, Pos, v_add, v_scale};
+use crate::math::{Facing, Pos, Quat, Vec3, v_add, v_scale};
 use rapier3d_f64::glamx::{DPose3, DRot3, DVec3};
 use rapier3d_f64::prelude::*;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -18,6 +18,8 @@ pub struct Docks {
     readings: BTreeMap<Address, u8>,
     heads: HashMap<u64, Vec<Pos>>,
     pub locks: Locks,
+    // One-step constraints have no magnetic ports, readings or saved dock locks.
+    fixed: Vec<([u64; 2], [DPose3; 2])>,
 }
 
 #[derive(Clone, Copy)]
@@ -89,6 +91,26 @@ impl Port {
 }
 
 impl Docks {
+    /// Bind two vessel-local points for one step. `relative` is the desired
+    /// orientation of the second grid expressed in the first grid's frame.
+    pub fn fix_vessels(&mut self, ids: [u64; 2], anchors: [Vec3; 2], relative: Quat) {
+        let [w, x, y, z] = relative;
+        let r = DRot3::from_xyzw(x, y, z, w);
+        if ids[0] == ids[1]
+            || !r.is_normalized()
+            || !anchors.iter().flatten().all(|x| x.is_finite())
+        {
+            return;
+        }
+        self.fixed.push((
+            ids,
+            [
+                DPose3::from_parts(anchors[0].into(), r),
+                DPose3::from_parts(anchors[1].into(), DRot3::IDENTITY),
+            ],
+        ));
+    }
+
     /// Supply only extended world connectors whose front cell was reserved successfully.
     pub fn extend(&mut self, position: Pos, facing: Facing) {
         self.world.insert(position, facing);
@@ -194,6 +216,27 @@ impl Docks {
             }
             if a.body != b.body {
                 connections.push(pair);
+            }
+        }
+        if !self.fixed.is_empty() {
+            let indices: HashMap<_, _> = bodies
+                .iter()
+                .enumerate()
+                .map(|(i, body)| (body.id, i))
+                .collect();
+            for (ids, mut frames) in self.fixed.drain(..) {
+                // Missing endpoints are unloaded, never fixed points in terrain.
+                let [Some(&a), Some(&b)] = ids.map(|id| indices.get(&id)) else {
+                    continue;
+                };
+                for (frame, i) in frames.iter_mut().zip([a, b]) {
+                    frame.translation -= DVec3::from_array(bodies[i].mass.center_of_mass);
+                }
+                connections.push(Connection {
+                    bodies: [Some(a), Some(b)],
+                    frames,
+                    locked: true,
+                });
             }
         }
         connections

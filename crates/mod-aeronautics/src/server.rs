@@ -3784,6 +3784,7 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
     let springs = spring::tick(host, level, dimension, bottom, height);
     plunger::tick(host, level, dimension, bottom, height);
     let mut docks = dock::prepare(host, level, dimension);
+    merging::constrain(&mut docks, dimension);
 
     // Keep held typewriter keys' manual link entries alive (Create's prune drops
     // entries nobody touches); releases remove them immediately.
