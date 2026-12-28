@@ -554,7 +554,7 @@ fn place(
         return Err(error("limit"));
     }
     // An independently spinning blade or cutting wheel is not a fixed support.
-    if crate::interact::body_rotors(&v.body).contains_key(&hit.block_index) {
+    if hit.on_piston() || crate::interact::body_rotors(&v.body).contains_key(&hit.block_index) {
         return Err(error("occupied"));
     }
     let face = hit
@@ -563,13 +563,7 @@ fn place(
         .ok_or_else(|| error("state"))?;
     let pos = adjacent(hit.local, face).ok_or_else(|| error("state"))?;
     if v.bearing.is_some_and(|mount| mount.link().local == pos)
-        || v.body.blocks.iter().zip(&v.cargo).any(|(b, c)| {
-            b.local == pos
-                || (b.id == dock::BASE
-                    && CreateState::parse(&c.state).flag("extended")
-                    && Dir::from_name(b.facing.as_str()).and_then(|d| adjacent(b.local, d))
-                        == Some(pos))
-        })
+        || v.body.blocks.iter().any(|b| dock::occupies(b, pos))
     {
         return Err(error("occupied"));
     }

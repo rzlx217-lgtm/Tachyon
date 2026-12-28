@@ -309,7 +309,18 @@ impl VesselHit {
             .unwrap_or(fallback)
     }
 
+    /// The piston selects its owning cargo slot, but is not a fixed face
+    /// on which to glue a neighbour or anchor a spring.
+    pub(crate) fn on_piston(&self) -> bool {
+        self.block_id == aeronautics_physics::docking::CONNECTOR
+            && (0..3)
+                .any(|k| (self.local_point[k] - (f64::from(self.local[k]) + 0.5)).abs() > 0.500001)
+    }
+
     pub(crate) fn cube_face(&self) -> Option<create_kinetics::Dir> {
+        if self.on_piston() {
+            return None;
+        }
         let rel = v_sub(self.local_point, self.local.map(|v| f64::from(v) + 0.5));
         create_kinetics::Dir::ALL.into_iter().find(|dir| {
             let n = dir.normal().map(f64::from);

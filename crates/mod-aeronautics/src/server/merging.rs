@@ -148,7 +148,12 @@ fn support<'a>(
         .and_then(|id| vessels.get(&id))
         .filter(|v| v.dimension == dim)
         .ok_or_else(|| message("only_between_sub_levels"))?;
-    if vessel.body.blocks.iter().any(|b| b.local == end.pos) {
+    if vessel
+        .body
+        .blocks
+        .iter()
+        .any(|b| dock::occupies(b, end.pos))
+    {
         return Err(message("block_exists"));
     }
     let base = end.support().ok_or_else(|| error("missing"))?;
@@ -292,6 +297,9 @@ pub(super) fn click(
             .is_some_and(|c| c.miss && !c.world_border)
     {
         return Err(error("write"));
+    }
+    if hit.on_piston() {
+        return Err(message("not_enough_support"));
     }
     let end = hit
         .hit_face

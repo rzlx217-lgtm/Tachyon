@@ -63,6 +63,9 @@ pub(super) fn place(
         .get(&id)
         .filter(|v| v.dimension == dim)
         .ok_or_else(|| error("missing"))?;
+    if hit.on_piston() {
+        return Err(error("occupied"));
+    }
     if v.body.blocks.len() >= MAX_BLOCKS {
         return Err(error("limit"));
     }
@@ -87,7 +90,7 @@ pub(super) fn place(
         local_look,
         sneak,
         &|p| {
-            !v.body.blocks.iter().any(|b| b.local == p)
+            !v.body.blocks.iter().any(|b| dock::occupies(b, p))
                 && v.bearing.is_none_or(|m| m.link().local != p)
         },
     )

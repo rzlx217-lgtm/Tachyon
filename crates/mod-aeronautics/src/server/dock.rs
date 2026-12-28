@@ -164,6 +164,19 @@ pub(crate) fn player_destroyed(
     }
 }
 
+pub(crate) fn in_front(local: Pos, facing: Facing, target: Pos) -> bool {
+    let dir = facing.unit();
+    (0..3).all(|k| local[k].checked_add(dir[k] as i32) == Some(target[k]))
+}
+
+/// A moving head has no cargo slot but still occupies part of its next cell.
+pub(super) fn occupies(block: &aeronautics_physics::BlockCell, pos: Pos) -> bool {
+    block.local == pos
+        || (block.id == BASE
+            && block.dock.is_some_and(|d| d.step != 0)
+            && in_front(block.local, block.facing, pos))
+}
+
 fn front(pos: Pos, face: Dir) -> Pos {
     let dir = face.normal();
     [0, 1, 2].map(|k| pos[k] + dir[k])

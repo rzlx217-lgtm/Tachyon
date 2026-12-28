@@ -125,7 +125,7 @@ impl Anchor {
                 .ok_or_else(|| message("invalid"))?;
             if block.id == BLOCK
                 || block.shape.is_some()
-                || self.index(v).is_some()
+                || v.body.blocks.iter().any(|b| dock::occupies(b, self.pos))
                 || v.body.blocks.len() >= MAX_BLOCKS
             {
                 return Err(message("invalid"));

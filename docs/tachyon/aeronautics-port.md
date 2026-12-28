@@ -2,6 +2,12 @@
 
 **29 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 49 — pemasangan di dekat piston kapal
+
+Pemasangan Auger, Portable Engine, layar, pegas dan Merging Glue memeriksa sel yang sudah dimasuki piston pada kapal yang sama. Klik di luar kubus pangkal tidak lagi memasang benda di sisi pangkal. Pratinjau layar juga memeriksa ujung piston. Perlakuan ujung bergerak sebagai bagian yang tidak bisa menjadi penyangga tetap merupakan pilihan port yang perlu dibandingkan dengan Java.
+
+Pada 29 Desember, 452 tes `mod-aeronautics --lib` lulus dengan `--offline -j 1`. Uji pemasangan Portable Engine memeriksa sisi dan muka piston pada langkah kelima, jumlah item dan kargo yang tidak berubah setelah penolakan serta pemasangan berhasil setelah ditarik. Periksa ruang bebas terhadap kapal lain dan ulangi dengan layar serta kedua jenis sambungan di LAN.
+
 ## Milestone 48 — bidikan piston pada kapal miring
 
 Server menguji bidikan pada seluruh panjang piston kapal. Klien memetakan kepala yang terpisah ke posisi dan indeks kargo pangkal yang menghadapnya, sambil mempertahankan muka dan titik tumbukan di ujung piston. Ini juga memengaruhi pemeriksaan jarak dan halangan yang memakai bidikan kapal.

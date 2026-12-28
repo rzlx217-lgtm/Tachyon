@@ -228,6 +228,44 @@ fn landing_restores_the_partial_stroke_without_replaying_the_extension_sound() {
 }
 
 #[test]
+fn a_moving_piston_excludes_engines_from_the_tip_and_cannot_redirect_a_side_click() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let player =
+        api::__private::game::player_ref(api::EntityRef::new(api::WorldEpoch::new(1), 7), 7);
+    let mut w = setup();
+    w.online.push(player);
+    w.held = Some(ItemStack::of(api::__private::parts_installation::item_key(
+        18,
+    )));
+    advance(&mut w, 5);
+    let (id, _) = assemble(&mut w, DIM, OTHER, None, None).unwrap();
+    let try_engine = |w: &mut World, eye, look| {
+        let (hit, eye, look) = super::auger_tests::aim(id, eye, look);
+        auger::onboard(
+            w,
+            player,
+            DIM,
+            &hit,
+            "simulated:black_portable_engine",
+            eye,
+            look,
+        )
+    };
+    let front = [-3., 0.5, 0.5];
+    let east = [1., 0., 0.];
+    assert!(try_engine(&mut w, front, east).is_err());
+    assert!(try_engine(&mut w, [-0.25, 2., 0.5], [0., -1., 0.]).is_err());
+    assert_eq!(lock().vessels[&id].cargo.len(), 1);
+    assert!(w.held.is_some());
+    w.signal = 0;
+    advance(&mut w, 5);
+    try_engine(&mut w, front, east).unwrap();
+    assert!(w.held.is_none());
+    assert_eq!(lock().vessels[&id].body.blocks[1].local, [-1, 0, 0]);
+    clear();
+}
+
+#[test]
 fn rays_on_a_banked_ship_hit_the_same_dock_surface_and_cargo_slot_throughout_travel() {
     use crate::{guide, interact, solid};
     let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);

@@ -264,6 +264,9 @@ fn moving_sail(aim: VesselAim) -> Option<MovingSail> {
         sneaking,
         item,
     } = aim;
+    if hit.on_piston() {
+        return None;
+    }
     let block = vessel.blocks.get(hit.block_index)?;
     let facing = Dir::from_name(block.facing.as_str())?;
     let (pos, normal) = vessel_sail_target(
@@ -275,7 +278,14 @@ fn moving_sail(aim: VesselAim) -> Option<MovingSail> {
         hit.local_point,
         solid::rotor_look(rotor, look),
         sneaking,
-        &|pos| !vessel.blocks.iter().any(|b| b.local == pos),
+        &|pos| {
+            !vessel.blocks.iter().any(|b| {
+                b.local == pos
+                    || (b.block_id == aeronautics_physics::docking::CONNECTOR
+                        && b.shape.is_some()
+                        && crate::server::dock::in_front(b.local, b.facing, pos))
+            })
+        },
     )?;
     let world = |p| {
         solid::to_world(
