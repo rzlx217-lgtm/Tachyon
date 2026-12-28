@@ -873,6 +873,14 @@ impl BlockStatesBackend for World {
     }
 }
 impl BlockEntitiesBackend for World {
+    fn block_entity_level(&self, be: api::BlockEntityRef) -> Option<LevelRef> {
+        self.holder_data(be).map(|_| be.fields().level)
+    }
+
+    fn block_entity_position(&self, be: api::BlockEntityRef) -> Option<Pos> {
+        self.holder_data(be).map(|_| be.fields().position)
+    }
+
     fn block_entity_data(&self, be: api::BlockEntityRef) -> Option<Compound> {
         self.holder_data(be).cloned()
     }

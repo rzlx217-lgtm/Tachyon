@@ -40,6 +40,16 @@ struct Storage;
 impl BlockPart for Storage {}
 #[mod_api::horizon_part]
 impl BlockEntityPart for Storage {
+    fn block_entity_on_load(
+        &self,
+        host: mod_api::HostSide<'_>,
+        event: &mut mod_api::BlockEntityOnLoadEvent,
+    ) {
+        if let mod_api::HostSide::Server(host) = host {
+            loaded(host, event.entity);
+        }
+    }
+
     fn block_entity(
         &self,
         _: mod_api::LevelSide<'_>,

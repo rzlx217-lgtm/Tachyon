@@ -2,6 +2,12 @@
 
 **29 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 52 — posisi piston dari NBT Simulated
+
+Pemuatan pangkal di darat, perakitan dan pemulihan kapal lama membaca pasangan float `Extension` dan `Target` dari `DockingConnectorBlockEntity`. Nilai linear 0–1 dibulatkan ke langkah terdekat dari sepuluh langkah. Tujuan harus 0 atau 1. Data gerak asli Tachyon yang sudah tersimpan didahulukan. Selama bergerak di darat dan saat mendarat, NBT impor yang valid diperbarui bersama `IsPowered` sesuai tujuan efektif. Posisi `Feet` dan alamat pasangan Java belum dipakai untuk membangun kunci.
+
+Pada 29 Desember, `cargo check` dan 457 tes `mod-aeronautics --lib` lulus dengan `--offline -j 1`. Tiga uji memakai NBT buatan berdasarkan pembacaan bytecode Simulated lokal. Cakupannya meliputi pembalikan, muat ulang dengan data chunk yang lebih lama, penolakan pendaratan, pengawetan baterai dan data lain, serta nilai di luar batas dan tak hingga. Belum ada uji impor dunia Java lengkap.
+
 ## Milestone 51 — pemulihan dock saat perakitan gagal
 
 Callback perubahan blok selama perakitan dan pendaratan kini membiarkan indeks dock aktif tetap utuh sampai penyimpanan berhasil. Sebelumnya penghapusan sementara pangkal menghilangkan posisi piston dan bacaan komparator meskipun blok dikembalikan.

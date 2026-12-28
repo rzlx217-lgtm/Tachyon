@@ -45,6 +45,10 @@ pub(crate) struct Cell {
 }
 
 impl Cell {
+    pub fn data_mut(&mut self) -> Option<&mut Compound> {
+        self.data.as_mut()
+    }
+
     pub fn empty(state: BlockState) -> Self {
         Self { state, data: None }
     }

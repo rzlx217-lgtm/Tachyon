@@ -1273,7 +1273,7 @@ pub(crate) fn disassemble_vessel(
                 pos.iter().map(|v| Text::literal(v.to_string())).collect(),
             ));
         }
-        let after = cargo.unpack(host, &transform)?;
+        let mut after = cargo.unpack(host, &transform)?;
         if inductor::timed(&cell.id) {
             inductors.push((pos, after.state));
         } else if receiver::is_receiver(&cell.id) {
@@ -1286,7 +1286,7 @@ pub(crate) fn disassemble_vessel(
                 host,
                 &vessel.dimension,
                 pos,
-                &after,
+                &mut after,
                 cell.dock.unwrap_or_default(),
                 &mut next,
             )?;

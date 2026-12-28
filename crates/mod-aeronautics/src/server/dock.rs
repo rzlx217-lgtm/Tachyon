@@ -4,8 +4,8 @@ use crate::net::DockMotion;
 pub(super) use aeronautics_physics::docking::CONNECTOR as BASE;
 use aeronautics_physics::docking::{Address, Docks, Locks, Travel};
 use mod_api::{
-    AnalogOutputEvent, BlockPart, HasAnalogOutputEvent, LevelHost, LevelRef, LevelSide,
-    NeighbourUpdate, OnBlockStateChangeEvent, RandomSource,
+    AnalogOutputEvent, BlockPart, Compound, HasAnalogOutputEvent, LevelHost, LevelRef, LevelSide,
+    NeighbourUpdate, OnBlockStateChangeEvent, RandomSource, Tag,
 };
 
 pub(super) mod energy;
@@ -20,7 +20,7 @@ pub(super) enum Part {
     Head,
 }
 
-/// Tenths of a block. Settled endpoints are already represented by EXTENDED.
+/// Settled endpoints use EXTENDED unless a block entity write needs a retry.
 #[derive(Clone, Copy, Serialize, Deserialize)]
 pub(super) struct Stroke {
     face: Facing,
@@ -28,10 +28,91 @@ pub(super) struct Stroke {
     travel: Travel,
 }
 
-fn travel(stroke: Option<Stroke>, facing: Facing, extended: bool) -> Travel {
+fn travel(stroke: Option<Stroke>, facing: Facing) -> Option<Travel> {
     stroke
-        .filter(|s| s.face == facing && (1..10).contains(&s.travel.step))
-        .map_or_else(|| Travel::settled(extended), |s| s.travel)
+        .filter(|s| s.face == facing && s.travel.step <= 10)
+        .map(|s| s.travel)
+}
+
+// DockingConnectorBlockEntity saves the linear chaser, before smoothStep.
+// Treat the two fields as a pair. Never reinterpret a malformed payload as motion.
+fn imported(data: &Compound) -> Option<Travel> {
+    let (Tag::Float(value), Tag::Float(target)) =
+        (data.get(&"Extension".into())?, data.get(&"Target".into())?)
+    else {
+        return None;
+    };
+    let value = f32::from_bits(*value);
+    let target = f32::from_bits(*target);
+    if !(0.0..=1.0).contains(&value) || (target != 0.0 && target != 1.0) {
+        return None;
+    }
+    let step = (value * 10.0).round() as u8;
+    Some(Travel {
+        step,
+        extending: target == 1.0,
+        head: step == 10 && target == 1.0,
+    })
+}
+
+fn motion_tags(motion: Travel) -> Compound {
+    let powered = i8::from(motion.extending);
+    Compound::from([
+        (
+            "Extension".into(),
+            Tag::Float((f32::from(motion.step) / 10.0).to_bits()),
+        ),
+        ("Target".into(), Tag::Float(f32::from(powered).to_bits())),
+        ("IsPowered".into(), Tag::Byte(powered)),
+    ])
+}
+
+pub(super) fn cargo_motion(cargo: &CargoBlock) -> Result<Travel, Text> {
+    let extended = CreateState::parse(&cargo.state).flag("extended");
+    let mut motion = cargo
+        .data()?
+        .as_ref()
+        .and_then(imported)
+        .unwrap_or_else(|| Travel::settled(extended));
+    motion.head &= extended;
+    Ok(motion)
+}
+
+pub(super) fn loaded(host: &dyn ServerHost, entity: mod_api::BlockEntityRef) {
+    if gust::transfer_in_progress() {
+        return;
+    }
+    let (Some(level), Some(pos)) = (entity.level(host), entity.position(host)) else {
+        return;
+    };
+    let Some(base) = read(host, level, pos).filter(|b| b.name == BASE) else {
+        return;
+    };
+    let Some(face) = base.get("facing").and_then(Facing::from_name) else {
+        return;
+    };
+    let motion = entity.data(host).as_ref().and_then(imported);
+    let key = (level.dimension_id().to_owned(), pos);
+    let mut s = lock();
+    s.docks.insert(key.clone(), Part::Base);
+    if let Some(travel) = motion {
+        // A saved native stroke is newer than the imported block entity.
+        s.dock_strokes.entry(key).or_insert(Stroke { face, travel });
+    }
+}
+
+fn sync_imported(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, motion: Travel) -> bool {
+    let Some(entity) = host.block_entity(level, pos) else {
+        return false;
+    };
+    let Some(data) = entity.data(&*host) else {
+        return false;
+    };
+    if imported(&data).is_none() {
+        return true;
+    }
+    let patch = motion_tags(motion);
+    patch.iter().all(|(k, v)| data.get(k) == Some(v)) || entity.merge_data(host, patch) == Ok(true)
 }
 
 pub(crate) struct Connector;
@@ -314,11 +395,8 @@ pub(super) fn prepare(
         let target = powered && (free || own);
         let facing = Facing::from_name(face.name()).expect("cardinal axis");
         let key = (dimension.to_owned(), pos);
-        let mut stroke = travel(
-            lock().dock_strokes.get(&key).copied(),
-            facing,
-            state.flag("extended"),
-        );
+        let saved = travel(lock().dock_strokes.get(&key).copied(), facing);
+        let mut stroke = saved.unwrap_or_else(|| Travel::settled(state.flag("extended")));
         let reversing = target != stroke.extending;
         let from = stroke.step;
         stroke.advance(target);
@@ -340,7 +418,9 @@ pub(super) fn prepare(
             steps.push(((0, pos), from, stroke.step));
             docks.move_ground(extension, facing, stroke.step);
         }
-        if (1..10).contains(&stroke.step) {
+        let retry =
+            (saved.is_some() || stroke.step != from) && !sync_imported(host, level, pos, stroke);
+        if retry || (1..10).contains(&stroke.step) {
             lock().dock_strokes.insert(
                 key,
                 Stroke {
@@ -570,11 +650,10 @@ pub(super) fn lift(
     next.docks.remove(&key);
     next.dock_outputs.remove(&key);
     let facing = Facing::from_name(face.name()).expect("cardinal axis");
-    let mut motion = travel(
-        next.dock_strokes.remove(&key),
-        facing,
-        state.flag("extended"),
-    );
+    let mut motion = match travel(next.dock_strokes.remove(&key), facing) {
+        Some(motion) => motion,
+        None => cargo_motion(cargo)?,
+    };
     motion.head &= owned(&other, face);
     Ok(motion)
 }
@@ -583,7 +662,7 @@ pub(super) fn land(
     host: &dyn ServerHost,
     dim: &str,
     pos: Pos,
-    cell: &Cell,
+    cell: &mut Cell,
     motion: Travel,
     next: &mut State,
 ) -> Result<(), Text> {
@@ -593,6 +672,11 @@ pub(super) fn land(
             .ok_or_else(|| error("state"))?,
     );
     let face = direction(&state).ok_or_else(|| error("state"))?;
+    if let Some(data) = cell.data_mut()
+        && imported(data).is_some()
+    {
+        data.extend(motion_tags(motion));
+    }
     let key = (dim.to_owned(), pos);
     if (1..10).contains(&motion.step) {
         let face = Facing::from_name(face.name()).expect("cardinal axis");

@@ -322,10 +322,9 @@ pub(super) fn restore(
     }
     super::auger::reconnect(body, cargo)?;
     for (cell, saved) in body.blocks.iter_mut().zip(cargo) {
-        // Older vessels only saved the two settled positions in their cargo.
+        // Older vessels may carry the Java chaser or just the settled block state.
         if cell.id == super::dock::BASE && cell.dock.is_none() {
-            let extended = CreateState::parse(&saved.state).flag("extended");
-            cell.dock = Some(aeronautics_physics::docking::Travel::settled(extended));
+            cell.dock = Some(super::dock::cargo_motion(saved)?);
         }
         if (cell.id == super::dock::BASE
             || crate::placement::auger::is_auger(&cell.id)

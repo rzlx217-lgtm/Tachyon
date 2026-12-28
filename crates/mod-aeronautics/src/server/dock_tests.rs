@@ -227,6 +227,105 @@ fn lift_and_landing_commit_together_with_the_extension_index() {
     assert_eq!(w.blocks[&FAR_TIP], state(71));
     clear();
 }
+fn java_dock(value: f32, target: f32) -> Compound {
+    Compound::from([
+        ("Extension".into(), Tag::Float(value.to_bits())),
+        ("Target".into(), Tag::Float(target.to_bits())),
+        ("IsPowered".into(), Tag::Byte(i8::from(target == 1.0))),
+        ("Feet".into(), Tag::Float(0.45f32.to_bits())),
+        (
+            "Battery".into(),
+            Tag::Compound(Compound::from([("Energy".into(), Tag::Int(518))])),
+        ),
+        ("custom".into(), Tag::Int(37)),
+    ])
+}
+
+#[test]
+fn imported_ground_dock_resumes_once_and_does_not_replay_after_retraction() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut w = World::default();
+    w.blocks.insert(BASE, state(65));
+    w.contents.insert(BASE, java_dock(0.70000005, 1.));
+    let holder = w.block_entity(w.level(DIM).unwrap(), BASE).unwrap();
+    load(&w);
+    dock::loaded(&w, holder);
+    tick(&mut w);
+    assert_eq!(w.contents[&BASE], java_dock(0.6, 0.));
+    assert_eq!(w.sounds, ["simulated:block.docking_connector.retract"]);
+    save(&w);
+    load(&w);
+    // Simulate an older chunk snapshot accompanying the newer native save.
+    w.contents.insert(BASE, java_dock(0.8, 1.));
+    dock::loaded(&w, holder);
+    advance(&mut w, 6);
+    assert_eq!(w.contents[&BASE], java_dock(0., 0.));
+    assert_eq!(w.sounds.len(), 1);
+    dock::loaded(&w, holder);
+    w.signal = 15;
+    tick(&mut w);
+    assert_eq!(w.contents[&BASE], java_dock(0.1, 1.));
+    assert_eq!(w.sounds.len(), 2);
+    clear();
+}
+
+#[test]
+fn java_lift_reverses_aboard_and_lands_only_the_committed_motion() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut w = World::default();
+    load(&w);
+    place(&mut w, BASE, 65);
+    w.contents.insert(BASE, java_dock(0.7, 1.));
+    let (id, _) = assemble(&mut w, DIM, BASE, None, None).unwrap();
+    // A vessel saved before the native travel field existed has just the chaser.
+    lock().vessels.get_mut(&id).unwrap().body.blocks[0].dock = None;
+    save(&w);
+    load(&w);
+    advance(&mut w, 2);
+    assert_eq!(w.sounds, ["simulated:block.docking_connector.retract"]);
+    save(&w);
+    load(&w);
+    w.refuse_save = true;
+    assert!(disassemble_vessel(&mut w, id, None).is_err());
+    assert!(!w.contents.contains_key(&BASE));
+    w.refuse_save = false;
+    disassemble_vessel(&mut w, id, None).unwrap();
+    assert_eq!(w.contents[&BASE], java_dock(0.5, 0.));
+    advance(&mut w, 5);
+    assert_eq!(w.contents[&BASE], java_dock(0., 0.));
+    let (id, _) = assemble(&mut w, DIM, BASE, None, None).unwrap();
+    disassemble_vessel(&mut w, id, None).unwrap();
+    assert_eq!(w.contents[&BASE], java_dock(0., 0.));
+    clear();
+}
+
+#[test]
+fn malformed_java_chasers_leave_payload_intact_and_fall_back_to_the_base_state() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    for (value, target) in [
+        (f32::NAN, 1.),
+        (-0.1, 1.),
+        (1.1, 0.),
+        (0.6, 0.25),
+        (0.6, f32::INFINITY),
+    ] {
+        let mut w = World::default();
+        load(&w);
+        place(&mut w, BASE, 64);
+        let original = java_dock(value, target);
+        w.contents.insert(BASE, original.clone());
+        let (id, _) = assemble(&mut w, DIM, BASE, None, None).unwrap();
+        tick(&mut w);
+        assert!(w.sounds.is_empty());
+        disassemble_vessel(&mut w, id, None).unwrap();
+        w.signal = 15;
+        advance(&mut w, 9);
+        assert_eq!(w.blocks[&BASE], state(65));
+        assert_eq!(w.contents[&BASE], original);
+    }
+    clear();
+}
+
 #[test]
 fn landing_restores_the_partial_stroke_without_replaying_the_extension_sound() {
     let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
