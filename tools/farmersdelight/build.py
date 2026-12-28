@@ -294,6 +294,10 @@ def declare_block(name, state):
         # Inherit mycelium support, then add the four ages from the variants.
         template = name.removesuffix("_colony")
         block["pick_item"] = MC+template
+        block["properties"] = dict(random_ticks=True)
+        block["shapes"] = dict(property="age", values={
+            str(age): [box(4-age, 0, 4-age, 12+age, 8+age*2, 12+age)] for age in range(4)})
+        block["collision_shapes"] = {"default": []}
     elif name.startswith("wild_"):
         template = "tall_grass" if name == "wild_rice" else "dandelion"
         inherit.add("half")
@@ -313,8 +317,7 @@ def declare_block(name, state):
         inherit.add("moisture")
     elif name in ("rich_soil", "organic_compost"):
         template = "dirt"
-        if name == "organic_compost":
-            block["properties"] = dict(random_ticks=True)
+        block["properties"] = dict(random_ticks=True)
     elif name == "stove":
         template = "bricks"
         block["state_light"] = dict(properties=["lit"], values={"true": 13}, default=0)

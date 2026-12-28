@@ -20,6 +20,23 @@ mod skillet;
 
 type Pos = [i32; 3];
 
+const BROWN_COLONY: &str = "farmersdelight:brown_mushroom_colony";
+const RED_COLONY: &str = "farmersdelight:red_mushroom_colony";
+
+fn colony_mushroom(block: &str) -> Option<&'static str> {
+    match block {
+        BROWN_COLONY => Some("minecraft:brown_mushroom"),
+        RED_COLONY => Some("minecraft:red_mushroom"),
+        _ => None,
+    }
+}
+
+#[derive(Clone, Copy)]
+enum ColonyTool {
+    Shears,
+    Knife,
+}
+
 pub(super) enum KitchenDrop {
     Loose(ItemStack),
     Skillet(ItemStack),
@@ -98,7 +115,9 @@ impl Game<'_> {
         let Ok(id) = registry.resolve(&state) else {
             return false;
         };
-        let flags = if state.name == "farmersdelight:stove" && key == "lit" {
+        let flags = if colony_mushroom(&state.name).is_some() && key == "age" {
+            horizon_world::level::flags::UPDATE_CLIENTS
+        } else if state.name == "farmersdelight:stove" && key == "lit" {
             horizon_world::level::flags::UPDATE_ALL_IMMEDIATE
         } else {
             horizon_world::level::flags::UPDATE_ALL
@@ -411,6 +430,19 @@ impl Game<'_> {
         changed
     }
 
+    fn fd_colony_tool(&self, hand: &str) -> Option<ColonyTool> {
+        let items = self.res.items();
+        if hand == "minecraft:shears" || items.item_in_tag("c:tools/shear", hand) {
+            Some(ColonyTool::Shears)
+        } else if tool(hand) == Some("knife")
+            || items.item_in_tag("farmersdelight:tools/knives", hand)
+        {
+            Some(ColonyTool::Knife)
+        } else {
+            None
+        }
+    }
+
     pub(super) fn fd_takes_use(&self, p: Pos, held: Option<&ItemStack>) -> bool {
         if let Some(name) = self.fd_block(p).strip_prefix("minecraft:")
             && (name == "cake" || name.ends_with("candle_cake"))
@@ -445,6 +477,10 @@ impl Game<'_> {
             }
             "budding_tomatoes" => self.fd_property(p, "age") == Some("7"),
             "tomatoes" | "tomatoes_on_rope" => self.fd_property(p, "age") == Some("3"),
+            "brown_mushroom_colony" | "red_mushroom_colony" => {
+                self.fd_property(p, "age").is_some_and(|v| v != "0")
+                    && self.fd_colony_tool(hand).is_some()
+            }
             "rice" | "rice_panicles" => hand == "minecraft:bone_meal",
             "rich_soil" => tool(hand) == Some("hoe"),
             "apple_pie" | "chocolate_pie" | "sweet_berry_cheesecake" | "pumpkin_pie" => {
@@ -609,6 +645,52 @@ impl Game<'_> {
             return true;
         }
         let block = self.fd_block(pos).to_owned();
+        if let Some(mushroom) = colony_mushroom(&block)
+            && let Some(item) = hand
+            && let Some(tool) = self.fd_colony_tool(item)
+        {
+            let age = self
+                .fd_property(pos, "age")
+                .and_then(|v| v.parse::<u8>().ok())
+                .unwrap_or(0);
+            let state = self.world.block(pos[0], pos[1], pos[2]);
+            let count = match tool {
+                ColonyTool::Shears => 1,
+                ColonyTool::Knife => age,
+            };
+            if age == 0 || !self.fd_set(pos, "age", &(age - count).to_string()) {
+                return false;
+            }
+            match tool {
+                ColonyTool::Shears => self.fd_sound(pos, "minecraft:entity.sheep.shear"),
+                ColonyTool::Knife => {
+                    let sound =
+                        self.block_sound_type(pos, state, None, mod_api::BlockSoundCause::Break);
+                    self.fd_sound(pos, &sound.break_sound);
+                }
+            }
+            self.pop_resource(pos, ItemStack::new(mushroom, u32::from(count)));
+            if !self.creative {
+                self.damage_held_in_slot(1, self.acting_hand_slot());
+            }
+            match tool {
+                ColonyTool::Shears => self.fd_food_particles(state, pos, 0.5),
+                ColonyTool::Knife => {
+                    if let Some(level) = self.native_level(self.native_dimension()) {
+                        self.native_level_send_particles(
+                            level,
+                            &ParticleOptions::simple(ParticleType::Block),
+                            Some(state),
+                            pos.map(|v| f64::from(v) + 0.5),
+                            [0.2; 3],
+                            0.1,
+                            10,
+                        );
+                    }
+                }
+            }
+            return true;
+        }
         if matches!(block.as_str(), BUD | VINE | HANGING) {
             let budding = block == BUD;
             let ripe = self.fd_property(pos, "age") == Some(if budding { "7" } else { "3" });
@@ -1108,6 +1190,57 @@ impl super::super::GameLevel<'_> {
         )
     }
 
+    pub(in crate::game) fn fd_colony_age(&self, state: BlockStateId) -> Option<u8> {
+        let s = self.registry.state(state)?;
+        colony_mushroom(&s.name)?;
+        s.properties.get("age")?.parse().ok()
+    }
+
+    // MushroomColonyBlock accepts the mushroom tag even in bright light.
+    // A soil hook can override the normal solid floor and light check.
+    pub(in crate::game) fn fd_colony_supported(
+        &self,
+        pos: BlockPos,
+        state: BlockStateId,
+        floor: BlockStateId,
+    ) -> bool {
+        let name = self.native_state_block(floor).unwrap_or("");
+        if self
+            .items
+            .block_in_tag("minecraft:mushroom_grow_block", name)
+        {
+            return true;
+        }
+        let mut decision = None;
+        self.before_can_sustain_plant(
+            state,
+            floor,
+            BlockPos::new(pos.x, pos.y - 1, pos.z),
+            &mut decision,
+        );
+        decision.unwrap_or_else(|| {
+            let light = self.world.light(pos.x, pos.y, pos.z);
+            self.behaviours.facts(floor).flags & state_flags::SOLID_RENDER != 0
+                && (light >> 4).max(light & 15) < 13
+        })
+    }
+
+    pub(in crate::game) fn fd_grow_colony(
+        &mut self,
+        ticks: &mut Ticks,
+        pos: BlockPos,
+        state: BlockStateId,
+        age: u8,
+        increment: u8,
+    ) {
+        let new_age = (age + increment).min(3);
+        if new_age != age
+            && let Some(next) = self.native_state_with_property(state, "age", &new_age.to_string())
+        {
+            self.native_set_block(ticks, [pos.x, pos.y, pos.z], next, 2);
+        }
+    }
+
     fn fd_rice_soil(&self, state: BlockStateId) -> bool {
         self.native_state_block(state)
             .is_some_and(|name| rice_soil(self.items, name))
@@ -1129,6 +1262,15 @@ impl super::super::GameLevel<'_> {
             return;
         };
         let p = context.pos;
+        if matches!(name, "brown_mushroom_colony" | "red_mushroom_colony") {
+            // MushroomColonyItem places a mature colony. The block default is age 0.
+            let floor = self.world.block(p.x, p.y - 1, p.z);
+            *answer = Some(
+                self.native_state_with_property(state, "age", "3")
+                    .filter(|&mature| self.fd_colony_supported(p, mature, floor)),
+            );
+            return;
+        }
         if name == "rice" {
             let fluid = self.behaviours.fluid(self.world.block(p.x, p.y, p.z));
             let full_water = fluid
@@ -1252,7 +1394,7 @@ impl super::super::GameLevel<'_> {
 
 use horizon_core::{geometry::Direction, position::BlockPos};
 use horizon_world::{
-    level::{LevelAccess, Ticks},
+    level::{LevelAccess, Ticks, data::state_flags},
     registry::BlockStateId,
 };
 
@@ -1423,6 +1565,31 @@ impl super::super::GameLevel<'_> {
                         .or_else(|| (source == "farmersdelight").then_some(base))
                 {
                     self.native_set_block(ticks, [x, y + 1, z], top, 3);
+                }
+            }
+            "farmersdelight:rich_soil" => {
+                // RichSoilBlock converts either small mushroom before the boost roll.
+                let colony = match self.native_state_block(self.world.block(x, y + 1, z)) {
+                    Some("minecraft:brown_mushroom") => BROWN_COLONY,
+                    Some("minecraft:red_mushroom") => RED_COLONY,
+                    _ => return true,
+                };
+                if let Some(next) = self.registry.default_state(colony) {
+                    self.native_set_block(ticks, [x, y + 1, z], next, 3);
+                }
+            }
+            BROWN_COLONY | RED_COLONY => {
+                let age = self.fd_colony_age(state).unwrap_or(3);
+                let ground = self
+                    .native_state_block(self.world.block(x, y - 1, z))
+                    .unwrap_or("");
+                if age < 3
+                    && self
+                        .items
+                        .block_in_tag("farmersdelight:mushroom_colony_growable_on", ground)
+                    && self.world.random.next_int_bound(4).unwrap() == 0
+                {
+                    self.fd_grow_colony(ticks, p, state, age, 1);
                 }
             }
             "farmersdelight:rice" | "farmersdelight:rice_panicles" => {
@@ -1709,6 +1876,18 @@ impl super::super::GameLevel<'_> {
                 };
                 let hanging = s.properties.get("support").is_some_and(|v| v == "handle");
                 *new = self.fd_support(state, below, hanging);
+            }
+            BROWN_COLONY | RED_COLONY => {
+                let floor = if d == Direction::Down {
+                    neighbour
+                } else {
+                    self.world.block(pos.x, pos.y - 1, pos.z)
+                };
+                *new = if self.fd_colony_supported(pos, state, floor) {
+                    Some(state)
+                } else {
+                    self.registry.default_state("minecraft:air")
+                };
             }
             "farmersdelight:rice" => {
                 // Seagrass would allow any sturdy floor, including stone.

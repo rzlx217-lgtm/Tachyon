@@ -649,6 +649,9 @@ impl LevelAccess for GameLevel<'_> {
     fn before_can_survive(&self, pos: BlockPos, state: BlockStateId, survives: &mut Option<bool>) {
         if self.fd_is_board(state) {
             *survives = Some(self.fd_board_supported(pos));
+        } else if self.fd_colony_age(state).is_some() {
+            let floor = self.world.block(pos.x, pos.y - 1, pos.z);
+            *survives = Some(self.fd_colony_supported(pos, state, floor));
         } else if self.native_state_block(state) == Some("farmersdelight:canvas_rug") {
             // CanvasRugBlock inherits plain Block survival despite its carpet shape.
             *survives = Some(true);
@@ -713,6 +716,9 @@ impl LevelAccess for GameLevel<'_> {
     fn is_valid_bonemeal_target(&self, pos: BlockPos, state: BlockStateId) -> Option<bool> {
         // Asked on both sides, as vanilla asks `isValidBonemealTarget`: a
         // client predicts the use with it. Only a mod answers.
+        if let Some(age) = self.fd_colony_age(state) {
+            return Some(age < 3);
+        }
         let mut valid = None;
         self.native_is_valid_bonemeal_target(self.dimension, pos, state, &mut valid);
         valid
@@ -720,12 +726,21 @@ impl LevelAccess for GameLevel<'_> {
     fn is_bonemeal_success(&mut self, pos: BlockPos, state: BlockStateId) -> bool {
         let mut success = false;
         if self.native_authoritative {
+            if self.fd_colony_age(state).is_some() {
+                return true;
+            }
             self.native_is_bonemeal_success(self.dimension, pos, state, &mut success);
         }
         success
     }
     fn perform_bonemeal(&mut self, ticks: &mut Ticks, pos: BlockPos, state: BlockStateId) {
         if self.native_authoritative {
+            if let Some(age) = self.fd_colony_age(state) {
+                use horizon_core::random::RandomSource;
+                let increment = 1 + self.world.random.next_int_bound(2).unwrap() as u8;
+                self.fd_grow_colony(ticks, pos, state, age, increment);
+                return;
+            }
             self.native_perform_bonemeal(ticks, self.dimension, pos, state);
         }
     }

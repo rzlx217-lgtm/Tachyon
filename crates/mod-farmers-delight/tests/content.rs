@@ -381,6 +381,30 @@ fn verify_tachyon_models() {
         net.shapes.as_ref().unwrap().default.as_deref().unwrap(),
         [pixels([0., 7., 0., 16., 9., 16.])]
     );
+    // MushroomColonyBlock.getShape grows in two-pixel steps with no collision.
+    for color in ["red", "brown"] {
+        let id = format!("farmersdelight:{color}_mushroom_colony");
+        let colony = content.blocks.iter().find(|b| b.id == id).unwrap();
+        let outline = colony.shapes.as_ref().unwrap();
+        for (age, expected) in [
+            ("0", [4., 0., 4., 12., 8., 12.]),
+            ("1", [3., 0., 3., 13., 10., 13.]),
+            ("2", [2., 0., 2., 14., 12., 14.]),
+            ("3", [1., 0., 1., 15., 14., 15.]),
+        ] {
+            assert_eq!(outline.values[age], [pixels(expected)], "{id} age={age}");
+        }
+        assert!(
+            colony
+                .collision_shapes
+                .as_ref()
+                .unwrap()
+                .default
+                .as_ref()
+                .unwrap()
+                .is_empty()
+        );
+    }
     let rice = content
         .blocks
         .iter()
