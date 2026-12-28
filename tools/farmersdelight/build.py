@@ -232,6 +232,8 @@ def declare_block(name, state):
         template = "seagrass" if name == "rice" else "glass"
         if name == "rice":
             block["block_item"] = FD+"rice"
+        else:
+            block["pick_item"] = FD+"rice"
         block["properties"] = dict(random_ticks=True, occludes=False, hardness=0, sounds=MC+"wheat")
         block["shapes"] = dict(property="age", values={
             str(i): [box(m, 0, m, 16-m, h, 16-m)] for i, (m, h) in
@@ -291,6 +293,7 @@ def declare_block(name, state):
     elif name.endswith("_colony"):
         # Inherit mycelium support, then add the four ages from the variants.
         template = name.removesuffix("_colony")
+        block["pick_item"] = MC+template
     elif name.startswith("wild_"):
         template = "tall_grass" if name == "wild_rice" else "dandelion"
         inherit.add("half")
@@ -298,6 +301,7 @@ def declare_block(name, state):
             props["waterlogged"] = ["false", "true"]
     elif name in ("tomatoes", "tomatoes_on_rope"):
         template = "beetroots"
+        block["pick_item"] = FD+"tomato_seeds"
         inherit.add("age")
         block["properties"] = dict(random_ticks=True)
         if name == "tomatoes_on_rope":

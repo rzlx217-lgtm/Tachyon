@@ -33,7 +33,7 @@ Gunakan klien yang dibangun dari `port/farmers-delight-1.3.4` dan satu
 paket hasil konversi dari revisi yang sama. Untuk menguji dunia kreatif
 Pantry, salin `lab/saves/Pantry` ke profil sementara lalu jalankan EXE
 dengan `--world Pantry` dan `--dev-mod` yang menunjuk ke
-`FarmersDelight-1.3.4-20261228-collector.hmod`. Dapur berada di sekitar `0 106 0`.
+`FarmersDelight-1.3.4-20261228-crops.hmod`. Dapur berada di sekitar `0 106 0`.
 Simpan cadangan jika memindahkan dunia ke profil lain. Hindari memuat JAR dan paket yang sama
 secara bersamaan.
 
@@ -318,6 +318,28 @@ jalankan dua perintah ini secara bergantian.
 ```powershell
 python tools/farmersdelight/tatami_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD
 python tools/farmersdelight/tatami_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --lan
+```
+
+### Pick Block pada tanaman
+
+Di mode kreatif, klik tengah pada batang atau malai padi untuk mengambil
+satu beras. Sulur tomat biasa dan sulur di tali memberi benih tomat.
+Koloni jamur merah atau cokelat memberi satu jamur Minecraft yang sesuai.
+Tanaman tetap di tempat. Deklarasi `pick_item` mengikuti `getBaseSeedId`
+dan `getCloneItemStack` pada JAR tanpa mengubah item untuk menanam.
+
+Paket `FarmersDelight-1.3.4-20261228-crops.hmod` memiliki SHA-256
+`316e2809681401e94b5ccf36773388bd70f9462dedefacdc6307e9116d4bff58`.
+Dengan paket lama `4032789a`, klik tengah pada malai dan kedua sulur
+menghasilkan tangan kosong. Pada EXE Windows `1fbba38f` dengan paket
+`316e2809`, keenam kasus lulus solo dan LAN dua proses. Tamu melihat
+blok matang tetap utuh dan tidak memperoleh salinan item. Uji konten
+membandingkan impor Rust dengan paket baru dan 8.174 bidang model Java.
+Sebanyak 52 uji logika juga lulus.
+
+```powershell
+python tools/farmersdelight/crop_pick_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --headless
+python tools/farmersdelight/crop_pick_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --headless --lan
 ```
 
 ### Padi dan tomat
@@ -722,7 +744,7 @@ hasil konversi ke repo.
 
 ```powershell
 $env:FD_JAR = (Resolve-Path ../fd.jar).Path
-$env:FD_HMOD = Join-Path (Resolve-Path ..).Path 'FarmersDelight-1.3.4-20261228-collector.hmod'
+$env:FD_HMOD = Join-Path (Resolve-Path ..).Path 'FarmersDelight-1.3.4-20261228-crops.hmod'
 $env:FD_RESOURCES = (Resolve-Path ../runtime/Tachyon/resources).Path
 python tools/farmersdelight/build.py $env:FD_JAR $env:FD_HMOD
 python tools/farmersdelight/basket_preview.py $env:FD_HMOD ../Pratinjau-Keranjang-FarmersDelight.html
