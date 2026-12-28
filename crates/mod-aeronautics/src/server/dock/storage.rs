@@ -13,6 +13,7 @@ pub(crate) fn register(r: &mut dyn mod_api::Registrar) {
         .blocks(&[BASE])
         .build();
     let key = r.block_key(BASE);
+    crate::fx::burner::register_dock(key);
     let faces = std::array::from_fn(|_| vec![0, 1]);
     r.block_container(
         &key,

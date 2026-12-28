@@ -72,6 +72,11 @@ impl BlockPart for Connector {
 
     fn on_block_state_change(&self, level: LevelSide<'_>, event: &mut OnBlockStateChangeEvent) {
         let LevelSide::Server(level) = level else {
+            crate::fx::burner::observe_dock(
+                event.dimension.key().id(),
+                [event.pos.x, event.pos.y, event.pos.z],
+                event.new.block(),
+            );
             return;
         };
         let key = (

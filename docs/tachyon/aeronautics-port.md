@@ -2,6 +2,12 @@
 
 **29 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 41 — lengan dock terbuka di darat
+
+Klien memasukkan pangkal Docking Connector ke indeks blok sekitar kamera yang juga dipakai burner dan Portable Engine. Lengan tetap terlihat saat tidak bertenaga atau belum berpasangan. Sudut kunci dari server tetap didahulukan. Pemindaian berbagi batas 512 posisi per tick, dengan jangkauan dasar sepuluh blok di setiap sumbu. Dock yang terkunci tetap memakai data M40 sampai jarak render 256 blok bila chunk tersedia.
+
+Pada 29 Desember, 443 tes `mod-aeronautics --lib` lulus dengan `--offline -j 1`. Uji baru memeriksa penggantian blok, perpindahan kamera, pelepasan chunk dan perpindahan dimensi. Periksa lengan di luar area pemindaian, waktu muncul saat chunk dimuat dan hasil render pada perangkat nyata.
+
 ## Milestone 40 — kaki pengunci Docking Connector
 
 Server mengirim perubahan penguncian kedua ujung per dimensi dan posisi lokal. Pemain yang bergabung saat terkunci menerima posisi akhir sesudah muat ulang. Klien menggerakkan empat kaki memakai langkah 0,15 per tick, interpolasi antartick dan sudut tutup kuadratik hingga 90°. Dua piston samping per kaki mengikuti engsel masing-masing. Ketiga model parsial berasal dari aset Simulated lokal. Posisi mengikuti orientasi kapal dan cahaya dunia. Di darat, tahap ini hanya menampilkan lengan selama terkunci atau membuka.

@@ -18,6 +18,7 @@ const RADIUS: i32 = 10;
 const TILE: i32 = 4;
 const TILES_PER_TICK: usize = 8;
 static KEY: OnceLock<BlockKey> = OnceLock::new();
+static DOCK: OnceLock<BlockKey> = OnceLock::new();
 static INDEX: LazyLock<Mutex<Nearby>> = LazyLock::new(Mutex::default);
 
 #[derive(Default)]
@@ -60,6 +61,7 @@ struct Nearby {
     pending: Vec<Pos>,
     lit: HashSet<Pos>,
     engines: HashSet<Pos>,
+    docks: HashSet<Pos>,
 }
 
 fn tile(pos: Pos) -> Pos {
@@ -86,6 +88,7 @@ impl Nearby {
         if self.scanned.len() != old {
             self.lit.retain(|&p| column(p) != chunk);
             self.engines.retain(|&p| column(p) != chunk);
+            self.docks.retain(|&p| column(p) != chunk);
             self.center = None;
         }
     }
@@ -100,6 +103,16 @@ impl Nearby {
         }
     }
 
+    fn observe_dock(&mut self, dimension: &str, pos: Pos, present: bool) {
+        if self.dimension == dimension && self.scanned.contains(&tile(pos)) {
+            if present {
+                self.docks.insert(pos);
+            } else {
+                self.docks.remove(&pos);
+            }
+        }
+    }
+
     fn recenter(&mut self, center: Pos) {
         self.center = Some(center);
         let lo = tile(center.map(|n| n - RADIUS));
@@ -108,6 +121,7 @@ impl Nearby {
         self.scanned.retain(|&p| inside(p));
         self.lit.retain(|&p| inside(tile(p)));
         self.engines.retain(|&p| inside(tile(p)));
+        self.docks.retain(|&p| inside(tile(p)));
         self.pending.clear();
         let axis = |i: usize| (lo[i]..=hi[i]).step_by(TILE as usize);
         for x in axis(0) {
@@ -217,8 +231,30 @@ impl BlockPart for Burner {
     }
 }
 
+pub(crate) fn register_dock(key: BlockKey) {
+    let _ = DOCK.set(key);
+}
+
+pub(crate) fn observe_dock(dimension: &str, pos: Pos, block: BlockKey) {
+    index().observe_dock(dimension, pos, DOCK.get() == Some(&block));
+}
+
+/// The same bounded scan as the burner and engine. Preserve any interpolating
+/// clamp angle already supplied by the server, including beyond this region.
+pub(crate) fn add_ground_docks(
+    dimension: &str,
+    frames: &mut std::collections::HashMap<aeronautics_physics::docking::Address, f64>,
+) {
+    let nearby = index();
+    if nearby.dimension == dimension {
+        for &pos in &nearby.docks {
+            frames.entry((0, pos)).or_insert(0.);
+        }
+    }
+}
+
 pub(crate) fn invalidate(dimension: &str, chunk: [i32; 2]) {
-    if KEY.get().is_some() || engine::registered() {
+    if KEY.get().is_some() || engine::registered() || DOCK.get().is_some() {
         index().invalidate(dimension, chunk);
     }
 }
@@ -229,7 +265,8 @@ pub(super) fn clear() {
 
 pub(super) fn tick(host: &dyn ClientHost, camera: [f64; 3]) {
     let key = KEY.get().copied();
-    if key.is_none() && !engine::registered() {
+    let dock = DOCK.get().copied();
+    if key.is_none() && !engine::registered() && dock.is_none() {
         return;
     }
     let dimension = host.dimension();
@@ -239,6 +276,7 @@ pub(super) fn tick(host: &dyn ClientHost, camera: [f64; 3]) {
     };
     let center = camera.map(|n| n.floor().clamp(-30_000_000., 30_000_000.) as i32);
     let mut engines = Vec::new();
+    let mut docks = Vec::new();
     let mut nearby = index();
     nearby.update(dimension, center, |p| {
         let Some(block) = level.block(host, p) else {
@@ -246,10 +284,13 @@ pub(super) fn tick(host: &dyn ClientHost, camera: [f64; 3]) {
         };
         if engine::is_engine(block) {
             engines.push(p);
+        } else if Some(block) == dock {
+            docks.push(p);
         }
         Some(block) == key && level.block_property(host, p, "powered").as_deref() == Some("true")
     });
     nearby.engines.extend(engines);
+    nearby.docks.extend(docks);
 }
 
 pub(crate) fn observe_engine(dimension: &str, pos: Pos, present: bool) {
@@ -303,6 +344,31 @@ mod tests {
         assert_eq!(at(&nearby), Some(EARS));
         nearby.update(OTHER, CENTER, |_| false);
         assert_eq!(at(&nearby), None);
+    }
+
+    #[test]
+    fn unlocked_docks_survive_idle_scans_but_leave_on_removal_unload_or_travel() {
+        let mut near = Nearby::default();
+        let scan = |near: &mut Nearby| near.update(WORLD, CENTER, |_| false);
+        scan(&mut near);
+        near.observe_dock(WORLD, CENTER, true);
+        near.observe_dock(OTHER, CENTER, false);
+        scan(&mut near);
+        assert!(near.docks.contains(&CENTER));
+        near.observe_dock(WORLD, CENTER, false);
+        assert!(near.docks.is_empty());
+        near.observe_dock(WORLD, CENTER, true);
+        near.invalidate(WORLD, [-1, 0]);
+        assert!(near.docks.is_empty());
+        scan(&mut near);
+        near.observe_dock(WORLD, CENTER, true);
+        assert!(near.docks.contains(&CENTER));
+        near.update(WORLD, [128, 70, 0], |_| false);
+        assert!(near.docks.is_empty());
+        scan(&mut near);
+        near.observe_dock(WORLD, CENTER, true);
+        near.update(OTHER, CENTER, |_| false);
+        assert!(near.docks.is_empty());
     }
 
     #[test]

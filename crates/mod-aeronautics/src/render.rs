@@ -405,7 +405,8 @@ pub(crate) fn draw_animated_parts(
     crate::guide::publish(spring.or(rope));
     crate::plunger::draw(host, event, &vessels);
     let heat = crate::fx::engine::heat_frames(host.dimension(), event.view.partial_tick);
-    let clamps = dock::frames(host.dimension(), event.view.partial_tick);
+    let mut clamps = dock::frames(host.dimension(), event.view.partial_tick);
+    crate::fx::burner::add_ground_docks(host.dimension(), &mut clamps);
     if vessels.is_empty() && heat.is_empty() && clamps.is_empty() {
         return;
     }
