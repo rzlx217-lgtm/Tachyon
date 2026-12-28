@@ -1,5 +1,6 @@
 //! The physical extension belongs to the base. It never becomes cargo or a second vessel.
 use super::*;
+use crate::net::DockMotion;
 pub(super) use aeronautics_physics::docking::CONNECTOR as BASE;
 use aeronautics_physics::docking::{Address, Docks, Locks, Travel};
 use mod_api::{
@@ -234,7 +235,12 @@ pub(super) fn extension_sound(
     let _ = level.play_sound(host, event, at, SoundSource::Blocks, 0.75, 1.);
 }
 
-pub(super) fn prepare(host: &mut dyn ServerHost, level: LevelRef, dimension: &str) -> Docks {
+pub(super) fn prepare(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    dimension: &str,
+    steps: &mut Vec<DockMotion>,
+) -> Docks {
     let mut docks = Docks::default();
     if let Some(locks) = lock().dock_locks.get(dimension) {
         docks.locks.clone_from(locks);
@@ -296,6 +302,7 @@ pub(super) fn prepare(host: &mut dyn ServerHost, level: LevelRef, dimension: &st
             state.flag("extended"),
         );
         let reversing = target != stroke.extending;
+        let from = stroke.step;
         stroke.advance(target);
         let contact = stroke.head;
         if contact && !own && !write(host, level, extension, &head(face)) {
@@ -310,6 +317,9 @@ pub(super) fn prepare(host: &mut dyn ServerHost, level: LevelRef, dimension: &st
         }
         if !write(host, level, pos, &base(face, powered, stroke.step == 10)) {
             continue;
+        }
+        if stroke.step != from {
+            steps.push(((0, pos), from, stroke.step));
         }
         if (1..10).contains(&stroke.step) {
             lock().dock_strokes.insert(
@@ -362,8 +372,51 @@ fn packets(
     })
 }
 
+fn motion_packets<'a>(
+    dimension: &'a str,
+    steps: &'a mut [DockMotion],
+) -> impl Iterator<Item = ServerMsg> + 'a {
+    steps.sort_unstable_by_key(|s| s.0);
+    steps.chunks(512).map(move |batch| ServerMsg::DockTravel {
+        dimension: dimension.into(),
+        steps: batch.to_vec(),
+    })
+}
+
+pub(super) fn sync_motion(host: &mut dyn ServerHost, dimension: &str, steps: &mut [DockMotion]) {
+    for msg in motion_packets(dimension, steps) {
+        broadcast_msg(host, &msg);
+    }
+}
+
 pub(super) fn login(host: &mut dyn ServerHost, uuid: u128) {
-    let current = lock().dock_clamps.clone();
+    let state = lock();
+    let current = state.dock_clamps.clone();
+    let mut moving = HashMap::<String, Vec<DockMotion>>::new();
+    let mut add = |dim: &str, end, step| {
+        if (1..10).contains(&step) {
+            moving
+                .entry(dim.into())
+                .or_default()
+                .push((end, step, step));
+        }
+    };
+    for ((dim, pos), stroke) in &state.dock_strokes {
+        add(dim, (0, *pos), stroke.travel.step);
+    }
+    for vessel in state.vessels.values() {
+        for cell in &vessel.body.blocks {
+            if let Some(travel) = cell.dock {
+                add(&vessel.dimension, (vessel.body.id, cell.local), travel.step);
+            }
+        }
+    }
+    drop(state);
+    for (dim, mut steps) in moving {
+        for msg in motion_packets(&dim, &mut steps) {
+            send_to_player(host, uuid, &msg);
+        }
+    }
     for (dim, ends) in current {
         let ends: Vec<_> = ends.into_iter().collect();
         for msg in packets(&dim, &ends, true, true) {
@@ -544,11 +597,15 @@ pub(super) fn motion(
     previous: &RigidContraption,
     current: &RigidContraption,
     sounds: &mut Vec<(Vec3, bool)>,
+    steps: &mut Vec<DockMotion>,
 ) -> bool {
     let mut tip_changed = false;
     for (before, after) in previous.blocks.iter().zip(&current.blocks) {
         let Some(now) = after.dock else { continue };
         let old = before.dock.unwrap_or_default();
+        if old.step != now.step {
+            steps.push(((current.id, after.local), old.step, now.step));
+        }
         tip_changed |= old.head != now.head;
         if old.extending != now.extending {
             sounds.push((current.local_to_world(center(after.local)), now.extending));

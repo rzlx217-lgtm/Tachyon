@@ -3815,7 +3815,8 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
     merging::tick(host, level, dimension, bottom, height);
     let springs = spring::tick(host, level, dimension, bottom, height);
     plunger::tick(host, level, dimension, bottom, height);
-    let mut docks = dock::prepare(host, level, dimension);
+    let mut dock_steps = Vec::new();
+    let mut docks = dock::prepare(host, level, dimension, &mut dock_steps);
     merging::constrain(&mut docks, dimension);
 
     // Keep held typewriter keys' manual link entries alive (Create's prune drops
@@ -4128,7 +4129,8 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
                     && portable_engine::handles(&a.id)
             });
             let solution_changed = active.body.onboard.solution != v.body.onboard.solution;
-            let tip_changed = dock::motion(&active.body, &v.body, &mut dock_sounds);
+            let tip_changed =
+                dock::motion(&active.body, &v.body, &mut dock_sounds, &mut dock_steps);
             active.body = v.body;
             let mut changed = match changes {
                 Ok(batch) => batch.apply(active),
@@ -4265,6 +4267,7 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
             broadcast_msg(host, &ServerMsg::PoseUpdate(upd));
         }
     }
+    dock::sync_motion(host, dimension, &mut dock_steps);
     if tick % 5 == 0 {
         receiver::sync_editors(host, dimension);
     }

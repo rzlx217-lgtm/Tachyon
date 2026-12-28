@@ -663,8 +663,15 @@ impl ReceiverReading {
     }
 }
 
+/// Grid address and the two ends of a single tick, in tenths of a block.
+pub type DockMotion = (aeronautics_physics::docking::Address, u8, u8);
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum ServerMsg {
+    DockTravel {
+        dimension: String,
+        steps: Vec<DockMotion>,
+    },
     /// Only lock transitions move the four feet. A late join starts at rest.
     DockClamps {
         dimension: String,
@@ -1328,6 +1335,17 @@ impl ServerMsg {
     pub fn encode(&self) -> Vec<u8> {
         let mut out = Vec::new();
         match self {
+            ServerMsg::DockTravel { dimension, steps } => {
+                out.push(33);
+                push_identifier(&mut out, dimension);
+                for &((grid, pos), from, to) in steps {
+                    out.extend_from_slice(&grid.to_le_bytes());
+                    for coord in pos {
+                        out.extend_from_slice(&coord.to_le_bytes());
+                    }
+                    out.extend_from_slice(&[from, to]);
+                }
+            }
             ServerMsg::DockClamps {
                 dimension,
                 locked,
@@ -1720,6 +1738,25 @@ impl ServerMsg {
     pub fn decode(data: &[u8]) -> Option<Self> {
         let mut r = Reader(data);
         match r.u8()? {
+            33 => {
+                let dimension = r.identifier()?;
+                if r.0.is_empty() || r.0.len() > 22 * 512 || !r.0.len().is_multiple_of(22) {
+                    return None;
+                }
+                let mut steps = Vec::<DockMotion>::with_capacity(r.0.len() / 22);
+                while !r.0.is_empty() {
+                    let end = (r.u64()?, [r.i32()?, r.i32()?, r.i32()?]);
+                    let (from, to) = (r.u8()?, r.u8()?);
+                    if from.max(to) > 10
+                        || from.abs_diff(to) > 1
+                        || steps.last().is_some_and(|prev| prev.0 >= end)
+                    {
+                        return None;
+                    }
+                    steps.push((end, from, to));
+                }
+                Some(Self::DockTravel { dimension, steps })
+            }
             32 => {
                 let dimension = r.identifier()?;
                 let flags = r.u8()?;
@@ -2262,6 +2299,28 @@ fn valid_altitude_thresholds(min_y: i32, max_y: i32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dock_motion_requires_unique_ordered_positions_and_single_tick_travel() {
+        let packet = |steps| ServerMsg::DockTravel {
+            dimension: "minecraft:overworld".into(),
+            steps,
+        };
+        let shore = ((0, [-3, 65, 7]), 9, 10);
+        let ship = ((7, [0, 0, -1]), 1, 0);
+        let valid = packet(vec![shore, ship]);
+        assert_eq!(ServerMsg::decode(&valid.encode()), Some(valid));
+        for invalid in [
+            vec![],
+            vec![shore, shore],
+            vec![ship, shore],
+            vec![(ship.0, 1, 3)],
+            vec![(ship.0, 10, 11)],
+            (0..513).map(|n| ((n, [0; 3]), 6, 5)).collect(),
+        ] {
+            assert!(ServerMsg::decode(&packet(invalid).encode()).is_none());
+        }
+    }
 
     #[test]
     fn generated_engine_speeds_require_ordered_unique_indices_and_known_modes() {

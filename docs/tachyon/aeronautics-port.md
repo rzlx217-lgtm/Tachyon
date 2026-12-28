@@ -2,6 +2,12 @@
 
 **29 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 44 — sinkronisasi langkah dan lengan samping dock
+
+Server mengirim posisi awal dan akhir per tick hanya untuk piston yang bergerak. Setiap paket membawa paling banyak 512 alamat terurut per dimensi. Saat login, piston yang belum mencapai ujung mengirim posisi saat ini. Klien menginterpolasi langkah sebelum menerapkan `smoothStep` dari `SimMathUtils`. Engsel bawah bergerak setengah jarak pelat dan engsel atas mengikutinya penuh. Saat data gerak kedaluwarsa, lengan kembali mengikuti `extended` tanpa mengubah kunci.
+
+Pada 29 Desember, 448 tes `mod-aeronautics --lib` lulus dengan `--offline -j 1`. Uji memeriksa batas paket, urutan posisi, login saat perakitan, langkah berikutnya di dua kisi, interpolasi mundur dan kedaluwarsa. Piston utama masih statis. Periksa jeda jaringan, sinkronisasi di batas chunk dan tampilan di game.
+
 ## Milestone 43 — gerak piston di kapal dan perpindahan antarkisi
 
 Kapal dan darat memakai penghitung langkah yang sama. Piston kapal memerlukan daya lokal serta sel depan yang bebas. Kepala fisik, magnet dan kepala pada snapshot baru aktif satu tick setelah `extended`. Saat daya hilang, kepala dan kontak lepas pada tick itu juga. Perakitan dan pendaratan membawa posisi serta tujuan piston agar suara tidak diputar ulang. Simpanan kapal lama memakai nilai `extended` jika tidak menyimpan langkah.

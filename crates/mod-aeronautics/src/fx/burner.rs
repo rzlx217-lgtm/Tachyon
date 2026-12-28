@@ -243,12 +243,15 @@ pub(crate) fn observe_dock(dimension: &str, pos: Pos, block: BlockKey) {
 /// clamp angle already supplied by the server, including beyond this region.
 pub(crate) fn add_ground_docks(
     dimension: &str,
-    frames: &mut std::collections::HashMap<aeronautics_physics::docking::Address, f64>,
+    frames: &mut std::collections::HashMap<
+        aeronautics_physics::docking::Address,
+        crate::render::dock::Frame,
+    >,
 ) {
     let nearby = index();
     if nearby.dimension == dimension {
         for &pos in &nearby.docks {
-            frames.entry((0, pos)).or_insert(0.);
+            frames.entry((0, pos)).or_default();
         }
     }
 }

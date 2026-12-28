@@ -35,13 +35,62 @@ impl Clamp {
     }
 }
 
-type Grid = HashMap<Address, Clamp>;
+#[derive(Default, Clone, Copy)]
+struct Linkage {
+    clamp: Clamp,
+    travel: Option<Motion>,
+}
+
+#[derive(Clone, Copy)]
+struct Motion {
+    from: u8,
+    to: u8,
+    age: u8,
+}
+
+impl Motion {
+    fn distance(self, partial: f32) -> f64 {
+        let start = f32::from(self.from);
+        let t = (start + (f32::from(self.to) - start) * partial.clamp(0., 1.)) / 10.;
+        f64::from(t * t * (3. - 2. * t))
+    }
+}
+
+impl Linkage {
+    fn tick(&mut self) -> bool {
+        if let Some(motion) = &mut self.travel {
+            motion.age += 1;
+            if motion.age == 2 {
+                motion.from = motion.to;
+            } else if motion.age > 2 {
+                self.travel = None;
+            }
+        }
+        self.clamp.tick() || self.travel.is_some()
+    }
+}
+
+#[derive(Default, Clone, Copy)]
+pub(crate) struct Frame {
+    angle: f64,
+    extension: Option<f64>,
+}
+
+pub(crate) fn receive_motion(dim: String, steps: Vec<crate::net::DockMotion>) {
+    let mut all = CLAMPS.lock().unwrap_or_else(PoisonError::into_inner);
+    let grid = all.entry(dim).or_default();
+    for (end, from, to) in steps {
+        grid.entry(end).or_default().travel = Some(Motion { from, to, age: 0 });
+    }
+}
+
+type Grid = HashMap<Address, Linkage>;
 static CLAMPS: LazyLock<Mutex<HashMap<String, Grid>>> = LazyLock::new(Mutex::default);
 pub(crate) fn receive(dim: String, ends: Vec<Address>, locked: bool, initial: bool) {
     let mut all = CLAMPS.lock().unwrap_or_else(PoisonError::into_inner);
     let grid = all.entry(dim).or_default();
     for end in ends {
-        let clamp = grid.entry(end).or_default();
+        let clamp = &mut grid.entry(end).or_default().clamp;
         clamp.locked = locked;
         if initial {
             clamp.previous = 1.;
@@ -60,16 +109,24 @@ pub(crate) fn tick() {
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .retain(|_, grid| {
-            grid.retain(|_, clamp| clamp.tick());
+            grid.retain(|_, linkage| linkage.tick());
             !grid.is_empty()
         });
 }
-pub(super) fn frames(dim: &str, partial: f32) -> HashMap<Address, f64> {
+pub(super) fn frames(dim: &str, partial: f32) -> HashMap<Address, Frame> {
     let all = CLAMPS.lock().unwrap_or_else(PoisonError::into_inner);
     all.get(dim)
         .into_iter()
         .flatten()
-        .map(|(&end, clamp)| (end, clamp.angle(partial)))
+        .map(|(&end, link)| {
+            (
+                end,
+                Frame {
+                    angle: link.clamp.angle(partial),
+                    extension: link.travel.map(|m| m.distance(partial)),
+                },
+            )
+        })
         .collect()
 }
 
@@ -89,32 +146,33 @@ fn front(face: Facing) -> Quat {
 pub(super) fn draw(
     host: &dyn ClientHost,
     vessels: &[RenderVessel],
-    clamps: &HashMap<Address, f64>,
+    clamps: &HashMap<Address, Frame>,
     camera: Vec3,
     out: &mut Instances,
 ) {
     let Some(level) = host.level(host.dimension()) else {
         return;
     };
-    let mut submit = |center: Vec3, orientation: Quat, face: Facing, extended: bool, angle: f64| {
-        if v_len_sq(v_sub(center, camera)) > 256. * 256. {
-            return;
-        }
-        let pos = center.map(|n| n.floor() as i32);
-        let sample = |layer| level.brightness(host, layer, pos).unwrap_or(0).clamp(0, 15) as u8;
-        let light = LightCoords::new(sample(LightLayer::Block), sample(LightLayer::Sky))
-            .unwrap_or(LightCoords::FULL_BRIGHT);
-        let frame = quat_mul(orientation, front(face));
-        linkage(
-            out,
-            center,
-            frame,
-            if extended { 1. } else { 0. },
-            angle,
-            light,
-        );
-    };
-    for (&(grid, p), &angle) in clamps {
+    let mut submit =
+        |center: Vec3, orientation: Quat, face: Facing, extended: bool, pose: Frame| {
+            if v_len_sq(v_sub(center, camera)) > 256. * 256. {
+                return;
+            }
+            let pos = center.map(|n| n.floor() as i32);
+            let sample = |layer| level.brightness(host, layer, pos).unwrap_or(0).clamp(0, 15) as u8;
+            let light = LightCoords::new(sample(LightLayer::Block), sample(LightLayer::Sky))
+                .unwrap_or(LightCoords::FULL_BRIGHT);
+            let frame = quat_mul(orientation, front(face));
+            linkage(
+                out,
+                center,
+                frame,
+                pose.extension.unwrap_or(if extended { 1. } else { 0. }),
+                pose.angle,
+                light,
+            );
+        };
+    for (&(grid, p), &pose) in clamps {
         if grid != 0
             || !level.is_loaded(host, p)
             || level.block(host, p).is_none_or(|b| b.id(host) != CONNECTOR)
@@ -132,7 +190,7 @@ pub(super) fn draw(
                 IDENTITY_QUAT,
                 face,
                 extended,
-                angle,
+                pose,
             );
         }
     }
@@ -144,7 +202,7 @@ pub(super) fn draw(
                 vessel.center_of_mass,
                 b.local.map(|n| f64::from(n) + 0.5),
             );
-            let angle = clamps
+            let pose = clamps
                 .get(&(vessel.id, b.local))
                 .copied()
                 .unwrap_or_default();
@@ -153,7 +211,7 @@ pub(super) fn draw(
                 vessel.orientation,
                 b.facing,
                 block_property(b, "extended") == Some("true"),
-                angle,
+                pose,
             );
         }
     }
@@ -201,6 +259,29 @@ fn linkage(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn piston_motion_eases_between_server_steps_and_expires_without_opening_the_clamp() {
+        let mut link = Linkage {
+            clamp: Clamp {
+                previous: 1.,
+                current: 1.,
+                locked: true,
+            },
+            travel: Some(Motion {
+                from: 3,
+                to: 2,
+                age: 0,
+            }),
+        };
+        assert!(link.tick());
+        assert!((link.travel.unwrap().distance(0.5) - 0.15625).abs() < 1e-6);
+        assert!(link.tick());
+        assert!((link.travel.unwrap().distance(0.) - 0.104).abs() < 1e-6);
+        assert!(link.tick());
+        assert!(link.travel.is_none());
+        assert_eq!(link.clamp.angle(0.), FRAC_PI_2);
+    }
+
     #[test]
     fn clamp_motion_interpolates_before_easing_and_can_reverse_mid_stroke() {
         let mut clamp = Clamp {

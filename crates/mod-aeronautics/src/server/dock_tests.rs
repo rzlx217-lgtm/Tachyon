@@ -222,7 +222,28 @@ fn onboard_travel_survives_lift_and_reload_without_premature_snapshot_heads() {
     advance(&mut w, 3);
     save(&w);
     load(&w);
-    advance(&mut w, 2);
+    let player =
+        api::__private::game::player_ref(api::EntityRef::new(api::WorldEpoch::new(1), 42), 42);
+    w.online.push(player);
+    let travel = |w: &World| {
+        w.sent
+            .iter()
+            .filter_map(|(_, bytes)| {
+                if let ServerMsg::DockTravel { dimension, steps } = ServerMsg::decode(&bytes.0)? {
+                    assert_eq!(dimension, DIM);
+                    Some(steps)
+                } else {
+                    None
+                }
+            })
+            .collect::<Vec<_>>()
+    };
+    player_logged_in(&mut w, 42);
+    assert_eq!(travel(&w), [vec![((0, BASE), 7, 7), ((id, [0; 3]), 7, 7)]]);
+    w.sent.clear();
+    tick(&mut w);
+    assert_eq!(travel(&w), [vec![((0, BASE), 7, 8), ((id, [0; 3]), 7, 8)]]);
+    tick(&mut w);
     check(68, false);
     tick(&mut w);
     check(69, false);
