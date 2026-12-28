@@ -374,6 +374,14 @@ python tools/farmersdelight/colony_test.py .\Tachyon.exe $env:FD_RESOURCES $env:
 python tools/farmersdelight/colony_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --headless --lan
 ```
 
+Pada [build Windows 52241379905](https://github.com/rzlx217-lgtm/Tachyon/actions/runs/52241379905)
+untuk `a100a416`, paket `soil` (`144e057a`) lulus enam pemeriksaan koloni
+secara solo dan LAN dua proses dengan `--headless`. Kedua warna dapat
+dipasang matang dan dipanen. Dispenser menyisakan tepung kedua, koloni
+di atas batu lepas saat cahaya naik dari 12 ke 13, dan jamur berkembang
+menjadi koloni di rich soil. Uji sebelumnya dengan EXE `c1dfcb84` dan
+paket `colonies` gagal saat menanam koloni cokelat di miselium.
+
 ### Kompos organik
 
 Komparator membaca sinyal 8 pada tahap 0 dan turun satu poin untuk setiap
@@ -531,6 +539,14 @@ perubahan tanaman dan item yang jatuh dari klien kedua.
 python tools/farmersdelight/tomato_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --headless
 python tools/farmersdelight/tomato_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --lan
 ```
+
+Pada EXE `a100a416` dari build Windows 52241379905 dengan paket `soil`
+(`144e057a`), `rice_test.py`, `rice_test.py --light` dan `tomato_test.py`
+lulus solo serta LAN dua proses dengan `--headless`. Padi lepas saat batu
+mengganti tanah, petunjuk air dangkal hanya muncul untuk penanam, dan
+malai bertahan pada cahaya 8 tetapi baru tumbuh pada cahaya 9. Panen tomat
+matang menyisakan tepung tulang. Pengujian ini mendahului perubahan
+sambungan tali pada `d2e4e624`.
 
 ### Keranjang kayu dan bambu
 
