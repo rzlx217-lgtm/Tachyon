@@ -451,67 +451,92 @@ impl Game<'_> {
         self.level_set(p, id).is_ok() && self.world.block(p[0], p[1], p[2]) == id
     }
 
-    fn fd_fertilize_tomato(&mut self, [x, y, z]: Pos) -> bool {
-        let mut changed = false;
-        for row in 0..3 {
-            let y = y + row;
+    fn fd_tomato_bonemeal_target(&self, [x, y, z]: Pos) -> bool {
+        let at = |dy| {
+            let pos = [x, y + dy, z];
+            let block = self.fd_block(pos);
+            let age = self
+                .fd_property(pos, "age")
+                .and_then(|value| value.parse::<u8>().ok())
+                .unwrap_or(0);
+            (block, age)
+        };
+        mod_farmers_delight::tomato_can_bonemeal(
+            self.fd_block([x, y, z]),
+            self.fd_property([x, y, z], "age")
+                .and_then(|value| value.parse::<u8>().ok())
+                .unwrap_or(0),
+            [at(1), at(2)],
+        )
+    }
+
+    fn fd_fertilize_tomato(&mut self, [x, mut y, z]: Pos) -> bool {
+        loop {
             let pos = [x, y, z];
             let above = [x, y + 1, z];
             let name = self.fd_block(pos).to_owned();
-            if row > 0 && name != HANGING {
-                break;
-            }
             let Some(age) = self
                 .fd_property(pos, "age")
                 .and_then(|v| v.parse::<u8>().ok())
             else {
-                break;
+                return false;
+            };
+            let migrating = name == VINE && self.fd_property(pos, "ropelogged") == Some("true");
+            let next = if migrating {
+                // Old rope-logged states migrate before either random draw.
+                Some((HANGING, age))
+            } else {
+                let roll = self.world.random.next_int_bound(4).unwrap() as u8;
+                let growth = if name == BUD { 1 + roll } else { 1 + roll / 2 };
+                tomato_stage(&name, age, growth)
             };
             let can_climb = tomato_can_climb(
                 self.fd_block(above),
+                &name,
                 self.fd_block([x, y - 1, z]),
                 self.fd_block([x, y - 2, z]),
             );
-            let growth = if name == BUD && age < 4 {
-                1 + self.world.random.next_int_bound(4).unwrap() as u8
-            } else {
-                (2 + self.world.random.next_int_bound(4).unwrap() as u8) / 2
-            };
-            let Some((new_block, new_age)) = tomato_stage(&name, age, growth) else {
-                break;
-            };
-            if name == BUD || age < 3 {
+            if let Some((new_block, new_age)) = next {
                 let registry = self.pack.assets.registry;
-                let base = if new_block == HANGING && name == HANGING {
+                let base = if new_block == name {
                     Some(self.world.block(x, y, z))
                 } else {
                     registry.default_state(new_block)
                 };
-                let Some(id) = base else {
-                    break;
-                };
-                let Some(mut state) = registry.state(id).cloned() else {
-                    break;
+                let Some(mut state) = base.and_then(|id| registry.state(id)).cloned() else {
+                    return false;
                 };
                 state.properties.insert("age".into(), new_age.to_string());
                 let Ok(next) = registry.resolve(&state) else {
-                    break;
+                    return false;
                 };
-                changed = self.level_set(pos, next).is_ok() && self.world.block(x, y, z) == next;
-                if changed && name != BUD && can_climb && self.world.random.next_float() < 0.3 {
+                if self.level_set(pos, next).is_err() || self.world.block(x, y, z) != next {
+                    return false;
+                }
+                if name != BUD && !migrating && self.world.random.next_float() < 0.3 && can_climb {
                     self.fd_climb(above);
                 }
                 break;
             }
+            // Overflow never changes this segment. It tries a rope immediately,
+            // or repeats with a fresh roll for a valid hanging tomato above.
             if can_climb {
-                changed = self.fd_climb(above);
+                self.fd_climb(above);
                 break;
             }
+            if self.fd_block(above) != HANGING {
+                break;
+            }
+            // isValidBonemealTarget receives the current position and the state
+            // above it. Its two-block scan therefore includes `above` itself.
+            if !self.fd_tomato_bonemeal_target(above) {
+                break;
+            }
+            y += 1;
         }
-        if changed {
-            self.tachyon_spend_held(1);
-        }
-        changed
+        // A valid unripe target consumes one meal even if overflow has nowhere to go.
+        self.tachyon_spend_held(1);
+        true
     }
 
     fn fd_food_particles(
@@ -1367,11 +1392,14 @@ impl super::super::GameLevel<'_> {
                 {
                     self.native_set_block(ticks, [x, y, z], id, 3);
                 }
+                if old == BUD || (old == VINE && on_rope) {
+                    return true;
+                }
                 let at = |y| {
                     self.native_state_block(self.world.block(x, y, z))
                         .unwrap_or("")
                 };
-                if tomato_can_climb(at(y + 1), at(y - 1), at(y - 2))
+                if tomato_can_climb(at(y + 1), old, at(y - 1), at(y - 2))
                     && let Some(source) = mod_farmers_delight::rope_source(at(y + 1))
                     && let Some(base) = self.registry.default_state(HANGING)
                     && let Some(top) = self

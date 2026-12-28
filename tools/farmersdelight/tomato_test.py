@@ -1,6 +1,7 @@
 """Check ripe tomato interactions and world drops with isolated Tachyon clients."""
 
 import argparse
+import math
 from pathlib import Path
 
 from board_test import equip, observe
@@ -29,13 +30,17 @@ def expect(send, y, block, *properties):
         raise AssertionError((y, block, properties, read())) from exc
 
 
-def click(host, y):
-    # Stay outside pickup range so a direct inventory grant cannot pass as a drop.
-    pitch = 7 if y == 106 else -12
-    host(f"command tp @s 0.5 105 -2.5 0 {pitch}")
-    host(f"look 0 {pitch}")
+def aim(host, y):
+    # Stay outside pickup range while looking at each tested height.
+    pitch = -math.degrees(math.atan2(y + 0.1 - 106.62, 3.5))
+    host(f"command tp @s 0.5 105 -3.5 0 {pitch:.2f}")
+    host(f"look 0 {pitch:.2f}")
     host("wait 6")
     wait_for(lambda: (host("status").get("target") or {}).get("pos") == [0, y, 0])
+
+
+def click(host, y):
+    aim(host, y)
     host("mouse right click")
 
 
@@ -72,21 +77,24 @@ def check_harvest(host, observer):
     wait_for(lambda: drops(observer, FRUIT) in (1, 2))
     print("PASS ripe tomatoes harvest with bone meal without consuming it", flush=True)
 
-    host("command gamerule block_drops false")
     host("command kill @e[type=minecraft:item]")
     wait_for(lambda: drops(observer, FRUIT) == drops(observer, ROTTEN) == 0)
     equip(host, "minecraft:air")
+    host("command gamerule block_drops false")
     host(f"setblock 0 107 0 {HANGING}[age=3]")
     host(f"setblock 0 108 0 {ROPE}")
     expect(observer, 107, HANGING, "age=3")
     expect(observer, 108, ROPE)
-    click(host, 107)
-    expect(observer, 107, HANGING, "age=0")
-    host("wait 10")
+    aim(host, 107)
+    host("mouse left down")
+    host("wait 20")
+    host("mouse left up")
+    expect(observer, 107, ROPE)
     expect(observer, 108, ROPE)
-    for item in (FRUIT, ROTTEN):
-        assert count(host, item) == 0 and drops(observer, item) == 0
-    print("PASS ripe hanging tomatoes respect block_drops", flush=True)
+    assert not host("entities 12 minecraft:item")["entities"]
+    for item in (FRUIT, ROTTEN, "farmersdelight:tomato_seeds"):
+        assert count(host, item) == 0
+    print("PASS block_drops false prevents breaking drops and preserves rope", flush=True)
 
 
 def main():

@@ -321,8 +321,12 @@ python tools/farmersdelight/tatami_test.py .\Tachyon.exe $env:FD_RESOURCES $env:
 ```
 
 Uji tomat memakai dunia sementara. Uji ini memeriksa panen buah di tanah
-maupun pada tali, pemakaian tepung tulang, serta aturan `block_drops`.
-Pengamat LAN membaca perubahan tanaman dan item yang jatuh dari klien kedua.
+maupun pada tali, termasuk panen matang dengan tepung tulang tanpa memakai
+tepung tersebut. Aturan `block_drops` diperiksa saat pemain mematahkan sulur
+gantung, termasuk pemulihan tali penyangga.
+Uji logika memeriksa luapan pertumbuhan, target tepung tulang di atas sulur
+matang, dan batas tiga ruas gantung sesuai metode JAR. Pengamat LAN membaca
+perubahan tanaman dan item yang jatuh dari klien kedua.
 
 ```powershell
 python tools/farmersdelight/tomato_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --headless

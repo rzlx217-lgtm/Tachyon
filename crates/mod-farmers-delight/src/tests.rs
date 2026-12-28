@@ -764,24 +764,59 @@ fn tomato_stages_and_rope_limit() {
     assert_eq!(tomato_stage(BUD, 3, 1), Some((VINE, 0)));
     assert_eq!(tomato_stage(BUD, 3, 4), Some((VINE, 3)));
     assert_eq!(tomato_stage(BUD, 6, 0), Some((VINE, 2)));
-    assert_eq!(tomato_stage(VINE, 2, 2), Some((VINE, 3)));
+    for vine in [VINE, HANGING] {
+        assert_eq!(tomato_stage(vine, 2, 1), Some((vine, 3)));
+        assert_eq!(tomato_stage(vine, 2, 2), None);
+        assert_eq!(tomato_stage(vine, 3, 1), None);
+    }
     assert_eq!(tomato_stage(HANGING, 0, 1), Some((HANGING, 1)));
     assert_eq!(tomato_stage(ROPE, 0, 3), None);
     assert!(tomato_can_climb(
         ROPE,
+        VINE,
         "minecraft:farmland",
         "minecraft:dirt"
     ));
-    assert!(tomato_can_climb(ROPE, VINE, "minecraft:farmland"));
-    assert!(!tomato_can_climb(ROPE, HANGING, VINE));
-    for source in ["quark", "supplementaries"] {
+    for source in ["farmersdelight", "quark", "supplementaries"] {
         let id = format!("{source}:rope");
         assert_eq!(rope_source(&id), Some(source));
-        assert!(tomato_can_climb(&id, VINE, "minecraft:farmland"));
-        assert!(!tomato_can_climb(&id, HANGING, VINE));
+        assert!(tomato_can_climb(&id, HANGING, VINE, "minecraft:farmland"));
+        assert!(tomato_can_climb(&id, HANGING, HANGING, VINE));
+        assert!(!tomato_can_climb(&id, HANGING, HANGING, HANGING));
     }
-    assert!(!tomato_can_climb("other:rope", VINE, "minecraft:farmland"));
-    assert!(!tomato_can_climb("minecraft:air", VINE, "minecraft:dirt"));
+    assert!(!tomato_can_climb(
+        "other:rope",
+        HANGING,
+        VINE,
+        "minecraft:farmland"
+    ));
+    assert!(!tomato_can_climb(
+        "minecraft:air",
+        HANGING,
+        VINE,
+        "minecraft:dirt"
+    ));
+    assert!(tomato_can_bonemeal(BUD, 7, [("minecraft:air", 0); 2]));
+    assert!(tomato_can_bonemeal(VINE, 2, [("minecraft:air", 0); 2]));
+    assert!(!tomato_can_bonemeal(VINE, 3, [("minecraft:air", 0); 2]));
+    assert!(tomato_can_bonemeal(
+        VINE,
+        3,
+        [(ROPE, 0), ("minecraft:air", 0)]
+    ));
+    assert!(tomato_can_bonemeal(
+        VINE,
+        3,
+        [(HANGING, 3), ("supplementaries:rope", 0)]
+    ));
+    assert!(tomato_can_bonemeal(
+        VINE,
+        3,
+        [(HANGING, 2), ("minecraft:air", 0)]
+    ));
+    assert!(!tomato_can_bonemeal(VINE, 3, [(HANGING, 3), (HANGING, 3)]));
+    assert!(tomato_can_bonemeal(HANGING, 3, [(HANGING, 3), (ROPE, 0)]));
+    assert!(!tomato_can_climb(ROPE, HANGING, HANGING, HANGING));
 }
 
 #[test]

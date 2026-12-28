@@ -193,14 +193,15 @@ pub const HANGING: &str = "farmersdelight:tomatoes_on_rope";
 pub const ROPE: &str = "farmersdelight:rope";
 
 /// Map the original bush and fruit stages, including old saves that
-/// represented both with the eight states of the seedling.
+/// represented both with the eight states of the seedling. TomatoBlock.performBonemeal
+/// passes excess growth to the block above instead of ripening the current vine.
 pub fn tomato_stage(block: &str, age: u8, growth: u8) -> Option<(&'static str, u8)> {
     let next = age.saturating_add(growth);
     match block {
         BUD if next < 4 => Some((BUD, next)),
         BUD => Some((VINE, (next - 4).min(3))),
-        VINE => Some((VINE, next.min(3))),
-        HANGING => Some((HANGING, next.min(3))),
+        VINE if next <= 3 => Some((VINE, next)),
+        HANGING if next <= 3 => Some((HANGING, next)),
         _ => None,
     }
 }
@@ -216,11 +217,33 @@ pub fn rope_source(block: &str) -> Option<&'static str> {
     }
 }
 
-/// A supported stem and up to two more segments. Rope is replaced
-/// in place, so no rope and tomato models occupy the same block.
-pub fn tomato_can_climb(above: &str, below: &str, two_below: &str) -> bool {
-    let tomato = |s: &str| matches!(s, BUD | VINE | HANGING);
-    rope_source(above).is_some() && !(tomato(below) && tomato(two_below))
+/// TomatoBlock.isValidBonemealTarget, including its two-block scan above
+/// ripe stems for rope or a hanging tomato that can still grow.
+pub fn tomato_can_bonemeal(block: &str, age: u8, above: [(&str, u8); 2]) -> bool {
+    if block == BUD || matches!(block, VINE | HANGING) && age < 3 {
+        return true;
+    }
+    if !matches!(block, VINE | HANGING) {
+        return false;
+    }
+    for (name, age) in above {
+        if rope_source(name).is_some() {
+            return true;
+        }
+        if name != HANGING {
+            return false;
+        }
+        if age < 3 {
+            return true;
+        }
+    }
+    false
+}
+
+/// TomatoBlock.climbRopeAbove counts consecutive blocks identical to `this`.
+/// HangingTomatoBlock therefore starts a new count above a ground vine.
+pub fn tomato_can_climb(above: &str, stem: &str, below: &str, two_below: &str) -> bool {
+    rope_source(above).is_some() && !(below == stem && two_below == stem)
 }
 
 pub fn can_cut(id: &str) -> bool {
