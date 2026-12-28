@@ -196,6 +196,8 @@ struct JournalSnapshot {
 
 #[derive(Default)]
 struct World {
+    fuel_maps: HashMap<(&'static str, &'static str), Tag>,
+    fuel_remainder: Option<(api::ItemKey, api::ItemKey)>,
     blocks: HashMap<Pos, BlockState>,
     contents: HashMap<Pos, Compound>,
     holder_generations: HashMap<Pos, u64>,
@@ -424,6 +426,10 @@ impl EntitiesHost for World {
     }
 }
 impl BlockStatesHost for World {
+    fn item_crafting_remainder(&self, stack: &ItemStack) -> Option<ItemStack> {
+        let (fuel, container) = self.fuel_remainder?;
+        (fuel == stack.item()).then(|| ItemStack::of(container))
+    }
     fn fluid_key(&self, id: &str) -> Option<api::FluidKey> {
         let i = match id {
             "minecraft:water" => 1,
@@ -550,9 +556,23 @@ impl api::Players for World {
     }
 }
 impl api::Backend for World {}
+impl DataMapsBackend for World {
+    fn data_map_value(
+        &self,
+        registry: &str,
+        entry: &str,
+        map: &str,
+    ) -> Result<Option<Tag>, api::DataMapError> {
+        if registry != "minecraft:item" {
+            return Err(api::DataMapError::UnknownType);
+        }
+        Ok(self.fuel_maps.get(&(map, entry)).cloned())
+    }
+}
 api::impl_backend_areas!(
     World,
     except(
+        data_maps,
         levels,
         block_states,
         block_entities,

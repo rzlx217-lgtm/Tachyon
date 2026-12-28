@@ -60,7 +60,7 @@ static MOTORS: LazyLock<Mutex<Motors>> = LazyLock::new(Mutex::default);
 pub(crate) fn register(keys: [BlockKey; 16]) {
     let _ = KEYS.set(keys);
 }
-pub(super) fn registered() -> bool {
+pub(crate) fn registered() -> bool {
     KEYS.get().is_some()
 }
 pub(crate) fn is_engine(block: BlockKey) -> bool {

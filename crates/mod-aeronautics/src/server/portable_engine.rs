@@ -2,7 +2,9 @@
 //! same tick rules. Only the local kinetic network owns the shaft on a vessel.
 use super::{CargoBlock, CreateState, Text, error, sublevel};
 use create_kinetics::{Dir, Kind, Node, belt::DYE_COLORS, generators};
-use mod_api::{BlockEntityPart, BlockPart, Compound, ItemStack, ModContainer, ServerHost, Tag};
+use mod_api::{
+    BlockEntityPart, BlockPart, Compound, DataMap, ItemStack, ModContainer, ServerHost, Tag,
+};
 
 pub(super) const CREATIVE_CAKE: &str = "create:creative_blaze_cake";
 const INFINITE: i32 = 20 * 3600 * 24 * 30;
@@ -34,8 +36,57 @@ pub(crate) fn register(r: &mut dyn mod_api::Registrar) {
     r.block_entity_part(&kind, Engine).expect("portable engine");
 }
 
+// NeoForgeSimItemService looks up the smelting duration independently of
+// Create's superheat flag. A positive burner value alone cannot fuel an engine.
+struct FuelMap(&'static str);
+const SMELTING: FuelMap = FuelMap("neoforge:furnace_fuels");
+const SUPERHEAT: FuelMap = FuelMap("create:superheated_blaze_burner_fuels");
+
+impl DataMap for FuelMap {
+    type Entry = mod_api::ItemKey;
+    type Value = i32;
+    fn id(&self) -> &str {
+        self.0
+    }
+    fn decode(&self, value: &Tag) -> Option<i32> {
+        let Tag::Compound(data) = value else {
+            return None;
+        };
+        match data.get(&"burn_time".into())? {
+            Tag::Int(ticks) if *ticks >= 0 => Some(*ticks),
+            _ => None,
+        }
+    }
+}
+
+pub(crate) fn fuel_maps(event: &mut mod_api::DataMapTypesEvent<'_>) {
+    for ty in [SMELTING.ty(), SUPERHEAT.ty()] {
+        if !event.types.contains(&ty) {
+            event.types.push(ty);
+        }
+    }
+}
+
+pub(crate) fn fuel_defaults(event: &mut mod_api::DataPackFilesEvent<'_>) {
+    // Mod contributions are below world packs, including remove/replace on reload.
+    event.files.push((
+        "data_maps/create:item/superheated_blaze_burner_fuels".into(),
+        br#"{"values":{"create:blaze_cake":{"burn_time":3200}}}"#.to_vec(),
+    ));
+    event.files.push((
+        "data_maps/neoforge:item/furnace_fuels".into(),
+        br##"{"values":{"#aeronautics:envelope":{"burn_time":100}}}"##.to_vec(),
+    ));
+}
+
 pub(super) fn fuel_time(host: &dyn ServerHost, stack: &ItemStack) -> i32 {
-    host.item_burn_time(stack.item()).unwrap_or_default().max(0)
+    let item = stack.item();
+    item.data(host, &SMELTING)
+        .ok()
+        .flatten()
+        .or_else(|| host.item_burn_time(item))
+        .unwrap_or_default()
+        .max(0)
 }
 
 /// The gauge covers the burning item and every item still queued in the slot.
@@ -94,19 +145,33 @@ fn advance(
     }
     let mut time = (before - 1).max(0);
     if time == 0 {
+        let mut superheated = false;
         if let Some(stack) = slot.as_ref() {
             time = fuel_time(host, stack);
             if time > 0 {
-                let remaining = if stack.item().id(host) == "minecraft:lava_bucket" {
-                    if stack.count() != 1 {
+                superheated = stack
+                    .item()
+                    .data(host, &SUPERHEAT)
+                    .ok()
+                    .flatten()
+                    .is_some_and(|n| n > 0);
+                let remaining = if stack.count() == 1 {
+                    // The last item returns its container, including modded fuels.
+                    if let Some(remainder) = host.item_crafting_remainder(stack) {
+                        Some(remainder)
+                    } else if stack.item().id(host) == "minecraft:lava_bucket" {
+                        let bucket = mod_api::Identifier::parse("minecraft:bucket")
+                            .map_err(|_| error("cargo"))?;
+                        Some(ItemStack::of(
+                            host.item_key(&bucket).ok_or_else(|| error("cargo"))?,
+                        ))
+                    } else {
+                        None
+                    }
+                } else {
+                    if stack.item().id(host) == "minecraft:lava_bucket" {
                         return Err(error("cargo"));
                     }
-                    let bucket = mod_api::Identifier::parse("minecraft:bucket")
-                        .map_err(|_| error("cargo"))?;
-                    Some(ItemStack::of(
-                        host.item_key(&bucket).ok_or_else(|| error("cargo"))?,
-                    ))
-                } else {
                     stack.clone().shrink(1)
                 };
                 *slot = remaining;
@@ -115,7 +180,11 @@ fn advance(
         if before == 0 && time == 0 {
             return Ok(closed);
         }
-        data.remove(&"SuperHeated".into());
+        if superheated {
+            data.insert("SuperHeated".into(), Tag::Byte(1));
+        } else {
+            data.remove(&"SuperHeated".into());
+        }
     }
     data.insert("BurnTime".into(), Tag::Int(time));
     data.insert(

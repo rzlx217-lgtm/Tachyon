@@ -2,6 +2,12 @@
 
 **29 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 30 — bahan bakar dan superheat otomatis
+
+Mesin darat dan kapal membaca waktu peleburan dari `neoforge:furnace_fuels` atau bahan bakar host. Saat mulai memakai satu item, mesin memeriksa nilai positif dalam `create:superheated_blaze_burner_fuels` untuk menggandakan RPM. Durasi tetap mengikuti waktu peleburan. Blaze Cake biasa yang hanya terdaftar pada peta superheat tidak dapat menyalakan mesin sendiri. Creative Blaze Cake tetap memakai interaksi M22. Wadah kembali ke slot saat item terakhir habis.
+
+Mod menyediakan entri dasar untuk Blaze Cake pada peta superheat serta tag `#aeronautics:envelope` pada peta peleburan (100 tick). Paket dunia dapat menggantinya. Pada 29 Desember, 21 tes terfokus dan 427 tes `mod-aeronautics --lib` lulus dengan `--offline -j 1`. Host uji mengubah isi peta di tengah pembakaran. Mesin mempertahankan 64 RPM sampai bahan bakar berikutnya, lalu turun ke 32 dan berhenti. Pemuatan tag dan `/reload` di server nyata, pengisian hopper serta pengembalian ember lava di game masih perlu diperiksa.
+
 ## Milestone 29 — lapisan panas Portable Engine
 
 Renderer memakai tujuh model `heated` atau `superheated` dari paket lokal di atas mesin statis. Saat mesin menyala, mulut dan kedua bagian palka langsung terang. Kekuatan empat bagian knalpot mendekati target sebesar 2% selisih per tick ketika memanas dan 10% ketika mendingin. Klien menginterpolasi kekuatan dan pose kapal setiap frame. Lapisan diperbesar 0,2% untuk memisahkan kedalaman dari permukaan dasar. Importer tetap v28.

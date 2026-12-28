@@ -65,6 +65,54 @@ fn engine_stops_after_last_tick_and_does_not_consume_non_fuels() {
 }
 
 #[test]
+fn superheat_is_sampled_when_smelting_starts_and_only_the_last_item_returns_a_container() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    clear();
+    let mut w = World::default();
+    let pos = [10, 65, 10];
+    w.blocks.insert(pos, state(129));
+    let fuel = api::__private::parts_installation::item_key(5);
+    let container = api::__private::parts_installation::item_key(4);
+    w.fuel_remainder = Some((fuel, container));
+    let value = |n| Tag::Compound(Compound::from([("burn_time".into(), Tag::Int(n))]));
+    let special = ("create:superheated_blaze_burner_fuels", "minecraft:potato");
+    w.fuel_maps.insert(special, value(3200));
+    let mut data = Compound::new();
+    let mut slot = Some(ItemStack::new(fuel, 2).unwrap());
+    assert!(!portable_engine::tick_world(
+        &mut w, pos, &mut data, &mut slot
+    ));
+    assert_eq!(slot.as_ref().unwrap().count(), 2);
+    w.fuel_maps
+        .insert(("neoforge:furnace_fuels", "minecraft:potato"), value(2));
+    assert!(portable_engine::tick_world(
+        &mut w, pos, &mut data, &mut slot
+    ));
+    assert_eq!(sublevel::number(&data, "BurnTime"), Some(2));
+    assert_eq!(portable_engine::rpm(&data), 64);
+    assert_eq!(slot, Some(ItemStack::of(fuel)));
+    sublevel::write_single(&w, &mut data, slot.as_ref()).unwrap();
+    let mut cargo = Cell::empty_with_data(state(130), data).pack(&w).unwrap();
+    w.fuel_maps.remove(&special);
+    for (rpm, time, item) in [
+        (64, 1, fuel),
+        (32, 2, container),
+        (32, 1, container),
+        (0, 0, container),
+    ] {
+        assert!(portable_engine::tick(&w, &mut cargo).unwrap());
+        let data = cargo.data().unwrap().unwrap();
+        assert_eq!(sublevel::number(&data, "BurnTime"), Some(time));
+        assert_eq!(portable_engine::rpm(&data), rpm);
+        assert_eq!(
+            sublevel::read_single(&w, &data).unwrap(),
+            Some(ItemStack::of(item))
+        );
+    }
+    clear();
+}
+
+#[test]
 fn gauge_includes_queued_fuel_and_saturates_without_overflow() {
     let w = World::default();
     let coal = ItemStack::of(api::__private::parts_installation::item_key(13));

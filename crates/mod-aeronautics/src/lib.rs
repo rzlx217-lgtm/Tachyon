@@ -559,6 +559,18 @@ struct Mod;
 
 #[mod_api::horizon_mod]
 impl Hooks for Mod {
+    fn data_map_types(&self, _: &mut dyn ServerHost, event: &mut mod_api::DataMapTypesEvent<'_>) {
+        if fx::engine::registered() {
+            server::portable_engine::fuel_maps(event);
+        }
+    }
+
+    fn data_pack_files(&self, _: &mut dyn ServerHost, event: &mut mod_api::DataPackFilesEvent<'_>) {
+        if fx::engine::registered() {
+            server::portable_engine::fuel_defaults(event);
+        }
+    }
+
     fn component_types(
         &self,
         cx: &RegistrationContext,
