@@ -346,6 +346,8 @@ struct State {
     dock_outputs: HashMap<(String, Pos), u8>,
     #[serde(skip)]
     dock_clamps: HashMap<String, dock::Clamps>,
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    dock_feet: HashMap<String, Vec<crate::net::DockFoot>>,
     #[serde(skip)]
     torsion_outputs: HashMap<(String, Pos), (Dir, u8)>,
     #[serde(skip)]

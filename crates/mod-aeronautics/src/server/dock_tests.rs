@@ -561,6 +561,61 @@ fn onboard_travel_survives_lift_and_reload_without_premature_snapshot_heads() {
     clear();
 }
 
+fn login_feet(w: &mut World) -> Vec<crate::net::DockFoot> {
+    let player =
+        api::__private::game::player_ref(api::EntityRef::new(api::WorldEpoch::new(1), 42), 42);
+    w.online.push(player);
+    w.sent.clear();
+    player_logged_in(w, 42);
+    w.online.pop();
+    w.sent
+        .iter()
+        .filter_map(|(uuid, bytes)| match ServerMsg::decode(&bytes.0)? {
+            ServerMsg::DockFeet { dimension, feet } if *uuid == 42 && dimension == DIM => {
+                Some(feet)
+            }
+            _ => None,
+        })
+        .flatten()
+        .collect()
+}
+
+#[test]
+fn a_late_join_replays_only_moving_feet_even_after_reversing_and_saving() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut w = setup();
+    let check = |w: &mut World, target, value: f32| {
+        let feet = login_feet(w);
+        assert_eq!(feet.len(), 2);
+        for ((end, linear, locked), pos) in feet.into_iter().zip([BASE, OTHER]) {
+            assert_eq!(end, (0, pos));
+            assert_eq!(locked, target);
+            assert!((linear - value).abs() < 1e-6);
+        }
+    };
+    advance(&mut w, 10);
+    assert!(login_feet(&mut w).is_empty());
+    advance(&mut w, 4);
+    save(&w);
+    load(&w);
+    check(&mut w, true, 0.60);
+    w.signal = 0;
+    tick(&mut w);
+    save(&w);
+    load(&w);
+    check(&mut w, false, 0.45);
+    advance(&mut w, 4);
+    assert!(login_feet(&mut w).is_empty());
+    w.signal = 15;
+    advance(&mut w, 16);
+    assert_eq!(reading(&w), 15);
+    assert!(login_feet(&mut w).is_empty());
+    w.signal = 0;
+    tick(&mut w);
+    check(&mut w, false, 0.85);
+    clear();
+}
+
 #[test]
 fn ship_relocks_after_reload_shows_the_tip_to_a_late_joiner_and_falls_when_released() {
     let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
@@ -633,6 +688,9 @@ fn ship_relocks_after_reload_shows_the_tip_to_a_late_joiner_and_falls_when_relea
     };
     let both = vec![(0, BASE), (id, [0; 3])];
     assert_eq!(clamps(&w), [(true, true, both.clone())]);
+    assert!(w.sent.iter().any(|(_, bytes)| matches!(ServerMsg::decode(&bytes.0),
+        Some(ServerMsg::DockFeet { feet, .. }) if feet == [(both[0], 0.3, true), (both[1], 0.3, true)]
+    )));
     w.sent.clear();
     tick(&mut w);
     assert!(clamps(&w).is_empty());

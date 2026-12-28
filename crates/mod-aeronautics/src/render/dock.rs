@@ -33,7 +33,7 @@ struct Clamp {
 impl Clamp {
     fn tick(&mut self) -> bool {
         self.previous = self.current;
-        self.current = (self.current + if self.locked { 0.15 } else { -0.15 }).clamp(0., 1.);
+        self.current = crate::net::advance_foot(self.current, self.locked);
         self.locked || self.previous > 0.
     }
     fn angle(self, partial: f32) -> f64 {
@@ -104,6 +104,18 @@ pub(crate) fn receive(dim: String, ends: Vec<Address>, locked: bool, initial: bo
         }
     }
 }
+pub(crate) fn receive_feet(dim: String, feet: Vec<crate::net::DockFoot>) {
+    let mut all = CLAMPS.lock().unwrap_or_else(PoisonError::into_inner);
+    let grid = all.entry(dim).or_default();
+    for (end, value, locked) in feet {
+        grid.entry(end).or_default().clamp = Clamp {
+            previous: value,
+            current: value,
+            locked,
+        };
+    }
+}
+
 pub(crate) fn clear() {
     CLAMPS
         .lock()
@@ -296,6 +308,24 @@ mod tests {
         assert!(link.tick());
         assert!(link.travel.is_none());
         assert_eq!(link.clamp.angle(0.), FRAC_PI_2);
+    }
+
+    #[test]
+    fn partial_clamps_override_the_settled_snapshot_without_resetting_the_piston() {
+        let dim = "test:partial_clamps";
+        let a = (0, [4, 64, 8]);
+        let b = (7, [0; 3]);
+        receive(dim.into(), vec![a], true, true);
+        receive_motion(dim.into(), vec![(b, 4, 4)]);
+        receive_feet(dim.into(), vec![(a, 0.5, true), (b, 0.5, false)]);
+        let sample = frames(dim, 0.25);
+        assert!((sample[&a].angle.to_degrees() - 22.5).abs() < 1e-5);
+        assert!((sample[&b].angle.to_degrees() - 45.).abs() < 1e-5);
+        assert!((sample[&b].extension.unwrap() - 0.352).abs() < 1e-5);
+        CLAMPS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(dim);
     }
 
     #[test]

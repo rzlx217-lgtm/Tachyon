@@ -687,13 +687,24 @@ impl ReceiverReading {
 /// Grid address and the two ends of a single tick, in tenths of a block.
 pub type DockMotion = (aeronautics_physics::docking::Address, u8, u8);
 
+/// Linear position and chase target of a connector's four feet.
+pub type DockFoot = (aeronautics_physics::docking::Address, f32, bool);
+
+pub(crate) fn advance_foot(value: f32, locked: bool) -> f32 {
+    (value + if locked { 0.15 } else { -0.15 }).clamp(0., 1.)
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum ServerMsg {
+    DockFeet {
+        dimension: String,
+        feet: Vec<DockFoot>,
+    },
     DockTravel {
         dimension: String,
         steps: Vec<DockMotion>,
     },
-    /// Only lock transitions move the four feet. A late join starts at rest.
+    /// A late join gets the settled locks first, then any partial positions.
     DockClamps {
         dimension: String,
         locked: bool,
@@ -1356,6 +1367,18 @@ impl ServerMsg {
     pub fn encode(&self) -> Vec<u8> {
         let mut out = Vec::new();
         match self {
+            ServerMsg::DockFeet { dimension, feet } => {
+                out.push(34);
+                push_identifier(&mut out, dimension);
+                for &((grid, pos), value, locked) in feet {
+                    out.extend_from_slice(&grid.to_le_bytes());
+                    for coord in pos {
+                        out.extend_from_slice(&coord.to_le_bytes());
+                    }
+                    out.extend_from_slice(&value.to_le_bytes());
+                    out.push(u8::from(locked));
+                }
+            }
             ServerMsg::DockTravel { dimension, steps } => {
                 out.push(33);
                 push_identifier(&mut out, dimension);
@@ -1759,6 +1782,26 @@ impl ServerMsg {
     pub fn decode(data: &[u8]) -> Option<Self> {
         let mut r = Reader(data);
         match r.u8()? {
+            34 => {
+                let dimension = r.identifier()?;
+                if r.0.is_empty() || r.0.len() > 25 * 512 || !r.0.len().is_multiple_of(25) {
+                    return None;
+                }
+                let mut feet = Vec::<DockFoot>::with_capacity(r.0.len() / 25);
+                while !r.0.is_empty() {
+                    let end = (r.u64()?, [r.i32()?, r.i32()?, r.i32()?]);
+                    let value = r.f32()?;
+                    let locked = r.u8()?;
+                    if !(0.0..=1.0).contains(&value)
+                        || locked > 1
+                        || feet.last().is_some_and(|prev| prev.0 >= end)
+                    {
+                        return None;
+                    }
+                    feet.push((end, value, locked != 0));
+                }
+                Some(Self::DockFeet { dimension, feet })
+            }
             33 => {
                 let dimension = r.identifier()?;
                 if r.0.is_empty() || r.0.len() > 22 * 512 || !r.0.len().is_multiple_of(22) {
@@ -2320,6 +2363,34 @@ fn valid_altitude_thresholds(min_y: i32, max_y: i32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dock_feet_require_bounded_ordered_positions_and_a_boolean_target() {
+        let packet = |feet| ServerMsg::DockFeet {
+            dimension: "minecraft:overworld".into(),
+            feet,
+        };
+        let a = ((0, [-3, 65, 7]), 0.15, true);
+        let b = ((12, [0; 3]), 0.85, false);
+        let good = packet(vec![a, b]);
+        assert_eq!(ServerMsg::decode(&good.encode()), Some(good.clone()));
+        let mut bad = good.encode();
+        *bad.last_mut().unwrap() = 2;
+        assert!(ServerMsg::decode(&bad).is_none());
+        bad.pop();
+        assert!(ServerMsg::decode(&bad).is_none());
+        for invalid in [
+            vec![],
+            vec![a, a],
+            vec![b, a],
+            vec![(a.0, f32::NAN, false)],
+            vec![(a.0, -0.1, true)],
+            vec![(b.0, 1.01, false)],
+            (0..513).map(|n| ((n, [0; 3]), 0.5, true)).collect(),
+        ] {
+            assert!(ServerMsg::decode(&packet(invalid).encode()).is_none());
+        }
+    }
 
     #[test]
     fn dock_motion_requires_unique_ordered_positions_and_single_tick_travel() {

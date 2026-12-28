@@ -567,6 +567,12 @@ fn endpoints(locks: &Locks) -> Clamps {
 }
 
 pub(super) fn restore_clamps(state: &mut State) {
+    state.dock_feet.retain(|_, feet| {
+        feet.retain(|&(_, value, _)| (0.0..=1.0).contains(&value));
+        feet.sort_unstable_by_key(|f| f.0);
+        feet.dedup_by_key(|f| f.0);
+        !feet.is_empty()
+    });
     state.dock_clamps = state
         .dock_locks
         .iter()
@@ -608,6 +614,7 @@ pub(super) fn sync_motion(host: &mut dyn ServerHost, dimension: &str, steps: &mu
 pub(super) fn login(host: &mut dyn ServerHost, uuid: u128) {
     let state = lock();
     let current = state.dock_clamps.clone();
+    let feet = state.dock_feet.clone();
     let mut moving = HashMap::<String, Vec<DockMotion>>::new();
     let mut add = |dim: &str, end, step| {
         if (1..10).contains(&step) {
@@ -639,16 +646,59 @@ pub(super) fn login(host: &mut dyn ServerHost, uuid: u128) {
             send_to_player(host, uuid, &msg);
         }
     }
+    // Older clients can still render settled endpoints from DockClamps.
+    for (dim, partial) in feet {
+        for msg in foot_packets(&dim, &partial) {
+            send_to_player(host, uuid, &msg);
+        }
+    }
+}
+
+fn foot_packets<'a>(
+    dimension: &'a str,
+    feet: &'a [crate::net::DockFoot],
+) -> impl Iterator<Item = ServerMsg> + 'a {
+    feet.chunks(512).map(move |batch| ServerMsg::DockFeet {
+        dimension: dimension.into(),
+        feet: batch.to_vec(),
+    })
+}
+
+// Track only moving feet. Settled values are implicit in the locks. A
+// reversal must start from the last linear value, before the render easing.
+fn advance_feet(state: &mut State, dimension: &str, previous: &Clamps, current: &Clamps) {
+    let mut feet = state.dock_feet.remove(dimension).unwrap_or_default();
+    let saved = feet.len();
+    for &end in previous.symmetric_difference(current) {
+        if feet[..saved].binary_search_by_key(&end, |f| f.0).is_err() {
+            let locked = current.contains(&end);
+            feet.push((end, if locked { 0. } else { 1. }, locked));
+        }
+    }
+    feet.retain_mut(|(end, value, locked)| {
+        *locked = current.contains(end);
+        *value = crate::net::advance_foot(*value, *locked);
+        *value > 0. && *value < 1.
+    });
+    if !feet.is_empty() {
+        feet.sort_unstable_by_key(|f| f.0);
+        state.dock_feet.insert(dimension.into(), feet);
+    }
 }
 
 fn sync_clamps(host: &mut dyn ServerHost, dimension: &str, locks: &Locks) {
     let current = endpoints(locks);
     let mut state = lock();
-    let old = state.dock_clamps.get(dimension);
-    if old.map_or(current.is_empty(), |prev| *prev == current) {
+    if !state.dock_feet.contains_key(dimension)
+        && state
+            .dock_clamps
+            .get(dimension)
+            .map_or(current.is_empty(), |old| *old == current)
+    {
         return;
     }
     let previous = state.dock_clamps.remove(dimension).unwrap_or_default();
+    advance_feet(&mut state, dimension, &previous, &current);
     let opened: Vec<_> = previous.difference(&current).copied().collect();
     let closed: Vec<_> = current.difference(&previous).copied().collect();
     if !current.is_empty() {

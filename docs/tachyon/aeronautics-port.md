@@ -2,6 +2,12 @@
 
 **29 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 57 — kaki pengunci saat pemain masuk
+
+Server mencatat posisi linear keempat kaki dock selama bergerak. Nilai berubah 0,15 per tick dan berbalik dari posisi terakhir saat sambungan lepas. Pemain yang masuk menerima status kunci lalu posisi dan arah kaki yang masih bergerak melalui `DockFeet`. Klien menggunakan nilai linear untuk membuka dan menguadratkan nilai untuk menutup, sesuai `getFeetRotation`. Paket tambahan hanya diperlukan untuk posisi antara saat pemain masuk. Gerak piston utama tetap terpisah.
+
+Pada 29 Desember, `cargo check` dan 470 tes `mod-aeronautics --lib` lulus dengan `--offline -j 1`. Uji mencakup penyimpanan di tengah gerakan, dua arah, klien baru pada pasangan darat dan kapal, interpolasi, penolakan paket rusak serta batas 512 alamat. Impor `Feet`, perpindahan alamat saat perakitan dan perbandingan visual dua klien masih terbuka.
+
 ## Milestone 56 — komponen cairan Docking Connector
 
 `CFluidType` dan `SingleTank` membandingkan komponen saat mengisi dan menguras tangki. Dock kini menyimpan `Tank.Variant.data` dari Java sebagai `components` di tangki asal dan tujuan Tachyon. Komponen yang dihapus tetap ditandai. Tangki generik tidak membuka sisi transfer karena penulisnya hanya menyimpan ID dan jumlah. Port `FLUIDS` khusus tetap tersedia dan melaporkan izin pengisian hanya ketika ada pasangan.
