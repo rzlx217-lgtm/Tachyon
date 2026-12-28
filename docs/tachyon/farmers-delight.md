@@ -33,7 +33,7 @@ Gunakan klien yang dibangun dari `port/farmers-delight-1.3.4` dan satu
 paket hasil konversi dari revisi yang sama. Untuk menguji dunia kreatif
 Pantry, salin `lab/saves/Pantry` ke profil sementara lalu jalankan EXE
 dengan `--world Pantry` dan `--dev-mod` yang menunjuk ke
-`FarmersDelight-1.3.4-20261228-crops.hmod`. Dapur berada di sekitar `0 106 0`.
+`FarmersDelight-1.3.4-20261228-colonies.hmod`. Dapur berada di sekitar `0 106 0`.
 Simpan cadangan jika memindahkan dunia ke profil lain. Hindari memuat JAR dan paket yang sama
 secara bersamaan.
 
@@ -57,6 +57,7 @@ cargo build -j 1 --locked -p horizon-client --bin tachyon-desktop --profile fast
 | Panci | Klik kanan untuk membuka inventaris. Isi enam slot bahan di kiri. Masukkan wadah di bawah panah dan ambil sajian di kanan bawah. Slot kanan atas menunjukkan makanan di dalam panci. |
 | Sup bawang | Masukkan dua bawang di dua slot terpisah, roti, dan seember susu. Setelah matang, ember kembali dan satu mangkuk dapat dipakai untuk mengambil satu porsi. |
 | Hidangan | Ambil satu porsi dari hidangan besar dengan mangkuk. Sushi dapat diambil dengan tangan kosong. Potong pie menjadi empat bagian. |
+| Koloni jamur | Gunakan gunting untuk memanen satu jamur atau pisau untuk mengambil semua jamur yang siap dipanen. Sisakan koloninya agar bisa tumbuh kembali di rich soil. |
 | Padi | Tanam pada sumber air di atas tanah yang sesuai. Sisakan satu blok kosong untuk malai. Gunakan tepung tulang untuk mempercepat pertumbuhan. |
 | Tomat | Letakkan tali di atas tanaman. Sulur dapat memanjat dua blok tali. Tanaman muda tumbuh dengan tepung tulang. Klik kanan tomat matang untuk menjatuhkan satu atau dua buah, termasuk saat tepung tulang di tangan. |
 
@@ -342,6 +343,35 @@ untuk `f8a2ad0f`, dalam mode solo dan LAN dua proses dengan `--headless`.
 ```powershell
 python tools/farmersdelight/crop_pick_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --headless
 python tools/farmersdelight/crop_pick_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --headless --lan
+```
+
+### Koloni jamur
+
+Item koloni merah dan cokelat ditanam pada umur 3. Jamur kecil di atas
+`rich_soil` berubah menjadi koloni umur 0 saat tanah menerima tick acak.
+Pada tanah itu, setiap tick acak koloni yang belum matang memberi peluang
+1/4 untuk bertambah satu tingkat. Miselium menopang koloni tetapi tidak
+menumbuhkannya. Di atas batu, cahaya harus di bawah 13 saat pemasangan
+dan saat tetangga berubah.
+
+Gunting mengurangi umur satu tingkat dan menjatuhkan satu jamur. Pisau
+menjatuhkan sejumlah jamur sesuai umur dan mengembalikan umur ke nol.
+Setiap panen memakai satu poin ketahanan alat di mode bertahan hidup.
+Tepung tulang dari tangan atau dispenser menaikkan umur satu atau dua
+tingkat hingga umur 3. Koloni matang tidak menghabiskan tepung tulang.
+
+Paket `FarmersDelight-1.3.4-20261228-colonies.hmod` memiliki SHA-256
+`51f8b53ae88b30454e55533051c0ab3bf2d270f53e36ab2b2c49821994e30b9f`.
+Uji impor mencocokkan 8.174 bidang model Java tanpa selisih. Pratinjau
+HTML membaca delapan tekstur dari paket. Uji di Edge memeriksa 384
+kombinasi warna, umur, landasan, dan cahaya pada masing-masing lebar
+area tampilan 492 dan 1.150 piksel. Uji EXE di bawah memeriksa keadaan
+blok, jumlah jatuhan, ketahanan alat, dan penggunaan tepung tulang.
+
+```powershell
+python tools/farmersdelight/colony_preview.py $env:FD_HMOD ../Pratinjau-Koloni-FarmersDelight.html
+python tools/farmersdelight/colony_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --headless
+python tools/farmersdelight/colony_test.py .\Tachyon.exe $env:FD_RESOURCES $env:FD_HMOD --headless --lan
 ```
 
 ### Padi dan tomat
@@ -779,7 +809,7 @@ hasil konversi ke repo.
 
 ```powershell
 $env:FD_JAR = (Resolve-Path ../fd.jar).Path
-$env:FD_HMOD = Join-Path (Resolve-Path ..).Path 'FarmersDelight-1.3.4-20261228-crops.hmod'
+$env:FD_HMOD = Join-Path (Resolve-Path ..).Path 'FarmersDelight-1.3.4-20261228-colonies.hmod'
 $env:FD_RESOURCES = (Resolve-Path ../runtime/Tachyon/resources).Path
 python tools/farmersdelight/build.py $env:FD_JAR $env:FD_HMOD
 python tools/farmersdelight/basket_preview.py $env:FD_HMOD ../Pratinjau-Keranjang-FarmersDelight.html
