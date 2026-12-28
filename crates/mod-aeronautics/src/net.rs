@@ -439,6 +439,25 @@ pub struct RenderBlock {
     pub shape: Option<Vec<[f32; 6]>>,
 }
 
+impl RenderBlock {
+    /// Until a separate head exists the base covers the whole stroke.
+    pub(crate) fn dock_shape(&self, step: u8) -> Option<Vec<[f32; 6]>> {
+        if step == 0 {
+            return None;
+        }
+        let distance = aeronautics_physics::docking::extension(f32::from(step)) as f32;
+        let mut bounds = [0., 0., 0., 1., 1., 1.];
+        for (i, axis) in self.facing.unit().into_iter().enumerate() {
+            if axis < 0. {
+                bounds[i] -= distance;
+            } else if axis > 0. {
+                bounds[i + 3] += distance;
+            }
+        }
+        Some(vec![bounds])
+    }
+}
+
 /// Only the grid and palette color are needed for each cell in a ground diagram.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DiagramCell {

@@ -641,10 +641,16 @@ pub(super) fn update_cargo(cargo: &mut [CargoBlock], body: &mut RigidContraption
 pub(super) fn append_heads(snapshot: &mut crate::net::VesselSnapshot, body: &RigidContraption) {
     let n = snapshot.blocks.len();
     for i in 0..n {
-        let block = &snapshot.blocks[i];
-        if block.block_id != BASE || !body.blocks[i].dock.is_some_and(|motion| motion.head) {
+        let block = &mut snapshot.blocks[i];
+        if block.block_id != BASE {
             continue;
         }
+        let motion = body.blocks[i].dock.unwrap_or_default();
+        if !motion.head {
+            block.shape = block.dock_shape(motion.step);
+            continue;
+        }
+        block.shape = None;
         let Some(face) = Dir::from_name(block.facing.as_str()) else {
             continue;
         };

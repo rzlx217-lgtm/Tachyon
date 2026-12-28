@@ -7,6 +7,12 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 pub const CONNECTOR: &str = "simulated:docking_connector";
 
+/// Interpolate the logical stroke before easing it, as the block and renderer do.
+pub fn extension(step: f32) -> f64 {
+    let t = step.clamp(0., 10.) / 10.;
+    f64::from(t * t * (3. - 2. * t))
+}
+
 /// One logical tick advances the piston by a tenth. The tip and the magnet
 /// use the previous tick's full extension and the current power/clearance.
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -46,7 +52,8 @@ pub type Locks = BTreeSet<[Address; 2]>;
 pub struct Docks {
     world: BTreeMap<Pos, Facing>,
     readings: BTreeMap<Address, u8>,
-    heads: HashMap<u64, Vec<Pos>>,
+    pistons: HashMap<u64, Vec<(Vec3, Vec3)>>,
+    moving: HashSet<u64>,
     pub locks: Locks,
     // One-step constraints have no magnetic ports, readings or saved dock locks.
     fixed: Vec<([u64; 2], [DPose3; 2])>,
@@ -151,14 +158,19 @@ impl Docks {
         self.readings.get(&(grid, pos)).copied()
     }
 
-    /// Extended cells in the vessel frame. The base is already in the hull.
-    pub(crate) fn heads(&self, grid: u64) -> &[Pos] {
-        self.heads.get(&grid).map_or(&[], Vec::as_slice)
+    /// Local min/max corners of just the part outside each existing base cube.
+    pub(crate) fn pistons(&self, grid: u64) -> &[(Vec3, Vec3)] {
+        self.pistons.get(&grid).map_or(&[], Vec::as_slice)
+    }
+
+    pub(crate) fn moving(&self, grid: u64) -> bool {
+        self.moving.contains(&grid)
     }
 
     pub(crate) fn solve(&mut self, bodies: &mut [&mut RigidContraption]) -> Vec<Connection> {
         self.readings.clear();
-        self.heads.clear();
+        self.pistons.clear();
+        self.moving.clear();
         let prior = std::mem::take(&mut self.locks);
         let mut ports: Vec<_> = self
             .world
@@ -182,9 +194,25 @@ impl Docks {
                         })
                         .insert(front);
                 let travel = v.blocks[i].dock.get_or_insert_default();
+                let before = travel.step;
                 travel.advance(target);
+                if travel.step != before {
+                    self.moving.insert(v.id);
+                }
+                if travel.step != 0 {
+                    let length = extension(f32::from(travel.step));
+                    let mut lo = front.map(f64::from);
+                    let mut hi = lo.map(|n| n + 1.);
+                    for k in 0..3 {
+                        if dir[k] < 0. {
+                            lo[k] = hi[k] - length;
+                        } else if dir[k] > 0. {
+                            hi[k] = lo[k] + length;
+                        }
+                    }
+                    self.pistons.entry(v.id).or_default().push((lo, hi));
+                }
                 if travel.head {
-                    self.heads.entry(v.id).or_default().push(front);
                     ports.push(Port::new(local, facing, Some((index, v))));
                 }
             }
@@ -337,7 +365,7 @@ mod tests {
         step_with_docks(bodies, &[], docks, 0.05, &|_| Vec::<[f64; 6]>::new());
     }
     #[test]
-    fn moving_ports_reserve_the_front_cell_but_neither_pull_nor_collide_before_contact() {
+    fn moving_ports_extend_collision_before_the_head_and_magnet_make_contact() {
         let mut docks = Docks::default();
         let mut a = hull(2, 0., Facing::East);
         let mut b = hull(3, 3., Facing::West);
@@ -349,19 +377,28 @@ mod tests {
             .push(BlockCell::new([1, 0, 0], "minecraft:stone", Facing::Up));
         for _ in 0..3 {
             assert!(docks.solve(&mut [&mut a, &mut b]).is_empty());
+            assert!(docks.pistons(2).is_empty());
         }
         a.blocks.pop();
-        for _ in 0..10 {
+        for tick in 1..=10 {
             assert!(docks.solve(&mut [&mut a, &mut b]).is_empty());
-            assert!(docks.heads(2).is_empty());
+            assert!(!a.blocks[0].dock.unwrap().head);
+            if tick == 2 {
+                assert!((docks.pistons(3)[0].0[0] + 0.5).abs() < 1e-6);
+            }
+            if tick == 5 {
+                assert_eq!(docks.pistons(2), &[([1., 0., 0.], [1.5, 1., 1.])]);
+            }
             assert_eq!(docks.reading(2, [0; 3]), None);
         }
-        assert_eq!(docks.heads(3), &[[-1, 0, 0]]);
+        assert_eq!(docks.pistons(3), &[([-1., 0., 0.], [0., 1., 1.])]);
+        assert!(b.blocks[0].dock.unwrap().head);
         assert_eq!(docks.solve(&mut [&mut a, &mut b]).len(), 1);
         assert_eq!(docks.reading(2, [0; 3]), Some(15));
         a.onboard.signals.clear();
         assert!(docks.solve(&mut [&mut a, &mut b]).is_empty());
-        assert!(docks.heads(2).is_empty());
+        assert!(!a.blocks[0].dock.unwrap().head);
+        assert!((docks.pistons(2)[0].1[0] - 1.972).abs() < 1e-6);
         a.onboard.signals.insert([0; 3], 15);
         assert!(docks.solve(&mut [&mut a, &mut b]).is_empty());
         assert_eq!(docks.solve(&mut [&mut a, &mut b]).len(), 1);
@@ -443,6 +480,13 @@ mod tests {
             vessel.position
         );
         assert_eq!(vessel.mass.center_of_mass, com);
+        // A sleeping vessel must rise on the moving piston before the magnet starts.
+        vessel.blocks[1].powered = true;
+        for _ in 0..8 {
+            step_with_docks(&mut [&mut vessel], &[], &mut docks, 0.05, &floor);
+        }
+        assert!(vessel.position[1] > 64.3, "{:?}", vessel.position);
+        assert_eq!(docks.reading(7, [0; 3]), None);
     }
 
     #[test]

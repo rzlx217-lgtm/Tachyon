@@ -3,7 +3,7 @@ use super::{block_property, centered_transform};
 use crate::solid::{RenderVessel, to_world};
 use aeronautics_physics::{
     Facing, IDENTITY_QUAT, Quat, Vec3,
-    docking::{Address, CONNECTOR},
+    docking::{Address, CONNECTOR, extension},
     math::{quat_from_euler, quat_mul, quat_rotate, v_add, v_len_sq, v_sub},
 };
 use mod_api::{ClientHost, LightCoords, LightLayer, ModelInstance, Overlay};
@@ -58,8 +58,7 @@ struct Motion {
 impl Motion {
     fn distance(self, partial: f32) -> f64 {
         let start = f32::from(self.from);
-        let t = (start + (f32::from(self.to) - start) * partial.clamp(0., 1.)) / 10.;
-        f64::from(t * t * (3. - 2. * t))
+        extension(start + (f32::from(self.to) - start) * partial.clamp(0., 1.))
     }
 }
 

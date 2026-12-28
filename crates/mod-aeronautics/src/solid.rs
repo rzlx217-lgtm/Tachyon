@@ -426,6 +426,42 @@ pub(crate) fn set_receivers(id: u64, visuals: ReceiverVisuals) {
     }
 }
 
+/// The decoder validates strict address order. Rebuild once per moving vessel,
+/// keeping the rest of its current snapshot, drives and interpolated pose intact.
+pub(crate) fn apply_dock_motion(dimension: &str, steps: &[crate::net::DockMotion]) {
+    let mut map = vessels();
+    for batch in steps.chunk_by(|a, b| a.0.0 == b.0.0) {
+        let ((id, _), _, _) = batch[0];
+        if id == 0 {
+            continue;
+        }
+        let Some(v) = map.get_mut(&id) else { continue };
+        if v.snapshot.dimension != dimension {
+            continue;
+        }
+        let mut changed = false;
+        for (i, block) in v.snapshot.blocks.iter_mut().enumerate() {
+            if block.block_id != aeronautics_physics::docking::CONNECTOR {
+                continue;
+            }
+            let Ok(k) = batch.binary_search_by_key(&block.local, |&((_, pos), _, _)| pos) else {
+                continue;
+            };
+            let shape = block.dock_shape(batch[k].2);
+            if block.shape != shape {
+                block.shape = shape;
+                Arc::make_mut(&mut v.blocks)[i]
+                    .shape
+                    .clone_from(&block.shape);
+                changed = true;
+            }
+        }
+        if changed {
+            v.hull = Arc::new(Hull::new(&v.snapshot));
+        }
+    }
+}
+
 pub(crate) fn apply_snapshot(mut snap: VesselSnapshot) {
     if !crate::net::cannons_match_blocks(&snap.cannon_visuals, &snap.blocks)
         || !vec_finite_safe(&snap.position)
@@ -1170,6 +1206,50 @@ mod tests {
     use super::*;
     use crate::net::{RenderBlock, encode_role};
     use aeronautics_physics::{BlockRole, Facing, IDENTITY_QUAT, StepTelemetry};
+
+    #[test]
+    fn motion_updates_both_client_docks_without_replacing_the_ship() {
+        use aeronautics_physics::{BlockCell, RigidContraption, docking::CONNECTOR};
+        let _guard = SOLID_TEST_LOCK
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        clear();
+        let dim = "minecraft:overworld";
+        let body = RigidContraption::from_blocks(
+            11,
+            [0., 64., 0.],
+            vec![
+                BlockCell::new([0; 3], CONNECTOR, Facing::West),
+                BlockCell::new([2, 0, 0], CONNECTOR, Facing::East),
+            ],
+        );
+        apply_snapshot(crate::net::snapshot_from(
+            &body,
+            dim,
+            None,
+            StepTelemetry::default(),
+        ));
+        let hits = |x| {
+            moving_hulls(dim)[0]
+                .hull
+                .clip_knot([x, 2., 0.5], [x, -1., 0.5], 0.01, &mut Vec::new())
+                .is_some()
+        };
+        let batch = [
+            ((0, [0; 3]), 4, 5),
+            ((11, [0; 3]), 4, 5),
+            ((11, [2, 0, 0]), 8, 9),
+        ];
+        apply_dock_motion("minecraft:the_nether", &batch);
+        assert!(!hits(-0.4) && !hits(3.9));
+        apply_dock_motion(dim, &batch);
+        assert!(hits(-0.4) && !hits(-0.6) && hits(3.9));
+        apply_dock_motion(dim, &[((11, [0; 3]), 5, 4)]);
+        assert!(!hits(-0.4) && hits(3.9));
+        apply_dock_motion(dim, &[((11, [0; 3]), 1, 0)]);
+        assert!(!hits(-0.1) && hits(0.1));
+        clear();
+    }
 
     #[test]
     fn a_passenger_tracks_their_own_tilted_seat_and_detaches_on_landing() {

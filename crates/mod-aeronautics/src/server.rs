@@ -4129,8 +4129,10 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
                     && portable_engine::handles(&a.id)
             });
             let solution_changed = active.body.onboard.solution != v.body.onboard.solution;
+            let previous_steps = dock_steps.len();
             let tip_changed =
                 dock::motion(&active.body, &v.body, &mut dock_sounds, &mut dock_steps);
+            let piston_moved = dock_steps.len() != previous_steps;
             active.body = v.body;
             let mut changed = match changes {
                 Ok(batch) => batch.apply(active),
@@ -4175,10 +4177,13 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
             }
             if changed || heat_changed {
                 let snapshot = active.snapshot(v.grabbed_by);
-                if dock_changed {
+                if dock_changed || piston_moved {
                     active.hull = Some(Arc::new(crate::entity_collision::Hull::new(&snapshot)));
                 }
                 geometry = Some(snapshot);
+            } else if piston_moved {
+                // Rebuild locally below. Clients already receive the step delta.
+                active.hull = None;
             }
 
             let pos_delta = v_len(v_sub(active.body.position, active.last_broadcast_pos));

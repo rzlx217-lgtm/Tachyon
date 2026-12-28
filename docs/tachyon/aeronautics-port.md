@@ -2,6 +2,12 @@
 
 **29 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 46 — tumbukan piston kapal selama gerak
+
+Piston di kapal mengikuti kurva `smoothStep` yang dipakai gambar. Rapier menambah volume di luar pangkal tanpa mengubah massa dan membangunkan kapal yang bertumpu saat langkah berubah. Sampai kepala muncul pada tick ke-11, pangkal yang memanjang menahan pemain dan tali. Saat daya putus, kepala serta magnet langsung lepas dan volume pangkal menyusut bertahap. Klien memakai paket M44 untuk memperbarui bentuk lokal tanpa meminta snapshot penuh di tiap langkah.
+
+Pada 29 Desember, 168 tes `aeronautics-physics` termasuk benchmark dan 449 tes `mod-aeronautics --lib` lulus dengan `--offline -j 1`. Uji mencakup arah berlawanan, kapal yang mulai terangkat sebelum terkunci, login saat piston bergerak, pelepasan, dua piston pada klien dan penyaringan dimensi. Tumbukan piston darat selama gerak serta verifikasi dalam game dan LAN masih terbuka.
+
 ## Milestone 45 — animasi piston utama di darat dan kapal
 
 Importer v29 memisahkan pangkal biasa dan pangkal berdaya dari kedua piston. Model statis tetap lengkap untuk pratinjau dan cadangan. Jika keempat bagian tersedia dan memiliki permukaan, pangkal menggambar satu rakitan bergerak. Mesh statis pangkal dan kepala tidak ikut digambar. Pangkal memakai rotasi varian asli dan mengikuti orientasi kapal. Batang bawah bergerak setengah langkah dan pelat bergerak penuh mengikuti kurva M44. Kepala tetap tersedia untuk interaksi dan tumbukan.

@@ -240,9 +240,29 @@ fn onboard_travel_survives_lift_and_reload_without_premature_snapshot_heads() {
     };
     player_logged_in(&mut w, 42);
     assert_eq!(travel(&w), [vec![((0, BASE), 7, 7), ((id, [0; 3]), 7, 7)]]);
+    let late = w
+        .sent
+        .iter()
+        .find_map(|(_, bytes)| match ServerMsg::decode(&bytes.0)? {
+            ServerMsg::Snapshot(s) if s.id == id => Some(s),
+            _ => None,
+        })
+        .unwrap();
+    let touches = |hull: &crate::entity_collision::Hull, x| {
+        hull.clip_knot([x, 2., 0.5], [x, -1., 0.5], 0.01, &mut Vec::new())
+            .is_some()
+    };
+    let hull = crate::entity_collision::Hull::new(&late);
+    assert!(touches(&hull, -0.75) && !touches(&hull, -0.85));
     w.sent.clear();
     tick(&mut w);
     assert_eq!(travel(&w), [vec![((0, BASE), 7, 8), ((id, [0; 3]), 7, 8)]]);
+    assert!(touches(lock().vessels[&id].hull.as_ref().unwrap(), -0.85));
+    assert!(
+        !w.sent
+            .iter()
+            .any(|(_, bytes)| matches!(ServerMsg::decode(&bytes.0), Some(ServerMsg::Snapshot(_))))
+    );
     tick(&mut w);
     check(68, false);
     tick(&mut w);
@@ -362,6 +382,9 @@ fn ship_relocks_after_reload_shows_the_tip_to_a_late_joiner_and_falls_when_relea
         vessel.cargo[i].state = "minecraft:stone".into();
     }
     tick(&mut w);
+    assert_eq!(lock().vessels[&id].snapshot(None).blocks.len(), 2);
+    assert!(hits_tip(lock().vessels[&id].hull.as_ref().unwrap()));
+    advance(&mut w, 5);
     assert!(!hits_tip(lock().vessels[&id].hull.as_ref().unwrap()));
     clear();
 }

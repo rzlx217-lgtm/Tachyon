@@ -388,6 +388,7 @@ impl IPayloadHandler for NetHandler {
                 if let Some(msg) = net::ServerMsg::decode(&payload.0) {
                     match msg {
                         net::ServerMsg::DockTravel { dimension, steps } => {
+                            solid::apply_dock_motion(&dimension, &steps);
                             render::dock::receive_motion(dimension, steps);
                         }
                         net::ServerMsg::DockClamps {

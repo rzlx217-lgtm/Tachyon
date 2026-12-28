@@ -146,13 +146,13 @@ fn clamp_vec(v: Vec3, max_len: f64) -> Vec3 {
     }
 }
 
-fn body_world_bounds(body: &RigidContraption, heads: &[Pos]) -> (Vec3, Vec3) {
+fn body_world_bounds(body: &RigidContraption, pistons: &[(Vec3, Vec3)]) -> (Vec3, Vec3) {
     let mut lo = body.mass.bounds_min;
     let mut hi = body.mass.bounds_max;
-    for tip in heads {
+    for &(min, max) in pistons {
         for i in 0..3 {
-            lo[i] = lo[i].min(f64::from(tip[i]));
-            hi[i] = hi[i].max(f64::from(tip[i]) + 1.);
+            lo[i] = lo[i].min(min[i]);
+            hi[i] = hi[i].max(max[i]);
         }
     }
     for rotor in &body.rotor_colliders {
@@ -602,9 +602,10 @@ pub fn step_prepared_with_magnets<S: AsRef<[[f64; 6]]>>(
             body.velocity,
             body.angular_velocity,
         ));
-        bounds.push(body_world_bounds(body, docks.heads(body.id)));
+        bounds.push(body_world_bounds(body, docks.pistons(body.id)));
         let drive = drives.get(idx).copied().unwrap_or_default();
         if body.grounded
+            && !docks.moving(body.id)
             && v_len(body.velocity) < 0.005
             && v_len(body.angular_velocity) < 0.005
             && drive_is_neutral(&drive)
@@ -1092,11 +1093,11 @@ pub fn step_prepared_with_magnets<S: AsRef<[[f64; 6]]>>(
         }
         // A piston extension changes contact geometry without adding another
         // cargo block, mass or inertia to the vessel.
-        for tip in docks.heads(body.id) {
-            let center = tip.map(|n| f64::from(n) + 0.5);
+        for &(min, max) in docks.pistons(body.id) {
+            let center = v_scale(v_add(min, max), 0.5);
             insert_box(
                 v_sub(center, body.mass.center_of_mass),
-                [0.5; 3],
+                v_scale(v_sub(max, min), 0.5),
                 IDENTITY_QUAT,
             );
         }
