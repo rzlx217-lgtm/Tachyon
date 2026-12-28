@@ -2,6 +2,12 @@
 
 **29 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 37 — replikasi dua muka Merging Glue
+
+Setelah pasangan tersimpan, kedua snapshot kapal menyertakan model `simulated:merging_glue` dengan arah dan posisi lokal masing-masing. Bentuk tumbukan kosong. Data visual berasal dari pasangan saat muat ulang, sehingga pemain yang bergabung di tengah proses juga menerima kedua muka. Penggabungan, pembatalan atau pendaratan satu kapal menghapus tampilan yang tersisa. Nama yang dipindahkan ke kapal penerima kini ikut dikirim ke klien.
+
+Pada 29 Desember, 436 tes `mod-aeronautics --lib` lulus secara serial dengan `--offline -j 1`. Uji keenam Merging Glue mendekode paket kedua kapal, memeriksa muat ulang, massa dan kargo awal, serta pendaratan yang ditolak lalu berhasil. Belum ada verifikasi gambar di layar, sorotan pilihan pertama, audio atau sesi LAN nyata.
+
 ## Milestone 36 — sambungan fisika Merging Glue
 
 Rapier sekarang menahan kedua kapal dengan sambungan tetap selama pendekatan M35. Setiap tick, posisi titik kontak bergerak menurut `min(usia / 10, 1)^5`. Rotasi relatif memakai interpolasi sferis dengan bobot dua kali lipat hingga 1. Kerangka sambungan mengikuti pusat massa masing-masing kapal. Jika satu kapal tidak aktif, sambungan tidak menambatkan kapal lain ke dunia. Hilangnya penyangga atau terisinya sel lem membatalkan pasangan. Kunci dan pembacaan sinyal Docking Connector tetap terpisah.

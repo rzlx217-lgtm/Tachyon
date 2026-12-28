@@ -56,9 +56,57 @@ pub(super) fn cancel(host: &mut dyn ServerHost, uuid: u128) -> bool {
     cancelled
 }
 
-pub(super) fn detach(s: &mut State, id: u64) {
-    s.merging.retain(|p| !p.includes(id));
+pub(super) fn append_visual(snapshot: &mut crate::net::VesselSnapshot, end: Anchor) {
+    let mut cell = BlockCell::new(end.pos, "simulated:merging_glue", end.facing);
+    cell.shape = Some(Vec::new());
+    let mut visual = crate::net::render_blocks_from(&[cell]);
+    visual[0].state = Some(format!(
+        "simulated:merging_glue[facing={}]",
+        end.facing.as_str()
+    ));
+    snapshot.blocks.append(&mut visual);
+}
+
+pub(super) fn restore(s: &mut State) {
+    s.merging.retain(|p| {
+        let Some(dim) = p.ends[0]
+            .vessel
+            .and_then(|id| s.vessels.get(&id))
+            .map(|v| &v.dimension)
+        else {
+            return false;
+        };
+        if p.ends.iter().any(|&e| support(&s.vessels, dim, e).is_err()) {
+            return false;
+        }
+        for e in p.ends {
+            if let Some(v) = e.vessel.and_then(|id| s.vessels.get_mut(&id)) {
+                v.merge_end = Some(e);
+            }
+        }
+        true
+    });
+}
+
+// Capture packets from the staged state. Send only after successful persistence.
+fn visuals(s: &mut State, ends: [Anchor; 2], visible: bool) -> Vec<ServerMsg> {
+    ends.into_iter()
+        .filter_map(|end| {
+            let id = end.vessel?;
+            let v = s.vessels.get_mut(&id)?;
+            v.merge_end = visible.then_some(end);
+            Some(ServerMsg::Snapshot(v.snapshot(grabber_of(&s.grabs, id))))
+        })
+        .collect()
+}
+
+pub(super) fn detach(s: &mut State, id: u64) -> Vec<ServerMsg> {
     s.merge_start.retain(|_, end| end.vessel != Some(id));
+    let Some(index) = s.merging.iter().position(|p| p.includes(id)) else {
+        return Vec::new();
+    };
+    let pair = s.merging.remove(index);
+    visuals(s, pair.ends, false)
 }
 
 pub(super) fn read_pairs<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Pair>, D::Error> {
@@ -251,7 +299,7 @@ pub(super) fn click(
         .and_then(|dir| Anchor::on_face(Some(hit.vessel_id), hit.local, dir))
         .ok_or_else(|| message("not_enough_support"))?;
     let uuid = player.uuid();
-    let next = {
+    let (next, updates) = {
         let mut s = lock();
         support(&s.vessels, dim, end)?;
         if s.merging.iter().any(|p| p.includes(hit.vessel_id)) {
@@ -274,11 +322,15 @@ pub(super) fn click(
         let mut next = s.clone();
         next.merge_start
             .retain(|_, e| !e.vessel.is_some_and(|id| pair.includes(id)));
+        let updates = visuals(&mut next, pair.ends, true);
         next.merging.push(pair);
-        next
+        (next, updates)
     };
     persist(host, &next)?;
     *lock() = next;
+    for msg in updates {
+        broadcast_msg(host, &msg);
+    }
     player.award_stat(host, mod_api::StatType::Used, &item, 1);
     Ok(())
 }
@@ -374,7 +426,9 @@ fn finish(
     let pilot = src.pilot;
     let dst = next.vessels.get_mut(&to).ok_or_else(|| error("missing"))?;
     append(host, dst, src, &t)?;
+    dst.merge_end = None;
     let snapshot = dst.snapshot(grabber_of(&next.grabs, to));
+    let name = dst.name.clone();
     if let Some(uuid) = pilot {
         next.pilots.insert(uuid, to);
     }
@@ -388,12 +442,21 @@ fn finish(
     let springs = spring::transfer(&mut next, from, Some(to), &t);
     let ropes = rope::transfer(&mut next, from, Some(to), &t);
     let plungers = plunger::transfer(&mut next, from, Some(to), &t);
-    detach(&mut next, from);
+    next.merge_start.retain(|_, e| e.vessel != Some(from));
     persist(host, &next)?;
     *lock() = next;
     broadcast_msg(host, &ServerMsg::Remove(from));
     broadcast_msg(host, &ServerMsg::Snapshot(snapshot));
     broadcast_msg(host, &riders);
+    if !name.is_empty() {
+        broadcast_msg(
+            host,
+            &ServerMsg::VesselName {
+                vessel_id: to,
+                name,
+            },
+        );
+    }
     if let Some(uuid) = pilot {
         send_to_player(host, uuid, &ServerMsg::SetLocalPilot(to));
     }
@@ -432,7 +495,7 @@ pub(super) fn tick(
     bottom: i32,
     height: i32,
 ) {
-    let due = {
+    let (due, expired) = {
         let mut s = lock();
         let State {
             merging, vessels, ..
@@ -441,13 +504,16 @@ pub(super) fn tick(
             return;
         }
         let mut due = Vec::new();
-        merging.retain_mut(|pair| {
+        let mut expired = Vec::new();
+        for pair in merging.iter_mut() {
             let [Some(a), Some(b)] = pair.ends.map(|e| e.vessel.and_then(|id| vessels.get(&id)))
             else {
-                return false;
+                expired.push(pair.ends);
+                continue;
             };
             if a.dimension != b.dimension || pair.age > 200 {
-                return false;
+                expired.push(pair.ends);
+                continue;
             }
             if a.dimension == dim
                 && [a, b]
@@ -455,26 +521,40 @@ pub(super) fn tick(
                     .all(|v| vessel_active(host, level, &v.body, bottom, height))
             {
                 if pair.ends.iter().any(|&e| support(vessels, dim, e).is_err()) {
-                    return false;
+                    expired.push(pair.ends);
+                    continue;
                 }
                 pair.age += 1;
                 if pair.age > 13 {
                     due.push(pair.clone());
                 }
             }
-            true
-        });
-        due
+        }
+        (due, expired)
     };
+    for ends in expired {
+        discard(host, ends);
+    }
     for pair in due {
         let mut next = lock().clone();
         let Ok((from, to, t)) = pair.plan(&next, dim) else {
-            lock().merging.retain(|p| p.ends != pair.ends);
+            discard(host, pair.ends);
             continue;
         };
         next.merging.retain(|p| p.ends != pair.ends);
         if let Err(e) = finish(host, next, from, to, t) {
             log::warn!("Aeronautics: could not merge vessel {from} into {to}: {e:?}");
         }
+    }
+}
+
+fn discard(host: &mut dyn ServerHost, ends: [Anchor; 2]) {
+    let updates = {
+        let mut s = lock();
+        s.merging.retain(|p| p.ends != ends);
+        visuals(&mut s, ends, false)
+    };
+    for msg in updates {
+        broadcast_msg(host, &msg);
     }
 }

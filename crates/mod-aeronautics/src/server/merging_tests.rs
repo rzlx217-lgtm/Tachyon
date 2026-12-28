@@ -206,3 +206,51 @@ fn merging_glue_moves_both_bodies_before_joining_without_magnetic_locks() {
     assert_eq!(lock().vessels.len(), 1);
     clear();
 }
+
+#[test]
+fn merging_glue_snapshots_show_both_faces_after_reload_and_clear_the_survivor_on_landing() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let (mut w, p, a, b) = setup();
+    let snapshot = |w: &World, id: u64| {
+        w.sent
+            .iter()
+            .rev()
+            .find_map(|(_, bytes)| match ServerMsg::decode(&bytes.0)? {
+                ServerMsg::Snapshot(s) if s.id == id => Some(s),
+                _ => None,
+            })
+            .unwrap()
+    };
+    let mass = lock().vessels[&a].body.mass.total_mass;
+    w.sent.clear();
+    choose(&mut w, p, a, Dir::East).unwrap();
+    assert!(w.sent.is_empty());
+    choose(&mut w, p, b, Dir::West).unwrap();
+    assert_eq!(snapshot(&w, a).blocks[1].local, [1, 0, 0]);
+    assert_eq!(snapshot(&w, b).blocks[1].local, [-1, 0, 0]);
+    load(&w);
+    w.sent.clear();
+    player_logged_in(&mut w, p.uuid());
+    for (id, face) in [(a, "east"), (b, "west")] {
+        let s = snapshot(&w, id);
+        assert_eq!(s.blocks.len(), 2);
+        let glue = &s.blocks[1];
+        assert_eq!(glue.block_id, "simulated:merging_glue");
+        assert_eq!(
+            glue.state,
+            Some(format!("simulated:merging_glue[facing={face}]"))
+        );
+        assert_eq!(glue.shape, Some(vec![]));
+        assert_eq!(lock().vessels[&id].cargo.len(), 1);
+    }
+    assert_eq!(lock().vessels[&a].body.mass.total_mass, mass);
+    w.sent.clear();
+    w.refuse_save = true;
+    assert!(disassemble_vessel(&mut w, b, None).is_err());
+    assert!(w.sent.is_empty());
+    w.refuse_save = false;
+    assert_eq!(disassemble_vessel(&mut w, b, None).unwrap(), 1);
+    assert_eq!(snapshot(&w, a).blocks.len(), 1);
+    assert!(!w.blocks.contains_key(&[12, 65, 10]));
+    clear();
+}

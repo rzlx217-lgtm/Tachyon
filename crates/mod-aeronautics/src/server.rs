@@ -98,6 +98,9 @@ struct ActiveVessel {
     glue: Vec<[Pos; 2]>,
     #[serde(default)]
     super_glue: Vec<[Pos; 2]>,
+    // Derived from the owning pair on load, never a cargo block.
+    #[serde(skip)]
+    merge_end: Option<crate::spring::Anchor>,
     #[serde(skip)]
     telemetry: StepTelemetry,
     #[serde(skip)]
@@ -200,6 +203,9 @@ impl ActiveVessel {
             }
         }
         dock::append_heads(&mut snap);
+        if let Some(end) = self.merge_end {
+            merging::append_visual(&mut snap, end);
+        }
         if let Some(mount) = self.bearing {
             snap.blocks.push(mount.link());
         }
@@ -433,6 +439,7 @@ pub(crate) fn load(host: &dyn ServerHost) {
                 borehead::restore(v);
                 v.body.ensure_caches();
             }
+            merging::restore(&mut saved);
             spring::validate_save(&mut saved);
             rope::validate_save(&mut saved);
             plunger::validate_save(&mut saved);
@@ -1110,6 +1117,7 @@ fn assemble(
         cargo,
         glue: carried,
         super_glue,
+        merge_end: None,
         telemetry,
         pilot: pilot_uuid,
         pilot_seat: pilot_uuid.map(|_| [0; 3]),
@@ -1192,7 +1200,7 @@ pub(crate) fn disassemble_vessel(
         .vessels
         .remove(&vessel_id)
         .ok_or_else(|| error("missing"))?;
-    merging::detach(&mut next, vessel_id);
+    let merge_updates = merging::detach(&mut next, vessel_id);
     next.viewers.retain(|_, (id, _)| *id != vessel_id);
     let mut riders: HashMap<Pos, u128> = next
         .passengers
@@ -1328,6 +1336,9 @@ pub(crate) fn disassemble_vessel(
     springs.send(host);
     ropes.send(host);
     plungers.send(host);
+    for msg in merge_updates {
+        broadcast_msg(host, &msg);
+    }
     broadcast_msg(host, &ServerMsg::Remove(vessel_id));
     if let Some(uuid) = actor_uuid {
         tell(
@@ -4662,6 +4673,7 @@ mod tests {
                 cargo: Vec::new(),
                 glue: Vec::new(),
                 super_glue: Vec::new(),
+                merge_end: None,
                 telemetry: StepTelemetry::default(),
                 pilot: None,
                 pilot_seat: None,
