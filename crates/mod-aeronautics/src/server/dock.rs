@@ -320,6 +320,7 @@ pub(super) fn prepare(
         }
         if stroke.step != from {
             steps.push(((0, pos), from, stroke.step));
+            docks.move_ground(extension, facing, stroke.step);
         }
         if (1..10).contains(&stroke.step) {
             lock().dock_strokes.insert(

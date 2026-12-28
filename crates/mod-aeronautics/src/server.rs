@@ -3987,7 +3987,19 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
     };
     moving.sort_unstable_by_key(|v| v.body.id);
 
-    let terrain = std::cell::RefCell::new(HashMap::<Pos, Option<std::rc::Rc<[[f64; 6]]>>>::new());
+    // The moving part occupies air until the separate head appears. Never
+    // replace a real block placed in front of a retracting connector.
+    let mut terrain = HashMap::<Pos, Option<std::rc::Rc<[[f64; 6]]>>>::new();
+    for (pos, boxes) in docks.ground_shapes() {
+        if !boxes.is_empty()
+            && level
+                .block_state(&*host, pos)
+                .is_some_and(|state| air_states.contains(&state))
+        {
+            terrain.insert(pos, Some(std::rc::Rc::from(boxes)));
+        }
+    }
+    let terrain = std::cell::RefCell::new(terrain);
     let empty: std::rc::Rc<[[f64; 6]]> = std::rc::Rc::from([]);
 
     let step_result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {

@@ -2,6 +2,12 @@
 
 **29 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 47 — piston darat mendorong kapal
+
+Rapier menerima bagian piston darat yang memasuki sel udara selama pemanjangan atau penarikan. Perubahan langkah membangunkan lambung di dekat muka piston, termasuk pada langkah terakhir penarikan. Data tumbukan sementara tidak mengganti blok dunia. Kepala dan magnet tetap menunggu tick ke-11.
+
+Pada 29 Desember, 450 tes `mod-aeronautics --lib` dan 168 tes `aeronautics-physics` termasuk benchmark lulus dengan `--offline -j 1`. Uji server memeriksa posisi awal di landasan datar, dorongan pada langkah 5 dan 8, tidak adanya kepala dan pelepasan tanpa menarik kapal kembali. Pada landasan selebar satu blok, lambung uji bergeser menyamping hingga jatuh. Selidiki tepi landasan dan akurasi dorongan di game. Bentuk dinamis darat untuk pemain dan tali masih terbuka.
+
 ## Milestone 46 — tumbukan piston kapal selama gerak
 
 Piston di kapal mengikuti kurva `smoothStep` yang dipakai gambar. Rapier menambah volume di luar pangkal tanpa mengubah massa dan membangunkan kapal yang bertumpu saat langkah berubah. Sampai kepala muncul pada tick ke-11, pangkal yang memanjang menahan pemain dan tali. Saat daya putus, kepala serta magnet langsung lepas dan volume pangkal menyusut bertahap. Klien memakai paket M44 untuk memperbarui bentuk lokal tanpa meminta snapshot penuh di tiap langkah.

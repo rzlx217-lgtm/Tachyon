@@ -43,6 +43,39 @@ fn reading(w: &World) -> i32 {
     event.output
 }
 #[test]
+fn a_ground_piston_pushes_a_parked_ship_before_installing_a_head() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut w = World::default();
+    load(&w);
+    place(&mut w, TIP, 1);
+    let (id, _) = assemble(&mut w, DIM, TIP, None, None).unwrap();
+    for x in 9..=14 {
+        for z in 8..=12 {
+            place(&mut w, [x, 64, z], 1);
+        }
+    }
+    place(&mut w, BASE, 64);
+    advance(&mut w, 20);
+    let position = || lock().vessels[&id].body.position;
+    let parked = position();
+    assert!(v_len(v_sub(parked, [11., 65., 10.])) < 0.02);
+    assert!(lock().vessels[&id].body.grounded);
+    w.signal = 15;
+    advance(&mut w, 5);
+    assert!((position()[0] - 11.5).abs() < 0.1);
+    advance(&mut w, 3);
+    let pushed = position();
+    assert!(v_len(v_sub(pushed, [11.896, 65., 10.])) < 0.1, "{pushed:?}");
+    assert_eq!(w.blocks.get(&TIP).copied().unwrap_or(state(0)), state(0));
+    assert_eq!(reading(&w), 0);
+    w.signal = 0;
+    advance(&mut w, 8);
+    assert!(v_len(v_sub(position(), pushed)) < 0.02);
+    assert_eq!(w.blocks[&BASE], state(64));
+    clear();
+}
+
+#[test]
 fn ground_stroke_reverses_resumes_after_reload_and_only_pairs_after_full_extension() {
     let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
     let mut w = setup();

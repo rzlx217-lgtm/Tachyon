@@ -605,7 +605,7 @@ pub fn step_prepared_with_magnets<S: AsRef<[[f64; 6]]>>(
         bounds.push(body_world_bounds(body, docks.pistons(body.id)));
         let drive = drives.get(idx).copied().unwrap_or_default();
         if body.grounded
-            && !docks.moving(body.id)
+            && !docks.moving(body.id, bounds[idx])
             && v_len(body.velocity) < 0.005
             && v_len(body.angular_velocity) < 0.005
             && drive_is_neutral(&drive)

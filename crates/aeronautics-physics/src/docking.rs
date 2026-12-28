@@ -13,6 +13,20 @@ pub fn extension(step: f32) -> f64 {
     f64::from(t * t * (3. - 2. * t))
 }
 
+/// Only the protruding part, relative to the front cell on either grid.
+fn protrusion(face: Facing, step: u8) -> [f64; 6] {
+    let length = extension(f32::from(step));
+    let mut b = [0., 0., 0., 1., 1., 1.];
+    for (k, axis) in face.unit().into_iter().enumerate() {
+        if axis < 0. {
+            b[k] = 1. - length;
+        } else if axis > 0. {
+            b[k + 3] = length;
+        }
+    }
+    b
+}
+
 /// One logical tick advances the piston by a tenth. The tip and the magnet
 /// use the previous tick's full extension and the current power/clearance.
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -51,6 +65,7 @@ pub type Locks = BTreeSet<[Address; 2]>;
 #[derive(Default)]
 pub struct Docks {
     world: BTreeMap<Pos, Facing>,
+    ground_motion: HashMap<Pos, Vec<[f64; 6]>>,
     readings: BTreeMap<Address, u8>,
     pistons: HashMap<u64, Vec<(Vec3, Vec3)>>,
     moving: HashSet<u64>,
@@ -163,8 +178,26 @@ impl Docks {
         self.pistons.get(&grid).map_or(&[], Vec::as_slice)
     }
 
-    pub(crate) fn moving(&self, grid: u64) -> bool {
+    /// Supply moving pistons separately from magnets. On the last step in,
+    /// the empty cell still wakes a vessel that just lost its support.
+    pub fn move_ground(&mut self, front: Pos, face: Facing, step: u8) {
+        let boxes = self.ground_motion.entry(front).or_default();
+        if step > 0 {
+            boxes.push(protrusion(face, step));
+        }
+    }
+
+    pub fn ground_shapes(&self) -> impl Iterator<Item = (Pos, &[[f64; 6]])> {
+        self.ground_motion
+            .iter()
+            .map(|(&pos, boxes)| (pos, boxes.as_slice()))
+    }
+
+    pub(crate) fn moving(&self, grid: u64, (center, half): (Vec3, Vec3)) -> bool {
         self.moving.contains(&grid)
+            || self.ground_motion.keys().any(|p| {
+                (0..3).all(|k| (center[k] - (f64::from(p[k]) + 0.5)).abs() <= half[k] + 0.55)
+            })
     }
 
     pub(crate) fn solve(&mut self, bodies: &mut [&mut RigidContraption]) -> Vec<Connection> {
@@ -200,16 +233,9 @@ impl Docks {
                     self.moving.insert(v.id);
                 }
                 if travel.step != 0 {
-                    let length = extension(f32::from(travel.step));
-                    let mut lo = front.map(f64::from);
-                    let mut hi = lo.map(|n| n + 1.);
-                    for k in 0..3 {
-                        if dir[k] < 0. {
-                            lo[k] = hi[k] - length;
-                        } else if dir[k] > 0. {
-                            hi[k] = lo[k] + length;
-                        }
-                    }
+                    let b = protrusion(facing, travel.step);
+                    let lo = [0, 1, 2].map(|k| f64::from(front[k]) + b[k]);
+                    let hi = [0, 1, 2].map(|k| f64::from(front[k]) + b[k + 3]);
                     self.pistons.entry(v.id).or_default().push((lo, hi));
                 }
                 if travel.head {
