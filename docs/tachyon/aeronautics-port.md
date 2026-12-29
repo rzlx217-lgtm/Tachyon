@@ -2,7 +2,13 @@
 
 **29 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
-## Milestone 61 ? kekuatan suspensi Wheel Mount
+## Milestone 62 — impor ban Wheel Mount dari `CurrentStack`
+
+Offroad 1.3.3 menyimpan ban dengan `ItemStack.saveOptional` pada `CurrentStack`. Tachyon memindahkannya ke slot nol `Items` saat pemuatan chunk, pemulihan kargo, migrasi peta lama atau pertukaran langsung. Jika kedua rekaman berisi ban, seluruh komponen harus cocok. Jumlah selain satu, slot lain, jenis ban tidak dikenal dan komponen yang salah bentuk menghentikan migrasi tanpa menimpa data. Pengaturan suspensi dan komponen privat tetap tersimpan.
+
+Pada 29 Desember, `cargo check` dan 482 tes `mod-aeronautics --lib` lulus secara serial dan offline. Tiga tes baru meliputi pemulihan sebelum chunk diperbaiki, penulisan yang ditolak, dua rekaman identik atau bertentangan, pendaratan dan pengembalian tepat satu kali. Pengujian memakai host Rust dan data NBT sintetis. Dunia hasil impor serta pengembalian saat inventaris penuh masih perlu diuji.
+
+## Milestone 61 — kekuatan suspensi Wheel Mount
 
 Panel di atas dudukan memakai skala Offroad 1.3.3 dari 5 sampai 180 dengan nilai awal 10. Di darat, arahkan kunci pas ke panel. Di kapal, klik panel dudukan. Kedua jalur memakai `ScrollValue` seperti `ScrollValueBehaviour` Create 6.0.10. Nilai dalam kargo diutamakan saat perakitan dan muat ulang. Kapal lama tanpa nilai itu memakai pengali tersimpan yang dikonversi ke skala baru. Server menahan perubahan kargo, bunyi dan snapshot bila penyimpanan kapal gagal.
 

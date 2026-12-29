@@ -209,17 +209,64 @@ fn read(data: &Compound) -> Result<Option<&Compound>, Text> {
     match items.as_slice() {
         [] => Ok(None),
         [Tag::Compound(item)]
-            if matches!(item.get(&"Slot".into()), Some(Tag::Byte(0) | Tag::Int(0)))
-                && matches!(
-                    item.get(&"count".into()),
-                    None | Some(Tag::Int(1) | Tag::Byte(1))
-                ) =>
+            if matches!(item.get(&"Slot".into()), Some(Tag::Byte(0) | Tag::Int(0))) =>
         {
-            kind(item)?;
+            validate_stack(item)?;
             Ok(Some(item))
         }
         _ => Err(error("cargo")),
     }
+}
+
+fn validate_stack(item: &Compound) -> Result<(), Text> {
+    kind(item)?;
+    if !matches!(
+        item.get(&"count".into()),
+        None | Some(Tag::Int(1) | Tag::Byte(1))
+    ) || !matches!(
+        item.get(&"components".into()),
+        None | Some(Tag::Compound(_))
+    ) {
+        return Err(error("cargo"));
+    }
+    Ok(())
+}
+
+// WheelMountBlockEntity writes ItemStack.saveOptional, with an empty
+// compound for an empty mount. Only remove a second copy if it agrees
+// with the native slot, including all private components.
+fn import_current_stack(data: &mut Compound) -> Result<bool, Text> {
+    let Some(stack) = data.get(&"CurrentStack".into()) else {
+        return Ok(false);
+    };
+    let Tag::Compound(stack) = stack else {
+        return Err(error("cargo"));
+    };
+    let native = read(data)?;
+    if !stack.is_empty() {
+        validate_stack(stack)?;
+        if !matches!(
+            stack.get(&"Slot".into()),
+            None | Some(Tag::Byte(0) | Tag::Int(0))
+        ) {
+            return Err(error("cargo"));
+        }
+        if let Some(native) = native {
+            let without_slot = |item: &Compound| {
+                let mut copy = item.clone();
+                copy.remove(&"Slot".into());
+                copy.remove(&"count".into());
+                copy
+            };
+            if without_slot(native) != without_slot(stack) {
+                return Err(error("cargo"));
+            }
+        } else {
+            store(data, Some(stack.clone()));
+        }
+    }
+    data.remove(&"CurrentStack".into());
+    Ok(true)
 }
 
 // MountedTire is a client hint. Repair it from the actual slot without
@@ -243,10 +290,14 @@ pub(super) fn loaded(host: &mut dyn ServerHost, entity: mod_api::BlockEntityRef)
     let (Some(pos), Some(mut data)) = (entity.position(&*host), entity.data(&*host)) else {
         return;
     };
+    let Ok(mut changed) = import_current_stack(&mut data) else {
+        return;
+    };
     let Ok(wheel) = read(&data).and_then(|item| item.map(kind).transpose()) else {
         return;
     };
-    if sync_model(&mut data, wheel) && entity.replace_data(host, data) == Ok(true) {
+    changed |= sync_model(&mut data, wheel);
+    if changed && entity.replace_data(host, data) == Ok(true) {
         host.block_entity_sync(pos);
     }
 }
@@ -276,9 +327,9 @@ pub(super) fn restore(cell: &mut BlockCell, cargo: &mut CargoBlock) -> Result<()
         return Ok(());
     }
     let mut data = cargo.data()?.unwrap_or_default();
-    let mut changed = false;
+    let mut changed = import_current_stack(&mut data)?;
     if !data.contains_key(&"ScrollValue".into()) && cell.suspension_stiffness > 0. {
-        changed = configure(&mut data, wheels::strength(cell));
+        changed |= configure(&mut data, wheels::strength(cell));
     }
     cell.suspension_stiffness = setting(&data) as f32 / wheels::DEFAULT_STRENGTH as f32;
     if let Some(item) = read(&data)? {
@@ -328,6 +379,7 @@ impl Swap {
         } else {
             None
         };
+        import_current_stack(&mut data)?;
         let previous = read(&data)?.cloned().or_else(|| old.map(legacy));
         if previous.is_none() && tire.is_none() {
             return Ok(None);
@@ -557,6 +609,9 @@ pub(super) fn migrate_landed(host: &mut dyn ServerHost, level: LevelRef, dimensi
             let Some(mut data) = entity.data(host) else {
                 continue;
             };
+            let Ok(mut changed) = import_current_stack(&mut data) else {
+                continue;
+            };
             match read(&data) {
                 Ok(None) => {
                     store(&mut data, Some(legacy(tire)));
@@ -564,7 +619,8 @@ pub(super) fn migrate_landed(host: &mut dyn ServerHost, level: LevelRef, dimensi
                 }
                 Ok(Some(item)) => {
                     let Ok(wheel) = kind(item) else { continue };
-                    if sync_model(&mut data, Some(wheel)) {
+                    changed |= sync_model(&mut data, Some(wheel));
+                    if changed {
                         updates.push((pos, entity, data));
                     }
                 }

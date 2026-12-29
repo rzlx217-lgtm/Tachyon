@@ -512,3 +512,150 @@ fn top_panel_uses_default_strength_and_rechecks_the_ground_target() {
     assert_eq!(w.contents[&pos][&"ScrollValue".into()], Tag::Int(180));
     clear();
 }
+
+fn java_wheel() -> Compound {
+    Compound::from([
+        ("id".into(), Tag::String("offroad:tire".into())),
+        (
+            "components".into(),
+            Tag::Compound(Compound::from([(
+                "minecraft:custom_name".into(),
+                Tag::String("Rear axle".into()),
+            )])),
+        ),
+    ])
+}
+
+#[test]
+fn java_wheel_is_carried_once_even_if_assembled_before_chunk_repair() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let (mut w, player, level, pos, _) = fixture();
+    let mut wheel = java_wheel();
+    wheel.insert("count".into(), Tag::Int(1));
+    let expected = ItemStack::from_nbt(&w, &wheel).unwrap();
+    w.contents
+        .get_mut(&pos)
+        .unwrap()
+        .insert("CurrentStack".into(), Tag::Compound(wheel));
+    let (id, _) = assemble_at(&mut w, DIM, pos, None).unwrap();
+    clear();
+    load(&w);
+    assert_eq!(
+        lock().vessels[&id].body.blocks[0].tire,
+        Some(TireKind::Standard)
+    );
+    disassemble_vessel(&mut w, id, None).unwrap();
+    assert!(!w.contents[&pos].contains_key(&"CurrentStack".into()));
+    assert_eq!(w.contents[&pos][&"ScrollValue".into()], Tag::Int(90));
+    assert!(tires::ground(
+        &mut w,
+        player,
+        level,
+        pos,
+        Dir::Down.normal()
+    ));
+    assert_eq!(w.held.take(), Some(expected));
+    assert!(!tires::ground(
+        &mut w,
+        player,
+        level,
+        pos,
+        Dir::Down.normal()
+    ));
+    assert!(w.drops.is_empty());
+    clear();
+}
+
+#[test]
+fn java_slot_migration_retries_a_refused_write_and_merges_only_matching_copies() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let (mut w, player, level, pos, _) = fixture();
+    let holder = w.block_entity(level, pos).unwrap();
+    let key = "CurrentStack";
+    let stack = Tag::Compound(java_wheel());
+    w.contents
+        .get_mut(&pos)
+        .unwrap()
+        .insert(key.into(), stack.clone());
+    w.refuse_tire = true;
+    tires::loaded(&mut w, holder);
+    assert!(w.synced.is_empty());
+    assert_eq!(w.contents[&pos][&key.into()], stack);
+    w.refuse_tire = false;
+    tires::loaded(&mut w, holder);
+    let canonical = w.contents[&pos].clone();
+    assert!(!canonical.contains_key(&key.into()));
+    assert_eq!(
+        canonical[&"MountedTire".into()],
+        Tag::String("offroad:tire".into())
+    );
+    w.contents.get_mut(&pos).unwrap().insert(key.into(), stack);
+    lock()
+        .mounted_tires
+        .insert((DIM.into(), pos), TireKind::Small);
+    tires::migrate_landed(&mut w, level, DIM);
+    assert!(!lock().mounted_tires.contains_key(&(DIM.into(), pos)));
+    assert_eq!(w.contents[&pos], canonical);
+    assert_eq!(w.synced, [pos, pos]);
+    let mut conflict = java_wheel();
+    conflict.remove(&"components".into());
+    w.contents
+        .get_mut(&pos)
+        .unwrap()
+        .insert(key.into(), Tag::Compound(conflict));
+    let before = w.contents[&pos].clone();
+    tires::loaded(&mut w, holder);
+    assert!(tires::ground(
+        &mut w,
+        player,
+        level,
+        pos,
+        Dir::Down.normal()
+    ));
+    assert!(assemble_at(&mut w, DIM, pos, None).is_err());
+    assert!(w.held.is_none() && w.sounds.is_empty());
+    assert_eq!(w.contents[&pos], before);
+    clear();
+}
+
+#[test]
+fn direct_java_swap_rejects_malformed_stacks_and_accepts_an_empty_mount() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let (mut w, player, level, pos, tire) = fixture();
+    let swap = |w: &mut World| tires::ground(w, player, level, pos, Dir::East.normal());
+    w.held = Some(tire.clone());
+    for (field, value) in [
+        ("id", Tag::String("minecraft:stone".into())),
+        ("count", Tag::Byte(2)),
+        ("Slot", Tag::Int(1)),
+        ("components", Tag::List(vec![])),
+    ] {
+        let mut bad = java_wheel();
+        bad.insert(field.into(), value);
+        w.contents
+            .get_mut(&pos)
+            .unwrap()
+            .insert("CurrentStack".into(), Tag::Compound(bad));
+        let before = w.contents[&pos].clone();
+        assert!(swap(&mut w));
+        assert_eq!(w.contents[&pos], before);
+        assert_eq!(w.held, Some(tire.clone()));
+        assert!(w.synced.is_empty());
+    }
+    w.contents
+        .get_mut(&pos)
+        .unwrap()
+        .insert("CurrentStack".into(), Tag::Compound(Compound::new()));
+    assert!(swap(&mut w));
+    assert!(w.held.is_none());
+    assert!(swap(&mut w));
+    assert_eq!(w.held.take(), Some(tire));
+    w.contents
+        .get_mut(&pos)
+        .unwrap()
+        .insert("CurrentStack".into(), Tag::Compound(java_wheel()));
+    assert!(swap(&mut w));
+    assert!(w.held.take().is_some());
+    assert!(!swap(&mut w));
+    clear();
+}
