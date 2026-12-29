@@ -2,6 +2,12 @@
 
 **29 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 64 — tiga sinar kontak suspensi
+
+Sesuai `WheelMountBlockEntity.computeMaxExtensionToTerrain`, satu sinar berawal di pusat roda dan dua lainnya satu blok ke depan dan belakang mengikuti kemudi serta rotasi kapal. Jangkauan tiap sinar lima blok. Kontak lebih dekat dari 0,05 blok atau dengan proyeksi normal ke atas kapal di bawah 0,5 diabaikan. Jarak terpendek menentukan kompresi. Acuan mengambil bahan dan normal dari sinar valid terakhir dalam urutan negatif, tengah, positif. Gaya pegas mengikuti normal itu. Batas fisika mencakup 0,25 blok setelah ujung suspensi. Roda yang jauh dari permukaan tidak memberi gaya.
+
+Pada 29 Desember, `cargo check` dan 483 tes `mod-aeronautics --lib` lulus. Di `aeronautics-physics --lib`, 172 tes lulus dan satu diabaikan. Uji baru mencakup kemudi setelah kapal berputar 90 derajat, dua bahan pada ketinggian berbeda, dinding, jarak minimum dan batas kontak. Bentuk blok dunia menyediakan normal muka. Jalur sederhana `step_wheels` yang hanya menerima predikat padat mengasumsikan normal ke atas kapal. Kontak dengan kapal lain dan kalibrasi gaya masih terbuka.
+
 ## Milestone 63 — gesekan roda menurut permukaan
 
 Pada langkah fisika kapal, server mengambil bahan dari blok pemilik bentuk tumbukan yang terkena sinar suspensi. Ini mencakup puncak pagar di atas sel pemilik. `WheelMountBlockEntity` Offroad 1.3.3 memberi koefisien efektif 0,1 pada es, 0,145 pada gerinda, 0,325 pada lumpur dan 1 pada batu. Blok dalam `sable:frictive` seperti pasir jiwa memberi cengkeraman lateral 1,65. Traksi dan pengereman sepanjang arah gelinding dibatasi pada 1. Tag aktif dapat menambah blok. Bila tag tidak tersedia, pemetaan memakai daftar bawaan Sable 2.0.6. Penggantian penuh tag dan properti fisika kustom dari paket data belum ditangani.

@@ -77,6 +77,7 @@ pub fn step_wheels(
 pub(crate) struct WheelContact {
     pub distance: f64,
     pub friction: f64,
+    pub normal: Option<Vec3>,
 }
 
 impl From<f64> for WheelContact {
@@ -84,6 +85,7 @@ impl From<f64> for WheelContact {
         Self {
             distance,
             friction: 1.,
+            normal: None,
         }
     }
 }
@@ -98,6 +100,34 @@ impl WheelContact {
             f => f,
         }
     }
+}
+
+// Cast in Offroad's order, from the negative to the positive rolling axis.
+// The shortest valid distance controls extension. WheelMountBlockEntity uses
+// the last accepted ray's face and material, even when another ray is shorter.
+fn terrain_contact<C: Into<WheelContact>>(
+    hub: Vec3,
+    rolling_axis: Vec3,
+    down: Vec3,
+    reach: f64,
+    cast: &impl Fn(Vec3, Vec3, f64) -> Option<C>,
+) -> Option<WheelContact> {
+    let mut selected = None;
+    let mut nearest = 5.0_f64;
+    for offset in [-1., 0., 1.] {
+        let origin = v_add(hub, v_scale(rolling_axis, offset));
+        let Some(mut hit) = cast(origin, down, 5.).map(Into::into) else {
+            continue;
+        };
+        if !(0.05..=5.).contains(&hit.distance) || hit.normal.is_some_and(|n| v_dot(n, down) > -0.5)
+        {
+            continue;
+        }
+        nearest = nearest.min(hit.distance);
+        hit.distance = nearest;
+        selected = Some(hit);
+    }
+    selected.filter(|hit| hit.distance <= reach + 0.25)
 }
 
 pub(crate) fn step_with_raycast<C: Into<WheelContact>>(
@@ -193,7 +223,18 @@ pub(crate) fn step_with_raycast<C: Into<WheelContact>>(
         let rolling_speed = v_dot(vel_local, forward);
         let free_spin = (rolling_speed / tire.radius()) as f32;
         let driven_spin = rpm.map(|r| r * tau / 60.);
-        let Some(contact) = cast(hub_world, down_world, rest_len).map(Into::into) else {
+        let rolling_axis = if cell.facing.unit()[0] != 0. {
+            v_scale(forward, -1.)
+        } else {
+            forward
+        };
+        let Some(contact) = terrain_contact(
+            hub_world,
+            quat_rotate(orientation, rolling_axis),
+            down_world,
+            rest_len,
+            &cast,
+        ) else {
             let air_spin_rate = driven_spin.unwrap_or(free_spin * 0.25) * (1. - brake);
             let spin_rad = (prev_spin + air_spin_rate * dt as f32).rem_euclid(tau);
             wheel_states.push(WheelVisualState {
@@ -234,11 +275,14 @@ pub(crate) fn step_with_raycast<C: Into<WheelContact>>(
         let rolling_drag = -rolling_speed * (140. + 2_260. * f64::from(brake));
         let grip = contact.grip();
         let lateral_f = -v_dot(vel_local, across) * 1_650. * grip;
-        let mut wheel_force_local = v_add(
+        let traction = v_add(
             v_scale(across, lateral_f),
             v_scale(forward, (drive_force + rolling_drag) * grip.min(1.)),
         );
-        wheel_force_local[1] = spring_f;
+        let support = contact
+            .normal
+            .map_or([0., 1., 0.], |normal| quat_rotate_inv(orientation, normal));
+        let wheel_force_local = v_add(traction, v_scale(support, spring_f));
         let wheel_force_world = quat_rotate(orientation, wheel_force_local);
         force_world = v_add(force_world, wheel_force_world);
 
@@ -293,22 +337,24 @@ pub(crate) fn raycast_shapes<S: AsRef<[[f64; 6]]>>(
                 let pos = [x, y, z];
                 let start = [0, 1, 2].map(|i| origin[i] - f64::from(pos[i]));
                 for b in shapes(pos).as_ref() {
-                    if let Some(distance) = ray_box(start, down, limit, b) {
+                    if let Some((distance, normal)) = ray_box(start, down, limit, b) {
                         limit = distance;
-                        nearest = Some(pos);
+                        nearest = Some((pos, normal));
                     }
                 }
             }
         }
     }
-    nearest.map(|owner| WheelContact {
+    nearest.map(|(owner, normal)| WheelContact {
         distance: limit,
         friction: friction(owner),
+        normal: Some(normal),
     })
 }
 
-fn ray_box(start: Vec3, direction: Vec3, mut exit: f64, b: &[f64; 6]) -> Option<f64> {
+fn ray_box(start: Vec3, direction: Vec3, mut exit: f64, b: &[f64; 6]) -> Option<(f64, Vec3)> {
     let mut entry = 0.0_f64;
+    let mut normal = [0.; 3];
     for i in 0..3 {
         if direction[i].abs() < 1e-12 {
             if start[i] < b[i] || start[i] >= b[i + 3] {
@@ -317,14 +363,18 @@ fn ray_box(start: Vec3, direction: Vec3, mut exit: f64, b: &[f64; 6]) -> Option<
         } else {
             let a = (b[i] - start[i]) / direction[i];
             let b = (b[i + 3] - start[i]) / direction[i];
-            entry = entry.max(a.min(b));
+            if a.min(b) > entry {
+                entry = a.min(b);
+                normal = [0.; 3];
+                normal[i] = -direction[i].signum();
+            }
             exit = exit.min(a.max(b));
             if entry > exit {
                 return None;
             }
         }
     }
-    Some(entry)
+    Some((entry, normal))
 }
 
 fn raycast_ground(
@@ -432,6 +482,7 @@ mod tests {
                     Some(WheelContact {
                         distance: 1.,
                         friction,
+                        normal: None,
                     })
                 },
             )
@@ -482,6 +533,79 @@ mod tests {
     }
 
     #[test]
+    fn steering_turns_the_leading_and_trailing_probes_with_the_vessel() {
+        let mut wheel = BlockCell::new([0; 3], "offroad:wheel_mount", Facing::East);
+        wheel.tire = Some(TireKind::Standard);
+        let blocks = [wheel];
+        let mut net = crate::onboard::OnboardNetworkState::default();
+        net.wheel_inputs.insert([0; 3], (15, 0));
+        let mass = crate::mass::compute_mass_properties(&blocks);
+        // After a quarter turn the hub is at (0.5, 1.5, -0.5).
+        // One tick of right steering rotates the two offsets by -12 degrees.
+        let run = |side: f64| {
+            step_with_raycast(
+                [0., 1., 0.],
+                [0.; 3],
+                crate::math::quat_from_euler(std::f64::consts::FRAC_PI_2, 0., 0.),
+                [0.; 3],
+                &mass,
+                &blocks,
+                PilotInput::default(),
+                0.05,
+                &[],
+                &net,
+                |origin, _, _| {
+                    ((origin[0] - (0.5 + side * 0.978148)).abs() < 1e-5
+                        && (origin[2] - (-0.5 + side * 0.207912)).abs() < 1e-5)
+                        .then_some(1.)
+                },
+            )
+        };
+        for side in [-1., 1.] {
+            let result = run(side);
+            assert_eq!(result.grounded_wheels, 1);
+            assert!((result.wheel_states[0].compression - 0.61875).abs() < 1e-5);
+        }
+    }
+
+    #[test]
+    fn three_ray_extension_uses_shortest_distance_but_last_valid_surface() {
+        let cast = |p: Vec3, _, _| {
+            Some(WheelContact {
+                distance: if p[2] < 0. { 0.8 } else { 2. },
+                friction: if p[2] > 0. { 0.25 } else { 1. },
+                normal: Some([0., 1., 0.]),
+            })
+        };
+        let hit = terrain_contact([0.; 3], [0., 0., 1.], [0., -1., 0.], 1.4, &cast).unwrap();
+        assert_eq!((hit.distance, hit.friction), (0.8, 0.25));
+    }
+
+    #[test]
+    fn suspension_rejects_grazing_walls_and_near_hits_and_observes_the_contact_margin() {
+        let shapes = |p: Pos| -> &[[f64; 6]] {
+            if p == [0; 3] {
+                &[[0., 0., 0., 1., 1., 1.]]
+            } else {
+                &[]
+            }
+        };
+        let run = |hub, down| {
+            terrain_contact(hub, [0., 0., 1.], down, 1.5, &|o, d, len| {
+                raycast_shapes(o, d, len, &shapes, &|_| 1.)
+            })
+        };
+        let down = [0., -1., 0.];
+        assert!(run([0.5, 1.04, 0.5], down).is_none());
+        assert!(run([0.5, 1.06, 0.5], down).is_some());
+        assert!(run([0.5, 2.75, 0.5], down).is_some());
+        assert!(run([0.5, 2.751, 0.5], down).is_none());
+        assert!(run([-0.1, 0.9, 0.5], [0.4, -0.84_f64.sqrt(), 0.]).is_none());
+        let wall = run([-0.1, 0.9, 0.5], [0.6, -0.8, 0.]).unwrap();
+        assert_eq!(wall.normal, Some([-1., 0., 0.]));
+    }
+
+    #[test]
     fn wheel_suspension_stiffness_multiplier_increases_support_force() {
         let mut soft = BlockCell::new([0, 0, 0], "offroad:wheel_mount", Facing::North);
         soft.tire = Some(TireKind::Standard);
@@ -491,7 +615,7 @@ mod tests {
 
         let mass_soft = crate::mass::compute_mass_properties(std::slice::from_ref(&soft));
         let mass_stiff = crate::mass::compute_mass_properties(std::slice::from_ref(&stiff));
-        let ground = |_: Vec3, _: Vec3, len: f64| Some(len * 0.5);
+        let ground = |_: Vec3, _: Vec3, _: f64| Some(0.8);
 
         let res_soft = step_with_raycast(
             [0.0; 3],
