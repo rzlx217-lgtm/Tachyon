@@ -263,6 +263,24 @@ impl Slicer {
         stack_limit: impl Fn(&str) -> u32,
         draw: impl FnMut() -> f32,
     ) -> Result<(), String> {
+        self.complete_into(
+            cut,
+            rpm,
+            tag_matches,
+            |slots, item| insert(slots, item, stack_limit(&item.id)),
+            draw,
+        )
+    }
+
+    // The reservation and the actual rolls must use the same slot routing.
+    fn complete_into(
+        &mut self,
+        cut: &Cut,
+        rpm: f32,
+        tag_matches: impl Fn(&str, &str) -> bool,
+        place: impl Fn(&mut [Option<Product>], &Product) -> Result<(), String>,
+        draw: impl FnMut() -> f32,
+    ) -> Result<(), String> {
         if !rpm.is_finite() || rpm == 0.0 {
             return Err("slicer stopped".into());
         }
@@ -271,14 +289,14 @@ impl Slicer {
         }
         let mut outputs = self.outputs.clone();
         for product in cut.max_outputs() {
-            insert(&mut outputs, product, stack_limit(&product.id))?;
+            place(&mut outputs, product)?;
         }
         let mut count = self.input.count;
         let mut durability = self.durability;
         let actual = cut.process_matched(&mut count, &self.tool_tag, &mut durability, draw)?;
         outputs.clone_from(&self.outputs);
         for product in actual {
-            insert(&mut outputs, &product, stack_limit(&product.id))?;
+            place(&mut outputs, &product)?;
         }
         self.input.count = count;
         self.durability = durability;

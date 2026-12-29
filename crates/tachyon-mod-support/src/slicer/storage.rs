@@ -126,10 +126,96 @@ impl SlicerData {
     pub fn tick_belt(
         &mut self,
         recipes: &Recipes,
-        mut drive: SlicerDrive,
+        drive: SlicerDrive,
         input: &mut Product,
         outputs: &mut Vec<Option<Product>>,
         registry: &SlicerRegistry<'_>,
+        draw: impl FnMut() -> f32,
+    ) -> Result<SlicerTick, String> {
+        self.tick_transport(
+            recipes,
+            drive,
+            (input, outputs),
+            registry,
+            |slots, item| super::insert(slots, item, (registry.stack_limit)(&item.id)),
+            draw,
+        )
+    }
+
+    /// Tick a centred plain stack two blocks below the slicer. Slot 0 is
+    /// DepotBehaviour.heldItem and 1..=8 are processingOutputBuffer. Continue
+    /// calling with an empty depot until the head has completed its return.
+    pub fn tick_depot(
+        &mut self,
+        recipes: &Recipes,
+        drive: SlicerDrive,
+        slots: &mut [Option<Product>; 9],
+        registry: &SlicerRegistry<'_>,
+        draw: impl FnMut() -> f32,
+    ) -> Result<SlicerTick, String> {
+        let mut input = slots[0].clone().unwrap_or_else(|| Product {
+            id: String::new(),
+            count: 0,
+        });
+        // Only contact needs a staging buffer. Leave the live inventory alone
+        // until both the input debit and every output placement have succeeded.
+        let mut staged = Vec::new();
+        if self.running && self.ticks == i32::from(super::block::CONTACT) {
+            staged = slots.to_vec();
+            if input.count == 1 {
+                staged[0] = None;
+            }
+        }
+        let result = self.tick_transport(
+            recipes,
+            drive,
+            (&mut input, &mut staged),
+            registry,
+            |slots, item| {
+                let limit = (registry.stack_limit)(&item.id);
+                if !(1..=99).contains(&limit) {
+                    return Err("unavailable slicer product".into());
+                }
+                let limit = limit.min(64);
+                // A remainder keeps the centre. Otherwise the first actual result
+                // occupies it even if that item could merge into a buffer stack.
+                if slots[0].is_some() {
+                    return super::insert(&mut slots[1..], item, limit);
+                }
+                let count = item.count.min(limit);
+                slots[0] = Some(Product {
+                    id: item.id.clone(),
+                    count,
+                });
+                if item.count > count {
+                    let rest = Product {
+                        id: item.id.clone(),
+                        count: item.count - count,
+                    };
+                    super::insert(&mut slots[1..], &rest, limit)?;
+                }
+                Ok(())
+            },
+            draw,
+        )?;
+        if result == SlicerTick::Cut {
+            if input.count != 0 {
+                staged[0] = Some(input);
+            }
+            for (slot, stack) in slots.iter_mut().zip(staged) {
+                *slot = stack;
+            }
+        }
+        Ok(result)
+    }
+
+    fn tick_transport(
+        &mut self,
+        recipes: &Recipes,
+        mut drive: SlicerDrive,
+        (input, outputs): (&mut Product, &mut Vec<Option<Product>>),
+        registry: &SlicerRegistry<'_>,
+        place: impl Fn(&mut [Option<Product>], &Product) -> Result<(), String>,
         draw: impl FnMut() -> f32,
     ) -> Result<SlicerTick, String> {
         let mut block = self.stroke()?;
@@ -142,7 +228,7 @@ impl SlicerData {
             None => ("", (0, 0)),
         };
         let before = uses;
-        let result = block.tick(
+        let result = block.tick_into(
             recipes,
             drive,
             SlicerInventory {
@@ -152,7 +238,7 @@ impl SlicerData {
                 outputs,
             },
             registry.item_tag,
-            registry.stack_limit,
+            place,
             draw,
         );
         if uses != before {

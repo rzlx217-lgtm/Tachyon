@@ -3,7 +3,7 @@
 use super::{Product, Slicer, valid_id};
 use crate::machines::Recipes;
 
-const CONTACT: u16 = 120;
+pub(super) const CONTACT: u16 = 120;
 const END: u16 = 240;
 const MAX_STEP: u16 = 60;
 
@@ -65,6 +65,25 @@ impl SlicerBlock {
         stack_limit: impl Fn(&str) -> u32,
         draw: impl FnMut() -> f32,
     ) -> SlicerTick {
+        self.tick_into(
+            recipes,
+            drive,
+            inventory,
+            item_tag,
+            |slots, item| super::insert(slots, item, stack_limit(&item.id)),
+            draw,
+        )
+    }
+
+    pub(super) fn tick_into(
+        &mut self,
+        recipes: &Recipes,
+        drive: SlicerDrive,
+        inventory: SlicerInventory<'_>,
+        item_tag: impl Fn(&str, &str) -> bool,
+        place: impl Fn(&mut [Option<Product>], &Product) -> Result<(), String>,
+        draw: impl FnMut() -> f32,
+    ) -> SlicerTick {
         let rpm = drive.rpm;
         if !rpm.is_finite()
             || rpm == 0.0
@@ -114,7 +133,7 @@ impl SlicerBlock {
             durability: *remaining_uses,
             outputs: std::mem::take(outputs),
         };
-        let result = machine.complete_with_tags(cut, rpm, item_tag, stack_limit, draw);
+        let result = machine.complete_into(cut, rpm, item_tag, place, draw);
         *outputs = machine.outputs;
         if let Err(error) = result {
             return SlicerTick::Blocked(error);
@@ -476,6 +495,109 @@ mod tests {
         let mut restored = serde_json::from_value(saved).unwrap();
         assert_eq!(tick(&mut restored), SlicerTick::Moving);
         assert_eq!(input.count, 0);
+    }
+
+    fn depot_contact() -> SlicerData {
+        serde_json::from_value(json!({
+            "Running":true, "Mode":1, "Finished":false, "Ticks":120,
+            "HeldItem":{"id":"test:knife", "count":1}
+        }))
+        .unwrap()
+    }
+
+    fn stack(id: &str, count: u32) -> Option<Product> {
+        Some(Product {
+            id: id.into(),
+            count,
+        })
+    }
+
+    #[test]
+    fn last_panicle_places_rice_in_the_centre_and_merges_straw_in_the_buffer() {
+        let mut cuts = Recipes::default();
+        let recipe = br#"{"type":"farmersdelight:cutting","ingredients":[{"tag":"c:rice_panicle"}],
+            "tool":[{"type":"farmersdelight:item_ability","action":"knife_dig"},{"tag":"c:tools/knife"}],
+            "result":[{"item":{"id":"farmersdelight:rice","count":1}},
+                      {"item":{"id":"farmersdelight:straw","count":1}}]}"#;
+        assert!(
+            cuts.load(
+                "data/createfood/recipe/tachyon/farmersdelight/cutting/rice_panicle.json",
+                recipe,
+                |_| true
+            )
+            .unwrap()
+        );
+        let registry = SlicerRegistry {
+            item_tag: &|tag, id| {
+                tags(tag, id) || (tag == "c:rice_panicle" && id == "farmersdelight:rice_panicle")
+            },
+            ..registry()
+        };
+        let mut block = depot_contact();
+        let mut slots = std::array::from_fn(|_| stack("test:other", 64));
+        slots[0] = stack("farmersdelight:rice_panicle", 1);
+        slots[2] = stack("farmersdelight:rice", 10);
+        slots[8] = stack("farmersdelight:straw", 63);
+        let tick = |block: &mut SlicerData, slots: &mut [Option<Product>; 9]| {
+            block
+                .tick_depot(&cuts, drive(-256.0), slots, &registry, || {
+                    panic!("guaranteed products")
+                })
+                .unwrap()
+        };
+        assert_eq!(tick(&mut block, &mut slots), SlicerTick::Cut);
+        assert_eq!(slots[0], stack("farmersdelight:rice", 1));
+        assert_eq!(slots[2], stack("farmersdelight:rice", 10));
+        assert_eq!(slots[8], stack("farmersdelight:straw", 64));
+        let saved = serde_json::to_value(block).unwrap();
+        assert_eq!(saved["HeldItem"]["components"]["minecraft:damage"], 1);
+        let mut restored = serde_json::from_value(saved).unwrap();
+        slots.fill(None);
+        for _ in 0..4 {
+            assert_eq!(tick(&mut restored, &mut slots), SlicerTick::Moving);
+        }
+        assert_eq!(tick(&mut restored, &mut slots), SlicerTick::Finished);
+        assert!(slots.iter().all(Option::is_none));
+    }
+
+    #[test]
+    fn depot_reserves_all_rolls_before_consuming_one_from_a_stack() {
+        let cuts = recipes(true);
+        let mut block = depot_contact();
+        let mut slots = std::array::from_fn(|_| stack("test:other", 64));
+        slots[0] = stack("test:dough", 2);
+        slots[7] = stack("createfood:slice", 63);
+        let before = slots.clone();
+        assert!(matches!(
+            block
+                .tick_depot(&cuts, drive(-256.0), &mut slots, &registry(), || panic!(
+                    "blocked depot"
+                ))
+                .unwrap(),
+            SlicerTick::Blocked(_)
+        ));
+        assert_eq!(slots, before);
+        assert_eq!(
+            serde_json::to_value(&block).unwrap(),
+            serde_json::to_value(depot_contact()).unwrap()
+        );
+        slots[1] = None;
+        let mut rolls = [0.25, 0.25].into_iter();
+        assert_eq!(
+            block
+                .tick_depot(&cuts, drive(-256.0), &mut slots, &registry(), || rolls
+                    .next()
+                    .unwrap())
+                .unwrap(),
+            SlicerTick::Cut
+        );
+        assert_eq!(slots[0], stack("test:dough", 1));
+        assert_eq!(slots[7], stack("createfood:slice", 64));
+        assert_eq!(slots[1], stack("createfood:slice", 1));
+        assert_eq!(
+            serde_json::to_value(block).unwrap()["HeldItem"]["components"]["minecraft:damage"],
+            1
+        );
     }
 
     #[test]
