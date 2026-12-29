@@ -123,7 +123,7 @@ fn part(s: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"_.-".contains(&b))
 }
 
-fn valid_id(id: &str) -> bool {
+pub(crate) fn valid_id(id: &str) -> bool {
     !matches!(id, "minecraft:air" | "minecraft:empty")
         && id
             .split_once(':')

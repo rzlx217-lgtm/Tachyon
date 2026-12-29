@@ -4,6 +4,9 @@ use super::Recipes;
 use crate::industry::{Mode, Output, ProcessError, Product, Recipe};
 use std::sync::Arc;
 
+mod block;
+pub use block::{ColumnData, OutletData, SteelTank};
+
 /// Observations from one steel tank controller, once per server tick.
 #[derive(Clone, Copy, Debug)]
 pub struct Column {
@@ -391,5 +394,128 @@ mod tests {
             ColumnTick::Idle
         );
         assert_eq!(tanks.air, 8000);
+    }
+
+    fn steel() -> SteelTank {
+        SteelTank {
+            base_y: 10,
+            height: 4,
+            width: 2,
+            heat: 2.0,
+        }
+    }
+
+    fn outlet(content: serde_json::Value) -> OutletData {
+        serde_json::from_value(json!({
+            "id":"petrochem:distillation_output", "dup":0,
+            "OutputTanks":[{"TankContent":content, "Level":{"Value":0.1}}]
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn flash_block_uses_both_tanks_and_cannot_repeat_a_saved_batch() {
+        let recipes = recipes(
+            "DISTIL_FLASH",
+            1200,
+            &[("oil", 1000), ("light_naphta", 200), ("lpg", 200)],
+        );
+        let original = json!({
+            "id":"petrochem:distillation_controller", "ScrollValue":0, "x":17,
+            "InputTanks":[
+                {"TankContent":{"Fluid": product("steam", 1000)}},
+                {"TankContent":{"Fluid": product("feed", 1200)}, "Level":{"Value":0.3}}
+            ],
+            "OutputTanks":[{"TankContent":{}}]
+        });
+        let mut data: ColumnData = serde_json::from_value(original.clone()).unwrap();
+        let mut bottom = outlet(json!({}));
+        let mut middle = outlet(json!({}));
+        let mut top = outlet(json!({"Fluid":product("lpg",3801)}));
+        let mut machine = DistillationController::default();
+        let mut run =
+            |machine: &mut DistillationController, data: &mut ColumnData, top: &mut OutletData| {
+                machine
+                    .tick_block(
+                        &recipes,
+                        data,
+                        steel(),
+                        &mut [(13, top), (10, &mut bottom), (12, &mut middle)],
+                        |_, _| false,
+                    )
+                    .unwrap()
+            };
+        assert_eq!(run(&mut machine, &mut data, &mut top), ColumnTick::Blocked);
+        assert_eq!(serde_json::to_value(&data).unwrap(), original);
+        top = outlet(json!({"Fluid":product("lpg",3800)}));
+        assert_eq!(run(&mut machine, &mut data, &mut top), ColumnTick::Waiting);
+        // Petrochem saves the tanks but does not save its retry timer.
+        let mut machine = DistillationController::default();
+        assert_eq!(
+            run(&mut machine, &mut data, &mut top),
+            ColumnTick::Distilled
+        );
+        let saved = serde_json::to_value(&data).unwrap();
+        let mut expected = original;
+        expected["InputTanks"][0]["TankContent"]["Fluid"]["amount"] = json!(500);
+        expected["InputTanks"][1]["TankContent"] = json!({});
+        assert_eq!(saved, expected);
+        let mut restored = serde_json::from_value(saved).unwrap();
+        assert_eq!(
+            run(
+                &mut DistillationController::default(),
+                &mut restored,
+                &mut top
+            ),
+            ColumnTick::Idle
+        );
+        for (actual, id, amount) in [
+            (bottom, "oil", 1000),
+            (middle, "light_naphta", 200),
+            (top, "lpg", 4000),
+        ] {
+            assert_eq!(
+                serde_json::to_value(actual).unwrap(),
+                json!({
+                    "id":"petrochem:distillation_output", "dup":0,
+                    "OutputTanks":[{"TankContent":{"Fluid":product(id,amount)}, "Level":{"Value":0.1}}]
+                })
+            );
+        }
+    }
+
+    #[test]
+    fn vacuum_block_validates_every_outlet_before_idle_air_intake() {
+        let original = json!({
+            "id":"petrochem:distillation_controller", "ScrollValue":2,
+            "InputTanks":[{"TankContent":{}},{"TankContent":{}}],
+            "OutputTanks":[{"TankContent":{}}]
+        });
+        let mut data: ColumnData = serde_json::from_value(original.clone()).unwrap();
+        let mut invalid = outlet(json!({"Fluid":product("oil",4001)}));
+        let mut machine = DistillationController::default();
+        let recipes = Recipes::default();
+        assert!(
+            machine
+                .tick_block(
+                    &recipes,
+                    &mut data,
+                    steel(),
+                    &mut [(10, &mut invalid)],
+                    |_, _| false
+                )
+                .is_err()
+        );
+        assert_eq!(serde_json::to_value(&data).unwrap(), original);
+        assert_eq!(
+            machine
+                .tick_block(&recipes, &mut data, steel(), &mut [], |_, _| false)
+                .unwrap(),
+            ColumnTick::Idle
+        );
+        assert_eq!(
+            serde_json::to_value(&data).unwrap()["OutputTanks"][0]["TankContent"]["Fluid"],
+            json!(product("air", 60))
+        );
     }
 }
