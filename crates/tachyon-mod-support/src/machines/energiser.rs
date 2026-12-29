@@ -3,7 +3,10 @@
 use super::Recipes;
 use crate::industry::{Mode, Product, Recipe};
 use serde::{Deserialize, Serialize};
-use std::sync::Arc;
+use std::{
+    collections::{BTreeMap, VecDeque},
+    sync::Arc,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tier {
@@ -90,6 +93,52 @@ impl<'a> PullSource<'a> {
     /// ElectricalNetwork.insert divides the offer into rounded-up shares,
     /// then offers surplus again while any consumer makes progress.
     pub fn transfer(&mut self, wires: &mut [u64], targets: &mut [EnergiserTarget<'_>]) -> u64 {
+        self.distribute(targets, |target, offered| {
+            let mut left = offered;
+            for &path in target.paths {
+                if left == 0 {
+                    break;
+                }
+                let Some(limit) = path_limit(wires, path) else {
+                    continue;
+                };
+                let accepted = deliver(target.machine, left.min(limit), wires, path);
+                if accepted == 0 {
+                    break;
+                }
+                left -= accepted;
+            }
+            offered - left
+        })
+    }
+
+    /// Include all consumers in server order. As in ElectricalNetwork.insert,
+    /// a source also registered as a consumer counts in the initial share but
+    /// never receives its own offer.
+    pub fn transfer_network(
+        &mut self,
+        graph: &mut ConnectorGraph,
+        source: usize,
+        targets: &mut [(usize, &mut Energiser)],
+        max_depth: usize,
+    ) -> u64 {
+        self.distribute(targets, |(destination, machine), offered| {
+            let mut left = offered;
+            while left > 0 && machine.stored < machine.tier.capacity() {
+                let Some((path, limit)) = graph.route(source, *destination, max_depth) else {
+                    break;
+                };
+                left -= deliver(machine, left.min(limit), &mut graph.remaining, &path);
+            }
+            offered - left
+        })
+    }
+
+    fn distribute<T>(
+        &mut self,
+        targets: &mut [T],
+        mut send: impl FnMut(&mut T, u64) -> u64,
+    ) -> u64 {
         if targets.is_empty() {
             return 0;
         }
@@ -98,31 +147,96 @@ impl<'a> PullSource<'a> {
         while self.remaining > 0 {
             let before = self.remaining;
             for target in &mut *targets {
-                let mut available = share.min(self.remaining);
-                for &path in target.paths {
-                    if available == 0 {
-                        break;
-                    }
-                    let Some(limit) = path_limit(wires, path) else {
-                        continue;
-                    };
-                    let accepted = target.machine.insert(available.min(limit));
-                    if accepted == 0 {
-                        break;
-                    }
-                    for &wire in path {
-                        wires[wire] -= accepted;
-                    }
-                    *self.stored -= accepted;
-                    self.remaining -= accepted;
-                    available -= accepted;
+                if self.remaining == 0 {
+                    break;
                 }
+                let accepted = send(target, share.min(self.remaining));
+                *self.stored -= accepted;
+                self.remaining -= accepted;
             }
             if before == self.remaining {
                 break;
             }
         }
         offered - self.remaining
+    }
+}
+
+fn deliver(machine: &mut Energiser, offered: u64, wires: &mut [u64], path: &[usize]) -> u64 {
+    let accepted = machine.insert(offered);
+    for &wire in path {
+        wires[wire] -= accepted;
+    }
+    accepted
+}
+
+/// Both ends point to the same wire allowance. Reuse the graph across all
+/// pulls in one network tick.
+#[derive(Default, Debug)]
+pub struct ConnectorGraph {
+    neighbours: BTreeMap<usize, Vec<(usize, usize)>>,
+    capacity: Vec<u64>,
+    remaining: Vec<u64>,
+}
+
+impl ConnectorGraph {
+    /// Register each pair once in host traversal order using `wire_conductivity`.
+    pub fn connect(&mut self, a: usize, b: usize, conductivity: u64) -> bool {
+        if a == b
+            || self
+                .neighbours
+                .get(&a)
+                .is_some_and(|links| links.iter().any(|&(to, _)| to == b))
+        {
+            return false;
+        }
+        let wire = self.capacity.len();
+        self.capacity.push(conductivity);
+        self.remaining.push(conductivity);
+        self.neighbours.entry(a).or_default().push((b, wire));
+        self.neighbours.entry(b).or_default().push((a, wire));
+        true
+    }
+
+    /// NetworkPathManager.tick replenishes all wires after the last pull.
+    pub fn finish_tick(&mut self) {
+        self.remaining.copy_from_slice(&self.capacity);
+    }
+
+    // NetworkPathManager.findConductiblePath uses breadth-first traversal.
+    // Skip exhausted wires before marking a neighbour visited so a longer
+    // working route can reach it when the shortest path saturates.
+    fn route(&self, source: usize, target: usize, max_depth: usize) -> Option<(Vec<usize>, u64)> {
+        if source == target || !self.neighbours.contains_key(&target) {
+            return None;
+        }
+        let mut parent = BTreeMap::new();
+        let mut queue = VecDeque::from([(source, 0)]);
+        while let Some((node, depth)) = queue.pop_front() {
+            if depth >= max_depth {
+                break;
+            }
+            for &(next, wire) in self.neighbours.get(&node)? {
+                if next == source || self.remaining[wire] == 0 || parent.contains_key(&next) {
+                    continue;
+                }
+                parent.insert(next, (node, wire));
+                if next == target {
+                    let mut path = Vec::with_capacity(depth + 1);
+                    let mut limit = u64::MAX;
+                    let mut cursor = target;
+                    while cursor != source {
+                        let (previous, edge) = parent[&cursor];
+                        path.push(edge);
+                        limit = limit.min(self.remaining[edge]);
+                        cursor = previous;
+                    }
+                    return Some((path, limit));
+                }
+                queue.push_back((next, depth + 1));
+            }
+        }
+        None
     }
 }
 
@@ -353,6 +467,57 @@ mod tests {
             id: "minecraft:glass_bottle".into(),
             amount: 2,
         }
+    }
+
+    #[test]
+    fn a_saturated_shortcut_reroutes_within_depth_and_shares_capacity_in_reverse() {
+        let mut graph = ConnectorGraph::default();
+        for (a, b, capacity) in [
+            (0, 1, 60),
+            (1, 2, 70),
+            (0, 2, 20),
+            (0, 3, 90),
+            (3, 4, 90),
+            (4, 2, 90),
+        ] {
+            assert!(graph.connect(a, b, capacity));
+        }
+        assert!(!graph.connect(2, 0, 20));
+        let mut first = Energiser::new(Tier::Basic);
+        let mut second = Energiser::new(Tier::Basic);
+        let mut forward = 50;
+        let mut reverse = 100;
+        let mut source = PullSource::new(&mut forward, "pull", 50);
+        assert_eq!(
+            source.transfer_network(&mut graph, 0, &mut [(0, &mut first), (2, &mut second)], 2),
+            50
+        );
+        // The direct link used its 20 first, then the two-hop route took 30.
+        let mut back = PullSource::new(&mut reverse, "pull", 100);
+        assert_eq!(
+            back.transfer_network(&mut graph, 2, &mut [(0, &mut first)], 1),
+            0
+        );
+        assert_eq!(
+            back.transfer_network(&mut graph, 2, &mut [(0, &mut first)], 2),
+            30
+        );
+        assert_eq!(
+            back.transfer_network(&mut graph, 2, &mut [(0, &mut first)], 3),
+            70
+        );
+        assert_eq!(
+            (forward, reverse, first.stored(), second.stored()),
+            (0, 0, 100, 50)
+        );
+        graph.finish_tick();
+        let mut next = 50;
+        let mut source = PullSource::new(&mut next, "pull", 50);
+        assert_eq!(
+            source.transfer_network(&mut graph, 0, &mut [(2, &mut second)], 1),
+            20
+        );
+        assert_eq!((next, second.stored()), (30, 70));
     }
 
     #[test]
