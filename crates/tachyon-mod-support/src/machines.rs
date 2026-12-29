@@ -1,11 +1,14 @@
 //! Processing recipes selected by the game's active data packs. The caller
 //! supplies one winning resource per path and the server's enabled mod IDs.
 use crate::{industry, slicer};
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, sync::Arc};
+
+mod timed;
+pub use timed::{Heat, MachineClock, MachineTick};
 
 #[derive(Default, Debug)]
 pub struct Recipes {
-    machines: BTreeMap<String, industry::Recipe>,
+    machines: BTreeMap<String, Arc<industry::Recipe>>,
     cuts: BTreeMap<String, CutWinner>,
 }
 
@@ -217,13 +220,13 @@ impl Recipes {
             let Some(recipe) = industry::Recipe::parse(bytes, loaded)? else {
                 return Ok(false);
             };
-            self.machines.insert(path.to_owned(), recipe);
+            self.machines.insert(path.to_owned(), Arc::new(recipe));
         }
         Ok(true)
     }
 
     pub fn machines(&self) -> impl Iterator<Item = &industry::Recipe> {
-        self.machines.values()
+        self.machines.values().map(Arc::as_ref)
     }
 
     pub fn cuts(&self) -> impl Iterator<Item = &slicer::Cut> {
@@ -240,7 +243,7 @@ impl Recipes {
             .count()
     }
     pub fn machine(&self, path: &str) -> Option<&industry::Recipe> {
-        self.machines.get(path)
+        self.machines.get(path).map(Arc::as_ref)
     }
     pub fn cut(&self, path: &str) -> Option<&slicer::Cut> {
         self.cuts.get(path).and_then(|winner| winner.cut.as_ref())
@@ -271,6 +274,16 @@ impl Recipes {
         input: &str,
         tag_matches: impl Fn(&str, &str) -> bool,
     ) -> Option<&industry::Recipe> {
+        self.selected_machine(mode, input, tag_matches)
+            .map(Arc::as_ref)
+    }
+
+    fn selected_machine(
+        &self,
+        mode: industry::Mode,
+        input: &str,
+        tag_matches: impl Fn(&str, &str) -> bool,
+    ) -> Option<&Arc<industry::Recipe>> {
         self.machines
             .values()
             .find(|r| r.mode() == mode && r.matches_input(input, &tag_matches))

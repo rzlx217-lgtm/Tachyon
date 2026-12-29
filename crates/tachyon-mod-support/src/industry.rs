@@ -3,9 +3,9 @@
 //! The host controls timing, tank routing, heat selection and the tag registry.
 //! A completed operation is one transaction on the server.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum Mode {
     Energising,
     Grinding,
@@ -23,7 +23,7 @@ pub enum Mode {
 
 /// Plain items or millibuckets, depending on the operation. Grinding converts
 /// one item to a fluid amount, while freezing and ending convert item to item.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Product {
     pub id: String,
@@ -45,7 +45,7 @@ pub enum ProcessError {
     BlockedOutput,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Serialize)]
 pub struct Recipe {
     mode: Mode,
     input: String,
