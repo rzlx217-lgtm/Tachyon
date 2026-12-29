@@ -2,6 +2,12 @@
 
 **29 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 67 — batas langkah pegas dan redaman balik
+
+`WheelMountBlockEntity.sable$physicsTick` memberi jarak bebas seperenam dari langkah 0,65 blok. Setelah itu gaya pegas naik sampai langkah penuh dan tetap sama ketika roda terbenam lebih dalam. Redaman mengikuti arah kecepatan vertikal pusat roda, termasuk saat memantul dan selama masih dalam margin kontak 0,25 blok. Kompresi untuk gambar tetap memakai jarak permukaan yang terukur.
+
+Pada 29 Desember, pemeriksaan `mod-aeronautics` serta 174 tes fisika dan 484 tes Aeronautics lulus secara serial dan offline. Satu benchmark fisika diabaikan. Uji Water Wheel memeriksa jarak bebas, kompresi parsial, batas maksimum, kedua arah redaman dan hilangnya kontak. Pengaruh distribusi massa masih perlu diterapkan.
+
 ## Milestone 66 — putaran roda saat menggelinding dan selip
 
 Putaran ban di kapal mengikuti `WheelMountBlockEntity` Offroad 1.3.3. Saat terangkat, setiap tick 20 TPS mendekatkan kecepatan putar 20% ke sasaran poros yang sudah dikurangi rem. Arah poros X dan Z berlawanan. Saat menapak, kecepatan pusat roda sepanjang arah gelinding dan radius menentukan putaran. Pada es, gerak gelinding menyumbang 10% dan poros yang dihaluskan menyumbang 90%. Margin fisika 0,25 blok di bawah jangkauan visual tetap menerima gaya tanpa menghasilkan debu. Laju putar sementara tidak disimpan atau dikirim ke klien.

@@ -64,14 +64,17 @@ impl TireKind {
         }
     }
 
+    /// Available spring travel is independent of the tire radius.
+    pub const TRAVEL: f64 = 0.65;
+
     /// Distance to the ground at full droop, measured from the hub at rest.
     pub fn rest_length(self) -> f64 {
-        self.radius() + 0.65
+        self.radius() + Self::TRAVEL
     }
 
     /// Visual hub position relative to the mount's centre.
     pub fn suspension_extension(self, compression: f32) -> f32 {
-        (self.rest_length() as f32 - self.radius() as f32 - compression).clamp(-0.45, 0.65)
+        (Self::TRAVEL as f32 - compression).clamp(-0.45, Self::TRAVEL as f32)
     }
 
     // Horizon's suspension tuning by nearest tire size. Keep the same

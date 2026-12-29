@@ -293,12 +293,12 @@ pub(crate) fn step_with_raycast<C: Into<WheelContact>>(
         };
         grounded_wheels += 1;
 
-        // Spring + vertical damping force along local +Y (respects ValueBox suspension stiffness).
+        // Offroad offsets the measured gap by a sixth of the stroke before
+        // clamping. Damping still acts during rebound and in the contact margin.
+        let stroke = (compression - TireKind::TRAVEL / 6.).clamp(0., TireKind::TRAVEL);
         let stiffness_mult = f64::from(strength(cell)) / f64::from(DEFAULT_STRENGTH);
-        let up_vel = vel_local[1];
-        let spring_f = (compression * tire.stiffness() * stiffness_mult
-            - up_vel * tire.damping() * stiffness_mult.sqrt())
-        .max(0.0);
+        let spring_f = stroke * tire.stiffness() * stiffness_mult
+            - vel_local[1] * tire.damping() * stiffness_mult.sqrt();
 
         // The redstone level above the mount scales shaft speed and traction
         // continuously. Side power only steers this particular tire.
@@ -696,6 +696,41 @@ mod tests {
         assert!(run([-0.1, 0.9, 0.5], [0.4, -0.84_f64.sqrt(), 0.]).is_none());
         let (wall, _) = run([-0.1, 0.9, 0.5], [0.6, -0.8, 0.]).unwrap();
         assert_eq!(wall.normal, Some([-1., 0., 0.]));
+    }
+
+    #[test]
+    fn spring_has_free_travel_and_a_hard_stop_but_the_damper_works_both_ways() {
+        let mut mount = BlockCell::new([0; 3], "offroad:wheel_mount", Facing::West);
+        mount.tire = Some(TireKind::WaterWheel); // radius 1, full extension 1.65
+        let blocks = [mount];
+        let mass = crate::mass::compute_mass_properties(&blocks);
+        let support = |distance: f64, vy| {
+            step_with_raycast(
+                [0.; 3],
+                [0., vy, 0.],
+                crate::IDENTITY_QUAT,
+                [0.; 3],
+                &mass,
+                &blocks,
+                Default::default(),
+                0.05,
+                &[],
+                &[],
+                &Default::default(),
+                |_, _, _| Some(distance),
+            )
+            .force_world[1]
+        };
+        assert_eq!(support(1.55, 0.), 0.);
+        let stop = support(0.89, 0.);
+        assert!(stop > 0.);
+        assert_eq!(support(0.1, 0.), stop);
+        // A gap of one radius leaves five sixths of the stroke engaged.
+        assert!((support(1., 0.) / stop - 5. / 6.).abs() < 1e-9);
+        let landing = support(1.8, -2.);
+        assert!(landing > 0.);
+        assert_eq!(support(1.8, 2.), -landing);
+        assert_eq!(support(1.91, -2.), 0.);
     }
 
     #[test]
