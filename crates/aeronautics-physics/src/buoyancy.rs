@@ -180,7 +180,8 @@ pub fn detect_balloons(blocks: &[BlockCell]) -> Vec<BalloonPocket> {
                 LiftingGasType::HotAir
             };
             let initial_heat = if heat_role == BlockRole::SteamVent {
-                if cell.powered { 15 } else { 0 }
+                // The lamp alone says nothing about the tank or stored gas.
+                0
             } else {
                 cell.heat.min(15)
             };
@@ -215,12 +216,12 @@ pub fn step_balloon_gas(
     }
     let trim = f64::from(vertical_input.clamp(-1.0, 1.0)) * 6.0;
     for pocket in pockets {
-        let heat = if pocket.gas_type == LiftingGasType::Steam {
-            pocket.burner_heat
+        let target = if pocket.gas_type == LiftingGasType::Steam {
+            f64::from(pocket.burner_heat.min(15)) / 15.0
         } else {
-            burner_override.unwrap_or(pocket.burner_heat)
+            let heat = burner_override.unwrap_or(pocket.burner_heat);
+            ((f64::from(heat.min(15)) + trim) / 15.0).clamp(0.0, 1.0)
         };
-        let target = ((f64::from(heat.min(15)) + trim) / 15.0).clamp(0.0, 1.0);
         let mut fill = pocket.gas_fill.clamp(0.0, 1.0);
         // ServerBalloon.updateGasAmounts, in fractions of capacity. Both
         // directions take 180 ticks, with faster response near the target.

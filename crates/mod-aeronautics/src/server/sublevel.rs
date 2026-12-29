@@ -252,6 +252,10 @@ pub(super) fn project(cell: &mut BlockCell, cargo: &CargoBlock) -> Result<(), Te
         id if aeronautics_physics::handle::is_handle(id) => {
             aeronautics_physics::handle::project(&mut m);
         }
+        super::steam_vent::BLOCK => {
+            cell.powered = powered;
+            m.signal = super::steam_vent::strength(&data, super::steam_vent::EFFECTIVE);
+        }
         super::magnet::BLOCK | super::analog::BLOCK => cell.powered = powered,
         super::gimbal::BLOCK => super::gimbal::project(&mut m, &data),
         super::navigation::BLOCK => super::navigation::project(&mut m, &data),
@@ -449,6 +453,7 @@ impl Batch {
                             | super::inductor::BLOCK
                             | super::inductor::ACCUMULATOR
                             | super::gearshift::BLOCK
+                            | super::steam_vent::BLOCK
                             | super::magnet::BLOCK
                             | super::analog::BLOCK
                     ))
@@ -462,6 +467,10 @@ impl Batch {
             cakes,
             ..Self::default()
         }
+    }
+
+    pub(super) fn sample_steam(&self, body: &mut RigidContraption) {
+        super::steam_vent::sample(body, &self.records);
     }
 
     pub(super) fn sample_optics(
@@ -523,6 +532,17 @@ impl Batch {
             .collect::<Result<Vec<_>, Text>>()?;
         for (index, machine, powered) in projected {
             let block = &body.blocks[index];
+            if block.id == super::steam_vent::BLOCK
+                && let Some(level) = host.level(&dimension)
+            {
+                super::steam_vent::transition(
+                    host,
+                    level,
+                    body.local_to_world(block.local.map(|n| f64::from(n) + 0.5)),
+                    block.machine.as_ref().map_or(0, |m| m.signal),
+                    machine.as_ref().map_or(0, |m| m.signal),
+                );
+            }
             if super::portable_engine::handles(&block.id) {
                 let lit = |m: &Machine| {
                     m.properties
@@ -599,6 +619,19 @@ impl Batch {
             if cell.id == super::torsion::BLOCK {
                 if let Some(cargo) = super::torsion::tick(body, index, cargo)? {
                     updates.push((index, cargo));
+                }
+                continue;
+            }
+            if cell.id == super::steam_vent::BLOCK {
+                let raw = body.onboard.signals.get(&cell.local).copied().unwrap_or(0);
+                let effective = body
+                    .onboard
+                    .steam_signals
+                    .get(&cell.local)
+                    .copied()
+                    .unwrap_or(0);
+                if let Some(update) = super::steam_vent::tick_vessel(cargo, raw, effective)? {
+                    updates.push((index, update));
                 }
                 continue;
             }

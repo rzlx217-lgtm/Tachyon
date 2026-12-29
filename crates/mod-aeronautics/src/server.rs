@@ -3876,6 +3876,7 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
             }
             sublevel::sample_water(&mut m.body, &*host, level);
             aeronautics_physics::rapier_world::prepare_onboard(&mut m.body, m.swivel);
+            m.machines.sample_steam(&mut m.body);
         }
         let cables = rope::tick(host, level, dimension, bottom, height, |id, pos| {
             moving

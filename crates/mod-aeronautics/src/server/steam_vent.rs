@@ -1,7 +1,7 @@
 //! A vent's redstone lamp reflects its own input. Its valve follows the
 //! strongest input in the connected patch of vents over one Create tank.
 use super::{
-    CreateState, Pos,
+    CargoBlock, CreateState, Pos, RigidContraption, Text,
     sublevel::number,
     tanks::{controller, is_tank},
 };
@@ -13,7 +13,7 @@ use mod_api::{
 
 pub(crate) const BLOCK: &str = "aeronautics:steam_vent";
 const RAW: &str = "RawSignalStrength";
-const EFFECTIVE: &str = "SignalStrength";
+pub(super) const EFFECTIVE: &str = "SignalStrength";
 struct Vent;
 
 pub(crate) fn register(r: &mut dyn mod_api::Registrar) {
@@ -26,7 +26,7 @@ pub(super) fn initial() -> Compound {
     Compound::from([(RAW.into(), Tag::Int(0)), (EFFECTIVE.into(), Tag::Int(0))])
 }
 
-fn strength(data: &Compound, name: &str) -> u8 {
+pub(super) fn strength(data: &Compound, name: &str) -> u8 {
     number(data, name).unwrap_or_default().clamp(0, 15) as u8
 }
 
@@ -48,10 +48,15 @@ fn tank_at(host: &dyn ServerHost, level: LevelRef, pos: Pos) -> Option<Option<Co
     Some(Some(host.block_entity(level, pos)?.data(host)?))
 }
 
-fn group_signal(host: &dyn ServerHost, level: LevelRef, pos: Pos, raw: u8) -> Option<u8> {
+fn group_signal(
+    pos: Pos,
+    raw: u8,
+    tank: impl Fn(Pos) -> Option<Option<Compound>>,
+    vent: impl Fn(Pos) -> Option<Option<u8>>,
+) -> Option<u8> {
     let [x, y, z] = pos;
     let below = [x, y - 1, z];
-    let Some(part) = tank_at(host, level, below)? else {
+    let Some(part) = tank(below)? else {
         return Some(0);
     };
     let origin = controller(&part, below)?;
@@ -68,7 +73,7 @@ fn group_signal(host: &dyn ServerHost, level: LevelRef, pos: Pos, raw: u8) -> Op
     let root = if origin == below {
         part
     } else {
-        let Some(root) = tank_at(host, level, origin)? else {
+        let Some(root) = tank(origin)? else {
             return Some(0);
         };
         root
@@ -101,25 +106,15 @@ fn group_signal(host: &dyn ServerHost, level: LevelRef, pos: Pos, raw: u8) -> Op
         seen |= bit;
         let p = [ox + a, y, oz + b];
         if p != pos {
-            if !level.is_loaded(host, p) {
-                return None;
-            }
-            if host
-                .block_state_string(level.block_state(host, p)?)?
-                .split('[')
-                .next()?
-                != BLOCK
-            {
-                continue;
-            }
+            let Some(signal) = vent(p)? else { continue };
             let foot = [p[0], y - 1, p[2]];
-            let Some(adjacent) = tank_at(host, level, foot)? else {
+            let Some(adjacent) = tank(foot)? else {
                 continue;
             };
             if controller(&adjacent, foot)? != origin {
                 continue;
             }
-            max = max.max(level.best_neighbor_signal(host, p)?.clamp(0, 15) as u8);
+            max = max.max(signal);
             if max == 15 {
                 break;
             }
@@ -138,7 +133,26 @@ pub(super) fn tick_world(host: &mut dyn ServerHost, pos: Pos, data: &mut Compoun
     }
     let raw = level.best_neighbor_signal(host, pos)?.clamp(0, 15) as u8;
     let old = strength(data, EFFECTIVE);
-    let effective = group_signal(host, level, pos, raw).unwrap_or(old);
+    let effective = group_signal(
+        pos,
+        raw,
+        |p| tank_at(host, level, p),
+        |p| {
+            if !level.is_loaded(host, p) {
+                return None;
+            }
+            if host
+                .block_state_string(level.block_state(host, p)?)?
+                .split('[')
+                .next()?
+                != BLOCK
+            {
+                return Some(None);
+            }
+            Some(Some(level.best_neighbor_signal(host, p)?.clamp(0, 15) as u8))
+        },
+    )
+    .unwrap_or(old);
     if state.flag("powered") != (raw > 0) {
         state.set("powered", if raw > 0 { "true" } else { "false" });
         let next = host.block_state_id(&state.text())?;
@@ -160,6 +174,17 @@ pub(super) fn tick_world(host: &mut dyn ServerHost, pos: Pos, data: &mut Compoun
     data.insert(RAW.into(), Tag::Int(i32::from(raw)));
     data.insert(EFFECTIVE.into(), Tag::Int(i32::from(effective)));
     host.block_entity_sync(pos);
+    transition(host, level, pos.map(|n| f64::from(n) + 0.5), old, effective);
+    Some(true)
+}
+
+pub(super) fn transition(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    at: [f64; 3],
+    old: u8,
+    effective: u8,
+) {
     if (old == 0) != (effective == 0) {
         let (event, volume, base) = if effective > 0 {
             ("aeronautics:block.steam_vent.open", 0.25, 1.1)
@@ -169,16 +194,65 @@ pub(super) fn tick_world(host: &mut dyn ServerHost, pos: Pos, data: &mut Compoun
         let pitch = level
             .with_random(host, |rng| base - rng.next_float() * 0.2)
             .unwrap_or(base - 0.1);
-        let _ = level.play_sound(
-            host,
-            event,
-            pos.map(|n| f64::from(n) + 0.5),
-            SoundSource::Blocks,
-            volume,
-            pitch,
-        );
+        let _ = level.play_sound(host, event, at, SoundSource::Blocks, volume, pitch);
     }
-    Some(true)
+}
+
+/// Resolve valves from the same cargo snapshot as the machine tick. A vessel
+/// has no unloaded chunks. An absent tank must override even a lit lamp.
+pub(super) fn sample(body: &mut RigidContraption, records: &[(usize, CargoBlock)]) {
+    if !records.iter().any(|(i, _)| body.blocks[*i].id == BLOCK) {
+        return;
+    }
+    let mut tanks = std::collections::HashMap::new();
+    let mut vents = std::collections::BTreeMap::new();
+    for (i, cargo) in records {
+        let cell = &body.blocks[*i];
+        if is_tank(&cell.id) {
+            tanks.insert(cell.local, cargo);
+        } else if cell.id == BLOCK {
+            let raw = body.onboard.signals.get(&cell.local).copied().unwrap_or(0);
+            vents.insert(cell.local, (*i, raw));
+        }
+    }
+    body.onboard.powered_steam_vents.clear();
+    for (&pos, &(index, raw)) in &vents {
+        let effective = group_signal(
+            pos,
+            raw,
+            |p| match tanks.get(&p) {
+                Some(cargo) => cargo.data().ok(),
+                None => Some(None),
+            },
+            |p| Some(vents.get(&p).map(|&(_, signal)| signal)),
+        )
+        .unwrap_or_else(|| body.blocks[index].machine.as_ref().map_or(0, |m| m.signal));
+        body.onboard.steam_signals.insert(pos, effective);
+        if effective > 0 {
+            body.onboard.powered_steam_vents.push(index);
+        }
+    }
+}
+
+pub(super) fn tick_vessel(
+    mut cargo: CargoBlock,
+    raw: u8,
+    effective: u8,
+) -> Result<Option<CargoBlock>, Text> {
+    let mut data = cargo.data()?.unwrap_or_default();
+    let mut state = CreateState::parse(&cargo.state);
+    if state.flag("powered") != (raw > 0) {
+        state.set("powered", if raw > 0 { "true" } else { "false" });
+        cargo.state = state.text();
+    } else if number(&data, RAW) == Some(i32::from(raw))
+        && number(&data, EFFECTIVE) == Some(i32::from(effective))
+    {
+        return Ok(None);
+    }
+    data.insert(RAW.into(), Tag::Int(i32::from(raw)));
+    data.insert(EFFECTIVE.into(), Tag::Int(i32::from(effective)));
+    cargo.replace_data(&data)?;
+    Ok(Some(cargo))
 }
 
 #[mod_api::horizon_part]

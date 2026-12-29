@@ -212,7 +212,9 @@ fn has_active_lift_or_thrust(
     body.blocks.iter().any(|b| {
         let info = crate::catalog::classify(&b.id);
         matches!(info.role, BlockRole::Levitite)
-            || (matches!(info.role, BlockRole::SteamVent) && b.powered)
+            || (matches!(info.role, BlockRole::SteamVent)
+                && b.powered
+                && !net.steam_signals.contains_key(&b.local))
     })
 }
 
@@ -935,14 +937,15 @@ pub fn step_prepared_with_surfaces<S: AsRef<[[f64; 6]]>>(
         let effective_burner = Some(body.burner_heat.max(net.redstone_burner_heat));
         for pocket in &mut body.balloons {
             if pocket.gas_type == buoyancy::LiftingGasType::Steam {
-                // Steam output tracks this vent's signal / 15. A directly
-                // powered vent supplies full flow even without a wire.
-                let signal = net.signals.get(&pocket.burner_pos).copied().unwrap_or(0);
-                let powered = body
-                    .blocks
-                    .iter()
-                    .any(|b| b.local == pocket.burner_pos && b.powered);
-                pocket.burner_heat = if powered { 15 } else { signal };
+                let pos = pocket.burner_pos;
+                pocket.burner_heat = net.steam_signals.get(&pos).copied().unwrap_or_else(|| {
+                    // Physics-only contraptions have no saved tank topology.
+                    if body.blocks.iter().any(|b| b.local == pos && b.powered) {
+                        15
+                    } else {
+                        net.signals.get(&pos).copied().unwrap_or(0)
+                    }
+                });
             }
         }
         buoyancy::step_balloon_gas(&mut body.balloons, effective_burner, input.vertical, dt);
@@ -2013,6 +2016,45 @@ mod tests {
         assert!(body.velocity[1].abs() < 1e-8, "drift: {:?}", body.velocity);
         body.step(0.05, PilotInput::default(), |_| false);
         assert!((body.velocity[1] + GRAVITY * 0.05).abs() < 1e-6);
+    }
+
+    #[test]
+    fn tank_valve_overrides_lamp_and_pilot_controls_for_steam_and_thrust() {
+        let mut vent = BlockCell::new([0; 3], "aeronautics:steam_vent", Facing::North);
+        vent.powered = true;
+        let mut ship = RigidContraption::from_blocks(
+            1,
+            [0., 64., 0.],
+            vec![
+                vent,
+                BlockCell::new([0, 2, 0], "aeronautics:white_envelope", Facing::Up),
+            ],
+        );
+        let drive = VesselDrive {
+            input: PilotInput {
+                vertical: 1.,
+                throttle: 1.,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        for power in [0, 6] {
+            prepare_onboard(&mut ship, None);
+            ship.onboard.steam_signals.insert([0; 3], power);
+            step_prepared(
+                &mut [&mut ship],
+                &[drive],
+                &mut Default::default(),
+                &[],
+                &[],
+                0.05,
+                &|_| [],
+            );
+            let pocket = &ship.balloons[0];
+            assert_eq!(pocket.burner_heat, power);
+            assert_eq!(pocket.gas_fill > 0., power > 0);
+            assert_eq!(ship.velocity[2] < 0., power > 0);
+        }
     }
 
     #[test]

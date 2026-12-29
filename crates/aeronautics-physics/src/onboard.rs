@@ -59,6 +59,9 @@ pub struct OnboardNetworkState {
     pub has_kinetic_drivetrain: bool,
     pub connected_propellers: usize,
     pub redstone_burner_heat: u8,
+    /// Effective valve signals from the vessel's tank groups, including closed valves.
+    /// The unmodified lamp inputs remain in `signals`.
+    pub steam_signals: std::collections::BTreeMap<Pos, u8>,
     pub powered_steam_vents: Vec<usize>,
     /// Directional gearshift terminals after wire and diode propagation.
     pub gearshift_inputs: std::collections::BTreeMap<Pos, (bool, bool)>,

@@ -474,7 +474,9 @@ pub(crate) fn step_driven(
                 torque_local = v_add(torque_local, v_scale(v_cross(r, f), 0.25));
             }
             BlockRole::SteamVent => {
-                let active = if cell.powered || net.signals.contains_key(&cell.local) {
+                let active = if let Some(&level) = net.steam_signals.get(&cell.local) {
+                    f64::from(level) / 15.
+                } else if cell.powered || net.signals.contains_key(&cell.local) {
                     1.0
                 } else {
                     f64::from(input.throttle.abs())

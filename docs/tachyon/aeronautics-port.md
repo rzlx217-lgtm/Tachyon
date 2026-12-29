@@ -2,6 +2,12 @@
 
 **29 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 79 — sinyal kelompok Steam Vent di kapal
+
+Ventilasi yang bersambung di atas pengendali tangki Create yang sama memakai masukan terkuat sebelum langkah fisika. Lampu dan `RawSignalStrength` tetap mengikuti masukan lokal. Server menyimpan `SignalStrength` gabungan dan memainkan bunyi buka atau tutup di posisi dunia katup hanya saat melewati nol. Katup tanpa tangki tetap tertutup walau lampu menyala. Kemudi vertikal tidak lagi memasok uap ke balon, dan lampu menyala saat perakitan tidak langsung mengisi balon.
+
+Pada 29 Desember 2026, `cargo check` Aeronautics lulus. Uji pustaka serial offline meluluskan 504 tes Aeronautics dan 177 tes fisika dengan satu tes fisika diabaikan. Uji baru mencakup masukan 6, 11 dan 0, tangki 2×2, suara dua ventilasi setelah kapal bergeser, muat ulang, pendaratan, kapal tanpa sumber dan pengaruh daya pada dorongan dan gas. Audit JAR memverifikasi 328 entri, 124 resep dan 137 tabel loot. Efisiensi boiler, volume uap berdasarkan setelan dan verifikasi audio LAN masih terbuka.
+
 ## Milestone 78 — pengendali tangki Create saat kapal berpindah
 
 `server/tanks.rs` menyimpan `Controller` dalam koordinat kapal. Saat kapal bergabung atau mendarat, alamat mengikuti transformasi tujuan. Untuk tangki utuh yang tetap tegak, blok di sudut minimum mengambil alih `TankContent` dan `Boiler` setelah rotasi. Tag khusus tiap blok tetap pada bagiannya. Anggota yang terangkat tanpa pengendali menjadi tangki tunggal yang meminta pemeriksaan koneksi. Untuk kapal lama, server hanya memulihkan tautan dari susunan lengkap jika seluruh anggota merujuk ke alamat yang sama.

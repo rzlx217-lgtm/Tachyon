@@ -242,3 +242,116 @@ fn old_tank_addresses_require_complete_matching_members_and_never_link_back_to_l
     assert_eq!(sublevel::number(single, "Uninitialized"), Some(1));
     clear();
 }
+
+fn tick_vents(w: &mut World, v: &mut ActiveVessel) -> bool {
+    let batch = sublevel::Batch::capture(v);
+    aeronautics_physics::rapier_world::prepare_onboard(&mut v.body, None);
+    batch.sample_steam(&mut v.body);
+    batch.tick(w, &mut v.body).unwrap().apply(v)
+}
+
+#[test]
+fn onboard_valves_share_analog_input_across_reload_but_only_the_local_lamp_lights() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut w = World::default();
+    let east = [11, 65, 10];
+    let lever = [9, 65, 10];
+    for p in [BASE, [11, 64, 10], [10, 64, 11], [11, 64, 11]] {
+        w.blocks.insert(p, state(164));
+        let mut data =
+            Compound::from([("Size".into(), Tag::Int(2)), ("Height".into(), Tag::Int(1))]);
+        if p != BASE {
+            data.insert("Controller".into(), Tag::IntArray(BASE.to_vec()));
+        }
+        w.contents.insert(p, data);
+    }
+    for p in [POS, east] {
+        w.blocks.insert(p, state(160));
+        w.contents
+            .insert(p, Compound::from([("ScrollValue".into(), Tag::Int(77))]));
+    }
+    w.blocks.insert(lever, state(167));
+    w.contents
+        .insert(lever, Compound::from([("State".into(), Tag::Int(6))]));
+    load(&w);
+    lock()
+        .glued_boxes
+        .insert(DIM.into(), vec![[[9, 64, 10], [11, 65, 11]]]);
+    let (id, count) = assemble_at(&mut w, DIM, POS, None).unwrap();
+    assert_eq!(count, 7);
+    let mut v = lock().vessels.remove(&id).unwrap();
+    v.body.position[0] += 4.;
+    assert!(tick_vents(&mut w, &mut v));
+    assert_eq!(
+        v.body.onboard.steam_signals,
+        [([0; 3], 6), ([1, 0, 0], 6)].into()
+    );
+    assert_eq!(w.sounds, ["aeronautics:block.steam_vent.open"; 2]);
+    for x in [14.5, 15.5] {
+        assert!(w.sound_params.iter().any(|s| s.0 == [x, 65.5, 10.5]));
+    }
+    for (i, cell) in v
+        .body
+        .blocks
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| c.id == steam_vent::BLOCK)
+    {
+        let local = cell.local == [0; 3];
+        assert_eq!(cell.powered, local);
+        let data = v.cargo[i].data().unwrap().unwrap();
+        assert_eq!(
+            sublevel::number(&data, "RawSignalStrength"),
+            Some(if local { 6 } else { 0 })
+        );
+        assert_eq!(sublevel::number(&data, "SignalStrength"), Some(6));
+    }
+    lock().vessels.insert(id, v);
+    save(&w);
+    clear();
+    load(&w);
+    let mut v = lock().vessels.remove(&id).unwrap();
+    assert!(!tick_vents(&mut w, &mut v));
+    let source = v
+        .body
+        .blocks
+        .iter()
+        .position(|c| c.id == "create:analog_lever")
+        .unwrap();
+    for power in [11, 0] {
+        v.cargo[source]
+            .replace_data(&Compound::from([("State".into(), Tag::Int(power))]))
+            .unwrap();
+        sublevel::project(&mut v.body.blocks[source], &v.cargo[source]).unwrap();
+        assert_eq!(tick_vents(&mut w, &mut v), power == 0);
+        assert_eq!(v.body.onboard.steam_signals[&[1, 0, 0]], power as u8);
+    }
+    assert_eq!(&w.sounds[2..], ["aeronautics:block.steam_vent.close"; 2]);
+    lock().vessels.insert(id, v);
+    disassemble_vessel(&mut w, id, None).unwrap();
+    for p in [[14, 65, 10], [15, 65, 10]] {
+        assert_eq!(w.blocks[&p], state(160));
+        assert_eq!(sublevel::number(&w.contents[&p], "SignalStrength"), Some(0));
+        assert_eq!(sublevel::number(&w.contents[&p], "ScrollValue"), Some(77));
+    }
+    clear();
+}
+
+#[test]
+fn powered_vent_without_a_tank_closes_even_with_no_local_signal_sources() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut w = World::default();
+    w.blocks.insert(POS, state(161));
+    w.contents.insert(
+        POS,
+        Compound::from([("SignalStrength".into(), Tag::Int(12))]),
+    );
+    load(&w);
+    let (id, _) = assemble_at(&mut w, DIM, POS, None).unwrap();
+    let mut v = lock().vessels.remove(&id).unwrap();
+    assert!(tick_vents(&mut w, &mut v));
+    assert!(!v.body.blocks[0].powered);
+    assert_eq!(v.body.onboard.steam_signals[&[0; 3]], 0);
+    assert_eq!(w.sounds, ["aeronautics:block.steam_vent.close"]);
+    clear();
+}
