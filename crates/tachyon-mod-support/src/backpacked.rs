@@ -10,6 +10,43 @@ pub struct Rules {
     banned: BTreeSet<String>,
 }
 
+// BackpackInventory.isAllowedItem checks Items.BUNDLE directly and then
+// Item.canFitInsideContainerItems. The player bridge supplies IDs rather
+// than that capability, so recognise only known non-nestable items here.
+fn non_nestable(id: &str) -> bool {
+    if matches!(
+        id,
+        "backpacked:backpack" | "minecraft:bundle" | "minecraft:shulker_box"
+    ) {
+        return true;
+    }
+    let Some(dye) = id
+        .strip_prefix("minecraft:")
+        .and_then(|name| name.strip_suffix("_shulker_box"))
+    else {
+        return false;
+    };
+    matches!(
+        dye,
+        "white"
+            | "orange"
+            | "magenta"
+            | "light_blue"
+            | "yellow"
+            | "lime"
+            | "pink"
+            | "gray"
+            | "light_gray"
+            | "cyan"
+            | "purple"
+            | "blue"
+            | "brown"
+            | "green"
+            | "red"
+            | "black"
+    )
+}
+
 impl Rules {
     pub fn new(
         columns: usize,
@@ -64,6 +101,20 @@ impl Rules {
         } else {
             slots.initial_unlocked_slots
         };
+        // Config.updateBannedItemsList parses resource locations before
+        // deduplicating, so e.g. `stone` and `minecraft:stone` share a ban.
+        let banned_items = banned_items
+            .into_iter()
+            .map(|id| {
+                if let Some(path) = id.strip_prefix(':') {
+                    format!("minecraft:{path}")
+                } else if id.contains(':') {
+                    id
+                } else {
+                    format!("minecraft:{id}")
+                }
+            })
+            .collect();
         Self::new(columns, rows, unlocked, banned_items)
     }
 
@@ -81,7 +132,8 @@ impl Rules {
         if !id
             .split_once(':')
             .is_some_and(|(ns, name)| segment(ns) && name.split('/').all(segment))
-            || matches!(id, "backpacked:backpack" | "minecraft:air")
+            || id == "minecraft:air"
+            || non_nestable(id)
             || self.banned.contains(id)
         {
             return Err(format!("item {id} is not allowed in this backpack"));
@@ -355,6 +407,57 @@ mod tests {
         .unwrap();
         assert_eq!(loaded.get(0).unwrap().max_size, 64);
         assert_eq!(loaded.get(0).unwrap().count, 32);
+    }
+
+    #[test]
+    fn built_in_container_bans_apply_to_insertion_and_restore_without_matching_mod_names() {
+        let mut pack = Backpack::default();
+        for id in [
+            "minecraft:bundle",
+            "minecraft:shulker_box",
+            "minecraft:light_gray_shulker_box",
+            "minecraft:red_shulker_box",
+        ] {
+            let item = Stack {
+                id: id.into(),
+                max_size: 1,
+                ..stack(1)
+            };
+            assert!(pack.insert(item.clone()).is_err());
+            assert!(Backpack::load(&serde_json::to_vec(&[item]).unwrap()).is_err());
+        }
+        let other = Stack {
+            id: "example:red_shulker_box".into(),
+            ..stack(1)
+        };
+        assert_eq!(pack.insert(other.clone()), Ok(None));
+        assert_eq!(pack.get(0), Some(&other));
+    }
+
+    #[test]
+    fn unqualified_bans_use_the_default_namespace_only() {
+        let rules = Rules::from_toml(
+            r#"
+            [inventory]
+            bannedItems = ["stone"]
+            [inventory.size]
+            columns = 1
+            rows = 1
+            [inventory.slots]
+            initialUnlockedSlots = 1
+            unlockAllSlots = false
+        "#,
+        )
+        .unwrap();
+        let mut pack = Backpack::new(rules);
+        assert!(pack.insert(stack(1)).is_err());
+        assert_eq!(
+            pack.insert(Stack {
+                id: "example:stone".into(),
+                ..stack(1)
+            }),
+            Ok(None)
+        );
     }
 
     #[test]
