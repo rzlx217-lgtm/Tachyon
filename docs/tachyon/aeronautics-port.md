@@ -2,6 +2,12 @@
 
 **29 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 68 — beban efektif per roda
+
+Pegas dan peredam memakai massa efektif di pusat roda satu blok di depan dudukan. Seperti `MassData.getInverseNormalMass` Sable 2.0.6, perhitungan memakai jarak dari pusat massa dan tensor inersia kapal untuk impuls ke atas dalam koordinat lokal. Batas panel mengurangi beban efektif saat roda menopang kapal berat. Menaikkan nilai melewati beban roda tidak lagi menambah gaya. Radius masih mengubah jarak kontak. Ban dengan kompresi dan beban sama kini memberi dukungan yang sama.
+
+Konversi kekuatan memakai satu blok padat standar, yaitu satu unit massa Sable dan 80 kg di katalog Tachyon. Ini asumsi lokal untuk roda. Massa bahan khusus, pusat massa dan batas inersia kapal Tachyon masih dapat berbeda dari Sable. Pada 29 Desember, pemeriksaan `mod-aeronautics`, 175 tes fisika dan 484 tes Aeronautics lulus. Satu benchmark diabaikan. Uji mencakup tiga jarak pusat roda, dua radius dan dua setelan pada sasis besi yang cukup berat untuk mencapai kedua batas. Pengukuran pada kendaraan yang sama di dua game masih terbuka.
+
 ## Milestone 67 — batas langkah pegas dan redaman balik
 
 `WheelMountBlockEntity.sable$physicsTick` memberi jarak bebas seperenam dari langkah 0,65 blok. Setelah itu gaya pegas naik sampai langkah penuh dan tetap sama ketika roda terbenam lebih dalam. Redaman mengikuti arah kecepatan vertikal pusat roda, termasuk saat memantul dan selama masih dalam margin kontak 0,25 blok. Kompresi untuk gambar tetap memakai jarak permukaan yang terukur.

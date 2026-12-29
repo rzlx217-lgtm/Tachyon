@@ -77,26 +77,14 @@ impl TireKind {
         (Self::TRAVEL as f32 - compression).clamp(-0.45, Self::TRAVEL as f32)
     }
 
-    // Horizon's suspension tuning by nearest tire size. Keep the same
-    // coefficients when the wheel is supplied by an alternate item.
-    fn spring_rates(self) -> (f64, f64, f64) {
-        match self {
-            Self::Small | Self::RockcuttingWheel | Self::MechanicalRoller => {
-                (9_000., 1_800., 5_500.)
-            }
-            Self::Standard | Self::WaterWheel | Self::CrushingWheel => (14_000., 2_600., 9_500.),
-            Self::Large | Self::Flywheel => (22_000., 4_000., 16_000.),
-            Self::Monstrous | Self::LargeWaterWheel => (36_000., 6_200., 28_000.),
-        }
-    }
-    pub fn stiffness(self) -> f64 {
-        self.spring_rates().0
-    }
-    pub fn damping(self) -> f64 {
-        self.spring_rates().1
-    }
+    /// Pilot throttle without a shaft uses Tachyon's drive tuning.
     pub fn max_drive_force(self) -> f64 {
-        self.spring_rates().2
+        match self {
+            Self::Small | Self::RockcuttingWheel | Self::MechanicalRoller => 5_500.,
+            Self::Standard | Self::WaterWheel | Self::CrushingWheel => 9_500.,
+            Self::Large | Self::Flywheel => 16_000.,
+            Self::Monstrous | Self::LargeWaterWheel => 28_000.,
+        }
     }
 }
 
@@ -316,6 +304,9 @@ pub fn classify(id: &str) -> BlockMass {
     }
 }
 
+/// One ordinary solid block. Sable assigns this block one mass unit.
+pub(crate) const DEFAULT_BLOCK_MASS_KG: f64 = 80.;
+
 fn default_mass_kg(id: &str) -> f64 {
     if id.contains("netherite") || id.contains("anvil") || id.contains("iron_block") {
         450.0
@@ -343,7 +334,7 @@ fn default_mass_kg(id: &str) -> f64 {
     {
         45.0
     } else {
-        80.0
+        DEFAULT_BLOCK_MASS_KG
     }
 }
 

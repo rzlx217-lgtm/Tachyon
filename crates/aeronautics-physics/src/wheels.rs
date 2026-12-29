@@ -1,7 +1,7 @@
 //! Offroad raycast wheel suspension, traction drive, steering, and lateral grip friction.
 
 use crate::aero::PilotInput;
-use crate::catalog::TireKind;
+use crate::catalog::{DEFAULT_BLOCK_MASS_KG, TireKind};
 use crate::mass::{BlockCell, MassProperties};
 use crate::math::{Pos, Quat, Vec3, quat_rotate, quat_rotate_inv, v_add, v_cross, v_dot, v_scale};
 
@@ -18,6 +18,16 @@ pub fn strength(cell: &BlockCell) -> i32 {
     } else {
         DEFAULT_STRENGTH
     }
+}
+
+// Sable MassData.getInverseNormalMass at the hub. The impulse acts along
+// vessel up, even when the terrain face used for the final force is tilted.
+fn wheel_load(mass: &MassProperties, arm: Vec3, cell: &BlockCell) -> f64 {
+    let moment = v_cross(arm, [0., 1., 0.]);
+    let inv_mass = mass.total_mass.recip() + v_dot(moment, mass.angular_response(moment));
+    inv_mass
+        .recip()
+        .min(f64::from(strength(cell)) * DEFAULT_BLOCK_MASS_KG)
 }
 
 /// Per-wheel suspension, steering, and spin state for client animation & FX.
@@ -296,9 +306,8 @@ pub(crate) fn step_with_raycast<C: Into<WheelContact>>(
         // Offroad offsets the measured gap by a sixth of the stroke before
         // clamping. Damping still acts during rebound and in the contact margin.
         let stroke = (compression - TireKind::TRAVEL / 6.).clamp(0., TireKind::TRAVEL);
-        let stiffness_mult = f64::from(strength(cell)) / f64::from(DEFAULT_STRENGTH);
-        let spring_f = stroke * tire.stiffness() * stiffness_mult
-            - vel_local[1] * tire.damping() * stiffness_mult.sqrt();
+        let scale = 10. * wheel_load(mass, r_local, cell);
+        let spring_f = (40. * stroke - vel_local[1]) * scale;
 
         // The redstone level above the mount scales shaft speed and traction
         // continuously. Side power only steers this particular tire.
@@ -734,6 +743,41 @@ mod tests {
     }
 
     #[test]
+    fn support_and_rebound_follow_hub_leverage_even_on_a_light_chassis() {
+        let mut mass = MassProperties::default();
+        mass.total_mass = 100.;
+        mass.inertia_diag = [100.; 3];
+        let support = |x, tire: TireKind, stiffness, vy| {
+            let mut mount = BlockCell::new([x, 0, 0], "offroad:wheel_mount", Facing::East);
+            mount.tire = Some(tire);
+            mount.suspension_stiffness = stiffness;
+            step_with_raycast(
+                [0.; 3],
+                [0., vy, 0.],
+                crate::IDENTITY_QUAT,
+                [0.; 3],
+                &mass,
+                &[mount],
+                Default::default(),
+                0.05,
+                &[],
+                &[],
+                &Default::default(),
+                |_, _, _| Some(0.2_f64),
+            )
+            .force_world[1]
+        };
+        // With arms 0, 1 and 2 the hub sees 100, 50 and 20 kg. At the
+        // stop, acceleration is 260 m/s^2 minus ten times upward velocity.
+        for (x, kg) in [(-1, 100.), (0, 50.), (1, 20.)] {
+            for tire in [TireKind::Small, TireKind::Monstrous] {
+                assert_eq!(support(x, tire, 0.5, 0.), 260. * kg);
+                assert_eq!(support(x, tire, 2., 1.), 250. * kg);
+            }
+        }
+    }
+
+    #[test]
     fn wheel_suspension_stiffness_multiplier_increases_support_force() {
         let mut soft = BlockCell::new([0, 0, 0], "offroad:wheel_mount", Facing::North);
         soft.tire = Some(TireKind::Standard);
@@ -741,8 +785,18 @@ mod tests {
         let mut stiff = soft.clone();
         stiff.suspension_stiffness = 2.0;
 
-        let mass_soft = crate::mass::compute_mass_properties(std::slice::from_ref(&soft));
-        let mass_stiff = crate::mass::compute_mass_properties(std::slice::from_ref(&stiff));
+        // Both settings must be below the effective load to change support.
+        let mut chassis = vec![soft.clone()];
+        for x in -1..=1 {
+            for z in -1..=1 {
+                chassis.push(BlockCell::new(
+                    [x, 1, z],
+                    "minecraft:iron_block",
+                    Facing::North,
+                ));
+            }
+        }
+        let mass = crate::mass::compute_mass_properties(&chassis);
         let ground = |_: Vec3, _: Vec3, _: f64| Some(0.8);
 
         let res_soft = step_with_raycast(
@@ -750,8 +804,8 @@ mod tests {
             [0.0; 3],
             [1.0, 0.0, 0.0, 0.0],
             [0.0; 3],
-            &mass_soft,
-            &[soft],
+            &mass,
+            &chassis,
             PilotInput::default(),
             0.05,
             &[],
@@ -759,13 +813,14 @@ mod tests {
             &Default::default(),
             ground,
         );
+        chassis[0] = stiff;
         let res_stiff = step_with_raycast(
             [0.0; 3],
             [0.0; 3],
             [1.0, 0.0, 0.0, 0.0],
             [0.0; 3],
-            &mass_stiff,
-            &[stiff],
+            &mass,
+            &chassis,
             PilotInput::default(),
             0.05,
             &[],
@@ -774,5 +829,7 @@ mod tests {
             ground,
         );
         assert!(res_stiff.force_world[1] > res_soft.force_world[1] * 3.0);
+        assert_eq!(res_soft.force_world[1], 104_000.);
+        assert_eq!(res_stiff.force_world[1], 416_000.);
     }
 }
