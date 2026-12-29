@@ -3,6 +3,9 @@
 //! The host supplies the mounted item's tags, speed and per-item stack limits.
 use serde::Deserialize;
 
+mod block;
+pub use block::{SlicerBlock, SlicerDrive, SlicerInventory, SlicerTick};
+
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Product {

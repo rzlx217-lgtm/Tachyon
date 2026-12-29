@@ -1,0 +1,279 @@
+//! Server-side stroke of a Slice & Dice slicer. The host owns the actual
+//! item stacks and passes only plain stacks it can commit atomically.
+use super::{Product, Slicer, valid_id};
+use crate::machines::Recipes;
+
+const CONTACT: u16 = 120;
+const END: u16 = 240;
+const MAX_STEP: u16 = 60;
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct SlicerBlock {
+    ticks: Option<u16>,
+}
+
+/// The active kinetic network supplies RPM and the speed requirement check.
+/// Both switches follow the `[slicer]` section of sliceanddice-common.toml.
+#[derive(Debug, Clone, Copy)]
+pub struct SlicerDrive {
+    pub rpm: f32,
+    pub speed_requirement_met: bool,
+    pub ignore_rotation: bool,
+    pub consume_tool_durability: bool,
+}
+
+/// Borrow the live mounted tool, input and output on every tick. A zero
+/// count or zero remaining uses tells the host to remove the empty stack.
+pub struct SlicerInventory<'a> {
+    pub tool_id: &'a str,
+    pub remaining_uses: &'a mut u32,
+    pub input: &'a mut Product,
+    pub outputs: &'a mut Vec<Option<Product>>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum SlicerTick {
+    Idle,
+    Moving,
+    Cut,
+    Blocked(String),
+    Finished,
+}
+
+impl SlicerBlock {
+    /// Save alongside the host's inventories. A value above contact means the
+    /// stroke has already been paid for and must not produce a second cut.
+    pub fn progress(self) -> Option<u16> {
+        self.ticks
+    }
+
+    pub fn restore(ticks: Option<u16>) -> Result<Self, String> {
+        if ticks.is_some_and(|value| value > END + MAX_STEP) {
+            return Err("invalid slicer stroke".into());
+        }
+        Ok(Self { ticks })
+    }
+
+    /// Tick a held stack at a `sliceanddice:slicer`. Resolve the active cut
+    /// again at contact, including after a tool swap, chunk load or pack reload.
+    pub fn tick(
+        &mut self,
+        recipes: &Recipes,
+        drive: SlicerDrive,
+        inventory: SlicerInventory<'_>,
+        item_tag: impl Fn(&str, &str) -> bool,
+        stack_limit: impl Fn(&str) -> u32,
+        draw: impl FnMut() -> f32,
+    ) -> SlicerTick {
+        let rpm = drive.rpm;
+        if !rpm.is_finite()
+            || rpm == 0.0
+            || !drive.speed_requirement_met
+            || (!drive.ignore_rotation && rpm > 0.0)
+        {
+            return SlicerTick::Idle;
+        }
+        let before = self.ticks.unwrap_or(0);
+        if before > END {
+            self.ticks = None;
+            return SlicerTick::Finished;
+        }
+        let step = (1.0 + (rpm.abs() / 512.0).min(1.0) * f32::from(MAX_STEP - 1)) as u16;
+        let next = if before < CONTACT {
+            (before + step).min(CONTACT)
+        } else {
+            before + step
+        };
+        // The upstroke must return even after the last item or the last tool use.
+        if before > CONTACT {
+            self.ticks = Some(next);
+            return SlicerTick::Moving;
+        }
+        let SlicerInventory {
+            tool_id,
+            remaining_uses,
+            input,
+            outputs,
+        } = inventory;
+        let cut = if (1..=64).contains(&input.count) && *remaining_uses != 0 && valid_id(tool_id) {
+            recipes.find_cut_with_tags(&input.id, tool_id, &item_tag)
+        } else {
+            None
+        };
+        let Some(cut) = cut else {
+            self.ticks = None;
+            return SlicerTick::Idle;
+        };
+        if before < CONTACT {
+            self.ticks = Some(next);
+            return SlicerTick::Moving;
+        }
+        let mut machine = Slicer {
+            input: input.clone(),
+            tool_tag: cut.tool_tag().to_owned(),
+            durability: *remaining_uses,
+            outputs: std::mem::take(outputs),
+        };
+        let result = machine.complete_with_tags(cut, rpm, item_tag, stack_limit, draw);
+        *outputs = machine.outputs;
+        if let Err(error) = result {
+            return SlicerTick::Blocked(error);
+        }
+        input.count = machine.input.count;
+        if drive.consume_tool_durability {
+            *remaining_uses = machine.durability;
+        }
+        self.ticks = Some(next);
+        SlicerTick::Cut
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn recipes(createfood: bool) -> Recipes {
+        let cut = br#"{"type":"farmersdelight:cutting","ingredients":[{"tag":"c:foods/dough"}],
+            "tool":[{"type":"farmersdelight:item_ability","action":"knife_dig"},{"tag":"c:tools/knife"}],
+            "result":[{"item":{"id":"test:base","count":2},"chance":0.5}]}"#;
+        let overlay = String::from_utf8(cut.to_vec())
+            .unwrap()
+            .replace("test:base", "createfood:slice");
+        let files = [
+            (
+                "recipe/farmersdelight:cutting/tag_dough".to_owned(),
+                vec![cut.to_vec()],
+            ),
+            (
+                "recipe/createfood:tachyon/farmersdelight/cutting/tag_dough".to_owned(),
+                vec![overlay.into_bytes()],
+            ),
+        ];
+        let (recipes, errors) =
+            Recipes::from_resolved_files(&files, |id| createfood || id != "createfood");
+        assert!(errors.is_empty());
+        recipes
+    }
+
+    fn tags(tag: &str, id: &str) -> bool {
+        matches!(
+            (tag, id),
+            ("c:foods/dough", "test:dough") | ("c:tools/knife", "test:knife")
+        )
+    }
+
+    fn drive(rpm: f32) -> SlicerDrive {
+        SlicerDrive {
+            rpm,
+            speed_requirement_met: true,
+            ignore_rotation: false,
+            consume_tool_durability: true,
+        }
+    }
+
+    #[test]
+    fn contact_rechecks_createfood_and_resumes_once_after_a_full_destination() {
+        let base = recipes(false);
+        let overlay = recipes(true);
+        let mut block = SlicerBlock::default();
+        let mut input = Product {
+            id: "test:dough".into(),
+            count: 3,
+        };
+        let mut uses = 1;
+        let mut outputs = vec![None];
+        let mut draws = 0;
+        let mut step = |block: &mut SlicerBlock, recipes: &Recipes, rpm, limit| {
+            block.tick(
+                recipes,
+                drive(rpm),
+                SlicerInventory {
+                    tool_id: "test:knife",
+                    remaining_uses: &mut uses,
+                    input: &mut input,
+                    outputs: &mut outputs,
+                },
+                tags,
+                |_| limit,
+                || {
+                    draws += 1;
+                    0.25
+                },
+            )
+        };
+        for rpm in [0.0, f32::NAN, 512.0] {
+            assert_eq!(step(&mut block, &base, rpm, 64), SlicerTick::Idle);
+        }
+        // At 256 RPM the head advances 30 units/tick. Contact is applied
+        // on the next tick, with the recipe that is active then.
+        for _ in 0..4 {
+            assert_eq!(step(&mut block, &base, -256.0, 64), SlicerTick::Moving);
+        }
+        assert_eq!(block.progress(), Some(120));
+        assert_eq!(step(&mut block, &overlay, 0.0, 64), SlicerTick::Idle);
+        assert!(matches!(
+            step(&mut block, &overlay, -256.0, 1),
+            SlicerTick::Blocked(_)
+        ));
+        let mut block = SlicerBlock::restore(block.progress()).unwrap();
+        assert_eq!(step(&mut block, &overlay, -256.0, 64), SlicerTick::Cut);
+        let mut block = SlicerBlock::restore(block.progress()).unwrap();
+        for _ in 0..4 {
+            assert_eq!(step(&mut block, &overlay, -256.0, 64), SlicerTick::Moving);
+        }
+        assert_eq!(step(&mut block, &overlay, -256.0, 64), SlicerTick::Finished);
+        assert_eq!((draws, uses, input.count), (2, 0, 2));
+        assert_eq!(
+            outputs,
+            [Some(Product {
+                id: "createfood:slice".into(),
+                count: 2
+            })]
+        );
+    }
+
+    #[test]
+    fn mounted_tool_and_server_switches_are_read_at_contact() {
+        let recipes = recipes(false);
+        let mut input = Product {
+            id: "test:dough".into(),
+            count: 2,
+        };
+        let mut uses = 1;
+        let mut outputs = vec![None];
+        let mut step = |tool: &str, speed_requirement_met| {
+            let mut block = SlicerBlock::restore(Some(120)).unwrap();
+            let drive = SlicerDrive {
+                speed_requirement_met,
+                ignore_rotation: true,
+                consume_tool_durability: false,
+                ..drive(64.0)
+            };
+            block.tick(
+                &recipes,
+                drive,
+                SlicerInventory {
+                    tool_id: tool,
+                    remaining_uses: &mut uses,
+                    input: &mut input,
+                    outputs: &mut outputs,
+                },
+                tags,
+                |_| 64,
+                || 0.25,
+            )
+        };
+        assert_eq!(step("test:axe", true), SlicerTick::Idle);
+        assert_eq!(step("test:knife", false), SlicerTick::Idle);
+        assert_eq!(step("test:knife", true), SlicerTick::Cut);
+        assert_eq!((input.count, uses), (1, 1));
+        assert_eq!(
+            outputs,
+            [Some(Product {
+                id: "test:base".into(),
+                count: 2
+            })]
+        );
+        assert!(SlicerBlock::restore(Some(301)).is_err());
+    }
+}
