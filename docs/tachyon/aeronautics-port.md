@@ -2,6 +2,12 @@
 
 **29 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 75 — Linked Typewriter di darat
+
+Klik dengan tangan utama kosong membuka layar yang sama seperti di kapal. Tangan kedua memasok item untuk slot frekuensi. Interaksi dengan `create:linked_controller` tetap diteruskan. Server memakai ID kapal nol dan nomor sesi pada `block_index` untuk memeriksa identitas pemain, sesi, jangkauan dan generasi entitas blok. Penulisan `Keys` yang ditolak mempertahankan pemancar sebelumnya. Indikator `powered` dan komparator bernilai 15 selama sesi, termasuk saat semua tombol dilepas. Bila dunia menolak pemadaman, server mencoba lagi saat dimensi itu mendapat tick. Kegagalan perakitan memulihkan kendali pada entitas yang dikembalikan. Setelah perakitan berhasil, sesi berakhir dan mesin mendarat tanpa daya.
+
+Pada 29 Desember 2026, `cargo check` dan 498 tes `mod-aeronautics --lib` lulus secara serial dan offline. Tiga tes baru mencakup dua pemain, paket sesi lama, penggantian blok, kegagalan penulisan dan pengiriman layar, komparator serta perakitan yang dibatalkan dan diulang. Acuan memisahkan editor Shift dan kontrol langsung. Tachyon masih memakai layar bersama sampai slot hantu tersedia. Penyalinan dari controller, warna frekuensi, Curios, indikator di kapal dan verifikasi LAN masih terbuka.
+
 ## Milestone 74 — frekuensi Linked Typewriter saat pendaratan
 
 Entitas blok menyimpan `Keys` dalam format Simulated 1.3.3. Setiap entri memuat `GLFWKey`, `FirstItem` dan `SecondItem`. Server membaca pasangan item ketika merakit kapal dan memulihkan data kapal lama yang hanya menyimpan pasangan di `BlockCell`. Pengeditan mengganti satu slot. Entri tombol lain, komponen item di slot sebelah dan `typedEntry` tetap utuh. `CurrentUser` tidak ikut dipindahkan. Jika penyimpanan kapal gagal, pasangan dan kargo kembali ke nilai lama sebelum pemancar diperbarui.

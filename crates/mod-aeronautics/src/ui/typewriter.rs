@@ -252,7 +252,11 @@ impl LinkedTypewriter {
             BTN_CLOSE,
             in_rect(mouse, layout.close),
         );
-        let title = format!("{} #{}", tr("title"), self.vessel_id);
+        let title = if self.vessel_id == 0 {
+            tr("title")
+        } else {
+            format!("{} #{}", tr("title"), self.vessel_id)
+        };
         draw.text(&title, [x + 10.0, y + 10.0], TEXT_LIGHT, true);
         let held = if self.held_item.is_empty() {
             tr("no_held")

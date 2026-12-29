@@ -5,8 +5,12 @@ use aeronautics_physics::math::v_dot;
 use mod_api::{GameMode, RandomSource};
 
 mod bindings;
+mod ground;
+#[cfg(test)]
+pub(super) use bindings::Keyboard;
 pub(crate) use bindings::register;
 pub(super) use bindings::restore;
+pub(super) use ground::{lifting, open_ground, rolled_back};
 
 pub(super) const BLOCK: &str = "simulated:linked_typewriter";
 type Target = (u64, usize);
@@ -19,10 +23,14 @@ pub(super) struct Session {
     dimension: String,
     held_item: String,
     last_center: Vec3,
+    ground: Option<Box<ground::Ground>>,
 }
 
 impl Session {
-    fn cell<'a>(&self, state: &'a State) -> Option<(&'a BlockCell, Vec3)> {
+    fn cell<'a>(&'a self, state: &'a State) -> Option<(&'a BlockCell, Vec3)> {
+        if let Some(ground) = &self.ground {
+            return Some((&ground.cell, self.last_center));
+        }
         let vessel = state.vessels.get(&self.target.0)?;
         let cell = vessel.body.blocks.get(self.target.1)?;
         if vessel.dimension != self.dimension || cell.local != self.local || cell.id != BLOCK {
@@ -91,7 +99,6 @@ fn feedback(host: &mut dyn ServerHost, uuid: u128, session: &Session, start: boo
 }
 
 pub(super) fn open(host: &mut dyn ServerHost, player: PlayerRef, target: Target) -> bool {
-    let uuid = player.uuid();
     let dimension = player_dim(host, player);
     let held_item = held_item_id(host, player);
     let (session, frequencies) = {
@@ -123,11 +130,28 @@ pub(super) fn open(host: &mut dyn ServerHost, player: PlayerRef, target: Target)
                 dimension,
                 held_item,
                 last_center: center,
+                ground: None,
             },
             typewriter_frequencies_of(cell),
         )
     };
+    begin(host, player, session, frequencies)
+}
+
+fn begin(
+    host: &mut dyn ServerHost,
+    player: PlayerRef,
+    session: Session,
+    frequencies: Vec<[String; 2]>,
+) -> bool {
+    let uuid = player.uuid();
+    let target = session.target;
     if !in_range(host, player, &session.dimension, session.last_center) {
+        return false;
+    }
+    if let Some(ground) = &session.ground
+        && !ground::power(host, ground.entity, true)
+    {
         return false;
     }
     disconnect(host, uuid, None);
@@ -145,6 +169,9 @@ pub(super) fn open(host: &mut dyn ServerHost, player: PlayerRef, target: Target)
         )
         .is_err()
     {
+        if let Some(ground) = &session.ground {
+            ground::reset_lamp(host, ground.entity);
+        }
         return false;
     }
     lock().typewriters.insert(uuid, session.clone());
@@ -225,6 +252,9 @@ pub(super) fn disconnect(host: &mut dyn ServerHost, uuid: u128, expected: Option
         session
     };
     sync_links(None);
+    if let Some(ground) = &session.ground {
+        ground::reset_lamp(host, ground.entity);
+    }
     feedback(host, uuid, &session, false);
     if expected.is_none() {
         send_to_player(
@@ -258,11 +288,16 @@ fn validate(host: &mut dyn ServerHost, uuid: u128, target: Target) -> Option<Vec
             .typewriters
             .get(&uuid)
             .filter(|s| s.target == target)?;
-        session
-            .cell(&state)
-            .map(|(_, center)| (session.dimension.clone(), center))
+        session.cell(&state).map(|(_, center)| {
+            (
+                session.dimension.clone(),
+                center,
+                session.ground.as_ref().map(|g| g.entity),
+            )
+        })
     };
-    if let Some((dim, center)) = live
+    if let Some((dim, center, ground)) = live
+        && ground.is_none_or(|entity| ground::live(host, entity))
         && let Some(player) = host.player(uuid)
         && in_range(host, player, &dim, center)
     {
@@ -274,6 +309,7 @@ fn validate(host: &mut dyn ServerHost, uuid: u128, target: Target) -> Option<Vec
 }
 
 pub(super) fn tick(host: &mut dyn ServerHost, dimension: &str) {
+    ground::retry_lamps(host, dimension);
     let users = lock()
         .typewriters
         .iter()
@@ -303,7 +339,11 @@ pub(super) fn input(host: &mut dyn ServerHost, uuid: u128, target: Target, key: 
     };
     let (dim, event) = {
         let mut state = lock();
-        let Some(session) = state.typewriters.get(&uuid) else {
+        let Some(session) = state
+            .typewriters
+            .get_mut(&uuid)
+            .filter(|s| s.target == target)
+        else {
             return;
         };
         if let Input::Frequency(_, item) = &input
@@ -312,21 +352,31 @@ pub(super) fn input(host: &mut dyn ServerHost, uuid: u128, target: Target, key: 
         {
             return;
         }
-        let Some(vessel) = state.vessels.get_mut(&target.0) else {
-            return;
-        };
-        let dimension = vessel.dimension.clone();
+        let dimension = session.dimension.clone();
         let event = match input {
             Input::Key(pressed) => {
-                let Some(event) =
-                    typewriter_transition(&mut vessel.body.blocks[target.1], key, pressed)
+                let cell = if let Some(ground) = session.ground.as_mut() {
+                    Some(&mut ground.cell)
+                } else {
+                    state
+                        .vessels
+                        .get_mut(&target.0)
+                        .and_then(|v| v.body.blocks.get_mut(target.1))
+                };
+                let Some(event) = cell.and_then(|cell| typewriter_transition(cell, key, pressed))
                 else {
                     return;
                 };
                 Some(event)
             }
             Input::Frequency(slot, item) => {
-                if !bindings::commit(host, &mut state, target, key, slot, &item) {
+                if let Some(ground) = &session.ground {
+                    let entity = ground.entity;
+                    drop(state);
+                    if !ground::commit(host, uuid, entity, key, slot, &item) {
+                        return;
+                    }
+                } else if !bindings::commit(host, &mut state, target, key, slot, &item) {
                     return;
                 }
                 None

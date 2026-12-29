@@ -6,7 +6,7 @@ use mod_api::{self as api, Compound, ConfigFileError, ConfigFiles, ConfigPath, L
 use std::cell::RefCell;
 
 const DIM: &str = "minecraft:overworld";
-const STATES: [&str; 166] = [
+const STATES: [&str; 167] = [
     "minecraft:air",
     "minecraft:stone",
     "minecraft:oak_planks",
@@ -173,6 +173,7 @@ const STATES: [&str; 166] = [
     "aeronautics:steam_vent[facing=north,powered=false,variant=gold,waterlogged=true]",
     "create:fluid_tank",
     "simulated:linked_typewriter[facing=north,powered=false]",
+    "simulated:linked_typewriter[facing=north,powered=true]",
 ];
 
 fn state(i: u32) -> BlockState {
@@ -250,6 +251,7 @@ struct World {
     refuse_ammo: bool,
     refuse_tire: bool,
     refuse_keys: bool,
+    refuse_payload: bool,
     refuse_receiver: bool,
     refuse_gimbal: bool,
     refuse_block: Option<Pos>,
@@ -758,9 +760,11 @@ impl LivingBackend for World {
         Some(20.)
     }
     fn living_equipment(&self, _: api::LivingRef, slot: EquipmentSlot) -> Option<ItemStack> {
-        (slot == EquipmentSlot::MainHand)
-            .then(|| self.held.clone())
-            .flatten()
+        match slot {
+            EquipmentSlot::MainHand => self.held.clone(),
+            EquipmentSlot::OffHand => self.offhand.clone(),
+            _ => None,
+        }
     }
 }
 impl PlayersBackend for World {
@@ -924,7 +928,7 @@ impl BlockStatesBackend for World {
                 .chain(99..=114)
                 .chain(119..=140)
                 .chain([148, 149])
-                .chain(160..=165)
+                .chain(160..=166)
                 .any(|i| s == state(i)),
         )
     }
@@ -1020,6 +1024,9 @@ impl PayloadsBackendMut for World {
         bytes: PayloadBytes,
     ) -> Result<api::PayloadAccepted, api::PayloadSendError> {
         assert_eq!(channel.0, PAYLOAD_ID);
+        if self.refuse_payload {
+            return Err(api::PayloadSendError::Backpressure);
+        }
         self.sent.push((player.uuid(), bytes));
         Ok(api::PayloadAccepted::Queued)
     }

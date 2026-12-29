@@ -5,7 +5,7 @@ use crate::net::{TYPEWRITER_KEYS, valid_typewriter_frequency};
 use crate::server::{BlockCell, CargoBlock, State, error, persist};
 use mod_api::{BlockEntityPart, BlockPart, Compound, ServerHost, Tag, Text};
 
-struct Keyboard;
+pub(in crate::server) struct Keyboard;
 
 pub(crate) fn register(r: &mut dyn mod_api::Registrar) {
     let kind = r
@@ -17,7 +17,29 @@ pub(crate) fn register(r: &mut dyn mod_api::Registrar) {
 }
 
 #[mod_api::horizon_part]
-impl BlockPart for Keyboard {}
+impl BlockPart for Keyboard {
+    fn has_analog_output(
+        &self,
+        _: &dyn mod_api::LevelHost,
+        event: &mut mod_api::HasAnalogOutputEvent,
+    ) {
+        event.output = true;
+    }
+    fn analog_output(
+        &self,
+        level: &dyn mod_api::LevelHost,
+        event: &mut mod_api::AnalogOutputEvent,
+    ) {
+        event.output = if level
+            .state_string(event.state)
+            .is_some_and(|s| crate::server::CreateState::parse(&s).flag("powered"))
+        {
+            15
+        } else {
+            0
+        };
+    }
+}
 #[mod_api::horizon_part]
 impl BlockEntityPart for Keyboard {
     fn block_entity(
@@ -26,6 +48,17 @@ impl BlockEntityPart for Keyboard {
         _: &mut mod_api::BlockEntityEvent<'_>,
     ) -> Option<Compound> {
         Some(initial())
+    }
+    fn block_entity_on_load(
+        &self,
+        host: mod_api::HostSide<'_>,
+        event: &mut mod_api::BlockEntityOnLoadEvent,
+    ) {
+        if let mod_api::HostSide::Server(host) = host
+            && !crate::server::gust::transfer_in_progress()
+        {
+            super::ground::reset_lamp(host, event.entity);
+        }
     }
     fn block_entity_update_tag(
         &self,
@@ -153,6 +186,11 @@ pub(super) fn set(data: &mut Compound, index: usize, which: usize, item: &str) -
 pub(in crate::server) fn restore(cell: &mut BlockCell, cargo: &mut CargoBlock) -> Result<(), Text> {
     let mut data = cargo.data()?.unwrap_or_else(initial);
     data.remove(&"CurrentUser".into());
+    let mut state = crate::server::CreateState::parse(&cargo.state);
+    if state.flag("powered") {
+        state.set("powered", "false");
+        cargo.state = state.text();
+    }
     // Vessels saved before the block entity existed have only the physics projection.
     if !cell.typewriter_frequencies.is_empty() && read(&data)?.is_empty() {
         for (i, pair) in cell

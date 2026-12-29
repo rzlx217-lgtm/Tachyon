@@ -283,6 +283,8 @@ struct State {
     #[serde(skip)]
     typewriter_links: HashSet<typewriter::Link>,
     #[serde(skip)]
+    typewriter_lamps: Vec<mod_api::BlockEntityRef>,
+    #[serde(skip)]
     grabs: HashMap<u128, VesselGrab>,
     #[serde(with = "position_map")]
     mounted_tires: HashMap<(String, Pos), TireKind>,
@@ -1122,6 +1124,7 @@ fn assemble(
     borehead::restore(&mut vessel);
     let snap = vessel.snapshot(None);
     vessel.hull = Some(Arc::new(crate::entity_collision::Hull::new(&snap)));
+    let keyboards = typewriter::lifting(host, level, &next, dimension, &positions);
     let springs = spring::lift(&mut next, dimension, &positions, &vessel.body)?;
     let ropes = rope::lift(&mut next, dimension, &positions, &vessel.body);
     let plungers = plunger::lift(&mut next, dimension, &positions, &vessel.body);
@@ -1133,12 +1136,16 @@ fn assemble(
     }) {
         // Removing the plates also fired their block change hook. Restore their labels on rollback.
         lock().landed_names.extend(plates);
+        typewriter::rolled_back(host, level, &keyboards);
         inductor::transferred(host, level, &inductors);
         receiver::transferred(host, level, &receivers);
         sensors::transferred(host, level, &instruments);
         return Err(err);
     }
     *lock() = next;
+    for (uuid, _) in keyboards {
+        typewriter::disconnect(host, uuid, None);
+    }
     inductor::transferred(host, level, &inductors);
     receiver::transferred(host, level, &receivers);
     sensors::transferred(host, level, &instruments);
@@ -2544,6 +2551,13 @@ pub(crate) fn right_click_block(
         }
     }
 
+    if block_id == typewriter::BLOCK
+        && held_id.is_empty()
+        && typewriter::open_ground(host, player, level, pos)
+    {
+        *event.cancellation_result = InteractionResult::Consume;
+        return Flow::Cancel;
+    }
     if !sneaking && portable_engine::handles(&block_id) && held_id == portable_engine::CREATIVE_CAKE
     {
         if let Err(message) = portable_engine::cycle_world(host, player, level, pos) {

@@ -328,3 +328,187 @@ fn ships_saved_before_the_block_entity_upgrade_land_their_number_keys() {
     assert_eq!(second[&"id".into()], Tag::String(ITEM.into()));
     clear();
 }
+
+fn ground_world() -> World {
+    let (mut w, id) = setup();
+    disassemble_vessel(&mut w, id, None).unwrap();
+    w.sent.clear();
+    w.sounds.clear();
+    w.comparator_updates.clear();
+    w.offhand = w.held.take();
+    w
+}
+
+fn click_ground(w: &mut World, uuid: u128) -> Flow {
+    let stack = w.held.clone();
+    let click = api::__private::parts_installation::block_click(
+        api::LogicalSide::Server,
+        api::LevelDimension::Overworld,
+        HERE,
+        api::BlockHit::new([10.5, 65.2, 10.], [0, 0, -1], false),
+        Hand::Main,
+        stack.as_ref(),
+        (uuid, uuid as i32),
+    );
+    right_click_block(
+        w,
+        &mut RightClickBlockEvent {
+            click: &click,
+            use_block: &mut api::TriState::Default,
+            use_item: &mut api::TriState::Default,
+            cancellation_result: &mut InteractionResult::Pass,
+            cancelled: false,
+        },
+    )
+}
+
+fn ground_session(w: &mut World, uuid: u128) -> u32 {
+    assert_eq!(click_ground(w, uuid), Flow::Cancel);
+    let Some(ServerMsg::OpenLinkedTypewriter {
+        vessel_id: 0,
+        block_index,
+        held_item,
+        ..
+    }) = ServerMsg::decode(&w.sent.last().unwrap().1.0)
+    else {
+        panic!()
+    };
+    assert_eq!(held_item, ITEM);
+    block_index
+}
+
+fn ground_key(w: &mut World, uuid: u128, session: u32, pressed: bool) {
+    on_client_packet(
+        w,
+        uuid,
+        &ClientMsg::TypewriterKey {
+            vessel_id: 0,
+            block_index: session,
+            key: 10,
+            pressed,
+        }
+        .encode(),
+    );
+}
+fn ground_bind(w: &mut World, session: u32, item: &str) {
+    on_client_packet(
+        w,
+        7,
+        &ClientMsg::SetTypewriterFrequency {
+            vessel_id: 0,
+            block_index: session,
+            key: 10,
+            slot: 0,
+            item_id: item.into(),
+        }
+        .encode(),
+    );
+}
+fn comparator(w: &World) -> i32 {
+    let mut event = api::AnalogOutputEvent {
+        dimension: api::LevelDimension::Overworld,
+        pos: api::BlockPos::new(10, 65, 10),
+        state: w.blocks[&HERE],
+        face: api::Direction::East,
+        output: -1,
+    };
+    api::BlockPart::analog_output(&typewriter::Keyboard, w, &mut event);
+    event.output
+}
+
+#[test]
+fn a_ground_session_drives_the_comparator_and_persists_only_accepted_bindings() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut w = ground_world();
+    w.held = w.offhand.clone();
+    assert_eq!(click_ground(&mut w, 7), Flow::Continue);
+    w.held = None;
+    w.refuse_block = Some(HERE);
+    click_ground(&mut w, 7);
+    assert!(w.sent.is_empty());
+    w.refuse_block = None;
+    let session = ground_session(&mut w, 7);
+    assert_eq!(comparator(&w), 15);
+    assert_eq!(click_ground(&mut w, 8), Flow::Cancel);
+    assert_eq!(w.sent.len(), 1);
+    ground_bind(&mut w, session, ITEM);
+    ground_key(&mut w, 8, session, true);
+    assert!(transmissions().is_empty());
+    ground_key(&mut w, 7, session, true);
+    assert_eq!(transmissions(), [(HERE, 15)]);
+    w.refuse_keys = true;
+    ground_bind(&mut w, session, "");
+    assert_eq!(transmissions(), [(HERE, 15)]);
+    w.refuse_keys = false;
+    ground_key(&mut w, 7, session, false);
+    assert!(transmissions().is_empty());
+    assert_eq!(comparator(&w), 15);
+    w.refuse_block = Some(HERE);
+    assert_eq!(click_ground(&mut w, 7), Flow::Cancel);
+    w.refuse_block = None;
+    typewriter::tick(&mut w, "minecraft:the_nether");
+    assert_eq!(comparator(&w), 15);
+    typewriter::tick(&mut w, DIM);
+    assert_eq!(comparator(&w), 0);
+    assert_eq!(w.comparator_updates, [HERE, HERE]);
+    let next = ground_session(&mut w, 7);
+    ground_key(&mut w, 7, session, true);
+    assert!(transmissions().is_empty());
+    ground_key(&mut w, 7, next, true);
+    assert_eq!(transmissions(), [(HERE, 15)]);
+    player_logged_out(&mut w, 7);
+    assert_eq!(comparator(&w), 0);
+    assert!(transmissions().is_empty());
+    clear();
+}
+
+#[test]
+fn an_undelivered_screen_leaves_the_ground_keyboard_free_and_unpowered() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut w = ground_world();
+    w.refuse_payload = true;
+    click_ground(&mut w, 7);
+    assert!(w.sounds.is_empty());
+    assert_eq!(comparator(&w), 0);
+    w.refuse_payload = false;
+    ground_session(&mut w, 8);
+    assert_eq!(comparator(&w), 15);
+    clear();
+}
+
+#[test]
+fn lifting_a_controlled_keyboard_moves_the_keys_and_only_ends_control_on_commit() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut w = ground_world();
+    let session = ground_session(&mut w, 7);
+    ground_bind(&mut w, session, ITEM);
+    ground_key(&mut w, 7, session, true);
+    w.refuse_save = true;
+    assert!(assemble_at(&mut w, DIM, HERE, None).is_err());
+    typewriter::tick(&mut w, DIM);
+    assert_eq!(transmissions(), [(HERE, 15)]);
+    assert_eq!(comparator(&w), 15);
+    w.refuse_save = false;
+    let (id, _) = assemble_at(&mut w, DIM, HERE, None).unwrap();
+    assert!(transmissions().is_empty());
+    assert_eq!(w.sounds.iter().filter(|s| s.as_str() == DING).count(), 1);
+    assert_eq!(
+        lock().vessels[&id].body.blocks[0].typewriter_frequencies[10],
+        [ITEM, ""]
+    );
+    disassemble_vessel(&mut w, id, None).unwrap();
+    assert_eq!(comparator(&w), 0);
+    let session = ground_session(&mut w, 8);
+    ground_key(&mut w, 8, session, true);
+    assert_eq!(transmissions(), [(HERE, 15)]);
+    let level = w.level(DIM).unwrap();
+    for s in [0, 165] {
+        w.level_set_block(level, HERE, state(s), BlockUpdateFlags::CLIENTS)
+            .unwrap();
+    }
+    typewriter::tick(&mut w, DIM);
+    assert!(transmissions().is_empty());
+    assert_eq!(comparator(&w), 0);
+    assert!(w.contents[&HERE].is_empty());
+    clear();
+}
