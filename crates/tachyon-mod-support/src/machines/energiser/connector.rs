@@ -203,6 +203,7 @@ impl ConnectorGraph {
                 data: block.data,
                 rpm: block.rpm,
                 belt: block.belt,
+                capacitor: block.capacitor,
             });
         }
         Ok((pulls, machines))

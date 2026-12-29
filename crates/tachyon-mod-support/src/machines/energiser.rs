@@ -1,5 +1,5 @@
-//! Charging one plain belt stack at a New Age energiser. Energy already
-//! transferred into a batch remains accounted for when a belt is interrupted.
+//! A New Age energiser pays for a recipe or charges a belt item directly.
+//! Only recipe payments may be refunded when a belt is interrupted.
 use super::Recipes;
 use crate::industry::{Mode, Product, Recipe};
 use serde::{Deserialize, Serialize};
@@ -8,7 +8,9 @@ use std::{
     sync::Arc,
 };
 
+mod capacitor;
 mod connector;
+pub use capacitor::Capacitor;
 pub use connector::{ConnectorData, ConnectorState, EnergyFace};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -294,6 +296,8 @@ pub enum ChargeTick {
         needed: u64,
     },
     Converted,
+    /// Release the charged item unchanged and request completion particles.
+    CapacitorFull,
     /// The previous batch no longer matches. Return this amount to the
     /// host's network if the internal buffer couldn't accept the full refund.
     Cancelled {
@@ -355,16 +359,9 @@ struct Binding {
 }
 
 impl EnergiserData {
-    // New Age 1.2.0 writes capacitorMode but reads capacitorModer. A
-    // capacitor's contents must never be refunded as a recipe payment.
-    fn check_mode(&self) -> Result<(), String> {
-        for key in ["capacitorMode", "capacitorModer"] {
-            if let Some(value) = self.extra.get(key)
-                && value.as_bool() != Some(false)
-                && value.as_u64() != Some(0)
-            {
-                return Err("unsupported energiser capacitor mode".into());
-            }
+    fn check_recipe_mode(&self) -> Result<(), String> {
+        if self.capacitor_timeout()?.is_some() {
+            return Err("capacitor item requires a block tick".into());
         }
         Ok(())
     }
@@ -377,18 +374,18 @@ impl EnergiserData {
         recipes: &Recipes,
         item_tag: impl Fn(&str, &str) -> bool,
     ) -> Result<(Energiser, u64), String> {
-        let (machine, overflow) = self.read_machine(block, recipes, item_tag)?;
+        self.check_recipe_mode()?;
+        let (machine, overflow) = self.read_recipe(block, recipes, item_tag)?;
         self.write_machine(&machine);
         Ok((machine, overflow))
     }
 
-    fn read_machine(
+    fn read_recipe(
         &self,
         block: &str,
         recipes: &Recipes,
         item_tag: impl Fn(&str, &str) -> bool,
     ) -> Result<(Energiser, u64), String> {
-        self.check_mode()?;
         let tier = Tier::from_block(block).ok_or("unknown energiser block")?;
         if self.needed > 99 * u64::from(u32::MAX) || self.charged > self.needed {
             return Err("invalid energiser block charge".into());
@@ -425,7 +422,7 @@ impl EnergiserData {
     }
 
     pub fn update(&mut self, machine: &Energiser) -> Result<(), String> {
-        self.check_mode()?;
+        self.check_recipe_mode()?;
         self.write_machine(machine);
         Ok(())
     }
@@ -454,6 +451,8 @@ pub struct EnergiserBlock<'a, C = usize> {
     pub data: &'a mut EnergiserData,
     pub rpm: f32,
     pub belt: Option<&'a mut Product>,
+    /// Live energy storage of that exact stack, when the host exposes one.
+    pub capacitor: Option<Capacitor<'a>>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -488,11 +487,11 @@ impl ConnectorGraph {
             {
                 return Err("duplicate energiser connector".into());
             }
-            machines.push(block.data.read_machine(block.block, recipes, &item_tag)?);
+            machines.push(block.read_for_tick(recipes, &item_tag)?);
         }
         self.index_networks();
         let mut networks = BTreeMap::new();
-        for (block, (machine, _)) in blocks.iter().zip(&mut machines) {
+        for (block, (machine, _, _)) in blocks.iter().zip(&mut machines) {
             if let Some(index) = block.connector.into()
                 && let Some(&network) = self.networks.get(&index)
             {
@@ -511,16 +510,21 @@ impl ConnectorGraph {
         }
         self.finish_tick();
         let mut results = Vec::with_capacity(blocks.len());
-        for (block, (mut machine, restored_overflow)) in blocks.iter_mut().zip(machines) {
-            let charge = machine.tick(
-                recipes,
-                block.rpm,
-                speed_multiplier,
-                block.belt.as_deref_mut(),
-                &item_tag,
-                &stack_limit,
-            );
-            block.data.write_machine(&machine);
+        for (block, (mut machine, restored_overflow, timeout)) in blocks.iter_mut().zip(machines) {
+            let charge = block
+                .tick_capacitor(&mut machine, timeout, speed_multiplier)
+                .unwrap_or_else(|| {
+                    let charge = machine.tick(
+                        recipes,
+                        block.rpm,
+                        speed_multiplier,
+                        block.belt.as_deref_mut(),
+                        &item_tag,
+                        &stack_limit,
+                    );
+                    block.data.write_machine(&machine);
+                    charge
+                });
             results.push(BlockTick {
                 connector: block.connector,
                 restored_overflow,
@@ -938,6 +942,7 @@ mod tests {
                 data: &mut data,
                 rpm: 250.0,
                 belt: Some(&mut held),
+                capacitor: None,
             },
             EnergiserBlock {
                 connector: 3,
@@ -945,6 +950,7 @@ mod tests {
                 data: &mut invalid,
                 rpm: 0.0,
                 belt: None,
+                capacitor: None,
             },
         ];
         for tick in 0..2 {
@@ -1048,6 +1054,205 @@ mod tests {
     }
 
     #[test]
+    fn capacitor_uses_the_live_item_after_reload_and_only_debits_accepted_energy() {
+        let recipes = recipes();
+        let mut graph = ConnectorGraph::default();
+        graph.connect(0, 1, 30);
+        let mut source = 110;
+        let mut stored = 23;
+        let mut held = bottles();
+        let mut saved = serde_json::json!({"Speed": -120});
+        // The stack also matches a recipe. On entry the capability takes
+        // precedence. Later ticks hit the item, shaft and capacity limits.
+        for (tick, (limit, expected, buffer)) in
+            [(100, 23, 30), (11, 34, 49), (100, 82, 31), (100, 100, 33)]
+                .into_iter()
+                .enumerate()
+        {
+            let mut data: EnergiserData = serde_json::from_value(saved).unwrap();
+            let mut blocks: [EnergiserBlock<'_>; 1] = [EnergiserBlock {
+                connector: 1,
+                block: "create_new_age:basic_energiser",
+                data: &mut data,
+                rpm: -120.0,
+                belt: Some(&mut held),
+                capacitor: Some(Capacitor {
+                    stored: &mut stored,
+                    capacity: 100,
+                    max_insert: limit,
+                }),
+            }];
+            let results = graph
+                .tick_energisers(
+                    &recipes,
+                    &mut [(0, PullSource::new(&mut source, "pull", 110))],
+                    &mut blocks,
+                    1,
+                    1.0,
+                    |_, _| false,
+                    |_| 64,
+                )
+                .unwrap();
+            assert_eq!(results[0].restored_overflow, 0);
+            assert_eq!(held, bottles());
+            assert_eq!((stored, data.stored), (expected, buffer));
+            assert_eq!(source + stored + data.stored, 133);
+            saved = serde_json::to_value(data).unwrap();
+            assert_eq!(saved["Speed"], -120);
+            if tick == 3 {
+                assert_eq!(results[0].charge, ChargeTick::CapacitorFull);
+                assert_eq!(saved["charged"], 0);
+                assert_eq!(saved["needed"], 0);
+                assert_eq!(saved["capacitorMode"], false);
+                assert!(saved.get("tachyon:capacitor_timeout").is_none());
+            } else {
+                assert_eq!(
+                    results[0].charge,
+                    ChargeTick::Holding {
+                        charged: expected,
+                        needed: 100
+                    }
+                );
+                assert_eq!(saved["charged"], expected);
+                assert_eq!(saved["capacitorMode"], true);
+                assert!(saved.get("tachyon:energising").is_none());
+            }
+        }
+    }
+
+    #[test]
+    fn full_item_allows_a_recipe_but_new_capacity_settles_that_payment_first() {
+        let mut graph = ConnectorGraph::default();
+        let mut data: EnergiserData = serde_json::from_str(r#"{"Energy":120}"#).unwrap();
+        let mut held = bottles();
+        let mut stored = 80;
+        let recipes = recipes();
+        for (capacity, expected, buffer) in [
+            (
+                80,
+                ChargeTick::Holding {
+                    charged: 48,
+                    needed: 100,
+                },
+                72,
+            ),
+            (100, ChargeTick::Cancelled { overflow: 0 }, 120),
+            (
+                100,
+                ChargeTick::Holding {
+                    charged: 80,
+                    needed: 100,
+                },
+                120,
+            ),
+        ] {
+            let mut blocks: [EnergiserBlock<'_>; 1] = [EnergiserBlock {
+                connector: 1,
+                block: "create_new_age:basic_energiser",
+                data: &mut data,
+                rpm: 120.0,
+                belt: Some(&mut held),
+                capacitor: Some(Capacitor {
+                    stored: &mut stored,
+                    capacity,
+                    max_insert: 100,
+                }),
+            }];
+            let result = graph
+                .tick_energisers(&recipes, &mut [], &mut blocks, 1, 1.0, |_, _| false, |_| 64)
+                .unwrap();
+            assert_eq!(result[0].charge, expected);
+            assert_eq!((stored, data.stored), (80, buffer));
+            assert_eq!(held, bottles());
+        }
+    }
+
+    #[test]
+    fn interrupted_capacitor_forgets_progress_without_refunding_the_item() {
+        let mut saved =
+            serde_json::json!({"Energy":7,"capacitorModer":1,"charged":91,"needed":100});
+        let mut graph = ConnectorGraph::default();
+        let recipes = recipes();
+        for tick in 1..=11 {
+            let mut data: EnergiserData = serde_json::from_value(saved).unwrap();
+            let mut blocks: [EnergiserBlock<'_>; 1] = [EnergiserBlock {
+                connector: 1,
+                block: "create_new_age:basic_energiser",
+                data: &mut data,
+                rpm: 120.0,
+                belt: None,
+                capacitor: None,
+            }];
+            let result = graph
+                .tick_energisers(&recipes, &mut [], &mut blocks, 1, 1.0, |_, _| false, |_| 64)
+                .unwrap();
+            assert_eq!(result[0].restored_overflow, 0);
+            assert_eq!(data.stored, 7);
+            assert_eq!(data.charged, if tick < 10 { 91 } else { 0 });
+            saved = serde_json::to_value(data).unwrap();
+        }
+        assert_eq!(saved["capacitorMode"], false);
+        assert!(saved.get("capacitorModer").is_none());
+    }
+
+    #[test]
+    fn invalid_capacitors_cannot_spend_a_network_pull() {
+        use serde_json::json;
+        let mut graph = ConnectorGraph::default();
+        graph.connect(0, 1, 60);
+        let recipes = recipes();
+        for (original, start) in [
+            (json!({"capacitorMode":true,"capacitorModer":0}), 1),
+            (json!({"capacitorMode":2}), 1),
+            (
+                json!({"capacitorMode":true,"tachyon:capacitor_timeout":0}),
+                1,
+            ),
+            (
+                json!({"capacitorMode":true,"tachyon:energising":{"stack":{"id":"minecraft:glass_bottle","amount":2},"result":"minecraft:experience_bottle","timeout":10}}),
+                1,
+            ),
+            (json!({}), 101),
+        ] {
+            let mut original = original;
+            original["Energy"] = json!(2);
+            original["charged"] = json!(5);
+            original["needed"] = json!(100);
+            let mut data: EnergiserData = serde_json::from_value(original.clone()).unwrap();
+            let mut source = 60;
+            let mut held = bottles();
+            let mut stored = start;
+            let mut blocks: [EnergiserBlock<'_>; 1] = [EnergiserBlock {
+                connector: 1,
+                block: "create_new_age:basic_energiser",
+                data: &mut data,
+                rpm: 120.0,
+                belt: Some(&mut held),
+                capacitor: Some(Capacitor {
+                    stored: &mut stored,
+                    capacity: 100,
+                    max_insert: 100,
+                }),
+            }];
+            assert!(
+                graph
+                    .tick_energisers(
+                        &recipes,
+                        &mut [(0, PullSource::new(&mut source, "pull", 60))],
+                        &mut blocks,
+                        1,
+                        1.0,
+                        |_, _| false,
+                        |_| 64
+                    )
+                    .is_err()
+            );
+            assert_eq!((source, stored, held), (60, start, bottles()));
+            assert_eq!(serde_json::to_value(data).unwrap(), original);
+        }
+    }
+
+    #[test]
     fn saved_energy_rebinds_only_to_an_equivalent_recipe() {
         let mut machine = Energiser::new(Tier::Basic);
         let mut held = bottles();
@@ -1109,6 +1314,7 @@ mod tests {
                 data: &mut data,
                 rpm: 250.0,
                 belt: Some(&mut held),
+                capacitor: None,
             }];
             graph
                 .tick_energisers(
@@ -1191,6 +1397,7 @@ mod tests {
                 data: &mut data,
                 rpm: 250.0,
                 belt: Some(&mut held),
+                capacitor: None,
             };
             let (mut sources, mut blocks) = graph
                 .bind_energisers(&states, [(source, &mut stored, 150)], [block])
@@ -1241,6 +1448,7 @@ mod tests {
                     data: &mut released,
                     rpm: 125.0,
                     belt: (tick == 0).then_some(&mut first),
+                    capacitor: None,
                 },
                 EnergiserBlock {
                     connector: face(2),
@@ -1248,6 +1456,7 @@ mod tests {
                     data: &mut running,
                     rpm: 250.0,
                     belt: (tick == 0).then_some(&mut second),
+                    capacitor: None,
                 },
             ];
             let (mut pulls, mut machines) = graph
@@ -1312,6 +1521,7 @@ mod tests {
                     data,
                     rpm: 0.0,
                     belt: None,
+                    capacitor: None,
                 })
                 .collect();
             graph
@@ -1391,6 +1601,7 @@ mod tests {
             data: &mut data,
             rpm: 0.0,
             belt: None,
+            capacitor: None,
         };
         assert!(
             graph
