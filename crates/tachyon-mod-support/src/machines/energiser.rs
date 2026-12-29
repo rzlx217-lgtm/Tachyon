@@ -293,6 +293,112 @@ struct SavedCharge {
     timeout: u8,
 }
 
+/// Serde view of the block entity. Preserve unrelated kinetic and visual data.
+#[derive(Serialize, Deserialize)]
+pub struct EnergiserData {
+    #[serde(default, rename = "Energy")]
+    stored: u64,
+    #[serde(default)]
+    charged: u64,
+    #[serde(default)]
+    needed: u64,
+    #[serde(
+        default,
+        rename = "tachyon:energising",
+        skip_serializing_if = "Option::is_none"
+    )]
+    binding: Option<Binding>,
+    #[serde(flatten)]
+    extra: serde_json::Map<String, serde_json::Value>,
+}
+
+// New Age persists the payment but not the identity of the belt stack.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Binding {
+    stack: Product,
+    result: String,
+    timeout: u8,
+}
+
+impl EnergiserData {
+    // New Age 1.2.0 writes capacitorMode but reads capacitorModer. A
+    // capacitor's contents must never be refunded as a recipe payment.
+    fn check_mode(&self) -> Result<(), String> {
+        for key in ["capacitorMode", "capacitorModer"] {
+            if let Some(value) = self.extra.get(key)
+                && value.as_bool() != Some(false)
+                && value.as_u64() != Some(0)
+            {
+                return Err("unsupported energiser capacitor mode".into());
+            }
+        }
+        Ok(())
+    }
+
+    /// Consume unbound imported credit once. Commit the updated data and
+    /// any overflow returned to the host together.
+    pub fn restore(
+        &mut self,
+        block: &str,
+        recipes: &Recipes,
+        item_tag: impl Fn(&str, &str) -> bool,
+    ) -> Result<(Energiser, u64), String> {
+        self.check_mode()?;
+        let tier = Tier::from_block(block).ok_or("unknown energiser block")?;
+        if self.needed > 99 * u64::from(u32::MAX) || self.charged > self.needed {
+            return Err("invalid energiser block charge".into());
+        }
+        let batch = if let Some(binding) = &self.binding {
+            let amount = u64::from(binding.stack.amount);
+            if !(1..=99).contains(&amount) || !self.needed.is_multiple_of(amount) {
+                return Err("invalid energiser block batch".into());
+            }
+            Some(SavedCharge {
+                stack: binding.stack.clone(),
+                result: binding.result.clone(),
+                per_item: u32::try_from(self.needed / amount)
+                    .map_err(|_| "invalid energiser block cost")?,
+                charged: self.charged,
+                timeout: binding.timeout,
+            })
+        } else {
+            None
+        };
+        let (mut machine, mut overflow) = Energiser::restore_snapshot(
+            Snapshot {
+                stored: self.stored,
+                batch,
+            },
+            tier,
+            recipes,
+            item_tag,
+        )?;
+        if self.binding.is_none() {
+            overflow = self.charged - machine.insert(self.charged);
+        }
+        self.update(&machine)?;
+        Ok((machine, overflow))
+    }
+
+    pub fn update(&mut self, machine: &Energiser) -> Result<(), String> {
+        self.check_mode()?;
+        self.stored = machine.stored;
+        self.charged = 0;
+        self.needed = 0;
+        self.binding = machine.batch.as_ref().map(|batch| {
+            self.charged = batch.charged;
+            self.needed = u64::from(batch.recipe.energy()) * u64::from(batch.stack.amount);
+            Binding {
+                stack: batch.stack.clone(),
+                result: batch.recipe.products()[0].id.clone(),
+                timeout: batch.timeout,
+            }
+        });
+        Ok(())
+    }
+}
+
 #[derive(Debug)]
 pub struct Energiser {
     tier: Tier,
@@ -333,6 +439,15 @@ impl Energiser {
         item_tag: impl Fn(&str, &str) -> bool,
     ) -> Result<(Self, u64), String> {
         let state: Snapshot = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+        Self::restore_snapshot(state, tier, recipes, item_tag)
+    }
+
+    fn restore_snapshot(
+        state: Snapshot,
+        tier: Tier,
+        recipes: &Recipes,
+        item_tag: impl Fn(&str, &str) -> bool,
+    ) -> Result<(Self, u64), String> {
         if state.stored > tier.capacity() {
             return Err("invalid energiser buffer".into());
         }
@@ -670,6 +785,58 @@ mod tests {
         assert_eq!(machine.stored(), 10_000);
         assert_eq!(tick(&mut machine, false, 64), ChargeTick::Idle);
         assert_eq!(held, bottles());
+    }
+
+    #[test]
+    fn block_energy_resumes_one_belt_charge_and_keeps_unrelated_fields() {
+        let block = "create_new_age:basic_energiser";
+        let recipes = recipes();
+        let mut data: EnergiserData =
+            serde_json::from_str(r#"{"Energy":110,"Speed":-125,"capacitorMode":0}"#).unwrap();
+        let (mut machine, _) = data.restore(block, &recipes, |_, _| false).unwrap();
+        let mut held = bottles();
+        let mut step = |machine: &mut Energiser| {
+            machine.tick(&recipes, 130.0, 1.0, Some(&mut held), |_, _| false, |_| 64)
+        };
+        assert_eq!(
+            step(&mut machine),
+            ChargeTick::Holding {
+                charged: 52,
+                needed: 100
+            }
+        );
+        data.update(&machine).unwrap();
+        let saved = serde_json::to_value(data).unwrap();
+        assert_eq!(saved["Energy"], 58);
+        assert_eq!(saved["charged"], 52);
+        assert_eq!(saved["needed"], 100);
+        let mut data: EnergiserData = serde_json::from_value(saved).unwrap();
+        let (mut resumed, overflow) = data.restore(block, &recipes, |_, _| false).unwrap();
+        assert_eq!(overflow, 0);
+        assert_eq!(step(&mut resumed), ChargeTick::Converted);
+        data.update(&resumed).unwrap();
+        let saved = serde_json::to_value(data).unwrap();
+        assert_eq!(saved["Energy"], 10);
+        assert_eq!(saved["Speed"], -125);
+        assert_eq!(saved["charged"], 0);
+        assert!(saved.get("tachyon:energising").is_none());
+    }
+
+    #[test]
+    fn imported_credit_refunds_once_but_a_capacitor_never_credits_the_machine() {
+        let block = "create_new_age:basic_energiser";
+        let recipes = recipes();
+        let mut data: EnergiserData =
+            serde_json::from_str(r#"{"Energy":9990,"charged":50,"needed":100}"#).unwrap();
+        let (machine, overflow) = data.restore(block, &recipes, |_, _| false).unwrap();
+        assert_eq!((machine.stored(), overflow), (10_000, 40));
+        assert_eq!(data.restore(block, &recipes, |_, _| false).unwrap().1, 0);
+        for key in ["capacitorMode", "capacitorModer"] {
+            let original = serde_json::json!({"Energy":1,"charged":99,"needed":100,(key):true});
+            let mut data: EnergiserData = serde_json::from_value(original.clone()).unwrap();
+            assert!(data.restore(block, &recipes, |_, _| false).is_err());
+            assert_eq!(serde_json::to_value(data).unwrap(), original);
+        }
     }
 
     #[test]
