@@ -7,7 +7,10 @@ use mod_api::{
     SoundSource, Tag, Text,
 };
 
-use crate::travel::{self, Route};
+use crate::{
+    Failure, number, text,
+    travel::{self, Route},
+};
 
 const DRIVE: &str = "create_quantum:quantum_drive";
 const MOTOR: &str = "create_quantum:quantum_motor";
@@ -93,10 +96,10 @@ impl Machine {
         player: PlayerRef,
         pos: Pos,
         held: &str,
-    ) -> Result<(), Text> {
-        let level = player.level(host).ok_or_else(failed)?;
-        let entity = host.block_entity(level, pos).ok_or_else(failed)?;
-        let energy = self.read(&entity.data(host).ok_or_else(failed)?);
+    ) -> Result<(), Failure> {
+        let level = player.level(host).ok_or(Failure::Unavailable)?;
+        let entity = host.block_entity(level, pos).ok_or(Failure::Unavailable)?;
+        let energy = self.read(&entity.data(host).ok_or(Failure::Unavailable)?);
         if held.is_empty() || held == "create:wrench" {
             let key = match self {
                 Self::Drive => "create_quantum.drive",
@@ -114,29 +117,29 @@ impl Machine {
         let (next, replacement) = match (self, held) {
             (Self::Drive, EMPTY) => (spend(energy, CELL)?, CHARGED),
             (Self::Motor, CHARGED) if energy == 0 => (CELL, EMPTY),
-            (Self::Motor, CHARGED) => return Err(text("create_quantum.busy")),
-            _ => return Err(text("create_quantum.cell_hint")),
+            (Self::Motor, CHARGED) => return Err(Failure::Message("create_quantum.busy")),
+            _ => return Err(Failure::Message("create_quantum.cell_hint")),
         };
         // Re-read the selected slot and commit the energy and the casing together.
-        let slot = player.selected_slot(host).ok_or_else(failed)? as u32;
+        let slot = player.selected_slot(host).ok_or(Failure::Unavailable)? as u32;
         let stack = player
             .inventory_slots(host)
-            .ok_or_else(failed)?
+            .ok_or(Failure::Unavailable)?
             .into_iter()
             .find(|(index, _)| *index == slot)
-            .ok_or_else(failed)?
+            .ok_or(Failure::Unavailable)?
             .1;
         if stack.count() != 1 || stack.item().id(host) != held {
-            return Err(failed());
+            return Err(Failure::Unavailable);
         }
         let item = host
-            .item_key(&Identifier::parse(replacement).map_err(|_| failed())?)
-            .ok_or_else(failed)?;
+            .item_key(&Identifier::parse(replacement).map_err(|_| Failure::Unavailable)?)
+            .ok_or(Failure::Unavailable)?;
         let new = ItemStack::of(item);
         host.transaction(|host, _| {
             player
                 .set_inventory_slot(host, slot, Some(new))
-                .map_err(|_| failed())?;
+                .map_err(|_| Failure::Unavailable)?;
             save(host, entity, next)
         })?;
         let _ = level.play_sound(
@@ -159,34 +162,22 @@ impl Machine {
     }
 }
 
-pub(super) fn text(key: &str) -> Text {
-    Text::translate(key, vec![])
-}
-
-pub(super) fn number(n: i32) -> Text {
-    Text::literal(n.to_string())
-}
-
-pub(super) fn failed() -> Text {
-    text("create_quantum.failed")
-}
-
-fn spend(energy: i32, cost: i32) -> Result<i32, Text> {
+fn spend(energy: i32, cost: i32) -> Result<i32, Failure> {
     if energy >= cost {
         Ok(energy - cost)
     } else {
-        Err(Text::translate(
-            "create_quantum.low",
-            vec![number(energy / SCALE), number(cost / SCALE)],
-        ))
+        Err(Failure::Low {
+            available: energy / SCALE,
+            required: cost / SCALE,
+        })
     }
 }
 
-fn save(host: &mut dyn ServerHost, entity: BlockEntityRef, energy: i32) -> Result<(), Text> {
+fn save(host: &mut dyn ServerHost, entity: BlockEntityRef, energy: i32) -> Result<(), Failure> {
     let change = Compound::from([(CHARGE.into(), Tag::Int(energy))]);
     (entity.merge_data(host, change) == Ok(true))
         .then_some(())
-        .ok_or_else(failed)
+        .ok_or(Failure::Unavailable)
 }
 
 #[mod_api::horizon_part]
@@ -220,7 +211,7 @@ impl BlockPart for Machine {
             return Some(InteractionResult::Fail);
         }
         if let Err(msg) = self.interact(host, player, click.pos, &held) {
-            let _ = player.action_bar(host, msg);
+            let _ = player.action_bar(host, msg.render());
         }
         Some(InteractionResult::Success)
     }

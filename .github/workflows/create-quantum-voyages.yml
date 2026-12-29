@@ -12,11 +12,17 @@ on:
       - 'tachyon/content/_create_addons/**'
       - 'tachyon/art/quantum_voyages.py'
       - 'docs/tachyon/quantum-voyages.md'
+      - '.github/tachyon/quantum.py'
       - '.github/workflows/create-quantum-voyages.yml'
   pull_request:
     paths:
       - 'crates/mod-quantum-voyages/**'
+      - 'crates/horizon-client/src/tachyon_native_mods.rs'
+      - 'crates/horizon-client/Cargo.toml'
+      - 'crates/mod-create/**'
+      - 'Cargo.*'
       - 'tachyon/content/_create_addons/**'
+      - '.github/tachyon/quantum.py'
       - '.github/workflows/create-quantum-voyages.yml'
   workflow_dispatch:
 
@@ -52,6 +58,7 @@ jobs:
       - name: Check the package and its artwork
         run: |
           python3 tools/check_public_tree.py
+          python3 -B .github/tachyon/quantum.py --help
           cargo fmt -p mod-quantum-voyages --check
           rustfmt --edition 2024 --check crates/horizon-client/src/tachyon_native_mods.rs
       - name: Exercise native registration, kinetics, travel, terrain and content
@@ -113,3 +120,47 @@ jobs:
           path: dist/
           if-no-files-found: error
           retention-days: 14
+
+  expedition:
+    needs: windows
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: Tachyon-Quantum-Voyages-Windows-x64
+          path: dist
+      - name: Verify the delivered executable and commit
+        shell: bash
+        run: |
+          cd dist
+          sha256sum --check SHA256SUMS
+          test "$(cat revision.txt)" = "$GITHUB_SHA"
+      # Only reuse the project's own prepared test fixture. Never put it in dist.
+      - name: Restore the existing Tachyon 26.3 test resources
+        id: resources
+        uses: actions/cache/restore@v4
+        with:
+          path: .tachyon/resources
+          key: xos-resources-26.3-${{ hashFiles('research-lock.json', 'crates/horizon-prepare/**', 'mods/horizon/src/test/java/dev/horizonlab/parity/**') }}
+          restore-keys: xos-resources-26.3-
+          enableCrossOsArchive: true
+      - name: Report unavailable optional game resources
+        if: steps.resources.outputs.cache-matched-key == ''
+        run: Write-Output "::warning::No prepared Tachyon 26.3 game cache. Real-world flight test skipped."
+      - name: Charge a drive, use a cell, save on the Moon and return from the belt
+        if: steps.resources.outputs.cache-matched-key != ''
+        run: python -B -u .github/tachyon/quantum.py dist/Tachyon.exe .tachyon/resources/horizon-client/26.3 voyage-report
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.resources.outputs.cache-matched-key != ''
+        with:
+          name: Quantum-Voyages-flight-test
+          path: |
+            voyage-report/*.png
+            voyage-report/depart.json
+            voyage-report/reopen.json
+          if-no-files-found: warn
+          retention-days: 7

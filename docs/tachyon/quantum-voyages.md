@@ -22,6 +22,12 @@ Add-on ini terhubung langsung ke runtime Rust Tachyon 26.3. Satu paket berisi pr
 7. Buat **Peta Asteroid** dan isi penggerak hingga 4.000 QE. Gunakan peta itu pada penggerak di Dunia Utama. Pindai koordinat bijih, bangun jembatan di antara asteroid dan tambang **Bijih Bintang** berwarna ungu. Hindari jatuh ke kehampaan. Air menguap dan tempat tidur tidak menetapkan titik muncul di kedua tujuan.
 8. Lebur empat bijih menjadi **Batangan Bintang** dan buat **Motor Kuantum**. Isi **Sel Kuantum Kosong** pada penggerak dengan 4.000 QE. Gunakan sel terisi pada motor kosong untuk memperoleh 64 RPM dan kapasitas 1.024 SU selama 20 detik pada 20 TPS. Sel kosong kembali ke tangan. Motor tetap menghabiskan energi ketika porosnya macet atau tidak terhubung.
 
+## Menjelajahi kedua tujuan
+
+Di Bulan, gravitasi pemain menjadi seperenam dari biasanya. Di sabuk asteroid, gravitasi turun menjadi sepersepuluh. Jarak jatuh aman dan kerusakan akibat jatuh ikut disesuaikan. Cobalah melompat di landasan sebelum menyeberangi celah. Gravitasi rendah tidak melindungi Anda dari kehampaan. Saat meninggalkan dimensi luar angkasa, efek ini hilang.
+
+Lihat ke selatan sedikit di atas cakrawala. Planet biru terlihat dari Bulan, sedangkan planet bercincin terlihat dari sabuk asteroid. Keduanya dapat menjadi penunjuk arah saat Anda jauh dari landasan.
+
 ## Resep meja kerja
 
 Setiap kotak pada pola mewakili satu slot. Tanda titik berarti slot kosong.
@@ -53,4 +59,8 @@ cargo clippy --locked -p mod-quantum-voyages --all-targets --no-deps -- -D warni
 cargo test --locked -p horizon-client --lib -- tachyon_native_mods::tests
 ```
 
-Workflow `.github/workflows/create-quantum-voyages.yml` menjalankan tes di Linux, memeriksa kompilasi pustaka mod untuk Android ARM64, dan membangun artefak Windows pada push di branch fitur atau main. Artefak di Actions disimpan 14 hari. Untuk pengujian manual, uji pula mesin terhenti, pengisian sel tanpa muatan cukup, pulang setelah menyimpan dan membuka ulang dunia, serta dua pemain dengan lokasi pulang yang berbeda.
+Workflow `.github/workflows/create-quantum-voyages.yml` menjalankan tes di Linux, memeriksa kompilasi pustaka mod untuk Android ARM64, dan membangun artefak Windows pada push di branch fitur atau main. Paket Windows di Actions disimpan 14 hari.
+
+Jika cache resource Tachyon 26.3 tersedia di GitHub, job `expedition` menjalankan program dari artefak di dunia sementara. Tes mengisi mesin dari poros Create, menguji sel dan motor, menyimpan dunia di Bulan, memuatnya kembali, memakai relai pulang, mengunjungi sabuk asteroid, lalu pulang dengan peta. Tes memeriksa posisi, gravitasi, endapan dan sisa muatan. Laporan serta tangkapan layar tersimpan selama 7 hari dalam `Quantum-Voyages-flight-test`. Saat cache tidak tersedia, job menampilkan peringatan dan melewati pengujian di game.
+
+Untuk mengulang pengujian dari repositori di Windows, jalankan `python -B .github/tachyon/quantum.py dist/Tachyon.exe PATH_RESOURCES hasil-uji --jar PATH_JAR_CREATE`. Sesuaikan jalur ke artefak, resource Anda dan JAR Create 6.0.10. Folder sementara tempat dunia uji disimpan ditampilkan saat mulai. Untuk LAN, uji pula dua pemain dengan lokasi pulang yang berbeda.
