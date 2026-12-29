@@ -636,6 +636,7 @@ impl Hooks for Mod {
         if cx.mods().get("simulated").is_some() {
             engine_dye::register(r);
             server::torsion::register(r);
+            server::typewriter::register(r);
             server::inductor::register(r);
             server::gearshift::register(r);
             server::analog::register(r);

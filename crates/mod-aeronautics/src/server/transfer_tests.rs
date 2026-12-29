@@ -249,6 +249,7 @@ struct World {
     refuse_shot: Option<usize>,
     refuse_ammo: bool,
     refuse_tire: bool,
+    refuse_keys: bool,
     refuse_receiver: bool,
     refuse_gimbal: bool,
     refuse_block: Option<Pos>,
@@ -923,7 +924,7 @@ impl BlockStatesBackend for World {
                 .chain(99..=114)
                 .chain(119..=140)
                 .chain([148, 149])
-                .chain(160..=164)
+                .chain(160..=165)
                 .any(|i| s == state(i)),
         )
     }
@@ -1331,6 +1332,9 @@ impl BlockEntitiesBackendMut for World {
             return Ok(false);
         }
         if self.refuse_gimbal && data.contains_key(&"ScrollValue1".into()) {
+            return Ok(false);
+        }
+        if self.refuse_keys && data.contains_key(&"Keys".into()) {
             return Ok(false);
         }
         if self.refuse_tire && data.contains_key(&"MountedTire".into()) {

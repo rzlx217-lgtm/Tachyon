@@ -7,6 +7,10 @@ const ITEM: &str = "create:flywheel";
 const DING: &str = "simulated:block.linked_typewriter.ding";
 
 fn setup() -> (World, u64) {
+    with_keys(Compound::new())
+}
+
+fn with_keys(data: Compound) -> (World, u64) {
     let mut w = World {
         feet: Some([10.5, 63.50, 8.5]),
         online: [7, 8]
@@ -19,6 +23,7 @@ fn setup() -> (World, u64) {
             .into(),
         held: ItemStack::new(api::__private::parts_installation::item_key(9), 1),
         blocks: [(HERE, state(165))].into(),
+        contents: [(HERE, data)].into(),
         ..Default::default()
     };
     load(&w);
@@ -171,6 +176,7 @@ fn switching_machines_and_landing_only_release_committed_changes() {
     bind(&mut w, 7, id, 0, ITEM);
     key(&mut w, 7, id, 0, true);
     w.blocks.insert(OTHER, state(165));
+    w.contents.insert(OTHER, Compound::new());
     let (other, _) = assemble_at(&mut w, DIM, OTHER, None).unwrap();
     w.feet = Some([12.5, 63.50, 8.5]);
     assert!(try_interact_vessel(&mut w, 7, None, ITEM));
@@ -212,4 +218,113 @@ fn reloading_a_world_keeps_bindings_but_releases_keys_and_ownership() {
     assert_eq!(transmissions(), [(HERE, 15)]);
     clear();
     assert!(transmissions().is_empty());
+}
+
+#[test]
+fn landing_keeps_foreign_keys_and_untouched_stacks_through_a_rebuild() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let foreign = Tag::Compound(Compound::from([
+        ("GLFWKey".into(), Tag::Int(342)),
+        ("Extra".into(), Tag::Int(37)),
+    ]));
+    let dyed = Tag::Compound(Compound::from([
+        ("id".into(), Tag::String("minecraft:leather_helmet".into())),
+        (
+            "components".into(),
+            Tag::Compound(Compound::from([(
+                "minecraft:dyed_color".into(),
+                Tag::Int(0x123456),
+            )])),
+        ),
+    ]));
+    let q = Tag::Compound(Compound::from([
+        ("GLFWKey".into(), Tag::Int(81)),
+        ("FirstItem".into(), Tag::Compound(Compound::new())),
+        ("SecondItem".into(), dyed.clone()),
+    ]));
+    let (mut w, id) = with_keys(Compound::from([
+        ("Keys".into(), Tag::List(vec![foreign.clone(), q])),
+        ("CurrentUser".into(), Tag::IntArray(vec![1, 2, 3, 4])),
+        ("typedEntry".into(), Tag::String("saved".into())),
+    ]));
+    let Some(ServerMsg::OpenLinkedTypewriter { frequencies, .. }) =
+        ServerMsg::decode(&w.sent[0].1.0)
+    else {
+        panic!()
+    };
+    assert_eq!(frequencies[10], ["", "minecraft:leather_helmet"]);
+    bind(&mut w, 7, id, 10, ITEM);
+    bind(&mut w, 7, id, 36, ITEM);
+    key(&mut w, 7, id, 36, true);
+    w.refuse_save = true;
+    bind(&mut w, 7, id, 36, "");
+    assert_eq!(transmissions(), [(HERE, 15)]);
+    w.refuse_save = false;
+    w.refuse_keys = true;
+    assert!(disassemble_vessel(&mut w, id, None).is_err());
+    assert_eq!(w.blocks[&HERE], state(0));
+    assert!(!w.contents.contains_key(&HERE));
+    assert_eq!(transmissions(), [(HERE, 15)]);
+    w.refuse_keys = false;
+    disassemble_vessel(&mut w, id, None).unwrap();
+    let data = &w.contents[&HERE];
+    assert!(!data.contains_key(&"CurrentUser".into()));
+    assert_eq!(data[&"typedEntry".into()], Tag::String("saved".into()));
+    let Tag::List(keys) = &data[&"Keys".into()] else {
+        panic!()
+    };
+    assert_eq!(keys[0], foreign);
+    let Tag::Compound(q) = &keys[1] else { panic!() };
+    assert_eq!(q[&"SecondItem".into()], dyed);
+    let Tag::Compound(space) = &keys[2] else {
+        panic!()
+    };
+    assert_eq!(space[&"GLFWKey".into()], Tag::Int(32));
+    assert_eq!(
+        space[&"FirstItem".into()],
+        Tag::Compound(Compound::from([
+            ("id".into(), Tag::String(ITEM.into())),
+            ("count".into(), Tag::Int(1))
+        ]))
+    );
+    let (new, _) = assemble_at(&mut w, DIM, HERE, None).unwrap();
+    assert!(try_interact_vessel(&mut w, 8, None, ITEM));
+    key(&mut w, 8, new, 36, true);
+    assert_eq!(transmissions(), [(HERE, 15)]);
+    bind(&mut w, 8, new, 36, "");
+    assert!(transmissions().is_empty());
+    disassemble_vessel(&mut w, new, None).unwrap();
+    let Tag::List(keys) = &w.contents[&HERE][&"Keys".into()] else {
+        panic!()
+    };
+    assert_eq!(keys.len(), 2);
+    clear();
+}
+
+#[test]
+fn ships_saved_before_the_block_entity_upgrade_land_their_number_keys() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let (mut w, id) = setup();
+    {
+        let mut guard = lock();
+        let v = guard.vessels.get_mut(&id).unwrap();
+        v.cargo[0] = Cell::empty(state(165)).pack(&w).unwrap();
+        v.body.blocks[0].typewriter_frequencies = vec![[String::new(), ITEM.into()]];
+    }
+    save(&w);
+    load(&w);
+    disassemble_vessel(&mut w, id, None).unwrap();
+    let Tag::List(keys) = &w.contents[&HERE][&"Keys".into()] else {
+        panic!()
+    };
+    let Tag::Compound(first) = &keys[0] else {
+        panic!()
+    };
+    assert_eq!(first[&"GLFWKey".into()], Tag::Int(49));
+    assert_eq!(first[&"FirstItem".into()], Tag::Compound(Compound::new()));
+    let Tag::Compound(second) = &first[&"SecondItem".into()] else {
+        panic!()
+    };
+    assert_eq!(second[&"id".into()], Tag::String(ITEM.into()));
+    clear();
 }

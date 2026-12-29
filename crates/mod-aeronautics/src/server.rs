@@ -33,7 +33,7 @@ mod sublevel;
 pub(crate) mod swivel;
 pub(crate) mod tires;
 pub(crate) mod torsion;
-mod typewriter;
+pub(crate) mod typewriter;
 
 use crate::transfer::{self, CargoBlock, Cell, Edit, error};
 use create_kinetics::rules::{

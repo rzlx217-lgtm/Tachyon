@@ -4,7 +4,11 @@ use super::*;
 use aeronautics_physics::math::v_dot;
 use mod_api::{GameMode, RandomSource};
 
-const BLOCK: &str = "simulated:linked_typewriter";
+mod bindings;
+pub(crate) use bindings::register;
+pub(super) use bindings::restore;
+
+pub(super) const BLOCK: &str = "simulated:linked_typewriter";
 type Target = (u64, usize);
 pub(super) type Link = (u8, Pos, [String; 2]);
 
@@ -311,32 +315,24 @@ pub(super) fn input(host: &mut dyn ServerHost, uuid: u128, target: Target, key: 
         let Some(vessel) = state.vessels.get_mut(&target.0) else {
             return;
         };
-        let cell = &mut vessel.body.blocks[target.1];
+        let dimension = vessel.dimension.clone();
         let event = match input {
             Input::Key(pressed) => {
-                let Some(event) = typewriter_transition(cell, key, pressed) else {
+                let Some(event) =
+                    typewriter_transition(&mut vessel.body.blocks[target.1], key, pressed)
+                else {
                     return;
                 };
                 Some(event)
             }
             Input::Frequency(slot, item) => {
-                let idx = usize::from(key);
-                let slot = usize::from(slot);
-                let pairs = &mut cell.typewriter_frequencies;
-                if pairs.get(idx).map_or("", |p| p[slot].as_str()) == item {
+                if !bindings::commit(host, &mut state, target, key, slot, &item) {
                     return;
-                }
-                if pairs.len() <= idx {
-                    pairs.resize_with(idx + 1, Default::default);
-                }
-                pairs[idx][slot] = item;
-                while pairs.last().is_some_and(|p| p.iter().all(String::is_empty)) {
-                    pairs.pop();
                 }
                 None
             }
         };
-        (vessel.dimension.clone(), event)
+        (dimension, event)
     };
     sync_links(None);
     if let Some(event) = event {
@@ -345,7 +341,6 @@ pub(super) fn input(host: &mut dyn ServerHost, uuid: u128, target: Target, key: 
         }
     } else {
         // Frequency pairs travel in the next OpenLinkedTypewriter, never the hull snapshot.
-        save(host);
         if let Some(player) = host.player(uuid) {
             let label = crate::net::TYPEWRITER_KEYS[usize::from(key)].1;
             let _ = player.action_bar(

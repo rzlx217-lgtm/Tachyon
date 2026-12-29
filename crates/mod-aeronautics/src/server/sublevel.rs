@@ -372,6 +372,9 @@ pub(super) fn restore(
             };
             saved.replace_data(&data)?;
         }
+        if cell.id == super::typewriter::BLOCK {
+            super::typewriter::restore(cell, saved)?;
+        }
         super::tires::restore(cell, saved)?;
         project_with_inventory(host, cell, saved)?;
     }
