@@ -9,7 +9,7 @@ use std::{
 };
 
 mod connector;
-pub use connector::ConnectorData;
+pub use connector::{ConnectorData, ConnectorState, EnergyFace};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tier {
@@ -177,6 +177,7 @@ fn deliver(machine: &mut Energiser, offered: u64, wires: &mut [u64], path: &[usi
 /// pulls in one network tick.
 #[derive(Default, Debug)]
 pub struct ConnectorGraph {
+    positions: BTreeMap<[i32; 3], usize>,
     neighbours: BTreeMap<usize, Vec<(usize, usize)>>,
     capacity: Vec<u64>,
     remaining: Vec<u64>,
@@ -417,8 +418,9 @@ impl EnergiserData {
 }
 
 /// Include idle machines so they can refill and count down interrupted batches.
-pub struct EnergiserBlock<'a> {
-    pub connector: usize,
+/// Supply an `EnergyFace` to `bind_energisers`, or a graph index directly.
+pub struct EnergiserBlock<'a, C = usize> {
+    pub connector: C,
     pub block: &'a str,
     pub data: &'a mut EnergiserData,
     pub rpm: f32,
@@ -1097,6 +1099,145 @@ mod tests {
         assert_eq!(stored, 1488);
         assert_eq!(serde_json::to_value(data).unwrap()["Energy"], 412);
         assert_eq!(serde_json::to_value(nodes).unwrap(), saved);
+    }
+
+    #[test]
+    fn live_faces_route_only_pull_energy_to_an_inert_energiser() {
+        let nodes: Vec<ConnectorData> = serde_json::from_str(
+            r#"[
+            {"id":"create_new_age:electrical_connector","x":8,"y":65,"z":2,"connections":[]},
+            {"id":"create_new_age:electrical_connector","x":3,"y":64,"z":2,
+             "connections":[{"position":[8,65,2],"wire":"COPPER"}]}
+        ]"#,
+        )
+        .unwrap();
+        let mut graph = ConnectorGraph::from_connectors(&nodes, 1.0).unwrap();
+        let recipes = recipes();
+        let mut stored = 300;
+        let mut data: EnergiserData = serde_json::from_str("{}").unwrap();
+        let mut held = bottles();
+        for (mode, face, expected) in [
+            ("pull", "west", 0),
+            ("inert", "east", 0),
+            ("pull", "east", 150),
+        ] {
+            // World state traversal is independent of the saved node order.
+            let states = [
+                ConnectorState {
+                    position: [3, 64, 2],
+                    mode,
+                    facing: "east",
+                },
+                ConnectorState {
+                    position: [8, 65, 2],
+                    mode: "inert",
+                    facing: "up",
+                },
+            ];
+            let source = EnergyFace {
+                position: [2, 64, 2],
+                face,
+            };
+            let block = EnergiserBlock {
+                connector: EnergyFace {
+                    position: [8, 64, 2],
+                    face: "up",
+                },
+                block: "create_new_age:basic_energiser",
+                data: &mut data,
+                rpm: 250.0,
+                belt: Some(&mut held),
+            };
+            let (mut sources, mut blocks) = graph
+                .bind_energisers(&states, [(source, &mut stored, 150)], [block])
+                .unwrap();
+            let results = graph
+                .tick_energisers(
+                    &recipes,
+                    &mut sources,
+                    &mut blocks,
+                    1,
+                    1.0,
+                    |_, _| false,
+                    |_| 64,
+                )
+                .unwrap();
+            assert_eq!(results.len(), 1);
+            assert_eq!(nodes[results[0].connector].position(), [8, 65, 2]);
+            assert_eq!(stored, 300 - expected);
+            if expected == 0 {
+                assert_eq!(held, bottles());
+                assert_eq!((data.stored, data.charged), (0, 0));
+            } else {
+                assert_eq!(results[0].charge, ChargeTick::Converted);
+                assert_eq!(held.id, "minecraft:experience_bottle");
+                assert_eq!((held.amount, data.stored, data.charged), (2, 50, 0));
+            }
+        }
+    }
+
+    #[test]
+    fn ambiguous_live_storage_or_invalid_state_cannot_spend_energy() {
+        let nodes: Vec<ConnectorData> = serde_json::from_str(
+            r#"[
+            {"id":"create_new_age:electrical_connector","x":2,"y":0,"z":0,"connections":[]},
+            {"id":"create_new_age:electrical_connector","x":0,"y":0,"z":0,"connections":[]}
+        ]"#,
+        )
+        .unwrap();
+        let graph = ConnectorGraph::from_connectors(&nodes, 1.0).unwrap();
+        let state = ConnectorState {
+            position: [2, 0, 0],
+            mode: "pull",
+            facing: "east",
+        };
+        let port = EnergyFace {
+            position: [1, 0, 0],
+            face: "east",
+        };
+        let mut stored = 83;
+        for other in [
+            state,
+            ConnectorState {
+                position: [0, 0, 0],
+                facing: "west",
+                ..state
+            },
+            ConnectorState {
+                position: [0, 0, 0],
+                mode: "push",
+                ..state
+            },
+            ConnectorState {
+                position: [0, 0, 0],
+                facing: "invalid",
+                ..state
+            },
+            ConnectorState {
+                position: [4, 0, 0],
+                ..state
+            },
+        ] {
+            assert!(
+                graph
+                    .bind_energisers(&[state, other], [(port, &mut stored, 80)], [])
+                    .is_err()
+            );
+        }
+        let mut data: EnergiserData = serde_json::from_str(r#"{"Energy":8}"#).unwrap();
+        let block = EnergiserBlock {
+            connector: port,
+            block: "create_new_age:basic_energiser",
+            data: &mut data,
+            rpm: 0.0,
+            belt: None,
+        };
+        assert!(
+            graph
+                .bind_energisers(&[state], [(port, &mut stored, 80)], [block])
+                .is_err()
+        );
+        assert_eq!((stored, data.stored), (83, 8));
     }
 
     #[test]
