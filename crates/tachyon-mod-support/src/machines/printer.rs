@@ -30,13 +30,7 @@ impl PrintPrice {
         let mut total = 0i32;
         for i in 0..i32::from(level) {
             let minimum = base.checked_add(per_level.checked_mul(i)?)?;
-            let xp = match minimum {
-                ..0 => return None,
-                0..15 => minimum * 2 + 7,
-                15..30 => minimum * 5 - 38,
-                _ => minimum.checked_mul(9)? - 158,
-            };
-            total = total.checked_add(xp)?;
+            total = total.checked_add(super::experience_for_next_level(minimum)?)?;
         }
         let scaled = f64::from(total) * multiplier;
         (scaled <= f64::from(i32::MAX)).then_some(scaled as u32)

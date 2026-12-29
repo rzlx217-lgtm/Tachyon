@@ -4,6 +4,7 @@ use crate::{industry, slicer};
 use std::{collections::BTreeMap, sync::Arc};
 
 pub mod column;
+pub mod enchanter;
 pub mod energiser;
 pub mod grindstone;
 pub mod lantern;
@@ -13,6 +14,16 @@ mod tank;
 mod timed;
 pub use small_engine::{MediumEngineData, PoweredShaft, SmallEngineData};
 pub use timed::{DistillationTankData, Heat, MachineClock, MachineTick};
+
+// Enchantment Industry's ExperienceHelper, shared by the Printer and Blaze Enchanter.
+fn experience_for_next_level(level: i32) -> Option<i32> {
+    match level {
+        ..0 => None,
+        0..15 => Some(level * 2 + 7),
+        15..30 => Some(level * 5 - 38),
+        _ => Some(level.checked_mul(9)? - 158),
+    }
+}
 
 #[derive(Default, Debug)]
 pub struct Recipes {
