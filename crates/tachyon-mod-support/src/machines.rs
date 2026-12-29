@@ -5,6 +5,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 pub mod energiser;
 pub mod grindstone;
+pub mod lantern;
 mod timed;
 pub use timed::{Heat, MachineClock, MachineTick};
 
