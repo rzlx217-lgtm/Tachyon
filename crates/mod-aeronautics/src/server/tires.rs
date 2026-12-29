@@ -7,6 +7,47 @@ use mod_api::{BlockEntityPart, BlockPart, Compound, LevelRef, ModContainer, Rand
 pub(crate) const BLOCK: &str = "offroad:wheel_mount";
 struct Mount;
 
+pub(super) fn terrain_friction(host: &dyn ServerHost, level: LevelRef, pos: Pos) -> f64 {
+    let Some(state) = level.block_state(host, pos) else {
+        return 1.;
+    };
+    let block = state.block();
+    surface_friction(&block.id(host), |tag| {
+        host.block_in_tag(block, tag) == Some(true)
+    })
+}
+
+// Sable 2.0.6 physics_block_properties. Imported packs can extend the tags,
+// but native worlds can lack the Sable tag files altogether.
+fn surface_friction(id: &str, tagged: impl Fn(&str) -> bool) -> f64 {
+    match id {
+        "minecraft:grindstone" => 0.05,
+        "minecraft:mud" => 0.25,
+        _ if tagged("sable:slippery") || tagged("minecraft:ice") => 0.,
+        _ if tagged("sable:frictive") => 1.65,
+        "minecraft:ice"
+        | "minecraft:packed_ice"
+        | "minecraft:frosted_ice"
+        | "minecraft:blue_ice"
+        | "architects_palette:polished_packed_ice"
+        | "architects_palette:polished_packed_ice_slab"
+        | "architects_palette:polished_packed_ice_stairs"
+        | "architects_palette:polished_packed_ice_wall"
+        | "architects_palette:chiseled_packed_ice"
+        | "architects_palette:packed_ice_pillar" => 0.,
+        "minecraft:soul_sand"
+        | "minecraft:soul_soil"
+        | "minecraft:honey_block"
+        | "minecraft:cactus"
+        | "create:belt"
+        | "architects_palette:tread_plate"
+        | "architects_palette:tread_plate_slab"
+        | "architects_palette:tread_plate_stairs"
+        | "architects_palette:tread_plate_wall" => 1.65,
+        _ => 1.,
+    }
+}
+
 /// The top panel sits three sixteenths behind the centre along the axle.
 /// WheelMount's ValueBoxTransform uses a hit radius of a third of its scale.
 pub(super) fn panel_hit(pos: Pos, facing: Facing, point: Vec3) -> bool {
@@ -646,6 +687,32 @@ pub(super) fn migrate_landed(host: &mut dyn ServerHost, level: LevelRef, dimensi
         *lock() = next;
         for (pos, _, _) in updates {
             host.block_entity_sync(pos);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::surface_friction;
+
+    #[test]
+    fn wheel_materials_resolve_world_tags_and_bundled_sable_defaults() {
+        for (id, expected) in [
+            ("minecraft:stone", 1.),
+            ("minecraft:blue_ice", 0.),
+            ("minecraft:mud", 0.25),
+            ("minecraft:grindstone", 0.05),
+            ("minecraft:honey_block", 1.65),
+            ("create:belt", 1.65),
+        ] {
+            assert_eq!(surface_friction(id, |_| false), expected, "{id}");
+        }
+        for (tag, expected) in [
+            ("sable:slippery", 0.),
+            ("minecraft:ice", 0.),
+            ("sable:frictive", 1.65),
+        ] {
+            assert_eq!(surface_friction("test:road", |t| t == tag), expected);
         }
     }
 }

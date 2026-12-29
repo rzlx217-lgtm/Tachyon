@@ -578,6 +578,33 @@ pub fn step_prepared_with_magnets<S: AsRef<[[f64; 6]]>>(
     dt: f64,
     shapes: &impl Fn(Pos) -> S,
 ) -> Vec<StepTelemetry> {
+    step_prepared_with_surfaces(
+        bodies,
+        drives,
+        docks,
+        tethers,
+        springs,
+        stationary,
+        dt,
+        shapes,
+        &|_| 1.,
+    )
+}
+
+/// Resolve wheel friction only for hit blocks. Hull collision and the flat
+/// terrain API retain their existing material settings.
+#[allow(clippy::too_many_arguments)]
+pub fn step_prepared_with_surfaces<S: AsRef<[[f64; 6]]>>(
+    bodies: &mut [&mut RigidContraption],
+    drives: &[VesselDrive],
+    docks: &mut crate::docking::Docks,
+    tethers: &[crate::rope::Tether],
+    springs: &[crate::spring::Connection],
+    stationary: &[crate::redstone_magnet::Magnet],
+    dt: f64,
+    shapes: &impl Fn(Pos) -> S,
+    friction: &dyn Fn(Pos) -> f64,
+) -> Vec<StepTelemetry> {
     let dt = dt.clamp(0.001, 0.1);
 
     let body_refs: Vec<&RigidContraption> = bodies.iter().map(|body| &**body).collect();
@@ -953,7 +980,7 @@ pub fn step_prepared_with_magnets<S: AsRef<[[f64; 6]]>>(
             dt,
             &body.wheel_visuals,
             net,
-            |origin, down, length| wheels::raycast_shapes(origin, down, length, shapes),
+            |origin, down, length| wheels::raycast_shapes(origin, down, length, shapes, friction),
         );
         body.wheel_visuals = wheel_res.wheel_states;
 

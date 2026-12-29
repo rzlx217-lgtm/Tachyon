@@ -2,6 +2,12 @@
 
 **29 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 63 — gesekan roda menurut permukaan
+
+Pada langkah fisika kapal, server mengambil bahan dari blok pemilik bentuk tumbukan yang terkena sinar suspensi. Ini mencakup puncak pagar di atas sel pemilik. `WheelMountBlockEntity` Offroad 1.3.3 memberi koefisien efektif 0,1 pada es, 0,145 pada gerinda, 0,325 pada lumpur dan 1 pada batu. Blok dalam `sable:frictive` seperti pasir jiwa memberi cengkeraman lateral 1,65. Traksi dan pengereman sepanjang arah gelinding dibatasi pada 1. Tag aktif dapat menambah blok. Bila tag tidak tersedia, pemetaan memakai daftar bawaan Sable 2.0.6. Penggantian penuh tag dan properti fisika kustom dari paket data belum ditangani.
+
+Pada 29 Desember, `cargo check` dan 483 tes `mod-aeronautics --lib` lulus. Di `aeronautics-physics --lib`, 169 tes lulus dan satu diabaikan. Uji baru membandingkan rasio gaya penggerak, rem dan gesekan samping sekaligus memastikan daya dukung vertikal tidak berubah karena permukaan. Koefisien dasar gaya dan redaman masih memakai penyetelan Tachyon. Pengujian di dunia dan di atas kapal lain masih terbuka.
+
 ## Milestone 62 — impor ban Wheel Mount dari `CurrentStack`
 
 Offroad 1.3.3 menyimpan ban dengan `ItemStack.saveOptional` pada `CurrentStack`. Tachyon memindahkannya ke slot nol `Items` saat pemuatan chunk, pemulihan kargo, migrasi peta lama atau pertukaran langsung. Jika kedua rekaman berisi ban, seluruh komponen harus cocok. Jumlah selain satu, slot lain, jenis ban tidak dikenal dan komponen yang salah bentuk menghentikan migrasi tanpa menimpa data. Pengaturan suspensi dan komponen privat tetap tersimpan.

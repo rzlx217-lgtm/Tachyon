@@ -71,7 +71,36 @@ pub fn step_wheels(
     )
 }
 
-pub(crate) fn step_with_raycast(
+/// Friction comes from the block that owns the selected collision shape.
+/// The simple solid-block probe has no surface data and assumes normal grip.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct WheelContact {
+    pub distance: f64,
+    pub friction: f64,
+}
+
+impl From<f64> for WheelContact {
+    fn from(distance: f64) -> Self {
+        Self {
+            distance,
+            friction: 1.,
+        }
+    }
+}
+
+impl WheelContact {
+    fn grip(self) -> f64 {
+        // Offroad's fudgeFriction retains some traction even on ice. All
+        // ten bundled tires specify a minimum friction of zero.
+        match self.friction {
+            f if !f.is_finite() || f < 0. => 1.,
+            f if f < 1. => 0.1 + 0.9 * f,
+            f => f,
+        }
+    }
+}
+
+pub(crate) fn step_with_raycast<C: Into<WheelContact>>(
     body_pos: Vec3,
     body_vel: Vec3,
     orientation: Quat,
@@ -82,7 +111,7 @@ pub(crate) fn step_with_raycast(
     dt: f64,
     prev_visuals: &[WheelVisualState],
     net: &crate::onboard::OnboardNetworkState,
-    cast: impl Fn(Vec3, Vec3, f64) -> Option<f64>,
+    cast: impl Fn(Vec3, Vec3, f64) -> Option<C>,
 ) -> WheelSummary {
     let input = input.clamped();
     let down_world = quat_rotate(orientation, [0.0, -1.0, 0.0]);
@@ -164,7 +193,7 @@ pub(crate) fn step_with_raycast(
         let rolling_speed = v_dot(vel_local, forward);
         let free_spin = (rolling_speed / tire.radius()) as f32;
         let driven_spin = rpm.map(|r| r * tau / 60.);
-        let Some(hit_dist) = cast(hub_world, down_world, rest_len) else {
+        let Some(contact) = cast(hub_world, down_world, rest_len).map(Into::into) else {
             let air_spin_rate = driven_spin.unwrap_or(free_spin * 0.25) * (1. - brake);
             let spin_rad = (prev_spin + air_spin_rate * dt as f32).rem_euclid(tau);
             wheel_states.push(WheelVisualState {
@@ -179,7 +208,7 @@ pub(crate) fn step_with_raycast(
         };
 
         grounded_wheels += 1;
-        let compression = (rest_len - hit_dist).clamp(0.0, rest_len);
+        let compression = (rest_len - contact.distance).clamp(0.0, rest_len);
         let spin_rate = driven_spin.unwrap_or(free_spin) * (1. - brake);
         let spin_rad = (prev_spin + spin_rate * dt as f32).rem_euclid(tau);
         wheel_states.push(WheelVisualState {
@@ -203,10 +232,11 @@ pub(crate) fn step_with_raycast(
         let drive = rpm.map_or(input.throttle, |r| r / 64.) * (1. - brake);
         let drive_force = f64::from(drive) * tire.max_drive_force() * drive_scale;
         let rolling_drag = -rolling_speed * (140. + 2_260. * f64::from(brake));
-        let lateral_f = -v_dot(vel_local, across) * 1_650.;
+        let grip = contact.grip();
+        let lateral_f = -v_dot(vel_local, across) * 1_650. * grip;
         let mut wheel_force_local = v_add(
             v_scale(across, lateral_f),
-            v_scale(forward, drive_force + rolling_drag),
+            v_scale(forward, (drive_force + rolling_drag) * grip.min(1.)),
         );
         wheel_force_local[1] = spring_f;
         let wheel_force_world = quat_rotate(orientation, wheel_force_local);
@@ -249,11 +279,13 @@ pub(crate) fn raycast_shapes<S: AsRef<[[f64; 6]]>>(
     down: Vec3,
     length: f64,
     shapes: &impl Fn(Pos) -> S,
-) -> Option<f64> {
+    friction: &dyn Fn(Pos) -> f64,
+) -> Option<WheelContact> {
     let end = v_add(origin, v_scale(down, length));
     let lo = [0, 1, 2].map(|i| origin[i].min(end[i]).floor() as i32);
     let hi = [0, 1, 2].map(|i| origin[i].max(end[i]).floor() as i32);
     let mut nearest = None;
+    let mut limit = length;
     // Walls and fence posts can extend into the cell above their owner.
     for y in lo[1].saturating_sub(1)..=hi[1] {
         for x in lo[0]..=hi[0] {
@@ -261,14 +293,18 @@ pub(crate) fn raycast_shapes<S: AsRef<[[f64; 6]]>>(
                 let pos = [x, y, z];
                 let start = [0, 1, 2].map(|i| origin[i] - f64::from(pos[i]));
                 for b in shapes(pos).as_ref() {
-                    if let Some(distance) = ray_box(start, down, nearest.unwrap_or(length), b) {
-                        nearest = Some(distance);
+                    if let Some(distance) = ray_box(start, down, limit, b) {
+                        limit = distance;
+                        nearest = Some(pos);
                     }
                 }
             }
         }
     }
-    nearest
+    nearest.map(|owner| WheelContact {
+        distance: limit,
+        friction: friction(owner),
+    })
 }
 
 fn ray_box(start: Vec3, direction: Vec3, mut exit: f64, b: &[f64; 6]) -> Option<f64> {
@@ -368,6 +404,81 @@ mod tests {
         assert!(left.force_world[0] < 0.);
         blocks.push(signal([0, 1, 0]));
         assert_eq!(run(&blocks, 0.05, &[]).force_world[2], 0.);
+    }
+
+    #[test]
+    fn tire_grip_scales_drive_braking_and_side_slip_but_not_suspension() {
+        let mut wheel = BlockCell::new([0; 3], "offroad:wheel_mount", Facing::East);
+        wheel.tire = Some(TireKind::Standard);
+        let blocks = [wheel];
+        let mass = crate::mass::compute_mass_properties(&blocks);
+        let run = |friction, brake| {
+            step_with_raycast(
+                [0.; 3],
+                [1., 0., if brake { -2. } else { 0. }],
+                crate::IDENTITY_QUAT,
+                [0.; 3],
+                &mass,
+                &blocks,
+                PilotInput {
+                    throttle: 1.,
+                    brake,
+                    ..Default::default()
+                },
+                0.05,
+                &[],
+                &Default::default(),
+                |_, _, _| {
+                    Some(WheelContact {
+                        distance: 1.,
+                        friction,
+                    })
+                },
+            )
+            .force_world
+        };
+        for brake in [false, true] {
+            let stone = run(1., brake);
+            assert!(stone[0] < 0. && stone[1] > 0.);
+            assert_eq!(stone[2] > 0., brake);
+            for (friction, lateral, longitudinal) in
+                [(0., 0.1, 0.1), (0.25, 0.325, 0.325), (1.65, 1.65, 1.)]
+            {
+                let force = run(friction, brake);
+                assert!((force[0] / stone[0] - lateral).abs() < 1e-9);
+                assert_eq!(force[1], stone[1]);
+                assert!((force[2] / stone[2] - longitudinal).abs() < 1e-9);
+            }
+        }
+    }
+
+    #[test]
+    fn nearest_shape_supplies_friction_even_above_the_owning_block() {
+        let shapes = |p: Pos| -> &[[f64; 6]] {
+            match p {
+                [0, 0, 0] => &[[0., 0., 0., 1., 1., 1.]],
+                [0, 1, 0] => &[[0.375, 0., 0.375, 0.625, 1.5, 0.625]],
+                _ => &[],
+            }
+        };
+        let cast = |x| {
+            raycast_shapes(
+                [x, 3., 0.5],
+                [0., -1., 0.],
+                2.5,
+                &shapes,
+                &|owner| match owner {
+                    [0, 1, 0] => 0.25,
+                    [0, 0, 0] => 1.,
+                    _ => panic!("unexpected owner {owner:?}"),
+                },
+            )
+            .unwrap()
+        };
+        let post = cast(0.5);
+        assert_eq!((post.distance, post.friction), (0.5, 0.25));
+        let floor = cast(0.1);
+        assert_eq!((floor.distance, floor.friction), (2., 1.));
     }
 
     #[test]

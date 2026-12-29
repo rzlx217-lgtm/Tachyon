@@ -4088,8 +4088,16 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
                 .unwrap_or_else(|| empty.clone())
         };
         let magnets = magnet::take_ground(host, level);
-        aeronautics_physics::rapier_world::step_prepared_with_magnets(
-            &mut refs, &drives, &mut docks, &cables, &springs, &magnets, 0.05, &shapes,
+        aeronautics_physics::rapier_world::step_prepared_with_surfaces(
+            &mut refs,
+            &drives,
+            &mut docks,
+            &cables,
+            &springs,
+            &magnets,
+            0.05,
+            &shapes,
+            &|pos| tires::terrain_friction(host, level, pos),
         )
     }));
     let telemetries = match step_result {
