@@ -7,7 +7,10 @@ pub mod column;
 pub mod energiser;
 pub mod grindstone;
 pub mod lantern;
+mod small_engine;
+mod tank;
 mod timed;
+pub use small_engine::SmallEngineData;
 pub use timed::{Heat, MachineClock, MachineTick};
 
 #[derive(Default, Debug)]

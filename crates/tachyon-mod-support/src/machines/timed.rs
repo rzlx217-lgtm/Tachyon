@@ -108,7 +108,8 @@ impl MachineClock {
     }
 
     /// Supply the live block id and the heat observed under a Diesel
-    /// Generators tank. Petrochem engines select their own fuel recipes.
+    /// Generators tank. The Petrochem small engine requires live kinetic
+    /// load and uses `super::SmallEngineData::tick_block` instead.
     pub fn tick_block(
         &mut self,
         recipes: &Recipes,
@@ -131,7 +132,6 @@ impl MachineClock {
                 Heat::Heated => Mode::Heated,
                 Heat::Superheated => Mode::Superheated,
             },
-            "petrochem:small_engine" => Mode::GasolineFuel,
             "petrochem:medium_engine" => Mode::DieselFuel,
             "petrochem:turbine" => Mode::TurbineFuel,
             _ => return None,
@@ -476,6 +476,24 @@ mod tests {
             );
             assert_eq!(input.amount, 0);
         }
+    }
+
+    #[test]
+    fn small_engine_does_not_also_pay_an_ignition_debit() {
+        let recipes = fuel("gasoline_engine_fuel", 12);
+        let mut input = product("test:fuel", 1);
+        assert_eq!(
+            MachineClock::default().tick_block(
+                &recipes,
+                "petrochem:small_engine",
+                None,
+                &mut input,
+                &mut [],
+                oil,
+            ),
+            MachineTick::Idle
+        );
+        assert_eq!(input.amount, 1);
     }
 
     #[test]

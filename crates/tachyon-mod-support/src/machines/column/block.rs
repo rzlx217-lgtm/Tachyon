@@ -1,7 +1,8 @@
 //! Serde views of Petrochem block entities with Create SmartFluidTankBehaviour
 //! segments. Level is client interpolation data, not the authoritative amount.
 use super::{Column, ColumnTanks, ColumnTick, DistillationController, Outlet, Recipes};
-use crate::industry::{Mode, Output, Product, valid_id};
+use crate::industry::{Mode, Output, Product};
+use crate::machines::tank::Segment;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -38,32 +39,6 @@ pub struct OutletData {
     outputs: [Segment; 1],
     #[serde(flatten)]
     extra: Map<String, Value>,
-}
-
-#[derive(Deserialize, Serialize)]
-struct Segment {
-    #[serde(rename = "TankContent")]
-    content: TankContent,
-    #[serde(flatten)]
-    extra: Map<String, Value>,
-}
-
-#[derive(Deserialize, Serialize)]
-struct TankContent {
-    #[serde(rename = "Fluid", skip_serializing_if = "Option::is_none")]
-    fluid: Option<Product>,
-    #[serde(flatten)]
-    extra: Map<String, Value>,
-}
-
-impl Segment {
-    fn checked(&self, capacity: u32) -> Result<Option<&Product>, &'static str> {
-        let fluid = self.content.fluid.as_ref();
-        if fluid.is_some_and(|p| !valid_id(&p.id) || !(1..=capacity).contains(&p.amount)) {
-            return Err("invalid distillation tank contents");
-        }
-        Ok(fluid)
-    }
 }
 
 impl DistillationController {
