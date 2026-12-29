@@ -8,6 +8,9 @@ use std::{
     sync::Arc,
 };
 
+mod connector;
+pub use connector::ConnectorData;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tier {
     Basic,
@@ -1025,5 +1028,99 @@ mod tests {
         );
         assert_eq!(resumed.stored(), 0);
         assert_eq!(held.id, "minecraft:experience_bottle");
+    }
+
+    #[test]
+    fn saved_connections_route_only_loaded_endpoints_and_charge_the_belt_once() {
+        use serde_json::json;
+        let entry = |x: i32, links: serde_json::Value| {
+            json!({
+                "id":"create_new_age:electrical_connector", "x":x, "y":64, "z":-9,
+                "connections":links, "Keep":42
+            })
+        };
+        let saved = json!([
+            entry(-3, json!([{"position":[1,64,-9], "wire":"COPPER"}])),
+            entry(7, json!([])),
+            entry(
+                1,
+                json!([{"position":[-3,64,-9], "wire":"COPPER"},
+                            {"position":[7,64,-9], "wire":"OVERCHARGED_GOLD"}])
+            )
+        ]);
+        let nodes: Vec<ConnectorData> = serde_json::from_value(saved.clone()).unwrap();
+        assert_eq!(nodes[0].supporting_position("up"), Some([-3, 63, -9]));
+        assert_eq!(nodes[1].supporting_position("east"), Some([6, 64, -9]));
+        let recipes = recipes();
+        let mut data: EnergiserData = serde_json::from_value(json!({})).unwrap();
+        let mut held = bottles();
+        let mut stored = 2000;
+        let mut tick = |nodes: &[ConnectorData]| {
+            let mut graph = ConnectorGraph::from_connectors(nodes, 0.5).unwrap();
+            let mut targets = [EnergiserBlock {
+                connector: 1,
+                block: "create_new_age:basic_energiser",
+                data: &mut data,
+                rpm: 250.0,
+                belt: Some(&mut held),
+            }];
+            graph
+                .tick_energisers(
+                    &recipes,
+                    &mut [(0, PullSource::new(&mut stored, "pull", 2000))],
+                    &mut targets,
+                    2,
+                    1.0,
+                    |_, _| false,
+                    |_| 64,
+                )
+                .unwrap()
+                .remove(0)
+                .charge
+        };
+        // Loading the two endpoint chunks first cannot route through the missing relay.
+        assert_eq!(
+            tick(&nodes[..2]),
+            ChargeTick::Holding {
+                charged: 0,
+                needed: 100
+            }
+        );
+        assert_eq!(tick(&nodes), ChargeTick::Converted);
+        assert_eq!(
+            held,
+            Product {
+                id: "minecraft:experience_bottle".into(),
+                amount: 2
+            }
+        );
+        assert_eq!(stored, 1488);
+        assert_eq!(serde_json::to_value(data).unwrap()["Energy"], 412);
+        assert_eq!(serde_json::to_value(nodes).unwrap(), saved);
+    }
+
+    #[test]
+    fn connector_load_rejects_ambiguous_topology_and_unknown_wire_names() {
+        use serde_json::json;
+        let node = |x: i32, dest: i32, wire: &str| {
+            json!({
+                "id":"create_new_age:electrical_connector", "x":x,"y":0,"z":0,
+                "connections":[{"position":[dest,0,0], "wire":wire}]
+            })
+        };
+        let first = node(0, 1, "COPPER");
+        for invalid in [
+            node(0, 2, "COPPER"),
+            node(1, 1, "COPPER"),
+            node(1, 0, "OVERCHARGED_IRON"),
+        ] {
+            let nodes: Vec<ConnectorData> =
+                serde_json::from_value(json!([first, invalid])).unwrap();
+            assert!(ConnectorGraph::from_connectors(&nodes, 1.0).is_err());
+        }
+        assert!(
+            serde_json::from_value::<ConnectorData>(node(0, 1, "create_new_age:copper_wire"))
+                .is_err()
+        );
     }
 }
