@@ -574,7 +574,7 @@ pub(crate) fn controller_key(first: Option<&ItemStack>, second: Option<&ItemStac
 
 /// `LinkedControllerServerHandler.ManualFrequencyEntry` joining the network: a transmitter of 15
 /// where the player is.
-pub(crate) fn controller_add(level: u8, key: &Key, pos: Pos) {
+pub fn controller_add(level: u8, key: &Key, pos: Pos) {
     let now = NOW.load(Ordering::Relaxed);
     if let Ok(mut state) = STATE.lock() {
         state.links.add(level, key, pos, false, 15, now);
@@ -582,14 +582,14 @@ pub(crate) fn controller_add(level: u8, key: &Key, pos: Pos) {
 }
 
 /// The entry is still alive this tick (a link not heard from for a few ticks is pruned).
-pub(crate) fn controller_touch(level: u8, key: &Key, pos: Pos) {
+pub fn controller_touch(level: u8, key: &Key, pos: Pos) {
     let now = NOW.load(Ordering::Relaxed);
     if let Ok(mut state) = STATE.lock() {
         state.links.touch(level, key, pos, now);
     }
 }
 
-pub(crate) fn controller_remove(level: u8, key: &Key, pos: Pos) {
+pub fn controller_remove(level: u8, key: &Key, pos: Pos) {
     if let Ok(mut state) = STATE.lock() {
         state.links.remove(level, key, pos);
     }

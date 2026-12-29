@@ -72,15 +72,18 @@ fn frequency(data: &Compound, key: &str) -> (String, i32) {
     let Some(Tag::String(id)) = item.get(&"id".into()) else {
         return (String::new(), -1);
     };
-    let colour = match item.get(&"components".into()) {
+    (id.to_string_lossy(), dyed_color(item))
+}
+
+pub(super) fn dyed_color(item: &Compound) -> i32 {
+    match item.get(&"components".into()) {
         Some(Tag::Compound(parts)) => match parts.get(&"minecraft:dyed_color".into()) {
             Some(Tag::Int(rgb)) => *rgb,
             Some(Tag::Compound(dyed)) => number(dyed, "rgb").unwrap_or(-1),
             _ => -1,
         },
         _ => -1,
-    };
-    (id.to_string_lossy(), colour)
+    }
 }
 
 fn visual(id: &str, data: &Compound) -> crate::net::ReceiverVisual {

@@ -29,7 +29,9 @@ pub mod solid;
 pub mod sublevel;
 pub use machines::potato_cannon::fire_mounted_potato;
 pub use machines::redstone_link::{
-    link_transmitters, manual_entry_add, manual_entry_remove, manual_entry_touch,
+    controller_add as manual_link_add, controller_remove as manual_link_remove,
+    controller_touch as manual_link_touch, link_transmitters, manual_entry_add,
+    manual_entry_remove, manual_entry_touch,
 };
 pub use machines::sail_placement::{SailGuide, register_sail_guide};
 pub use machines::seat::{queue_ground_seat, take_ground_seat};

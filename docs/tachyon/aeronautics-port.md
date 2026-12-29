@@ -2,6 +2,12 @@
 
 **29 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 76 — warna frekuensi Linked Typewriter
+
+Pemancar di kapal dan di darat memakai pasangan `Frequency` Create yang menyertakan ID dan warna setiap item. Penerima dan mesin ketik membaca `minecraft:dyed_color` sebagai bilangan atau senyawa `rgb`. Server menyalin satu item dari tangan saat layar dibuka. Penggantian dengan warna lain pada ID yang sama memindahkan sinyal setelah penyimpanan berhasil. Nama dan komponen lengkap tetap di sisi server. Layar masih menampilkan ID tanpa warna.
+
+Pada 29 Desember 2026, `cargo check` lulus untuk kedua crate. Uji pustaka serial offline mencatat 499 tes Aeronautics dan 208 tes Create lulus, satu tes Create diabaikan. Uji memeriksa kedua slot, pergantian item setelah layar terbuka, kegagalan simpan, pemancar aktif saat berganti warna, jumlah item, komponen privat dan siklus darat ke kapal lalu kembali ke darat.
+
 ## Milestone 75 — Linked Typewriter di darat
 
 Klik dengan tangan utama kosong membuka layar yang sama seperti di kapal. Tangan kedua memasok item untuk slot frekuensi. Interaksi dengan `create:linked_controller` tetap diteruskan. Server memakai ID kapal nol dan nomor sesi pada `block_index` untuk memeriksa identitas pemain, sesi, jangkauan dan generasi entitas blok. Penulisan `Keys` yang ditolak mempertahankan pemancar sebelumnya. Indikator `powered` dan komparator bernilai 15 selama sesi, termasuk saat semua tombol dilepas. Bila dunia menolak pemadaman, server mencoba lagi saat dimensi itu mendapat tick. Kegagalan perakitan memulihkan kendali pada entitas yang dikembalikan. Setelah perakitan berhasil, sesi berakhir dan mesin mendarat tanpa daya.

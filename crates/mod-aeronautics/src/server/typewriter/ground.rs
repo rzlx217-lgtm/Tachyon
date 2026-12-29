@@ -113,27 +113,25 @@ pub(in crate::server) fn open_ground(
     let Some(data) = entity.data(&*host) else {
         return false;
     };
-    let Ok(pairs) = bindings::read(&data) else {
+    let Ok(keys) = bindings::read(&data) else {
         return false;
     };
     // The main hand is empty. Until the ghost inventory is available the
     // other hand supplies the item shown in the assignment slots.
-    let held_item = host
-        .living(player.entity())
-        .and_then(|living| living.equipment(&*host, EquipmentSlot::OffHand))
-        .map(|stack| stack.item().id(&*host))
-        .unwrap_or_default();
+    let (held_item, held_stack) = held_filter(host, player, EquipmentSlot::OffHand);
     if held_item == "create:linked_controller" {
         return false;
     }
     let mut cell = BlockCell::new(pos, BLOCK, Facing::North);
-    cell.typewriter_frequencies = pairs;
+    cell.typewriter_frequencies = bindings::ids(&keys);
     let frequencies = typewriter_frequencies_of(&cell);
     let session = Session {
         target: (0, NEXT.fetch_add(1, Ordering::Relaxed) as usize),
         local: pos,
         dimension: player_dim(host, player),
         held_item,
+        held_stack,
+        keys,
         last_center: pos.map(|x| f64::from(x) + 0.5),
         ground: Some(Box::new(Ground { entity, cell })),
     };
@@ -146,41 +144,26 @@ pub(super) fn commit(
     entity: BlockEntityRef,
     key: u8,
     slot: u8,
-    item: &str,
+    stack: Compound,
 ) -> bool {
     let Some(mut data) = entity.data(&*host) else {
         return false;
     };
-    // Reassigning an identical item must preserve any components on the saved stack.
-    let Ok(previous) = bindings::read(&data) else {
-        return false;
-    };
-    if previous
-        .get(usize::from(key))
-        .map_or("", |pair| &pair[usize::from(slot)])
-        == item
-    {
-        return false;
-    }
-    if bindings::set(&mut data, key.into(), slot.into(), item).is_err() {
-        return false;
-    }
-    let Ok(pairs) = bindings::read(&data) else {
+    let Some(keys) = bindings::edit(&mut data, key, slot, stack) else {
         return false;
     };
     if entity.replace_data(host, data) != Ok(true) {
         return false;
     }
     let mut state = lock();
-    let Some(ground) = state
-        .typewriters
-        .get_mut(&uuid)
-        .and_then(|s| s.ground.as_mut())
-        .filter(|g| g.entity == entity)
-    else {
+    let Some(session) = state.typewriters.get_mut(&uuid) else {
         return false;
     };
-    ground.cell.typewriter_frequencies = pairs;
+    let Some(ground) = session.ground.as_mut().filter(|g| g.entity == entity) else {
+        return false;
+    };
+    ground.cell.typewriter_frequencies = bindings::ids(&keys);
+    session.keys = keys;
     true
 }
 

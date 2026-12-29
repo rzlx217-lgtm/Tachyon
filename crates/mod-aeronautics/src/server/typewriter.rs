@@ -2,7 +2,8 @@
 //! Sessions and Create transmitter positions exist only while the world is live.
 use super::*;
 use aeronautics_physics::math::v_dot;
-use mod_api::{GameMode, RandomSource};
+use create_kinetics::rules::redstone_link::Key;
+use mod_api::{Compound, GameMode, RandomSource, Tag};
 
 mod bindings;
 mod ground;
@@ -14,7 +15,7 @@ pub(super) use ground::{lifting, open_ground, rolled_back};
 
 pub(super) const BLOCK: &str = "simulated:linked_typewriter";
 type Target = (u64, usize);
-pub(super) type Link = (u8, Pos, [String; 2]);
+pub(super) type Link = (u8, Pos, Key);
 
 #[derive(Clone)]
 pub(super) struct Session {
@@ -22,6 +23,8 @@ pub(super) struct Session {
     local: Pos,
     dimension: String,
     held_item: String,
+    held_stack: Compound,
+    keys: Vec<Key>,
     last_center: Vec3,
     ground: Option<Box<ground::Ground>>,
 }
@@ -98,9 +101,27 @@ fn feedback(host: &mut dyn ServerHost, uuid: u128, session: &Session, start: boo
     }
 }
 
+fn held_filter(
+    host: &dyn ServerHost,
+    player: PlayerRef,
+    hand: EquipmentSlot,
+) -> (String, Compound) {
+    let Some(stack) = host
+        .living(player.entity())
+        .and_then(|living| living.equipment(host, hand))
+    else {
+        return Default::default();
+    };
+    let Some(mut data) = stack.to_nbt(host) else {
+        return Default::default();
+    };
+    data.insert("count".into(), Tag::Int(1));
+    (stack.item().id(host), data)
+}
+
 pub(super) fn open(host: &mut dyn ServerHost, player: PlayerRef, target: Target) -> bool {
     let dimension = player_dim(host, player);
-    let held_item = held_item_id(host, player);
+    let (held_item, held_stack) = held_filter(host, player, EquipmentSlot::MainHand);
     let (session, frequencies) = {
         let state = lock();
         let Some(vessel) = state.vessels.get(&target.0) else {
@@ -120,6 +141,14 @@ pub(super) fn open(host: &mut dyn ServerHost, player: PlayerRef, target: Target)
         {
             return true;
         }
+        let Some(keys) = vessel
+            .cargo
+            .get(target.1)
+            .and_then(|c| c.data().ok().flatten())
+            .and_then(|data| bindings::read(&data).ok())
+        else {
+            return false;
+        };
         let center = vessel
             .body
             .local_to_world(cell.local.map(|n| f64::from(n) + 0.5));
@@ -129,6 +158,8 @@ pub(super) fn open(host: &mut dyn ServerHost, player: PlayerRef, target: Target)
                 local: cell.local,
                 dimension,
                 held_item,
+                held_stack,
+                keys,
                 last_center: center,
                 ground: None,
             },
@@ -192,8 +223,8 @@ fn sync_links(refresh: Option<u8>) {
             };
             let pos = center.map(|n| n.floor() as i32);
             for key in &cell.typewriter_pressed {
-                if let Some(pair) = cell.typewriter_frequencies.get(usize::from(*key))
-                    && pair.iter().any(|id| !id.is_empty())
+                if let Some(pair) = session.keys.get(usize::from(*key))
+                    && (!pair.0.is_empty() || !pair.1.is_empty())
                 {
                     next.insert((link_level_of(&session.dimension), pos, pair.clone()));
                 }
@@ -210,21 +241,21 @@ fn sync_links(refresh: Option<u8>) {
         state.typewriter_links = next;
         (removed, added, kept)
     };
-    for (level, pos, [a, b]) in removed {
-        mod_create::manual_entry_remove(level, &a, &b, pos);
+    for (level, pos, pair) in removed {
+        mod_create::manual_link_remove(level, &pair, pos);
     }
-    for (level, pos, [a, b]) in added {
-        mod_create::manual_entry_add(level, &a, &b, pos);
+    for (level, pos, pair) in added {
+        mod_create::manual_link_add(level, &pair, pos);
     }
-    for (level, pos, [a, b]) in kept {
-        mod_create::manual_entry_touch(level, &a, &b, pos);
+    for (level, pos, pair) in kept {
+        mod_create::manual_link_touch(level, &pair, pos);
     }
 }
 
 pub(super) fn reset() {
     let links = std::mem::take(&mut lock().typewriter_links);
-    for (level, pos, [a, b]) in links {
-        mod_create::manual_entry_remove(level, &a, &b, pos);
+    for (level, pos, pair) in links {
+        mod_create::manual_link_remove(level, &pair, pos);
     }
 }
 
@@ -370,14 +401,25 @@ pub(super) fn input(host: &mut dyn ServerHost, uuid: u128, target: Target, key: 
                 Some(event)
             }
             Input::Frequency(slot, item) => {
+                let stack = if item.is_empty() {
+                    Compound::new()
+                } else {
+                    session.held_stack.clone()
+                };
                 if let Some(ground) = &session.ground {
                     let entity = ground.entity;
                     drop(state);
-                    if !ground::commit(host, uuid, entity, key, slot, &item) {
+                    if !ground::commit(host, uuid, entity, key, slot, stack) {
                         return;
                     }
-                } else if !bindings::commit(host, &mut state, target, key, slot, &item) {
-                    return;
+                } else {
+                    let Some(keys) = bindings::commit(host, &mut state, target, key, slot, stack)
+                    else {
+                        return;
+                    };
+                    if let Some(session) = state.typewriters.get_mut(&uuid) {
+                        session.keys = keys;
+                    }
                 }
                 None
             }

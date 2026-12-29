@@ -2,7 +2,9 @@
 //! only needs the two item ids for each key the client keyboard can send.
 use super::{BLOCK, Target};
 use crate::net::{TYPEWRITER_KEYS, valid_typewriter_frequency};
+use crate::server::receiver::dyed_color;
 use crate::server::{BlockCell, CargoBlock, State, error, persist};
+use create_kinetics::rules::redstone_link::{Frequency, Key};
 use mod_api::{BlockEntityPart, BlockPart, Compound, ServerHost, Tag, Text};
 
 pub(in crate::server) struct Keyboard;
@@ -99,12 +101,12 @@ fn code(entry: &Tag) -> Option<i32> {
     Some(*code)
 }
 
-fn slot(fields: &Compound, name: &str) -> Result<String, Text> {
+fn slot(fields: &Compound, name: &str) -> Result<Frequency, Text> {
     let Some(Tag::Compound(stack)) = fields.get(&name.into()) else {
         return Err(error("cargo"));
     };
     if stack.is_empty() {
-        return Ok(String::new());
+        return Ok(Frequency::empty());
     }
     let Some(Tag::String(id)) = stack.get(&"id".into()) else {
         return Err(error("cargo"));
@@ -113,10 +115,10 @@ fn slot(fields: &Compound, name: &str) -> Result<String, Text> {
     if !valid_typewriter_frequency(&id) {
         return Err(error("cargo"));
     }
-    Ok(id.to_string())
+    Ok(Frequency::of(&id, dyed_color(stack)))
 }
 
-pub(super) fn read(data: &Compound) -> Result<Vec<[String; 2]>, Text> {
+pub(super) fn read(data: &Compound) -> Result<Vec<Key>, Text> {
     let mut pairs = Vec::new();
     let Some(keys) = data.get(&"Keys".into()) else {
         return Ok(pairs);
@@ -133,19 +135,52 @@ pub(super) fn read(data: &Compound) -> Result<Vec<[String; 2]>, Text> {
             unreachable!()
         };
         if pairs.len() <= index {
-            pairs.resize_with(index + 1, Default::default);
+            pairs.resize_with(index + 1, || Key(Frequency::empty(), Frequency::empty()));
         }
-        pairs[index] = [slot(fields, SLOTS[0])?, slot(fields, SLOTS[1])?];
+        pairs[index] = Key(slot(fields, SLOTS[0])?, slot(fields, SLOTS[1])?);
     }
-    while pairs.last().is_some_and(|p| p.iter().all(String::is_empty)) {
+    while pairs
+        .last()
+        .is_some_and(|p| p.0.is_empty() && p.1.is_empty())
+    {
         pairs.pop();
     }
     Ok(pairs)
 }
 
+pub(super) fn ids(keys: &[Key]) -> Vec<[String; 2]> {
+    keys.iter()
+        .map(|Key(a, b)| [a.item.clone(), b.item.clone()])
+        .collect()
+}
+
+// The client can only select the server's opening snapshot or clear the slot.
+// Compare the network identity first to keep existing unrelated components.
+pub(super) fn edit(data: &mut Compound, key: u8, which: u8, stack: Compound) -> Option<Vec<Key>> {
+    let key = usize::from(key);
+    let which = usize::from(which);
+    let keys = read(data).ok()?;
+    let old = keys.get(key).map(|k| if which == 0 { &k.0 } else { &k.1 });
+    let same = if stack.is_empty() {
+        old.is_none_or(Frequency::is_empty)
+    } else {
+        let Tag::String(id) = stack.get(&"id".into())? else {
+            return None;
+        };
+        old.is_some_and(|freq| {
+            freq.item == id.to_string_lossy() && freq.color == dyed_color(&stack)
+        })
+    };
+    if same {
+        return None;
+    }
+    set(data, key, which, stack).ok()?;
+    read(data).ok()
+}
+
 // Edit just one stack, leaving unknown key codes, other components and any
 // typed text intact. Removing a key must not expose an older duplicate.
-pub(super) fn set(data: &mut Compound, index: usize, which: usize, item: &str) -> Result<(), Text> {
+fn set(data: &mut Compound, index: usize, which: usize, stack: Compound) -> Result<(), Text> {
     let key = glfw(index);
     let Tag::List(entries) = data
         .entry("Keys".into())
@@ -167,17 +202,9 @@ pub(super) fn set(data: &mut Compound, index: usize, which: usize, item: &str) -
     let Tag::Compound(fields) = &mut entries[pos] else {
         unreachable!()
     };
-    if item.is_empty() && slot(fields, SLOTS[1 - which])?.is_empty() {
+    if stack.is_empty() && slot(fields, SLOTS[1 - which])?.is_empty() {
         entries.retain(|v| code(v) != Some(key));
     } else {
-        let stack = if item.is_empty() {
-            Compound::new()
-        } else {
-            Compound::from([
-                ("id".into(), Tag::String(item.into())),
-                ("count".into(), Tag::Int(1)),
-            ])
-        };
         fields.insert(SLOTS[which].into(), Tag::Compound(stack));
     }
     Ok(())
@@ -201,12 +228,20 @@ pub(in crate::server) fn restore(cell: &mut BlockCell, cargo: &mut CargoBlock) -
         {
             for (which, id) in pair.iter().enumerate() {
                 if !id.is_empty() {
-                    set(&mut data, i, which, id)?;
+                    set(
+                        &mut data,
+                        i,
+                        which,
+                        Compound::from([
+                            ("id".into(), Tag::String(id.as_str().into())),
+                            ("count".into(), Tag::Int(1)),
+                        ]),
+                    )?;
                 }
             }
         }
     }
-    cell.typewriter_frequencies = read(&data)?;
+    cell.typewriter_frequencies = ids(&read(&data)?);
     cargo.replace_data(&data)
 }
 
@@ -216,38 +251,23 @@ pub(super) fn commit(
     target: Target,
     key: u8,
     which: u8,
-    item: &str,
-) -> bool {
+    stack: Compound,
+) -> Option<Vec<Key>> {
     let (id, index) = target;
-    let vessel = state.vessels.get_mut(&id).unwrap();
-    let cell = &mut vessel.body.blocks[index];
-    let (key, which) = (usize::from(key), usize::from(which));
-    if cell
-        .typewriter_frequencies
-        .get(key)
-        .map_or("", |p| &p[which])
-        == item
-    {
-        return false;
-    }
-    let cargo = &mut vessel.cargo[index];
-    let Ok(Some(mut data)) = cargo.data() else {
-        return false;
-    };
-    if set(&mut data, key, which, item).is_err() {
-        return false;
-    }
-    let Ok(pairs) = read(&data) else { return false };
+    let vessel = state.vessels.get_mut(&id)?;
+    let cell = vessel.body.blocks.get_mut(index)?;
+    let cargo = vessel.cargo.get_mut(index)?;
+    let mut data = cargo.data().ok()??;
+    let keys = edit(&mut data, key, which, stack)?;
     let old = cargo.clone();
-    if cargo.replace_data(&data).is_err() {
-        return false;
-    }
+    cargo.replace_data(&data).ok()?;
+    let pairs = ids(&keys);
     let old_pairs = std::mem::replace(&mut cell.typewriter_frequencies, pairs);
     if persist(host, state).is_err() {
         let vessel = state.vessels.get_mut(&id).unwrap();
         vessel.cargo[index] = old;
         vessel.body.blocks[index].typewriter_frequencies = old_pairs;
-        return false;
+        return None;
     }
-    true
+    Some(keys)
 }

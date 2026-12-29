@@ -254,6 +254,13 @@ fn landing_keeps_foreign_keys_and_untouched_stacks_through_a_rebuild() {
     };
     assert_eq!(frequencies[10], ["", "minecraft:leather_helmet"]);
     bind(&mut w, 7, id, 10, ITEM);
+    key(&mut w, 7, id, 10, true);
+    let helmet =
+        |rgb| mod_create::link_transmitters(0, (ITEM, -1), ("minecraft:leather_helmet", rgb));
+    assert_eq!(helmet(0x123456), [(HERE, 15)]);
+    assert!(helmet(-1).is_empty());
+    key(&mut w, 7, id, 10, false);
+    assert!(helmet(0x123456).is_empty());
     bind(&mut w, 7, id, 36, ITEM);
     key(&mut w, 7, id, 36, true);
     w.refuse_save = true;
@@ -511,4 +518,78 @@ fn lifting_a_controlled_keyboard_moves_the_keys_and_only_ends_control_on_commit(
     assert_eq!(comparator(&w), 0);
     assert!(w.contents[&HERE].is_empty());
     clear();
+}
+
+#[test]
+fn dye_is_bound_from_the_opening_stack_and_survives_ground_to_ship_transfer() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut w = ground_world();
+    let coloured = |w: &World, rgb| {
+        ItemStack::from_nbt(
+            w,
+            &Compound::from([
+                ("id".into(), Tag::String(ITEM.into())),
+                ("count".into(), Tag::Int(4)),
+                (
+                    "components".into(),
+                    Tag::Compound(Compound::from([
+                        (
+                            "minecraft:dyed_color".into(),
+                            Tag::Compound(Compound::from([("rgb".into(), Tag::Int(rgb))])),
+                        ),
+                        (
+                            "minecraft:custom_name".into(),
+                            Tag::String("private-name".into()),
+                        ),
+                    ])),
+                ),
+            ]),
+        )
+        .unwrap()
+    };
+    let tx = |rgb| mod_create::link_transmitters(0, (ITEM, rgb), ("", -1));
+    w.offhand = Some(coloured(&w, 0xa03c11));
+    let session = ground_session(&mut w, 7);
+    w.offhand = Some(coloured(&w, 0x225588));
+    ground_bind(&mut w, session, ITEM);
+    ground_key(&mut w, 7, session, true);
+    assert_eq!(tx(0xa03c11), [(HERE, 15)]);
+    assert!(tx(0x225588).is_empty() && transmissions().is_empty());
+    let (id, _) = assemble_at(&mut w, DIM, HERE, None).unwrap();
+    assert!(tx(0xa03c11).is_empty());
+    w.held = w.offhand.take();
+    assert!(try_interact_vessel(&mut w, 8, None, ITEM));
+    key(&mut w, 8, id, 10, true);
+    assert_eq!(tx(0xa03c11), [(HERE, 15)]);
+    w.refuse_save = true;
+    bind(&mut w, 8, id, 10, ITEM);
+    assert_eq!(tx(0xa03c11), [(HERE, 15)]);
+    w.refuse_save = false;
+    bind(&mut w, 8, id, 10, ITEM);
+    assert!(tx(0xa03c11).is_empty());
+    assert_eq!(tx(0x225588), [(HERE, 15)]);
+    assert!(
+        w.sent
+            .iter()
+            .all(|(_, packet)| !packet.0.windows(12).any(|s| s == b"private-name"))
+    );
+    disassemble_vessel(&mut w, id, None).unwrap();
+    assert!(tx(0x225588).is_empty());
+    let Tag::List(entries) = &w.contents[&HERE][&"Keys".into()] else {
+        panic!()
+    };
+    let Tag::Compound(pair) = &entries[0] else {
+        panic!()
+    };
+    let Tag::Compound(first) = &pair[&"FirstItem".into()] else {
+        panic!()
+    };
+    assert_eq!(first[&"count".into()], Tag::Int(1));
+    assert_eq!(w.held.as_ref().unwrap().count(), 4);
+    w.offhand = w.held.take();
+    let session = ground_session(&mut w, 7);
+    ground_key(&mut w, 7, session, true);
+    assert_eq!(tx(0x225588), [(HERE, 15)]);
+    clear();
+    assert!(tx(0x225588).is_empty());
 }
