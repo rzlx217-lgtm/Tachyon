@@ -622,6 +622,7 @@ impl Hooks for Mod {
         fx::register(r);
         if cx.mods().get("aeronautics").is_some() {
             fx::burner::register(r);
+            server::steam_vent::register(r);
 
             server::cannon::register(r);
             server::gust::register(r);

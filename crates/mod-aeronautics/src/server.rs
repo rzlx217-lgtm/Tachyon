@@ -28,6 +28,7 @@ mod sails;
 pub(crate) mod sensors;
 mod smart;
 mod spring;
+pub(crate) mod steam_vent;
 mod sublevel;
 pub(crate) mod swivel;
 pub(crate) mod tires;

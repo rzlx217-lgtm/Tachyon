@@ -353,6 +353,7 @@ pub(super) fn restore(
                 | super::gimbal::BLOCK
                 | super::magnet::BLOCK
                 | super::analog::BLOCK
+                | super::steam_vent::BLOCK
                 | super::optics::OPTICAL
                 | super::optics::LASER
                 | super::optics::POINTER
@@ -360,6 +361,8 @@ pub(super) fn restore(
         {
             let data = if super::optics::handles(&cell.id) {
                 super::optics::initial(&cell.id)
+            } else if cell.id == super::steam_vent::BLOCK {
+                super::steam_vent::initial()
             } else if cell.id == super::analog::BLOCK {
                 super::analog::initial()
             } else if cell.id == super::magnet::BLOCK {

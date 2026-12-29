@@ -6,7 +6,7 @@ use mod_api::{self as api, Compound, ConfigFileError, ConfigFiles, ConfigPath, L
 use std::cell::RefCell;
 
 const DIM: &str = "minecraft:overworld";
-const STATES: [&str; 160] = [
+const STATES: [&str; 165] = [
     "minecraft:air",
     "minecraft:stone",
     "minecraft:oak_planks",
@@ -167,6 +167,11 @@ const STATES: [&str; 160] = [
     "minecraft:mud",
     "minecraft:packed_mud",
     "minecraft:coarse_dirt",
+    "aeronautics:steam_vent[facing=north,powered=false,variant=iron,waterlogged=true]",
+    "aeronautics:steam_vent[facing=north,powered=true,variant=iron,waterlogged=true]",
+    "aeronautics:steam_vent[facing=north,powered=true,variant=gold,waterlogged=true]",
+    "aeronautics:steam_vent[facing=north,powered=false,variant=gold,waterlogged=true]",
+    "create:fluid_tank",
 ];
 
 fn state(i: u32) -> BlockState {
@@ -222,6 +227,7 @@ struct World {
     refuse_save: bool,
     signal: i32,
     signal_unavailable: bool,
+    local_signals: HashMap<Pos, i32>,
     signals: HashMap<(Pos, api::Direction), i32>,
     neighbor_updates: Vec<Pos>,
     synced: Vec<Pos>,
@@ -856,8 +862,9 @@ impl LevelsBackend for World {
     fn level_signal(&self, _: LevelRef, pos: Pos, side: api::Direction) -> Option<i32> {
         Some(self.signals.get(&(pos, side)).copied().unwrap_or_default())
     }
-    fn level_best_neighbor_signal(&self, _: LevelRef, _: Pos) -> Option<i32> {
-        (!self.signal_unavailable).then_some(self.signal)
+    fn level_best_neighbor_signal(&self, _: LevelRef, pos: Pos) -> Option<i32> {
+        (!self.signal_unavailable)
+            .then(|| self.local_signals.get(&pos).copied().unwrap_or(self.signal))
     }
     fn level_game_time(&self, _: LevelRef) -> Option<i64> {
         Some(self.clock.unwrap_or(10))
@@ -903,6 +910,7 @@ impl BlockStatesBackend for World {
                 .chain(99..=114)
                 .chain(119..=140)
                 .chain([148, 149])
+                .chain(160..=164)
                 .any(|i| s == state(i)),
         )
     }
@@ -2149,6 +2157,9 @@ mod auger_tests;
 
 #[path = "burner_tests.rs"]
 mod burner_tests;
+
+#[path = "steam_vent_tests.rs"]
+mod steam_vent_tests;
 
 #[path = "tires_tests.rs"]
 mod tires_tests;

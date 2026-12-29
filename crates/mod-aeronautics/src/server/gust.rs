@@ -96,7 +96,7 @@ pub(super) fn tick(host: &mut dyn ServerHost, level: LevelRef, dimension: &str) 
                     let (_, _, powered, variant) = parse_state_props(&text);
                     // Stationary burners use the same starting heat as assembly.
                     let heat = if id == "aeronautics:steam_vent" {
-                        if powered { 15 } else { 0 }
+                        steam_vent::signal(host, level, p)?
                     } else {
                         lock()
                             .burner_heat

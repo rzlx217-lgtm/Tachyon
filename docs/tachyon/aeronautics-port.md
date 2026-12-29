@@ -2,6 +2,12 @@
 
 **29 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 71 — Steam Vent di atas tangki Create
+
+`SteamVentBlockEntity` memisahkan `RawSignalStrength` dari `SignalStrength`. Di darat, daya lokal menyalakan indikator blok. Katup mengikuti daya terbesar di antara ventilasi yang terhubung secara horizontal pada satu tangki. Server membaca `Controller`, `Size` dan `Height` dari tangki hingga 3 × 3, mempertahankan pembacaan terakhir saat chunk tidak tersedia, dan menutup katup bila tangki dilepas. Suara buka dan tutup mengikuti perubahan katup. Semburan saat selubung bocor memakai sinyal gabungan. Data ventilasi tetap tersimpan saat kapal dirakit dan didaratkan.
+
+Pada 29 Desember 2026, `cargo check` dan 488 tes `mod-aeronautics --lib` lulus secara serial dan offline. Uji mencakup kegagalan penulisan, tangki terpisah, sambungan diagonal, perubahan analog, parameter suara, muat ulang dan pendaratan. Penutupan ketika tangki dilepas merupakan pilihan Tachyon untuk mencegah sinyal tersangkut. Efisiensi boiler, panel volume uap, pengelompokan ventilasi di kapal dan uji dengar masih terbuka.
+
 ## Milestone 70 — Wheel Mount di darat
 
 Dudukan di darat melaporkan satu sambungan di belakang ke jaringan Create dan memakai beban poros yang sama dengan dudukan kapal. Selisih daya samping mengarahkan kemudi sampai 30 derajat. Daya atas mengerem roda. Server mengirim pose awal, waktu dan sasaran ketika masukan berubah. Klien menghitung sudut antara tick dari pelunakan 40% untuk kemudi dan 20% untuk kecepatan. Pusat putar berada 12/16 blok dari tengah dudukan. Pelek bergerak 10/16 blok lagi sepanjang poros yang dikemudikan. Informasi animasi dihapus saat ban diganti atau dudukan dirakit ke kapal. Komponen pribadi item tetap di server.
