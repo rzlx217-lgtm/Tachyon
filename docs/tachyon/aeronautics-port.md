@@ -2,6 +2,12 @@
 
 **29 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 77 — pelat dan bahan api di kapal
+
+Klik tangan utama dengan pelat emas atau besi mengganti lapisan Steam Vent. Item bertag `aeronautics:burner_fire` dan `minecraft:soul_fire_base_blocks` mengganti varian Adjustable Burner. Pemilih di kapal dan darat membaca tag yang sama, termasuk lembaran Create jika tag pelat tidak tersedia. Klik ulang dengan bahan yang sama mempertahankan panas kapal. Interaksi tanpa bahan pemilih tetap mengikuti kontrol sebelumnya.
+
+Server memeriksa hak membangun, penghalang, dimensi dan sel sasaran sebelum menyimpan perubahan. Setelah berhasil, server mengirim tampilan baru dan memainkan bunyi di tengah blok pada koordinat dunia kapal. Pada 29 Desember 2026, `cargo check` dan 500 tes pustaka Aeronautics lulus secara serial dan offline. Uji memeriksa empat pergantian varian, penolakan simpan, isi entitas blok, jumlah item, daya, panas, suara, paket, muat ulang dan pendaratan. Interaksi tangan kedua di kapal serta verifikasi visual dan audio di LAN masih terbuka.
+
 ## Milestone 76 — warna frekuensi Linked Typewriter
 
 Pemancar di kapal dan di darat memakai pasangan `Frequency` Create yang menyertakan ID dan warna setiap item. Penerima dan mesin ketik membaca `minecraft:dyed_color` sebagai bilangan atau senyawa `rgb`. Server menyalin satu item dari tangan saat layar dibuka. Penggantian dengan warna lain pada ID yang sama memindahkan sinyal setelah penyimpanan berhasil. Nama dan komponen lengkap tetap di sisi server. Layar masih menampilkan ID tanpa warna.

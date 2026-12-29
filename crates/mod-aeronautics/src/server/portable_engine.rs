@@ -657,20 +657,7 @@ pub(super) fn cycle_vessel(
     }
     let dim = super::player_dim(host, player);
     let level = host.level(&dim).ok_or_else(|| error("unloaded"))?;
-    let (eye, look) = super::pilot::eye_and_look(host, player).ok_or_else(|| error("write"))?;
-    let end = super::v_add(eye, super::v_scale(look, hit.distance));
-    let clip = level
-        .clip(
-            host,
-            eye,
-            end,
-            mod_api::ClipBlock::Collider,
-            mod_api::ClipFluid::None,
-        )
-        .ok_or_else(|| error("unloaded"))?;
-    if !clip.miss || clip.world_border {
-        return Err(error("occupied"));
-    }
+    super::check_vessel_sight(host, player, level, hit)?;
     let mut next = super::lock().clone();
     if !next.loaded {
         return Err(error("save"));

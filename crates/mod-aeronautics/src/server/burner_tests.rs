@@ -247,3 +247,88 @@ fn steam_vent_changes_finish_with_tagged_plates_or_native_sheets_without_spendin
         }
     }
 }
+
+#[test]
+fn vessel_finishes_commit_before_sound_and_snapshot_without_changing_heat_or_inventory() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let player =
+        api::__private::game::player_ref(api::EntityRef::new(api::WorldEpoch::new(1), 7), 7);
+    for (start, finish, selector, sound) in [
+        (161, 162, 33, "minecraft:block.copper.place"),
+        (163, 160, 36, "minecraft:block.copper.place"),
+        (116, 118, 14, "minecraft:block.soul_sand.place"),
+        (117, 115, 13, "minecraft:block.netherrack.place"),
+    ] {
+        let data = Compound::from([
+            ("SignalStrength".into(), Tag::Int(12)),
+            ("ScrollValue".into(), Tag::Int(66)),
+        ]);
+        let mut w = World {
+            feet: Some([10.5, 65.5 - 1.62, 8.5]),
+            blocks: [(POS, state(start))].into(),
+            held: ItemStack::new(api::__private::parts_installation::item_key(selector), 3),
+            online: vec![player],
+            signal: 9,
+            ..Default::default()
+        };
+        if start >= 160 {
+            w.contents.insert(POS, data.clone());
+        }
+        load(&w);
+        let (id, _) = assemble_at(&mut w, DIM, POS, None).unwrap();
+        w.sent.clear();
+        w.sounds.clear();
+        w.sound_params.clear();
+        let held = held_item_id(&w, player);
+        let click = |w: &mut World| assert!(try_interact_vessel(w, 7, None, &held));
+        let heat = || {
+            let s = lock();
+            let body = &s.vessels[&id].body;
+            (body.burner_heat, body.blocks[0].heat)
+        };
+        let initial_heat = heat();
+        let saved = w.file.borrow().clone();
+        w.deny_build = true;
+        click(&mut w);
+        w.deny_build = false;
+        w.clip = Some([10, 65, 9]);
+        click(&mut w);
+        w.clip = None;
+        w.refuse_save = true;
+        click(&mut w);
+        assert!(w.sounds.is_empty() && w.sent.is_empty());
+        assert_eq!(*w.file.borrow(), saved);
+        assert_eq!(lock().vessels[&id].cargo[0].state, STATES[start as usize]);
+        w.refuse_save = false;
+        click(&mut w);
+        click(&mut w);
+        assert_eq!(heat(), initial_heat);
+        assert_eq!(w.held.as_ref().unwrap().count(), 3);
+        assert_eq!(w.sounds, [sound]);
+        assert_eq!(
+            w.sound_params,
+            [([10.5, 65.5, 10.5], SoundSource::Blocks, 1., 1.)]
+        );
+        let snapshots = w
+            .sent
+            .iter()
+            .filter_map(|(_, bytes)| match ServerMsg::decode(&bytes.0) {
+                Some(ServerMsg::Snapshot(s)) => Some(s),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(snapshots.len(), 1);
+        assert_eq!(
+            snapshots[0].blocks[0].state.as_deref(),
+            Some(STATES[finish as usize])
+        );
+        clear();
+        load(&w);
+        disassemble_vessel(&mut w, id, None).unwrap();
+        assert_eq!(w.blocks[&POS], state(finish));
+        if start >= 160 {
+            assert_eq!(w.contents[&POS], data);
+        }
+        clear();
+    }
+}

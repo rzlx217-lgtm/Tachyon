@@ -2898,6 +2898,29 @@ pub(crate) fn remove_glue(host: &mut dyn ServerHost, pos: Pos) -> Flow {
     Flow::Continue
 }
 
+fn check_vessel_sight(
+    host: &dyn ServerHost,
+    player: PlayerRef,
+    level: mod_api::LevelRef,
+    hit: &crate::interact::VesselHit,
+) -> Result<(), Text> {
+    let (eye, look) = pilot::eye_and_look(host, player).ok_or_else(|| error("write"))?;
+    let end = v_add(eye, v_scale(look, hit.distance));
+    let clip = level
+        .clip(
+            host,
+            eye,
+            end,
+            mod_api::ClipBlock::Collider,
+            mod_api::ClipFluid::None,
+        )
+        .ok_or_else(|| error("unloaded"))?;
+    if !clip.miss || clip.world_border {
+        return Err(error("occupied"));
+    }
+    Ok(())
+}
+
 fn try_interact_vessel(
     host: &mut dyn ServerHost,
     player_uuid: u128,
@@ -2966,6 +2989,12 @@ fn try_interact_vessel(
         {
             lock().last_auger_edit.insert(player_uuid, tick);
         }
+        if let Err(message) = result {
+            tell_error(host, player_uuid, message);
+        }
+        return true;
+    }
+    if let Some(result) = burner::onboard(host, player, &hit, held_id) {
         if let Err(message) = result {
             tell_error(host, player_uuid, message);
         }

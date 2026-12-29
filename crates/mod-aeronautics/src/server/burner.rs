@@ -1,5 +1,5 @@
 //! Ground adjustable-burner redstone and variant selection for both gas emitters.
-use super::lock;
+use super::{ServerMsg, Text, error, lock};
 use aeronautics_physics::Pos;
 use create_kinetics::rules::contraption::State as CreateState;
 use mod_api::{
@@ -139,16 +139,12 @@ pub(super) fn may_change_variant(host: &dyn ServerHost, player: mod_api::PlayerR
     player.may_build(host) == Some(true)
 }
 
-pub(crate) fn use_item_on(
-    host: &mut dyn ServerHost,
-    event: &mut UseItemOnEvent<'_>,
-) -> Option<InteractionResult> {
-    let item = event.click.stack?.item();
-    let pos = event.click.pos;
-    let level = host.level(event.click.dimension.key().id())?;
-    let current = level.block_state(&*host, pos)?;
-    let mut state = CreateState::parse(&host.block_state_string(current)?);
-    let (wanted, sound) = match state.name.as_str() {
+fn variant(
+    host: &dyn ServerHost,
+    block: &str,
+    item: mod_api::ItemKey,
+) -> Option<(&'static str, &'static str)> {
+    Some(match block {
         BLOCK if item_in_tag(host, item, "aeronautics:burner_fire") => {
             ("fire", "minecraft:block.netherrack.place")
         }
@@ -169,7 +165,19 @@ pub(crate) fn use_item_on(
             (variant, "minecraft:block.copper.place")
         }
         _ => return None,
-    };
+    })
+}
+
+pub(crate) fn use_item_on(
+    host: &mut dyn ServerHost,
+    event: &mut UseItemOnEvent<'_>,
+) -> Option<InteractionResult> {
+    let item = event.click.stack?.item();
+    let pos = event.click.pos;
+    let level = host.level(event.click.dimension.key().id())?;
+    let current = level.block_state(&*host, pos)?;
+    let mut state = CreateState::parse(&host.block_state_string(current)?);
+    let (wanted, sound) = variant(host, &state.name, item)?;
     if state.get("variant") == Some(wanted) {
         return None;
     }
@@ -200,4 +208,83 @@ pub(crate) fn use_item_on(
         1.0,
     );
     Some(InteractionResult::Success)
+}
+
+// A matching selector also owns a repeat click. Falling through here would
+// change the ship-wide burner heat when the requested finish is already set.
+pub(super) fn onboard(
+    host: &mut dyn ServerHost,
+    player: mod_api::PlayerRef,
+    hit: &crate::interact::VesselHit,
+    held_id: &str,
+) -> Option<Result<(), Text>> {
+    if !matches!(hit.block_id.as_str(), BLOCK | super::steam_vent::BLOCK) {
+        return None;
+    }
+    let stack = host
+        .living(player.entity())?
+        .equipment(host, super::EquipmentSlot::MainHand)?;
+    let (wanted, sound) = variant(host, &hit.block_id, stack.item())?;
+    if stack.item().id(host) != held_id || !may_change_variant(host, player) {
+        return Some(Err(error("write")));
+    }
+    Some(change_onboard(host, player, hit, wanted, sound))
+}
+
+fn change_onboard(
+    host: &mut dyn ServerHost,
+    player: mod_api::PlayerRef,
+    hit: &crate::interact::VesselHit,
+    wanted: &str,
+    sound: &str,
+) -> Result<(), Text> {
+    let dim = super::player_dim(host, player);
+    let level = host.level(&dim).ok_or_else(|| error("unloaded"))?;
+    super::check_vessel_sight(host, player, level, hit)?;
+    let mut next = lock().clone();
+    if !next.loaded {
+        return Err(error("save"));
+    }
+    let vessel = next
+        .vessels
+        .get_mut(&hit.vessel_id)
+        .filter(|v| v.dimension == dim)
+        .ok_or_else(|| error("missing"))?;
+    let cell = vessel
+        .body
+        .blocks
+        .get_mut(hit.block_index)
+        .filter(|c| c.id == hit.block_id && c.local == hit.local)
+        .ok_or_else(|| error("missing"))?;
+    let cargo = vessel
+        .cargo
+        .get_mut(hit.block_index)
+        .ok_or_else(|| error("cargo"))?;
+    let mut state = CreateState::parse(&cargo.state);
+    if state.name != cell.id {
+        return Err(error("cargo"));
+    }
+    if state.get("variant") == Some(wanted) {
+        return Ok(());
+    }
+    state.set("variant", wanted);
+    let key = host
+        .block_state_id(&state.text())
+        .ok_or_else(|| error("state"))?;
+    cargo.state = host.block_state_string(key).ok_or_else(|| error("state"))?;
+    cargo.revision = cargo.revision.wrapping_add(1);
+    super::sublevel::project(cell, cargo)?;
+    let center = hit.local.map(|n| f64::from(n) + 0.5);
+    let point = vessel.body.local_to_world(crate::solid::rotor_point(
+        crate::interact::body_rotors(&vessel.body)
+            .get(&hit.block_index)
+            .copied(),
+        center,
+    ));
+    let snapshot = vessel.snapshot(super::grabber_of(&next.grabs, hit.vessel_id));
+    super::persist(host, &next)?;
+    *lock() = next;
+    super::broadcast_msg(host, &ServerMsg::Snapshot(snapshot));
+    let _ = level.play_sound(host, sound, point, SoundSource::Blocks, 1.0, 1.0);
+    Ok(())
 }
