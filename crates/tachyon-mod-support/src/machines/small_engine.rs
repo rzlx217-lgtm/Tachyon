@@ -1,4 +1,4 @@
-//! Petrochem 1.3.3 SmallEngineBlockEntity. Keep one instance per loaded
+//! Petrochem 1.3.3 small and medium engines. Keep one instance per loaded
 //! block. The fractional debit survives network changes but not chunk load.
 use super::{Recipes, tank::Segment};
 use crate::industry::Mode;
@@ -6,7 +6,29 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 #[derive(Deserialize, Serialize)]
-pub struct SmallEngineData {
+#[serde(transparent)]
+pub struct SmallEngineData(EngineData);
+
+#[derive(Deserialize, Serialize)]
+pub struct MediumEngineData {
+    /// Set on a redstone change, retained when reloading a powered block.
+    #[serde(default)]
+    pub disabled: bool,
+    #[serde(flatten)]
+    engine: EngineData,
+}
+
+/// MediumEngineBlockEntity reads the attached powered shaft each server tick.
+/// Its generated speed can differ from the speed of the kinetic network.
+#[derive(Clone, Copy)]
+pub struct PoweredShaft {
+    pub generated_rpm: f32,
+    pub stress: f32,
+    pub capacity: f32,
+}
+
+#[derive(Deserialize, Serialize)]
+struct EngineData {
     id: String,
     #[serde(rename = "Tanks")]
     tanks: [Segment; 1],
@@ -33,27 +55,87 @@ impl SmallEngineData {
         network_load: Option<f32>,
         fluid_tag: impl Fn(&str, &str) -> bool,
     ) -> Result<u32, &'static str> {
-        if self.id != "petrochem:small_engine" {
+        if self.0.id != "petrochem:small_engine" {
             return Err("expected Petrochem small engine");
         }
-        let load = network_load.unwrap_or(self.load);
+        self.0.meter(
+            recipes,
+            Mode::GasolineFuel,
+            rpm,
+            network_load.unwrap_or(self.0.load),
+            fluid_tag,
+        )
+    }
+}
+
+impl MediumEngineData {
+    /// Pass None for a disconnected shaft. Redstone cuts generated rotation
+    /// without erasing the current load or the fractional fuel debit.
+    pub fn tick_block(
+        &mut self,
+        recipes: &Recipes,
+        shaft: Option<PoweredShaft>,
+        fluid_tag: impl Fn(&str, &str) -> bool,
+    ) -> Result<u32, &'static str> {
+        if self.engine.id != "petrochem:medium_engine" {
+            return Err("expected Petrochem medium engine");
+        }
+        let Some(shaft) = shaft else { return Ok(0) };
+        if !shaft.stress.is_finite()
+            || shaft.stress < 0.0
+            || !shaft.capacity.is_finite()
+            || shaft.capacity < 0.0
+            || !shaft.generated_rpm.is_finite()
+        {
+            return Err("invalid powered shaft");
+        }
+        // The reference converts NaN from zero stress and capacity to zero.
+        let load = if shaft.stress == 0.0 {
+            0.0
+        } else {
+            shaft.stress / shaft.capacity
+        };
+        let rpm = if self.disabled {
+            0.0
+        } else {
+            shaft.generated_rpm
+        };
+        self.engine
+            .meter(recipes, Mode::DieselFuel, rpm, load, fluid_tag)
+    }
+}
+
+impl EngineData {
+    fn meter(
+        &mut self,
+        recipes: &Recipes,
+        mode: Mode,
+        rpm: f32,
+        load: f32,
+        fluid_tag: impl Fn(&str, &str) -> bool,
+    ) -> Result<u32, &'static str> {
+        let (capacity, minimum) = match mode {
+            Mode::GasolineFuel => (2000, 0.3),
+            Mode::DieselFuel => (4000, 0.5),
+            _ => return Err("unsupported kinetic engine fuel"),
+        };
         if !rpm.is_finite() || !load.is_finite() || load < 0.0 {
-            return Err("invalid small engine speed or load");
+            return Err("invalid engine speed or load");
         }
         let tank = &mut self.tanks[0];
         let rate = tank
-            .checked(2000)?
+            .checked(capacity)?
             .and_then(|fluid| {
                 recipes
-                    .selected_machine(Mode::GasolineFuel, &fluid.id, fluid_tag)
+                    .selected_machine(mode, &fluid.id, fluid_tag)
                     .filter(|recipe| recipe.input_amount() <= fluid.amount)
             })
             .map_or(0.0, |recipe| {
                 let duration = recipe.ticks().expect("fuel requires a duration");
-                (recipe.input_amount() as f32 / duration as f32) * load.max(0.3)
+                (recipe.input_amount() as f32 / duration as f32) * load.max(minimum)
             });
         if !rate.is_finite() {
-            return Err("invalid small engine consumption");
+            return Err("invalid engine consumption");
         }
         self.load = load;
         self.consumption = rate;
@@ -182,5 +264,110 @@ mod tests {
             assert_eq!(engine.tick_block(&recipes, 64.0, None, |_, _| false), Ok(0));
         }
         assert_eq!(serde_json::to_value(engine).unwrap(), block(1));
+    }
+
+    fn diesel_recipes() -> Recipes {
+        let files = [(
+            "recipe/petrochem:diesel_engine_fuel/diesel".into(),
+            vec![
+                br#"{
+            "type":"petrochem:diesel_engine_fuel", "processing_time":5,
+            "ingredients":[{"type":"neoforge:tag","tag":"c:diesel","amount":1}],
+            "results":[]
+        }"#
+                .to_vec(),
+            ],
+        )];
+        let (recipes, errors) = Recipes::from_resolved_files(&files, |_| true);
+        assert!(errors.is_empty());
+        recipes
+    }
+
+    fn diesel(tag: &str, id: &str) -> bool {
+        tag == "c:diesel" && id == "test:diesel"
+    }
+
+    fn medium(amount: u32) -> Value {
+        json!({
+            "id":"petrochem:medium_engine", "ScrollValue":64,
+            "load":0.0, "consumption":0.0, "disabled":false,
+            "Tanks":[{"TankContent":{"Fluid":{"id":"test:diesel","amount":amount}},
+                "Level":{"Value":0.25}}]
+        })
+    }
+
+    #[test]
+    fn medium_meter_uses_generated_speed_and_half_load_floor_across_interruptions() {
+        let recipes = diesel_recipes();
+        let mut engine: MediumEngineData = serde_json::from_value(medium(4000)).unwrap();
+        let mut shaft = PoweredShaft {
+            generated_rpm: -64.0,
+            stress: 0.0,
+            capacity: 0.0,
+        };
+        // Eight low-load ticks accumulate 0.8 mB, including a 0/0 network.
+        for i in 0..8 {
+            assert_eq!(engine.tick_block(&recipes, Some(shaft), diesel), Ok(0));
+            if i == 0 {
+                assert_eq!(serde_json::to_value(&engine).unwrap()["load"], 0.0);
+                shaft.stress = 2.0;
+                shaft.capacity = 8.0;
+            }
+        }
+        let before = serde_json::to_value(&engine).unwrap();
+        assert_eq!(before["load"], 0.25);
+        assert_eq!(before["consumption"], json!(0.1_f32));
+        for _ in 0..12 {
+            assert_eq!(engine.tick_block(&recipes, None, diesel), Ok(0));
+            assert_eq!(
+                engine.tick_block(
+                    &recipes,
+                    Some(PoweredShaft {
+                        generated_rpm: 0.0,
+                        ..shaft
+                    }),
+                    diesel
+                ),
+                Ok(0)
+            );
+        }
+        assert_eq!(serde_json::to_value(&engine).unwrap(), before);
+        shaft.stress = 6.0;
+        assert_eq!(engine.tick_block(&recipes, Some(shaft), diesel), Ok(0));
+        assert_eq!(engine.tick_block(&recipes, Some(shaft), diesel), Ok(1));
+        let mut expected = medium(3999);
+        expected["load"] = json!(0.75);
+        expected["consumption"] = json!(0.15_f32);
+        assert_eq!(serde_json::to_value(engine).unwrap(), expected);
+    }
+
+    #[test]
+    fn medium_reload_keeps_redstone_but_never_restores_fractional_consumption() {
+        let recipes = diesel_recipes();
+        let shaft = Some(PoweredShaft {
+            generated_rpm: 128.0,
+            stress: 8.0,
+            capacity: 8.0,
+        });
+        let mut engine: MediumEngineData = serde_json::from_value(medium(1)).unwrap();
+        for _ in 0..4 {
+            assert_eq!(engine.tick_block(&recipes, shaft, diesel), Ok(0));
+        }
+        engine.disabled = true;
+        let saved = serde_json::to_value(engine).unwrap();
+        assert_eq!(saved["disabled"], true);
+        let mut engine: MediumEngineData = serde_json::from_value(saved.clone()).unwrap();
+        for _ in 0..8 {
+            assert_eq!(engine.tick_block(&recipes, shaft, diesel), Ok(0));
+        }
+        assert_eq!(serde_json::to_value(&engine).unwrap(), saved);
+        engine.disabled = false;
+        for _ in 0..5 {
+            assert_eq!(engine.tick_block(&recipes, shaft, diesel), Ok(0));
+        }
+        assert_eq!(engine.tick_block(&recipes, shaft, diesel), Ok(1));
+        let empty = serde_json::to_value(engine).unwrap();
+        assert_eq!(empty["Tanks"][0]["TankContent"], json!({}));
+        assert_eq!(empty["consumption"], 0.0);
     }
 }

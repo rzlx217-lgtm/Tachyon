@@ -108,8 +108,8 @@ impl MachineClock {
     }
 
     /// Supply the live block id and the heat observed under a Diesel
-    /// Generators tank. The Petrochem small engine requires live kinetic
-    /// load and uses `super::SmallEngineData::tick_block` instead.
+    /// Generators tank. Petrochem's small and medium engines have separate
+    /// block ticks because their meters need the live kinetic load.
     pub fn tick_block(
         &mut self,
         recipes: &Recipes,
@@ -132,7 +132,6 @@ impl MachineClock {
                 Heat::Heated => Mode::Heated,
                 Heat::Superheated => Mode::Superheated,
             },
-            "petrochem:medium_engine" => Mode::DieselFuel,
             "petrochem:turbine" => Mode::TurbineFuel,
             _ => return None,
         })
@@ -479,21 +478,19 @@ mod tests {
     }
 
     #[test]
-    fn small_engine_does_not_also_pay_an_ignition_debit() {
-        let recipes = fuel("gasoline_engine_fuel", 12);
-        let mut input = product("test:fuel", 1);
-        assert_eq!(
-            MachineClock::default().tick_block(
-                &recipes,
-                "petrochem:small_engine",
-                None,
-                &mut input,
-                &mut [],
-                oil,
-            ),
-            MachineTick::Idle
-        );
-        assert_eq!(input.amount, 1);
+    fn metered_engines_do_not_also_pay_an_ignition_debit() {
+        for (block, kind) in [
+            ("petrochem:small_engine", "gasoline_engine_fuel"),
+            ("petrochem:medium_engine", "diesel_engine_fuel"),
+        ] {
+            let recipes = fuel(kind, 12);
+            let mut input = product("test:fuel", 1);
+            assert_eq!(
+                MachineClock::default().tick_block(&recipes, block, None, &mut input, &mut [], oil),
+                MachineTick::Idle
+            );
+            assert_eq!(input.amount, 1);
+        }
     }
 
     #[test]
@@ -528,12 +525,12 @@ mod tests {
 
     #[test]
     fn reload_binds_paid_fuel_to_the_original_engine_and_recipe() {
-        let recipes = fuel("diesel_engine_fuel", 3);
+        let recipes = fuel("turbine_fuel", 3);
         let mut clock = MachineClock::default();
         let mut input = product("test:fuel", 1);
         for block in [
             "petrochem:small_engine",
-            "petrochem:turbine",
+            "petrochem:medium_engine",
             "other:medium_engine",
         ] {
             assert_eq!(
@@ -542,7 +539,7 @@ mod tests {
             );
         }
         assert_eq!(input.amount, 1);
-        let block = "petrochem:medium_engine";
+        let block = "petrochem:turbine";
         assert_eq!(
             clock.tick_block(&recipes, block, None, &mut input, &mut [], oil),
             MachineTick::Burning {
@@ -553,7 +550,7 @@ mod tests {
         assert_eq!(input.amount, 0);
         let saved = clock.save().unwrap();
         let mode = MachineClock::block_mode(block, None).unwrap();
-        let changed = fuel("diesel_engine_fuel", 7);
+        let changed = fuel("turbine_fuel", 7);
         assert!(
             MachineClock::load(&saved, &changed, mode, oil)
                 .unwrap()
@@ -565,7 +562,7 @@ mod tests {
         assert!(
             MachineClock::load(&serde_json::to_vec(&bad).unwrap(), &recipes, mode, oil).is_err()
         );
-        let same = fuel("diesel_engine_fuel", 3);
+        let same = fuel("turbine_fuel", 3);
         let mut resumed = MachineClock::load(&saved, &same, mode, oil).unwrap();
         input.amount = 1;
         for remaining in [1, 0] {
