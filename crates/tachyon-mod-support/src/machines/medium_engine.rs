@@ -1,7 +1,7 @@
 //! Petrochem 1.3.3 MediumEngineBlock mounted on a wall, floor or ceiling.
 //! Resolve the orientation from live block state for each world operation.
 use super::{MediumEngineData, PoweredShaft, Recipes};
-use crate::industry::{Output, Product, valid_id};
+use crate::industry::Output;
 
 /// Loaded Create shaft state. `engine_offset` is the saved enginePos vector
 /// (shaft minus engine), not the absolute coordinates of its owner.
@@ -34,15 +34,7 @@ impl MediumEngineData {
         if self.engine.id != "petrochem:medium_engine" {
             return Err("expected Petrochem medium engine");
         }
-        let coordinate = |key: &str| {
-            self.engine
-                .extra
-                .get(key)
-                .and_then(|v| v.as_i64())
-                .and_then(|n| i32::try_from(n).ok())
-                .ok_or("invalid medium engine position")
-        };
-        let position = [coordinate("x")?, coordinate("y")?, coordinate("z")?];
+        let position = self.engine.position()?;
         // FaceAttachedHorizontalDirectionalBlock.getConnectedDirection.
         let wall = match facing {
             "north" => (2, -1, "z", "south"),
@@ -95,35 +87,9 @@ impl MediumEngineMount<'_> {
         if pipe != self.inlet || limit == 0 {
             return Ok(0);
         }
-        let Some(fluid) = source.contents.as_mut() else {
-            return Ok(0);
-        };
-        if !valid_id(&fluid.id) || !(1..=source.capacity).contains(&fluid.amount) {
-            return Err("invalid pipe fluid");
-        }
-        let tank = &mut self.machine.engine.tanks[0];
-        let stored = match tank.checked(MediumEngineData::CAPACITY)? {
-            Some(other) if other.id != fluid.id => return Ok(0),
-            Some(same) => same.amount,
-            None => 0,
-        };
-        let moved = limit
-            .min(fluid.amount)
-            .min(MediumEngineData::CAPACITY - stored);
-        if moved > 0 {
-            tank.content
-                .fluid
-                .get_or_insert_with(|| Product {
-                    id: fluid.id.clone(),
-                    amount: 0,
-                })
-                .amount += moved;
-            fluid.amount -= moved;
-            if fluid.amount == 0 {
-                source.contents = None;
-            }
-        }
-        Ok(moved)
+        self.machine
+            .engine
+            .fill(source, limit, MediumEngineData::CAPACITY)
     }
 
     /// Look up only the loaded block at SteamEngineBlock.getShaftPos. The
@@ -155,6 +121,7 @@ impl MediumEngineMount<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::industry::Product;
     use serde_json::json;
 
     fn machine() -> MediumEngineData {

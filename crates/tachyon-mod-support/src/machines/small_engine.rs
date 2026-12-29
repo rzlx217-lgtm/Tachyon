@@ -1,7 +1,9 @@
 //! Petrochem 1.3.3 small and medium engines. Keep one instance per loaded
 //! block. The fractional debit survives network changes but not chunk load.
 use super::{Recipes, tank::Segment};
-use crate::industry::Mode;
+use crate::industry::{Mode, Output, Product, valid_id};
+mod mount;
+pub use mount::{SmallEngineDrive, SmallEngineMount};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -31,19 +33,21 @@ pub struct PoweredShaft {
 pub(super) struct EngineData {
     pub(super) id: String,
     #[serde(rename = "Tanks")]
-    pub(super) tanks: [Segment; 1],
+    tanks: [Segment; 1],
     #[serde(default)]
     load: f32,
     #[serde(default)]
     consumption: f32,
     #[serde(skip)]
     counter: f32,
-    // The host owns the speed setting, modulator and kinetic network state.
+    // Retain the speed setting, signal modulator and kinetic network state.
     #[serde(flatten)]
-    pub(super) extra: Map<String, Value>,
+    extra: Map<String, Value>,
 }
 
 impl SmallEngineData {
+    const CAPACITY: u32 = 2000;
+
     /// Tick with actual shaft RPM, including zero when overstressed. Supply
     /// stress / capacity when the network updates, otherwise keep saved load.
     /// Returns the millibuckets drained this tick. The persisted consumption
@@ -108,6 +112,52 @@ impl MediumEngineData {
 }
 
 impl EngineData {
+    pub(super) fn position(&self) -> Result<[i32; 3], &'static str> {
+        let coordinate = |key: &str| {
+            self.extra
+                .get(key)
+                .and_then(|v| v.as_i64())
+                .and_then(|n| i32::try_from(n).ok())
+                .ok_or("invalid engine position")
+        };
+        Ok([coordinate("x")?, coordinate("y")?, coordinate("z")?])
+    }
+
+    pub(super) fn fill(
+        &mut self,
+        source: &mut Output,
+        limit: u32,
+        capacity: u32,
+    ) -> Result<u32, &'static str> {
+        let Some(fluid) = source.contents.as_mut() else {
+            return Ok(0);
+        };
+        if !valid_id(&fluid.id) || !(1..=source.capacity).contains(&fluid.amount) {
+            return Err("invalid pipe fluid");
+        }
+        let tank = &mut self.tanks[0];
+        let stored = match tank.checked(capacity)? {
+            Some(other) if other.id != fluid.id => return Ok(0),
+            Some(same) => same.amount,
+            None => 0,
+        };
+        let moved = limit.min(fluid.amount).min(capacity - stored);
+        if moved > 0 {
+            tank.content
+                .fluid
+                .get_or_insert_with(|| Product {
+                    id: fluid.id.clone(),
+                    amount: 0,
+                })
+                .amount += moved;
+            fluid.amount -= moved;
+            if fluid.amount == 0 {
+                source.contents = None;
+            }
+        }
+        Ok(moved)
+    }
+
     fn meter(
         &mut self,
         recipes: &Recipes,
@@ -117,7 +167,7 @@ impl EngineData {
         fluid_tag: impl Fn(&str, &str) -> bool,
     ) -> Result<u32, &'static str> {
         let (capacity, minimum) = match mode {
-            Mode::GasolineFuel => (2000, 0.3),
+            Mode::GasolineFuel => (SmallEngineData::CAPACITY, 0.3),
             Mode::DieselFuel => (MediumEngineData::CAPACITY, 0.5),
             _ => return Err("unsupported kinetic engine fuel"),
         };
@@ -266,6 +316,87 @@ mod tests {
             assert_eq!(engine.tick_block(&recipes, 64.0, None, |_, _| false), Ok(0));
         }
         assert_eq!(serde_json::to_value(engine).unwrap(), block(1));
+    }
+
+    fn placed_small() -> SmallEngineData {
+        serde_json::from_value(json!({
+            "id":"petrochem:small_engine", "x":7, "y":12, "z":-6, "ScrollValue":-120,
+            "Tanks":[{"TankContent":{}}]
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn bottom_pipe_supplies_two_horizontal_shaft_ends_and_redstone_scales_the_drive() {
+        let recipes = recipes(12);
+        let mut engine = placed_small();
+        let mut mount = engine.mount("west").unwrap();
+        let mut source = Output {
+            capacity: 8000,
+            contents: Some(Product {
+                id: "test:petrol".into(),
+                amount: 2001,
+            }),
+        };
+        assert_eq!(mount.inlet(), ([7, 11, -6], "down"));
+        assert_eq!(mount.fill_from([6, 12, -6], &mut source, 2001), Ok(0));
+        assert_eq!(
+            mount
+                .drive(&recipes, None, 10.0, gasoline)
+                .unwrap()
+                .generated_rpm,
+            0.0
+        );
+        assert_eq!(mount.fill_from([7, 11, -6], &mut source, 2001), Ok(2000));
+        assert_eq!(source.contents.unwrap().amount, 1);
+        let drive = mount.drive(&recipes, Some(5), 10.0, gasoline).unwrap();
+        assert_eq!(drive.shafts, [[6, 12, -6], [8, 12, -6]]);
+        assert_eq!((drive.generated_rpm, drive.capacity_per_rpm), (80.0, 32.0));
+        let saved = serde_json::to_value(engine).unwrap();
+        let mut engine: SmallEngineData = serde_json::from_value(saved).unwrap();
+        let mut mount = engine.mount("south").unwrap();
+        let drive = mount.drive(&recipes, None, 10.0, gasoline).unwrap();
+        assert_eq!(drive.shafts, [[7, 12, -7], [7, 12, -5]]);
+        assert_eq!(drive.generated_rpm, -80.0);
+        assert_eq!(
+            mount
+                .drive(&recipes, None, 10.0, |_, _| false)
+                .unwrap()
+                .generated_rpm,
+            0.0
+        );
+    }
+
+    #[test]
+    fn stopped_generator_burns_only_when_the_network_turns_its_shaft() {
+        let recipes = recipes(1);
+        let mut engine = placed_small();
+        let mut mount = engine.mount("north").unwrap();
+        let mut source = Output {
+            capacity: 8,
+            contents: Some(Product {
+                id: "test:petrol".into(),
+                amount: 2,
+            }),
+        };
+        assert_eq!(mount.fill_from([7, 11, -6], &mut source, 8), Ok(2));
+        assert!(source.contents.is_none());
+        let drive = mount.drive(&recipes, Some(15), 10.0, gasoline).unwrap();
+        assert_eq!((drive.generated_rpm, drive.capacity_per_rpm), (0.0, 0.0));
+        for _ in 0..4 {
+            assert_eq!(engine.tick_block(&recipes, 0.0, Some(1.0), gasoline), Ok(0));
+        }
+        assert_eq!(engine.tick_block(&recipes, 64.0, None, gasoline), Ok(0));
+        assert_eq!(engine.tick_block(&recipes, 64.0, None, gasoline), Ok(2));
+        assert_eq!(
+            engine
+                .mount("north")
+                .unwrap()
+                .drive(&recipes, Some(0), 10.0, gasoline)
+                .unwrap()
+                .generated_rpm,
+            0.0
+        );
     }
 
     fn diesel_recipes() -> Recipes {

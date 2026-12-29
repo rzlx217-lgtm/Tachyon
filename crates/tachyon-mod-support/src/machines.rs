@@ -13,7 +13,9 @@ pub mod printer;
 mod small_engine;
 mod tank;
 mod timed;
-pub use small_engine::{MediumEngineData, PoweredShaft, SmallEngineData};
+pub use small_engine::{
+    MediumEngineData, PoweredShaft, SmallEngineData, SmallEngineDrive, SmallEngineMount,
+};
 pub use timed::{DistillationTankData, Heat, MachineClock, MachineTick};
 
 // Enchantment Industry's ExperienceHelper, shared by the Printer and Blaze Enchanter.
