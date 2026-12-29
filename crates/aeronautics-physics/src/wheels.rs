@@ -5,6 +5,21 @@ use crate::catalog::TireKind;
 use crate::mass::{BlockCell, MassProperties};
 use crate::math::{Pos, Quat, Vec3, quat_rotate, quat_rotate_inv, v_add, v_cross, v_dot, v_scale};
 
+pub const STRENGTH: std::ops::RangeInclusive<i32> = 5..=180;
+pub const DEFAULT_STRENGTH: i32 = 10;
+
+/// Old vessel saves store a multiplier. Keep that representation while the
+/// block entity and Create's board use integral suspension strength.
+pub fn strength(cell: &BlockCell) -> i32 {
+    let multiplier = cell.suspension_stiffness;
+    if multiplier.is_finite() && multiplier > 0. {
+        ((multiplier * DEFAULT_STRENGTH as f32).round() as i32)
+            .clamp(*STRENGTH.start(), *STRENGTH.end())
+    } else {
+        DEFAULT_STRENGTH
+    }
+}
+
 /// Per-wheel suspension, steering, and spin state for client animation & FX.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct WheelVisualState {
@@ -177,11 +192,7 @@ pub(crate) fn step_with_raycast(
         });
 
         // Spring + vertical damping force along local +Y (respects ValueBox suspension stiffness).
-        let stiffness_mult = if cell.suspension_stiffness > 0.0 {
-            f64::from(cell.suspension_stiffness).clamp(0.25, 3.0)
-        } else {
-            1.0
-        };
+        let stiffness_mult = f64::from(strength(cell)) / f64::from(DEFAULT_STRENGTH);
         let up_vel = vel_local[1];
         let spring_f = (compression * tire.stiffness() * stiffness_mult
             - up_vel * tire.damping() * stiffness_mult.sqrt())

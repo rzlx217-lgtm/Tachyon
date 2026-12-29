@@ -1460,13 +1460,9 @@ fn value_box_bounds(
             };
             Some((cur.clamp(15, 180), 15, 180, 15))
         }
-        crate::interact::VALUE_WHEEL_STIFFNESS => {
-            let cur = if cell.suspension_stiffness > 0.0 {
-                (cell.suspension_stiffness * 100.0).round() as i32
-            } else {
-                100
-            };
-            Some((cur.clamp(25, 300), 25, 300, 25))
+        crate::interact::VALUE_WHEEL_STIFFNESS if cell.id == tires::BLOCK => {
+            let (min, max) = aeronautics_physics::wheels::STRENGTH.into_inner();
+            Some((aeronautics_physics::wheels::strength(cell), min, max, 1))
         }
         crate::interact::VALUE_THROTTLE_TRIM => {
             let cur = (cell.throttle_level * 100.0).round() as i32;
@@ -1545,7 +1541,7 @@ fn snap_altitude(value: i32, min: i32, max: i32) -> i32 {
     min + ((offset + 4) / 8) * 8
 }
 
-fn apply_ground_gimbal_setting(
+fn apply_ground_setting(
     host: &mut dyn ServerHost,
     player_uuid: u128,
     dim: &str,
@@ -1553,12 +1549,10 @@ fn apply_ground_gimbal_setting(
     kind: u8,
     value: i32,
 ) {
-    let Some(face) = crate::interact::gimbal_face(kind) else {
-        return;
-    };
-    if !(-90..=90).contains(&value) {
+    if !crate::interact::ground_range(kind).is_some_and(|range| range.contains(&value)) {
         return;
     }
+    let face = crate::interact::gimbal_face(kind);
     let Some(player) = host.player(player_uuid) else {
         return;
     };
@@ -1607,7 +1601,7 @@ fn apply_ground_gimbal_setting(
     if clip.world_border
         || clip.miss
         || clip.block != pos
-        || optics::block_face_dir(clip.face) != Some(face)
+        || face.is_some_and(|dir| optics::block_face_dir(clip.face) != Some(dir))
     {
         return;
     }
@@ -1634,26 +1628,34 @@ fn apply_ground_gimbal_setting(
         return;
     };
     let state = CreateState::parse(&text);
-    if state.name != gimbal::BLOCK {
-        return;
-    }
-    let axis = state
-        .get("axis")
-        .and_then(Axis::from_name)
-        .unwrap_or(Axis::X);
     let Some(entity) = host.block_entity(level, pos) else {
         return;
     };
     let Some(mut data) = entity.data(&*host) else {
         return;
     };
-    if !gimbal::configure(&mut data, axis, face, value)
-        || entity.replace_data(host, data.clone()) != Ok(true)
-    {
+    let changed = match face {
+        Some(face) if state.name == gimbal::BLOCK => {
+            let axis = state
+                .get("axis")
+                .and_then(Axis::from_name)
+                .unwrap_or(Axis::X);
+            gimbal::configure(&mut data, axis, face, value)
+        }
+        None if state.name == tires::BLOCK
+            && tires::panel_hit(pos, parse_state_props(&text).1, clip.location) =>
+        {
+            tires::configure(&mut data, value)
+        }
+        _ => false,
+    };
+    if !changed || entity.replace_data(host, data.clone()) != Ok(true) {
         return;
     }
     host.block_entity_sync(pos);
-    sensors::publish(host, level, pos, &data);
+    if state.name == gimbal::BLOCK {
+        sensors::publish(host, level, pos, &data);
+    }
     let _ = level.play_sound(
         host,
         "minecraft:block.lever.click",
@@ -1676,6 +1678,9 @@ fn apply_block_setting(
         return;
     };
     let dim = player_dim(&*host, player);
+    if kind == crate::interact::VALUE_WHEEL_STIFFNESS {
+        return tires::set_onboard(host, player, &dim, vessel_id, block_index, value);
+    }
     let Some(eye) = player
         .entity()
         .position(&*host)
@@ -1750,13 +1755,6 @@ fn apply_block_setting(
                     let vdeg = value.clamp(15, 180);
                     cell.steering_limit_deg = vdeg as f32;
                     feedback = Some(format!("Sudut kemudi kapal #{vessel_id}: {vdeg}°."));
-                }
-                crate::interact::VALUE_WHEEL_STIFFNESS => {
-                    let pct = value.clamp(25, 300);
-                    cell.suspension_stiffness = pct as f32 / 100.0;
-                    feedback = Some(format!(
-                        "Kekakuan suspensi roda kapal #{vessel_id}: {pct}%."
-                    ));
                 }
                 crate::interact::VALUE_THROTTLE_TRIM => {
                     let pct = value.clamp(-100, 100);
@@ -2136,12 +2134,12 @@ pub(crate) fn on_client_packet(host: &mut dyn ServerHost, player_uuid: u128, dat
                 kind,
                 value,
             ),
-            ClientMsg::SetGroundGimbalSetting {
+            ClientMsg::SetGroundSetting {
                 dimension,
                 pos,
                 kind,
                 value,
-            } => apply_ground_gimbal_setting(host, player_uuid, &dimension, pos, kind, value),
+            } => apply_ground_setting(host, player_uuid, &dimension, pos, kind, value),
             ClientMsg::CargoClick {
                 vessel_id,
                 block_index,
@@ -2717,7 +2715,9 @@ pub(crate) fn right_click_block(
         *event.cancellation_result = InteractionResult::Consume;
         return Flow::Cancel;
     }
-    if block_id == gimbal::BLOCK
+    if (block_id == gimbal::BLOCK
+        || (block_id == tires::BLOCK
+            && tires::panel_hit(pos, parse_state_props(&state_str).1, event.click.hit.point)))
         && !sneaking
         && held_id == "create:wrench"
         && player.may_build(&*host) == Some(true)
@@ -2725,16 +2725,25 @@ pub(crate) fn right_click_block(
         && let Some(entity) = host.block_entity(level, pos)
         && let Some(data) = entity.data(&*host)
     {
-        let axis = CreateState::parse(&state_str)
-            .get("axis")
-            .and_then(Axis::from_name)
-            .unwrap_or(Axis::X);
-        let kind = crate::interact::gimbal_kind(face);
-        let current = gimbal::setting(&data, axis, face);
+        let (kind, current) = if block_id == tires::BLOCK {
+            (
+                crate::interact::VALUE_WHEEL_STIFFNESS,
+                tires::setting(&data),
+            )
+        } else {
+            let axis = CreateState::parse(&state_str)
+                .get("axis")
+                .and_then(Axis::from_name)
+                .unwrap_or(Axis::X);
+            (
+                crate::interact::gimbal_kind(face),
+                gimbal::setting(&data, axis, face),
+            )
+        };
         send_to_player(
             host,
             player_uuid,
-            &ServerMsg::OpenGroundGimbalValueBox {
+            &ServerMsg::OpenGroundValueBox {
                 dimension,
                 pos,
                 kind,
@@ -3664,6 +3673,11 @@ fn try_interact_vessel(
                 let Some(cell) = v.body.blocks.get(block_index) else {
                     return false;
                 };
+                if kind == crate::interact::VALUE_WHEEL_STIFFNESS
+                    && !tires::panel_hit(cell.local, cell.facing, hit.local_point)
+                {
+                    return false;
+                }
                 if kind == crate::interact::VALUE_TORSION && !torsion::panel_hit(&hit, cell) {
                     return false;
                 }

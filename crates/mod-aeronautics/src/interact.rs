@@ -39,6 +39,13 @@ pub(crate) const VALUE_SIGNAL: u8 = 8;
 pub(crate) const VALUE_TORSION: u8 = 9;
 pub(crate) const VALUE_GIMBAL_BASE: u8 = 10;
 
+pub(crate) fn ground_range(kind: u8) -> Option<std::ops::RangeInclusive<i32>> {
+    match kind {
+        VALUE_WHEEL_STIFFNESS => Some(aeronautics_physics::wheels::STRENGTH),
+        _ => gimbal_face(kind).map(|_| -90..=90),
+    }
+}
+
 pub(crate) fn gimbal_kind(face: create_kinetics::Dir) -> u8 {
     VALUE_GIMBAL_BASE + face as u8
 }

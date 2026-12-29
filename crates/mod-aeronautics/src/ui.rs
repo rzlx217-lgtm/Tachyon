@@ -46,7 +46,7 @@ const SLOT_HOVER: u32 = 0x55_FFE07A;
 #[derive(Clone, Debug)]
 enum ValueBoxTarget {
     Vessel { vessel_id: u64, block_index: u32 },
-    GroundGimbal { dimension: String, pos: [i32; 3] },
+    Ground { dimension: String, pos: [i32; 3] },
 }
 
 #[derive(Clone, Debug)]
@@ -73,7 +73,7 @@ impl ValueBoxUi {
                 kind: self.kind,
                 value: self.value,
             },
-            ValueBoxTarget::GroundGimbal { dimension, pos } => ClientMsg::SetGroundGimbalSetting {
+            ValueBoxTarget::Ground { dimension, pos } => ClientMsg::SetGroundSetting {
                 dimension: dimension.clone(),
                 pos: *pos,
                 kind: self.kind,
@@ -221,23 +221,23 @@ pub(crate) fn queue_value_box(
     s.want_close = false;
 }
 
-pub(crate) fn queue_ground_gimbal_value_box(
-    dimension: String,
-    pos: [i32; 3],
-    kind: u8,
-    current: i32,
-) {
+pub(crate) fn queue_ground_value_box(dimension: String, pos: [i32; 3], kind: u8, current: i32) {
+    let Some(range) = crate::interact::ground_range(kind) else {
+        return;
+    };
+    let (min, max) = range.into_inner();
+    let value = current.clamp(min, max);
     let mut s = lock();
     s.close_active();
     s.active = Some(ActiveUi::ValueBox(ValueBoxUi {
-        target: ValueBoxTarget::GroundGimbal { dimension, pos },
+        target: ValueBoxTarget::Ground { dimension, pos },
         kind,
-        value: current.clamp(-90, 90),
-        min: -90,
-        max: 90,
+        value,
+        min,
+        max,
         step: 1,
         dragging: false,
-        last_shown: current.clamp(-90, 90),
+        last_shown: value,
     }));
     s.want_open = true;
     s.want_close = false;
@@ -427,7 +427,7 @@ pub(crate) fn tick(host: &mut dyn ClientHost) {
             }
             Some(ActiveUi::Receiver(receiver::ReceiverRange { dimension, .. }))
             | Some(ActiveUi::ValueBox(ValueBoxUi {
-                target: ValueBoxTarget::GroundGimbal { dimension, .. },
+                target: ValueBoxTarget::Ground { dimension, .. },
                 ..
             })) if dimension.as_str() != host.dimension() => {
                 // Do not commit an edit to matching coordinates in another world.
@@ -452,7 +452,7 @@ pub(crate) fn tick(host: &mut dyn ClientHost) {
     };
     for msg in msgs {
         if let ClientMsg::SetReceiverRange { dimension, .. }
-        | ClientMsg::SetGroundGimbalSetting { dimension, .. } = &msg
+        | ClientMsg::SetGroundSetting { dimension, .. } = &msg
             && dimension != host.dimension()
         {
             continue;
@@ -482,7 +482,10 @@ fn snap_value(raw: i32, min: i32, max: i32, step: i32) -> i32 {
 fn format_value(kind: u8, value: i32) -> (&'static str, String) {
     match kind {
         VALUE_STEERING_LIMIT => ("Steering Wheel Limit", format!("{value}°")),
-        VALUE_WHEEL_STIFFNESS => ("Wheel Suspension", format!("{value}%")),
+        VALUE_WHEEL_STIFFNESS => (
+            "offroad.scroll_option.suspension_strength",
+            value.to_string(),
+        ),
         VALUE_THROTTLE_TRIM => ("Throttle Trim", format!("{value:+}%")),
         VALUE_ALTITUDE_MIN => ("Altitude Min (Y)", format!("Y {value}")),
         VALUE_ALTITUDE_MAX => ("Altitude Max (Y)", format!("Y {value}")),
@@ -768,7 +771,7 @@ pub(crate) fn screen_render_post(host: &dyn ClientHost, event: &mut ScreenRender
                     translated = host.translate(key).unwrap_or_else(|| key.into());
                     (translated.as_str(), vb.value.to_string())
                 }
-                kind if crate::interact::gimbal_face(kind).is_some() => {
+                kind if crate::interact::ground_range(kind).is_some() => {
                     let (key, value) = format_value(vb.kind, vb.value);
                     translated = host.translate(key).unwrap_or_else(|| key.into());
                     (translated.as_str(), value)

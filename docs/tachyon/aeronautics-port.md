@@ -2,6 +2,12 @@
 
 **29 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 61 ? kekuatan suspensi Wheel Mount
+
+Panel di atas dudukan memakai skala Offroad 1.3.3 dari 5 sampai 180 dengan nilai awal 10. Di darat, arahkan kunci pas ke panel. Di kapal, klik panel dudukan. Kedua jalur memakai `ScrollValue` seperti `ScrollValueBehaviour` Create 6.0.10. Nilai dalam kargo diutamakan saat perakitan dan muat ulang. Kapal lama tanpa nilai itu memakai pengali tersimpan yang dikonversi ke skala baru. Server menahan perubahan kargo, bunyi dan snapshot bila penyimpanan kapal gagal.
+
+Pada 29 Desember, `cargo check` dan 479 tes `mod-aeronautics --lib` lulus. Di `aeronautics-physics --lib`, 167 tes lulus dan satu diabaikan. Semua perintah memakai `--offline -j 1`. Tes mod memakai `--config profile.test.package.mod-aeronautics.codegen-units=512` setelah LLVM kehabisan memori pada 256. Dua tes baru memeriksa pembukaan panel dan sasaran di darat serta siklus ubah, gagal simpan, muat ulang, mendarat dan rakit ulang dengan ban berkomponen. Tampilan dalam game, kecocokan fisika dan interaksi dua pemain belum diverifikasi.
+
 ## Milestone 60 — varian cairan pada Docking Connector
 
 Port dock menerima bentuk sumber dan aliran dari keluarga cairan yang sama jika seluruh komponen cocok. `CFluidType.equals` memeriksa `Fluid.isSame` dan patch komponen. Pengisian yang memindahkan cairan menyimpan ID kiriman terakhir. Penolakan saat tangki penuh atau komponen berbeda mempertahankan isi semula. Migrasi menghapus salinan Java hanya jika jenis, komponen dan jumlah sesuai dengan tangki penerima yang sudah terisi.

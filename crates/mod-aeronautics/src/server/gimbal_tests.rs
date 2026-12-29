@@ -57,7 +57,7 @@ fn set(w: &mut World, dimension: &str, pos: Pos, face: Dir, value: i32) {
     on_client_packet(
         w,
         PLAYER,
-        &ClientMsg::SetGroundGimbalSetting {
+        &ClientMsg::SetGroundSetting {
             dimension: dimension.into(),
             pos,
             kind: crate::interact::gimbal_kind(face),
@@ -85,7 +85,7 @@ fn ground_gimbal_opens_with_a_wrench_and_persists_the_selected_limit() {
     assert_eq!(click(&mut w), (Flow::Cancel, InteractionResult::Consume));
     assert_eq!(w.sent.len(), 1);
     assert_eq!(w.sent[0].0, PLAYER);
-    let Some(ServerMsg::OpenGroundGimbalValueBox {
+    let Some(ServerMsg::OpenGroundValueBox {
         dimension,
         pos,
         kind,

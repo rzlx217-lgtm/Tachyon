@@ -130,7 +130,7 @@ pub enum ClientMsg {
         kind: u8,
         value: i32,
     },
-    SetGroundGimbalSetting {
+    SetGroundSetting {
         dimension: String,
         pos: Pos,
         kind: u8,
@@ -225,7 +225,7 @@ impl ClientMsg {
                 out.push(kind);
                 out.extend_from_slice(&value.to_le_bytes());
             }
-            Self::SetGroundGimbalSetting {
+            Self::SetGroundSetting {
                 ref dimension,
                 pos,
                 kind,
@@ -314,15 +314,14 @@ impl ClientMsg {
                 let pos = [r.i32()?, r.i32()?, r.i32()?];
                 let kind = r.u8()?;
                 let value = r.i32()?;
-                (crate::interact::gimbal_face(kind).is_some()
-                    && (-90..=90).contains(&value)
-                    && r.0.is_empty())
-                .then_some(Self::SetGroundGimbalSetting {
-                    dimension,
-                    pos,
-                    kind,
-                    value,
-                })
+                (crate::interact::ground_range(kind)?.contains(&value) && r.0.is_empty()).then_some(
+                    Self::SetGroundSetting {
+                        dimension,
+                        pos,
+                        kind,
+                        value,
+                    },
+                )
             }
             13 => {
                 let session = r.u64()?;
@@ -804,7 +803,7 @@ pub enum ServerMsg {
         max: i32,
         step: i32,
     },
-    OpenGroundGimbalValueBox {
+    OpenGroundValueBox {
         dimension: String,
         pos: Pos,
         kind: u8,
@@ -1599,7 +1598,7 @@ impl ServerMsg {
                 out.extend_from_slice(&max.to_le_bytes());
                 out.extend_from_slice(&step.to_le_bytes());
             }
-            ServerMsg::OpenGroundGimbalValueBox {
+            ServerMsg::OpenGroundValueBox {
                 dimension,
                 pos,
                 kind,
@@ -1871,15 +1870,13 @@ impl ServerMsg {
                 let pos = [r.i32()?, r.i32()?, r.i32()?];
                 let kind = r.u8()?;
                 let current = r.i32()?;
-                (crate::interact::gimbal_face(kind).is_some()
-                    && (-90..=90).contains(&current)
-                    && r.0.is_empty())
-                .then_some(ServerMsg::OpenGroundGimbalValueBox {
-                    dimension,
-                    pos,
-                    kind,
-                    current,
-                })
+                (crate::interact::ground_range(kind)?.contains(&current) && r.0.is_empty())
+                    .then_some(ServerMsg::OpenGroundValueBox {
+                        dimension,
+                        pos,
+                        kind,
+                        current,
+                    })
             }
             28 => receivers::decode(r),
             26 => {
@@ -2851,7 +2848,7 @@ mod tests {
         };
         assert!(PilotPacket::decode(&c1.encode()).is_none());
         assert_eq!(ClientMsg::decode(&c1.encode()), Some(c1));
-        let ground = ClientMsg::SetGroundGimbalSetting {
+        let ground = ClientMsg::SetGroundSetting {
             dimension: "minecraft:overworld".into(),
             pos: [11, 65, -2],
             kind: crate::interact::gimbal_kind(create_kinetics::Dir::North),
@@ -2887,7 +2884,7 @@ mod tests {
             step: 15,
         };
         assert_eq!(ServerMsg::decode(&s1.encode()), Some(s1));
-        let ground = ServerMsg::OpenGroundGimbalValueBox {
+        let ground = ServerMsg::OpenGroundValueBox {
             dimension: "minecraft:overworld".into(),
             pos: [11, 65, -2],
             kind: crate::interact::gimbal_kind(create_kinetics::Dir::South),

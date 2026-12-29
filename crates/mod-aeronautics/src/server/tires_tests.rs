@@ -379,3 +379,136 @@ fn chunk_load_repairs_only_a_stale_wheel_hint_and_retries_failed_writes() {
     assert_eq!(w.synced, [pos, pos]);
     clear();
 }
+
+#[test]
+fn strength_survives_refused_writes_reload_landing_and_reassembly() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let (mut w, player, level, pos, mut tire) = fixture();
+    w.feet = Some([3.5, 64., 5.]);
+    tire.set_damage(5);
+    w.held = Some(tire);
+    assert!(tires::ground(
+        &mut w,
+        player,
+        level,
+        pos,
+        Dir::Down.normal()
+    ));
+    let mut expected = w.contents[&pos].clone();
+    let (id, _) = assemble_at(&mut w, DIM, pos, None).unwrap();
+    let kind = crate::interact::VALUE_WHEEL_STIFFNESS;
+    let current = |id| value_box_bounds(kind, &lock().vessels[&id].body.blocks[0]);
+    let set = |world: &mut World, value| {
+        on_client_packet(
+            world,
+            7,
+            &ClientMsg::SetBlockSetting {
+                vessel_id: id,
+                block_index: 0,
+                kind,
+                value,
+            }
+            .encode(),
+        )
+    };
+    assert_eq!(current(id), Some((90, 5, 180, 1)));
+    w.sent.clear();
+    w.sounds.clear();
+    for value in [4, 181, 90] {
+        set(&mut w, value);
+    }
+    w.deny_build = true;
+    set(&mut w, 15);
+    w.deny_build = false;
+    w.refuse_save = true;
+    set(&mut w, 180);
+    assert!(w.sent.is_empty() && w.sounds.is_empty());
+    assert_eq!(current(id), Some((90, 5, 180, 1)));
+    w.refuse_save = false;
+    for value in [5, 180, 137] {
+        set(&mut w, value);
+        assert_eq!(current(id), Some((value, 5, 180, 1)));
+    }
+    clear();
+    load(&w);
+    assert_eq!(current(id), Some((137, 5, 180, 1)));
+    disassemble_vessel(&mut w, id, None).unwrap();
+    expected.insert("ScrollValue".into(), Tag::Int(137));
+    assert_eq!(w.contents[&pos], expected);
+    let (again, _) = assemble_at(&mut w, DIM, pos, None).unwrap();
+    assert_eq!(current(again), Some((137, 5, 180, 1)));
+    clear();
+}
+
+#[test]
+fn top_panel_uses_default_strength_and_rechecks_the_ground_target() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let (mut w, _, _, pos, _) = fixture();
+    w.contents
+        .get_mut(&pos)
+        .unwrap()
+        .remove(&"ScrollValue".into());
+    w.clip = Some(pos);
+    w.feet = Some([3.3125, 65. - 1.62, 5.5 - 2.25]);
+    w.held = Some(ItemStack::of(api::__private::parts_installation::item_key(
+        6,
+    )));
+    let stack = w.held.clone();
+    let click = api::__private::parts_installation::block_click(
+        api::LogicalSide::Server,
+        api::LevelDimension::Overworld,
+        pos,
+        api::BlockHit::new([3.3125, 65., 5.5], [0, 1, 0], false),
+        Hand::Main,
+        stack.as_ref(),
+        (7, 7),
+    );
+    let mut result = InteractionResult::Pass;
+    let flow = right_click_block(
+        &mut w,
+        &mut RightClickBlockEvent {
+            click: &click,
+            use_block: &mut api::TriState::Default,
+            use_item: &mut api::TriState::Default,
+            cancellation_result: &mut result,
+            cancelled: false,
+        },
+    );
+    assert_eq!((flow, result), (Flow::Cancel, InteractionResult::Consume));
+    let Some(ServerMsg::OpenGroundValueBox {
+        dimension,
+        kind,
+        current,
+        ..
+    }) = ServerMsg::decode(&w.sent[0].1.0)
+    else {
+        panic!("missing wheel panel")
+    };
+    assert_eq!(
+        (kind, current),
+        (crate::interact::VALUE_WHEEL_STIFFNESS, 10)
+    );
+    let set = |w: &mut World, value| {
+        on_client_packet(
+            w,
+            7,
+            &ClientMsg::SetGroundSetting {
+                dimension: dimension.clone(),
+                pos,
+                kind,
+                value,
+            }
+            .encode(),
+        )
+    };
+    set(&mut w, 181);
+    w.feet.as_mut().unwrap()[0] = 3.75;
+    set(&mut w, 30);
+    assert!(w.synced.is_empty());
+    w.feet.as_mut().unwrap()[0] = 3.3125;
+    set(&mut w, 180);
+    set(&mut w, 180);
+    assert_eq!(w.synced, [pos]);
+    assert_eq!(w.contents[&pos][&"ScrollValue".into()], Tag::Int(180));
+    clear();
+}

@@ -65,7 +65,7 @@ pub struct BlockCell {
     /// an explicitly empty list is a non-colliding state.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shape: Option<Vec<[f32; 6]>>,
-    /// Custom wheel suspension stiffness multiplier (`0.0` = default `1.0`, range `0.25..=3.0`).
+    /// Wheel suspension strength divided by ten. Zero selects the default strength of ten.
     #[serde(default)]
     pub suspension_stiffness: f32,
     /// Custom steering wheel travel limit in degrees (`0.0` = default `45.0`, range `15.0..=180.0`).

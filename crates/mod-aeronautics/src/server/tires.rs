@@ -1,11 +1,89 @@
 //! Wheel Mount has one player-operated slot. Store it in the native container
 //! so a normal removal scatters it once and a transfer carries it as cargo.
 use super::*;
-use aeronautics_physics::BlockCell;
+use aeronautics_physics::{BlockCell, wheels};
 use mod_api::{BlockEntityPart, BlockPart, Compound, LevelRef, ModContainer, RandomSource, Tag};
 
 pub(crate) const BLOCK: &str = "offroad:wheel_mount";
 struct Mount;
+
+/// The top panel sits three sixteenths behind the centre along the axle.
+/// WheelMount's ValueBoxTransform uses a hit radius of a third of its scale.
+pub(super) fn panel_hit(pos: Pos, facing: Facing, point: Vec3) -> bool {
+    let center = v_add([0.5, 15.5 / 16., 0.5], v_scale(facing.unit(), -3. / 16.));
+    v_len(v_sub(v_sub(point, pos.map(f64::from)), center)) < 0.5 / 3.
+}
+
+pub(super) fn setting(data: &Compound) -> i32 {
+    match data.get(&"ScrollValue".into()) {
+        Some(Tag::Int(value)) => (*value).clamp(*wheels::STRENGTH.start(), *wheels::STRENGTH.end()),
+        _ => wheels::DEFAULT_STRENGTH,
+    }
+}
+
+pub(super) fn configure(data: &mut Compound, value: i32) -> bool {
+    if !wheels::STRENGTH.contains(&value) || setting(data) == value {
+        return false;
+    }
+    data.insert("ScrollValue".into(), Tag::Int(value));
+    true
+}
+
+pub(super) fn set_onboard(
+    host: &mut dyn ServerHost,
+    player: PlayerRef,
+    dim: &str,
+    id: u64,
+    index: usize,
+    value: i32,
+) {
+    if !wheels::STRENGTH.contains(&value) || player.may_build(host) != Some(true) {
+        return;
+    }
+    let Some((eye, _)) = pilot::eye_and_look(host, player) else {
+        return;
+    };
+    let mut next = lock().clone();
+    let Some(v) = next.vessels.get_mut(&id).filter(|v| v.dimension == dim) else {
+        return;
+    };
+    let Some(cell) = v.body.blocks.get(index).filter(|cell| cell.id == BLOCK) else {
+        return;
+    };
+    let at = v
+        .body
+        .local_to_world(cell.local.map(|n| f64::from(n) + 0.5));
+    if !(0.0..=10.).contains(&v_len(v_sub(eye, at))) {
+        return;
+    }
+    let Some(cargo) = v.cargo.get_mut(index) else {
+        return;
+    };
+    let Ok(Some(mut data)) = cargo.data() else {
+        return;
+    };
+    if !configure(&mut data, value) || cargo.replace_data(&data).is_err() {
+        return;
+    }
+    cargo.revision += 1;
+    v.body.blocks[index].suspension_stiffness = value as f32 / wheels::DEFAULT_STRENGTH as f32;
+    let snap = v.snapshot(grabber_of(&next.grabs, id));
+    if persist(host, &next).is_err() {
+        return;
+    }
+    *lock() = next;
+    broadcast_msg(host, &ServerMsg::Snapshot(snap));
+    if let Some(level) = host.level(dim) {
+        let _ = level.play_sound(
+            host,
+            "minecraft:block.lever.click",
+            at,
+            SoundSource::Blocks,
+            0.7,
+            1.1,
+        );
+    }
+}
 
 pub(crate) fn register(r: &mut dyn mod_api::Registrar) {
     let kind = r.block_entity_type("wheel_mount").blocks(&[BLOCK]).build();
@@ -198,13 +276,19 @@ pub(super) fn restore(cell: &mut BlockCell, cargo: &mut CargoBlock) -> Result<()
         return Ok(());
     }
     let mut data = cargo.data()?.unwrap_or_default();
+    let mut changed = false;
+    if !data.contains_key(&"ScrollValue".into()) && cell.suspension_stiffness > 0. {
+        changed = configure(&mut data, wheels::strength(cell));
+    }
+    cell.suspension_stiffness = setting(&data) as f32 / wheels::DEFAULT_STRENGTH as f32;
     if let Some(item) = read(&data)? {
         cell.tire = Some(kind(item)?);
-        if sync_model(&mut data, cell.tire) {
-            cargo.replace_data(&data)?;
-        }
+        changed |= sync_model(&mut data, cell.tire);
     } else {
         store(&mut data, cell.tire.map(legacy));
+        changed = true;
+    }
+    if changed {
         cargo.replace_data(&data)?;
     }
     Ok(())

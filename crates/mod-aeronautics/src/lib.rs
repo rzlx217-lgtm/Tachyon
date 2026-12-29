@@ -521,14 +521,14 @@ impl IPayloadHandler for NetHandler {
                                 frequencies,
                             );
                         }
-                        net::ServerMsg::OpenGroundGimbalValueBox {
+                        net::ServerMsg::OpenGroundValueBox {
                             dimension,
                             pos,
                             kind,
                             current,
                         } => {
                             if context.client_host().map_err(failed)?.dimension() == dimension {
-                                ui::queue_ground_gimbal_value_box(dimension, pos, kind, current);
+                                ui::queue_ground_value_box(dimension, pos, kind, current);
                             }
                         }
                         net::ServerMsg::OpenValueBox {
