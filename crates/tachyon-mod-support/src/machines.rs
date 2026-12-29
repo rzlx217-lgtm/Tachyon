@@ -3,6 +3,7 @@
 use crate::{industry, slicer};
 use std::{collections::BTreeMap, sync::Arc};
 
+pub mod energiser;
 mod timed;
 pub use timed::{Heat, MachineClock, MachineTick};
 
