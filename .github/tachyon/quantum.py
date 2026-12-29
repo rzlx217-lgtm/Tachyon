@@ -54,7 +54,7 @@ class Pilot(Control):
         if line.startswith("auth "):
             return reply
         if line == "status":
-            keep = ("player", "ticks", "screen", "held", "target", "dimension", "chunks")
+            keep = ("player", "ticks", "screen", "held", "target", "dimension", "chunks", "creative")
             reply = {k: reply.get(k) for k in keep}
         if line.startswith("simulation blocks"):
             reply = reply["counts"]
@@ -93,6 +93,13 @@ class Pilot(Control):
         if not self.send(f"screenshot {self.out / name}.png").get("ok"):
             raise AssertionError(f"missing screenshot {name}")
 
+    def landscape(self, name):
+        self.send("key f1 tap")
+        try:
+            self.photo(name)
+        finally:
+            self.send("key f1 tap")
+
     def hand(self, item):
         self.send("chat /item replace entity @s weapon.mainhand with " + (item or "minecraft:air"))
         self.check_hand(item)
@@ -123,7 +130,11 @@ class Pilot(Control):
         self.send("look 0 -10")
         # A chart used in air shows the deposit's coordinates.
         self.send("mouse right click")
-        self.photo("moon" if dimension == MOON else "belt")
+        name = "moon" if dimension == MOON else "belt"
+        self.photo(name)
+        self.landscape(name + "-sky")
+        self.send("look -24 -2")
+        self.landscape(name + "-terrain")
         until(lambda: self.send(f"simulation blocks {x-2} 30 {x-2} {x+2} 102 {x+2}"),
               lambda counts: counts.get(ore, 0) >= 4, "missing " + ore, 75, 2)
         self.gravity(0.08 / (6 if dimension == MOON else 10))
@@ -190,6 +201,7 @@ def depart(p):
     p.send(f"chat /data merge block {coords(source)} {{ScrollValue:256}}")
     p.charge(drive, "full")
     p.photo("workshop")
+    p.landscape("machines")
     p.hand(EMPTY)
     p.click(drive, DRIVE)
     p.check_hand(CHARGED)
@@ -209,6 +221,8 @@ def cross_gap(p):
     # Cover both standing and crouching eye heights.
     p.send("fill 7 65 13 9 68 40 minecraft:air")
     p.send("fill 7 64 28 9 64 40 minecraft:smooth_stone")
+    p.send("chat /gamemode survival")
+    until(p.status, lambda s: s["creative"] is False, "entering survival", 15)
     p.hand(CHARGED)
     p.wait_ticks(31)
     p.send("key shift down")
@@ -230,6 +244,7 @@ def cross_gap(p):
         raise AssertionError(f"wrong quantum leap destination {(x, y, z)}")
     p.send("look -90 12")
     p.photo("leap")
+    p.landscape("crossing")
 
 
 def finish(p, base, drive):

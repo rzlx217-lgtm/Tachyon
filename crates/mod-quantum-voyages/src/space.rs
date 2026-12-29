@@ -61,9 +61,11 @@ fn settings(route: Route) -> DimensionSettings {
         sea_level: Some(0),
         generator: SURFACE.into(),
         biome: "minecraft:the_void".into(),
-        has_skylight: false,
+        // Vacuum has no atmospheric glow, but exposed terrain still receives
+        // sunlight. Keep the void dark and make the rim of each asteroid visible.
+        has_skylight: true,
         has_fixed_time: true,
-        sky_light_level: 0.,
+        sky_light_level: 15.,
         skybox: "end".into(),
         day_cycle: "none".into(),
         sky_color: Some("#05081a".into()),
