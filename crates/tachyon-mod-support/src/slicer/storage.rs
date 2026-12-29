@@ -8,8 +8,10 @@ use serde_json::{Map, Value};
 
 const BELT: i32 = 1;
 
+/// A single tool in the player hand or the slicer mount. The same serialized
+/// stack moves between both locations, including third-party components.
 #[derive(Debug, Deserialize, Serialize)]
-struct HeldItem {
+pub struct SlicerTool {
     id: String,
     #[serde(default = "one")]
     count: u32,
@@ -23,7 +25,7 @@ fn one() -> u32 {
     1
 }
 
-impl HeldItem {
+impl SlicerTool {
     fn durability(&self, default_max: &dyn Fn(&str) -> Option<u32>) -> Result<(u32, u32), String> {
         if self.count != 1 || !valid_id(&self.id) {
             return Err("invalid slicer tool stack".into());
@@ -62,7 +64,7 @@ pub struct SlicerData {
     finished: bool,
     ticks: i32,
     #[serde(skip_serializing_if = "Option::is_none")]
-    held_item: Option<HeldItem>,
+    held_item: Option<SlicerTool>,
     #[serde(flatten)]
     extra: Map<String, Value>,
 }
@@ -75,6 +77,33 @@ pub struct SlicerRegistry<'a> {
 }
 
 impl SlicerData {
+    /// Server-side useItemOn and useWithoutItem. Pass an empty hand to take
+    /// the mounted tool. A wrench or disallowed item skips the default action
+    /// (false) so that it cannot accidentally retrieve the mounted tool.
+    /// Swapping leaves the stroke intact. tick_belt checks the new tool at
+    /// contact against the active cutting recipe, independently of this tag.
+    pub fn use_tool(
+        &mut self,
+        hand: &mut Option<SlicerTool>,
+        registry: &SlicerRegistry<'_>,
+    ) -> Result<bool, String> {
+        if let Some(tool) = hand.as_ref() {
+            if tool.id == "create:wrench"
+                || !(registry.item_tag)("sliceanddice:allowed_tools", &tool.id)
+            {
+                return Ok(false);
+            }
+            tool.durability(registry.max_damage)?;
+        }
+        // A pack reload can remove a tool from the tag. It can still be
+        // taken back, but a corrupt saved stack must not enter the hand.
+        if let Some(mounted) = self.held_item.as_ref() {
+            mounted.durability(registry.max_damage)?;
+        }
+        std::mem::swap(hand, &mut self.held_item);
+        Ok(true)
+    }
+
     /// Create keeps Finished set across subsequent starts. Running and Ticks
     /// alone determine whether an active stroke has already reached contact.
     fn stroke(&self) -> Result<SlicerBlock, String> {

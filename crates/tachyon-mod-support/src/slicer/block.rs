@@ -288,6 +288,105 @@ mod tests {
     }
 
     #[test]
+    fn swapping_at_contact_uses_the_new_tool_and_returns_each_stack_intact() {
+        let axe = json!({"id":"minecraft:iron_axe", "count":1,
+            "components":{"minecraft:damage":31,"test:custom":{"owner":"A"}}});
+        let mut knife = json!({"id":"test:knife", "count":1,
+            "components":{"minecraft:damage":3,"test:custom":{"owner":"B"}}});
+        let mut block: SlicerData = serde_json::from_value(json!({
+            "Running":true, "Mode":1, "Ticks":120, "Finished":false, "HeldItem":axe
+        }))
+        .unwrap();
+        let registry = SlicerRegistry {
+            max_damage: &|id| match id {
+                "minecraft:iron_axe" => Some(250),
+                "test:knife" => Some(10),
+                _ => None,
+            },
+            item_tag: &|tag, id| {
+                tags(tag, id)
+                    || (tag == "sliceanddice:allowed_tools"
+                        && matches!(id, "minecraft:iron_axe" | "test:knife"))
+            },
+            stack_limit: &|_| 64,
+        };
+        let mut hand = Some(serde_json::from_value(knife.clone()).unwrap());
+        assert!(block.use_tool(&mut hand, &registry).unwrap());
+        assert_eq!(serde_json::to_value(hand).unwrap(), axe);
+        let mut input = Product {
+            id: "test:dough".into(),
+            count: 1,
+        };
+        let mut outputs = vec![None];
+        assert_eq!(
+            block
+                .tick_belt(
+                    &recipes(true),
+                    drive(-256.0),
+                    &mut input,
+                    &mut outputs,
+                    &registry,
+                    || 0.25
+                )
+                .unwrap(),
+            SlicerTick::Cut
+        );
+        assert_eq!(input.count, 0);
+        assert_eq!(
+            outputs,
+            [Some(Product {
+                id: "createfood:slice".into(),
+                count: 2
+            })]
+        );
+        let mut empty = None;
+        assert!(block.use_tool(&mut empty, &registry).unwrap());
+        knife["components"]["minecraft:damage"] = json!(4);
+        assert_eq!(serde_json::to_value(empty).unwrap(), knife);
+        let saved = serde_json::to_value(block).unwrap();
+        assert!(saved.get("HeldItem").is_none());
+        assert_eq!(saved["Ticks"], 150);
+    }
+
+    #[test]
+    fn invalid_slicer_exchange_preserves_both_stacks() {
+        let saved = json!({
+            "Running":false, "Mode":1, "Ticks":0, "Finished":true,
+            "HeldItem":{"id":"minecraft:iron_axe","count":1}
+        });
+        let mut block: SlicerData = serde_json::from_value(saved.clone()).unwrap();
+        let registry = SlicerRegistry {
+            item_tag: &|tag, id| tag == "sliceanddice:allowed_tools" && id != "test:other",
+            max_damage: &|_| Some(10),
+            stack_limit: &|_| 64,
+        };
+        for (id, count, damage, malformed) in [
+            ("create:wrench", 1, 0, false),
+            ("test:other", 1, 0, false),
+            ("test:knife", 2, 0, true),
+            ("test:knife", 1, 10, true),
+        ] {
+            let original = json!({"id":id, "count":count,"components":{"minecraft:damage":damage}});
+            let mut hand = Some(serde_json::from_value(original.clone()).unwrap());
+            let result = block.use_tool(&mut hand, &registry);
+            if malformed {
+                assert!(result.is_err());
+            } else {
+                assert_eq!(result, Ok(false));
+            }
+            assert_eq!(serde_json::to_value(hand).unwrap(), original);
+            assert_eq!(serde_json::to_value(&block).unwrap(), saved);
+        }
+        let mut corrupt = saved;
+        corrupt["HeldItem"]["count"] = json!(2);
+        let mut block: SlicerData = serde_json::from_value(corrupt.clone()).unwrap();
+        let mut empty = None;
+        assert!(block.use_tool(&mut empty, &registry).is_err());
+        assert!(empty.is_none());
+        assert_eq!(serde_json::to_value(block).unwrap(), corrupt);
+    }
+
+    #[test]
     fn saved_belt_stroke_preserves_components_and_never_pays_twice() {
         let recipes = recipes(true);
         let mut saved = json!({
