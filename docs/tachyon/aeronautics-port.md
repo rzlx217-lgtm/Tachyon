@@ -2,6 +2,12 @@
 
 **29 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 65 — titik suara dan debu ban
+
+Setiap ban menyimpan titik dunia dari sinar suspensi terdekat selama satu langkah fisika. Jika jaraknya sama, sinar tengah diutamakan. Debu dan bunyi kerikil kini mengikuti titik itu, termasuk saat hanya satu sinar samping menyentuh tepian. Pelepasan ban menghapus kontak lama. Tidak ada perubahan format simpanan atau paket. Efek kerikil dan debu ini tambahan Tachyon. Kesesuaian audio dengan Offroad masih perlu diperiksa dalam permainan.
+
+Pada 29 Desember, `cargo check`, 484 tes `mod-aeronautics --lib` dan 172 tes `aeronautics-physics --lib` lulus. Satu benchmark diabaikan. Uji server memakai kapal miring 90 derajat dan satu blok di depan sinar samping, lalu memastikan efek berhenti setelah kontak hilang.
+
 ## Milestone 64 — tiga sinar kontak suspensi
 
 Sesuai `WheelMountBlockEntity.computeMaxExtensionToTerrain`, satu sinar berawal di pusat roda dan dua lainnya satu blok ke depan dan belakang mengikuti kemudi serta rotasi kapal. Jangkauan tiap sinar lima blok. Kontak lebih dekat dari 0,05 blok atau dengan proyeksi normal ke atas kapal di bawah 0,5 diabaikan. Jarak terpendek menentukan kompresi. Acuan mengambil bahan dan normal dari sinar valid terakhir dalam urutan negatif, tengah, positif. Gaya pegas mengikuti normal itu. Batas fisika mencakup 0,25 blok setelah ujung suspensi. Roda yang jauh dari permukaan tidak memberi gaya.

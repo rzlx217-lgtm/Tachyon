@@ -39,6 +39,8 @@ pub struct WheelSummary {
     pub force_world: Vec3,
     pub torque_local: Vec3,
     pub wheel_states: Vec<WheelVisualState>,
+    /// Mount and actual world hit for each supported tire, in mount order.
+    pub contacts: Vec<(Pos, Vec3)>,
 }
 
 /// Evaluates every mounted wheel on the contraption against world terrain via `is_solid`.
@@ -111,8 +113,9 @@ fn terrain_contact<C: Into<WheelContact>>(
     down: Vec3,
     reach: f64,
     cast: &impl Fn(Vec3, Vec3, f64) -> Option<C>,
-) -> Option<WheelContact> {
+) -> Option<(WheelContact, Vec3)> {
     let mut selected = None;
+    let mut point = hub;
     let mut nearest = 5.0_f64;
     for offset in [-1., 0., 1.] {
         let origin = v_add(hub, v_scale(rolling_axis, offset));
@@ -123,11 +126,19 @@ fn terrain_contact<C: Into<WheelContact>>(
         {
             continue;
         }
-        nearest = nearest.min(hit.distance);
+        // On flat ground prefer the middle ray. A ledge may only be under
+        // one of the outer rays, so keep its hit independently of material.
+        if selected.is_none() || hit.distance < nearest || (hit.distance == nearest && offset == 0.)
+        {
+            nearest = hit.distance;
+            point = v_add(origin, v_scale(down, nearest));
+        }
         hit.distance = nearest;
         selected = Some(hit);
     }
-    selected.filter(|hit| hit.distance <= reach + 0.25)
+    selected
+        .filter(|hit| hit.distance <= reach + 0.25)
+        .map(|hit| (hit, point))
 }
 
 pub(crate) fn step_with_raycast<C: Into<WheelContact>>(
@@ -168,6 +179,7 @@ pub(crate) fn step_with_raycast<C: Into<WheelContact>>(
         .iter()
         .any(|(c, _)| (f64::from(c.local[2]) + 0.5 - mass.center_of_mass[2]).abs() > 0.05);
     let mut wheel_states = Vec::with_capacity(total_wheels);
+    let mut contacts = Vec::new();
     let omega_world = quat_rotate(orientation, omega_local);
     let tau = std::f32::consts::TAU;
 
@@ -228,7 +240,7 @@ pub(crate) fn step_with_raycast<C: Into<WheelContact>>(
         } else {
             forward
         };
-        let Some(contact) = terrain_contact(
+        let Some((contact, point)) = terrain_contact(
             hub_world,
             quat_rotate(orientation, rolling_axis),
             down_world,
@@ -249,6 +261,7 @@ pub(crate) fn step_with_raycast<C: Into<WheelContact>>(
         };
 
         grounded_wheels += 1;
+        contacts.push((cell.local, point));
         let compression = (rest_len - contact.distance).clamp(0.0, rest_len);
         let spin_rate = driven_spin.unwrap_or(free_spin) * (1. - brake);
         let spin_rad = (prev_spin + spin_rate * dt as f32).rem_euclid(tau);
@@ -313,6 +326,7 @@ pub(crate) fn step_with_raycast<C: Into<WheelContact>>(
         force_world,
         torque_local,
         wheel_states,
+        contacts,
     }
 }
 
@@ -577,8 +591,10 @@ mod tests {
                 normal: Some([0., 1., 0.]),
             })
         };
-        let hit = terrain_contact([0.; 3], [0., 0., 1.], [0., -1., 0.], 1.4, &cast).unwrap();
+        let (hit, point) =
+            terrain_contact([0.; 3], [0., 0., 1.], [0., -1., 0.], 1.4, &cast).unwrap();
         assert_eq!((hit.distance, hit.friction), (0.8, 0.25));
+        assert_eq!(point, [0., -0.8, -1.]);
     }
 
     #[test]
@@ -601,7 +617,7 @@ mod tests {
         assert!(run([0.5, 2.75, 0.5], down).is_some());
         assert!(run([0.5, 2.751, 0.5], down).is_none());
         assert!(run([-0.1, 0.9, 0.5], [0.4, -0.84_f64.sqrt(), 0.]).is_none());
-        let wall = run([-0.1, 0.9, 0.5], [0.6, -0.8, 0.]).unwrap();
+        let (wall, _) = run([-0.1, 0.9, 0.5], [0.6, -0.8, 0.]).unwrap();
         assert_eq!(wall.normal, Some([-1., 0., 0.]));
     }
 

@@ -659,3 +659,33 @@ fn direct_java_swap_rejects_malformed_stacks_and_accepts_an_empty_mount() {
     assert!(!swap(&mut w));
     clear();
 }
+
+#[test]
+fn wheel_fx_follow_a_banked_tires_only_contact_and_stop_after_liftoff() {
+    use aeronautics_physics::{BlockCell, Facing, RigidContraption};
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    clear();
+    let _ = crate::fx::SMOKE.set(api::__private::parts_installation::particle_key(1));
+    let mut w = World::default();
+    let level = EntitiesHost::level(&w, DIM).unwrap();
+    let mut wheel = BlockCell::new([0; 3], tires::BLOCK, Facing::East);
+    wheel.tire = Some(TireKind::Standard);
+    let mut body = RigidContraption::from_blocks(1, [3., 65., 5.], vec![wheel]);
+    // A quarter roll puts the hub one block above the mount. Only the
+    // positive Z ray meets the wall, 1.5 blocks along world +X.
+    let s = std::f64::consts::FRAC_1_SQRT_2;
+    body.orientation = [s, 0., 0., s];
+    body.velocity = [0., 0., 6.];
+    body.step(0.01, Default::default(), |p| p == [5, 66, 6]);
+    crate::fx::tick_vessel_fx(&mut w, level, &body, 11);
+    assert_eq!(w.sounds, ["minecraft:block.gravel.step"]);
+    assert_eq!(w.particles.len(), 1);
+    for at in [w.sound_params[0].0, w.particles[0].0] {
+        for (got, want) in at.into_iter().zip([5., 66.5, 6.5]) {
+            assert!((got - want).abs() < 1e-6, "{at:?}");
+        }
+    }
+    body.step(0.01, Default::default(), |_| false);
+    crate::fx::tick_vessel_fx(&mut w, level, &body, 23);
+    assert_eq!((w.sounds.len(), w.particles.len()), (1, 1));
+}

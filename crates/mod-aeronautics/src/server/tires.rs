@@ -590,6 +590,7 @@ pub(super) fn onboard(
         cargo.revision += 1;
         cell.tire = swap.tire;
         v.body.wheel_visuals.retain(|w| w.local != hit.local);
+        v.body.wheel_contacts.retain(|(p, _)| *p != hit.local);
         v.body.refresh_structure();
         v.hull = None;
         let at = v.body.local_to_world(hit.local.map(|v| f64::from(v) + 0.5));

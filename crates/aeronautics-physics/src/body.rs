@@ -79,6 +79,9 @@ pub struct RigidContraption {
     /// Per-wheel visual telemetry (compression, steer, spin, grounded).
     #[serde(skip)]
     pub wheel_visuals: Vec<WheelVisualState>,
+    /// Server-only terrain intersections from the last wheel solve.
+    #[serde(skip)]
+    pub wheel_contacts: Vec<(Pos, Vec3)>,
     /// Cached static check for whether this hull has any redstone/kinetic sources.
     #[serde(skip)]
     pub(crate) has_onboard_sources: Option<bool>,
@@ -376,6 +379,7 @@ impl RigidContraption {
             cutter_drives: Vec::new(),
             gyro_axes: Vec::new(),
             wheel_visuals: Vec::new(),
+            wheel_contacts: Vec::new(),
             has_onboard_sources,
         }
     }

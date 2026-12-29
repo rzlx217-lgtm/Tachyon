@@ -391,30 +391,15 @@ pub(crate) fn tick_vessel_fx(
 
     let speed = v_len(body.velocity);
     if speed > 1.5 {
-        let mut wheel_count = 0_usize;
-        let mut first_wheel_world: Option<[f64; 3]> = None;
-        for wv in &body.wheel_visuals {
-            if !wv.grounded || wheel_count >= 4 {
-                continue;
-            }
-            wheel_count += 1;
-            let drop = f64::from(wv.rest_length - wv.compression);
-            let world = body.local_to_world([
-                f64::from(wv.local[0]) + 0.5,
-                f64::from(wv.local[1]) + 0.5 - drop,
-                f64::from(wv.local[2]) + 0.5,
-            ]);
-            if first_wheel_world.is_none() {
-                first_wheel_world = Some(world);
-            }
-            if speed > 2.0
-                && let Some(&smoke_key) = SMOKE.get()
-            {
-                let opts = ParticleOptions::simple(smoke_key);
+        if speed > 2.0
+            && let Some(&smoke_key) = SMOKE.get()
+        {
+            let opts = ParticleOptions::simple(smoke_key);
+            for &(_, world) in body.wheel_contacts.iter().take(4) {
                 level.send_particles(host, &opts, None, world, [0.18, 0.05, 0.18], 0.01, 1);
             }
         }
-        if let Some(world) = first_wheel_world
+        if let Some(&(_, world)) = body.wheel_contacts.first()
             && (tick + body.id) % 12 == 0
         {
             let vol = (speed as f32 / 14.0).clamp(0.15, 0.5);
