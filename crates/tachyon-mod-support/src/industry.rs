@@ -176,7 +176,7 @@ impl Recipe {
         if raw.results.len() != count
             || raw.energy_needed.is_some() != (mode == Mode::Energising)
             || raw.energy_needed == Some(0)
-            || raw.processing_time == Some(0)
+            || (mode != Mode::Grinding && raw.processing_time == Some(0))
             || ((diesel || count == 0) && raw.processing_time.is_none())
         {
             return Err("invalid result count, energy or processing time".into());

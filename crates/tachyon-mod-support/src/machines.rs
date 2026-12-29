@@ -4,6 +4,7 @@ use crate::{industry, slicer};
 use std::{collections::BTreeMap, sync::Arc};
 
 pub mod energiser;
+pub mod grindstone;
 mod timed;
 pub use timed::{Heat, MachineClock, MachineTick};
 
