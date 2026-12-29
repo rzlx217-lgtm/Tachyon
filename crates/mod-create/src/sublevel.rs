@@ -5,6 +5,7 @@ use crate::compat::{
     ItemStack, LegacyRandom, LevelRef, ModBlockEntity, NativeBlockReadError, NativeFluidTank,
     NativeItemEntity, ServerHost, Tag, serde_json,
 };
+pub use crate::machines::contraption::{globalise_controller, localise_controller};
 use crate::{depot, kinetic, machines, press, util};
 use create_kinetics::rules::{backtank, contraption::State, fluid_valve, gauges};
 use create_kinetics::{Pos, Solution};

@@ -1,6 +1,10 @@
 //! A vent's redstone lamp reflects its own input. Its valve follows the
 //! strongest input in the connected patch of vents over one Create tank.
-use super::{CreateState, Pos, sublevel::number};
+use super::{
+    CreateState, Pos,
+    sublevel::number,
+    tanks::{controller, is_tank},
+};
 use create_kinetics::rules::fluid_tank::{MAX_HEIGHT, MAX_WIDTH};
 use mod_api::{
     BlockEntityPart, BlockPart, BlockUpdateFlags, Compound, LevelRef, RandomSource, ServerHost,
@@ -38,21 +42,10 @@ fn tank_at(host: &dyn ServerHost, level: LevelRef, pos: Pos) -> Option<Option<Co
         return None;
     }
     let state = level.block_state(host, pos)?;
-    if !matches!(
-        host.block_state_string(state)?.split('[').next()?,
-        "create:fluid_tank" | "create:creative_fluid_tank"
-    ) {
+    if !is_tank(host.block_state_string(state)?.split('[').next()?) {
         return Some(None);
     }
     Some(Some(host.block_entity(level, pos)?.data(host)?))
-}
-
-fn controller(data: &Compound, pos: Pos) -> Option<Pos> {
-    match data.get(&"Controller".into()) {
-        None => Some(pos),
-        Some(Tag::IntArray(coords)) => coords.as_slice().try_into().ok(),
-        _ => None,
-    }
 }
 
 fn group_signal(host: &dyn ServerHost, level: LevelRef, pos: Pos, raw: u8) -> Option<u8> {

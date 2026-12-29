@@ -2,6 +2,12 @@
 
 **29 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 78 — pengendali tangki Create saat kapal berpindah
+
+`server/tanks.rs` menyimpan `Controller` dalam koordinat kapal. Saat kapal bergabung atau mendarat, alamat mengikuti transformasi tujuan. Untuk tangki utuh yang tetap tegak, blok di sudut minimum mengambil alih `TankContent` dan `Boiler` setelah rotasi. Tag khusus tiap blok tetap pada bagiannya. Anggota yang terangkat tanpa pengendali menjadi tangki tunggal yang meminta pemeriksaan koneksi. Untuk kapal lama, server hanya memulihkan tautan dari susunan lengkap jika seluruh anggota merujuk ke alamat yang sama.
+
+Pada 29 Desember 2026, `cargo check` lulus untuk Create dan Aeronautics. Uji pustaka serial offline mencatat 502 tes Aeronautics dan 208 tes Create lulus, satu tes Create diabaikan. Uji baru mencakup penolakan simpan pada kedua arah, rotasi 90 derajat, isi tangki 21.000 mB, data boiler, pemuatan kapal lama dan pemisahan anggota. Audit JAR 1.3.3 memverifikasi 328 entri, 124 resep dan 137 tabel loot. Tangki tidak lengkap yang membawa pengendali dan putaran yang mengubah dimensi tangki masih bergantung pada pemeriksaan ulang Create di darat. Pengujian tangki saat dua kapal bergabung masih terbuka.
+
 ## Milestone 77 — pelat dan bahan api di kapal
 
 Klik tangan utama dengan pelat emas atau besi mengganti lapisan Steam Vent. Item bertag `aeronautics:burner_fire` dan `minecraft:soul_fire_base_blocks` mengganti varian Adjustable Burner. Pemilih di kapal dan darat membaca tag yang sama, termasuk lembaran Create jika tag pelat tidak tersedia. Klik ulang dengan bahan yang sama mempertahankan panas kapal. Interaksi tanpa bahan pemilih tetap mengikuti kontrol sebelumnya.

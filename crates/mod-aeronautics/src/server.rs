@@ -31,6 +31,7 @@ mod spring;
 pub(crate) mod steam_vent;
 mod sublevel;
 pub(crate) mod swivel;
+mod tanks;
 pub(crate) mod tires;
 pub(crate) mod torsion;
 pub(crate) mod typewriter;
@@ -97,6 +98,9 @@ struct ActiveVessel {
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     boreheads: std::collections::BTreeMap<usize, borehead::Drive>,
     cargo: Vec<CargoBlock>,
+    // Earlier vessels kept absolute tank controller positions in cargo.
+    #[serde(default)]
+    local_tanks: bool,
     glue: Vec<[Pos; 2]>,
     #[serde(default)]
     super_glue: Vec<[Pos; 2]>,
@@ -450,7 +454,16 @@ pub(crate) fn load(host: &dyn ServerHost) {
                         .insert((v.dimension.clone(), mount.base), false);
                     v.bearing_drive = Some(mount.drive(0.0, false, None));
                 }
-                if sublevel::restore(host, &mut v.body, &mut v.cargo).is_err() {
+                let restored = if v.local_tanks {
+                    Ok(())
+                } else {
+                    tanks::capture(&v.body.blocks, &mut v.cargo, None)
+                };
+                v.local_tanks = true;
+                if restored
+                    .and_then(|()| sublevel::restore(host, &mut v.body, &mut v.cargo))
+                    .is_err()
+                {
                     log::error!(
                         "Aeronautics: invalid machine data in vessel {}, saves disabled",
                         v.body.id
@@ -1053,6 +1066,7 @@ fn assemble(
         next.bearings
             .insert((dimension.to_owned(), mount.base), false);
     }
+    tanks::capture(&contraption.blocks, &mut cargo, Some(origin))?;
     sublevel::restore(host, &mut contraption, &mut cargo)?;
     contraption.refresh_structure();
 
@@ -1103,6 +1117,7 @@ fn assemble(
         bearing_drive: bearing.map(|mount| mount.drive(0.0, false, None)),
         boreheads: Default::default(),
         cargo,
+        local_tanks: true,
         glue: carried,
         super_glue,
         merge_end: None,
@@ -1189,7 +1204,7 @@ pub(crate) fn disassemble_vessel(
     actor_uuid: Option<u128>,
 ) -> Result<usize, Text> {
     let mut next = lock().clone();
-    let vessel = next
+    let mut vessel = next
         .vessels
         .remove(&vessel_id)
         .ok_or_else(|| error("missing"))?;
@@ -1243,6 +1258,7 @@ pub(crate) fn disassemble_vessel(
             quarters: -steps,
         }
     };
+    tanks::relocate(&vessel.body.blocks, &mut vessel.cargo, &transform)?;
     let mut landed_seats = Vec::new();
     for (cell, cargo) in vessel.body.blocks.iter().zip(&vessel.cargo) {
         let pos = transform.apply(cell.local);
@@ -4563,6 +4579,7 @@ mod tests {
                 bearing_drive: None,
                 boreheads: Default::default(),
                 cargo: Vec::new(),
+                local_tanks: true,
                 glue: Vec::new(),
                 super_glue: Vec::new(),
                 merge_end: None,

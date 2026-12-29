@@ -346,9 +346,10 @@ pub(super) fn click(
 fn append(
     host: &dyn ServerHost,
     dst: &mut ActiveVessel,
-    src: ActiveVessel,
+    mut src: ActiveVessel,
     t: &Transform,
 ) -> Result<(), Text> {
+    tanks::relocate(&src.body.blocks, &mut src.cargo, t)?;
     let offset = dst.cargo.len();
     for (mut cell, cargo) in src.body.blocks.into_iter().zip(src.cargo) {
         let mut rotated = cargo.unpack(host, t)?.pack(host)?;

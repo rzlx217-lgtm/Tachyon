@@ -118,3 +118,127 @@ fn steam_valve_data_survives_assembly_reload_and_landing() {
     assert_eq!(steam_vent::signal(&w, w.level(DIM).unwrap(), POS), Some(11));
     clear();
 }
+
+#[test]
+fn tank_controller_and_boiler_move_to_the_new_corner_only_after_commit() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut w = World::default();
+    let water = Tag::Compound(Compound::from([
+        ("id".into(), Tag::String("minecraft:water".into())),
+        ("amount".into(), Tag::Int(21000)),
+    ]));
+    let boiler = Tag::Compound(Compound::from([("Supply".into(), Tag::Int(18))]));
+    for (i, p) in [BASE, [11, 64, 10], [10, 64, 11], [11, 64, 11]]
+        .into_iter()
+        .enumerate()
+    {
+        w.blocks.insert(p, state(164));
+        let mut data = Compound::from([
+            ("Size".into(), Tag::Int(2)),
+            ("Height".into(), Tag::Int(1)),
+            ("Serial".into(), Tag::Int(i as i32)),
+        ]);
+        if p == BASE {
+            data.insert("TankContent".into(), water.clone());
+            data.insert("Boiler".into(), boiler.clone());
+        } else {
+            data.insert("Controller".into(), Tag::IntArray(BASE.to_vec()));
+        }
+        w.contents.insert(p, data);
+    }
+    load(&w);
+    lock()
+        .glued_boxes
+        .insert(DIM.into(), vec![[BASE, [11, 64, 11]]]);
+    let original = w.contents.clone();
+    w.refuse_save = true;
+    assert!(assemble_at(&mut w, DIM, BASE, None).is_err());
+    assert_eq!(w.contents, original);
+    w.refuse_save = false;
+    let (id, count) = assemble_at(&mut w, DIM, BASE, None).unwrap();
+    assert_eq!(count, 4);
+    {
+        let mut s = lock();
+        let v = s.vessels.get_mut(&id).unwrap();
+        let body = &mut v.body;
+        body.orientation =
+            aeronautics_physics::quat_from_euler(-std::f64::consts::FRAC_PI_2, 0., 0.);
+        let old = body.local_to_world([0.5; 3]);
+        for (i, target) in [20.5, 75.5, 20.5].into_iter().enumerate() {
+            body.position[i] += target - old[i];
+        }
+    }
+    save(&w);
+    clear();
+    load(&w);
+    w.refuse_save = true;
+    assert!(disassemble_vessel(&mut w, id, None).is_err());
+    assert!(w.contents.is_empty());
+    w.refuse_save = false;
+    disassemble_vessel(&mut w, id, None).unwrap();
+    let corner = [19, 75, 20];
+    for (i, p) in [[20, 75, 20], [20, 75, 21], corner, [19, 75, 21]]
+        .into_iter()
+        .enumerate()
+    {
+        let part = &w.contents[&p];
+        assert_eq!(sublevel::number(part, "Serial"), Some(i as i32));
+        assert_eq!(tanks::controller(part, p), Some(corner));
+        assert_eq!(part.get(&"Boiler".into()), (p == corner).then_some(&boiler));
+        assert_eq!(
+            part.get(&"TankContent".into()),
+            (p == corner).then_some(&water)
+        );
+    }
+    clear();
+}
+
+#[test]
+fn old_tank_addresses_require_complete_matching_members_and_never_link_back_to_land() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut w = World::default();
+    let member = Compound::from([
+        ("Size".into(), Tag::Int(1)),
+        ("Height".into(), Tag::Int(2)),
+        ("Controller".into(), Tag::IntArray(BASE.to_vec())),
+    ]);
+    w.blocks.extend([(BASE, state(164)), (POS, state(164))]);
+    w.contents
+        .insert(BASE, Compound::from([("Height".into(), Tag::Int(2))]));
+    w.contents.insert(POS, member.clone());
+    load(&w);
+    lock().glued_boxes.insert(DIM.into(), vec![[BASE, POS]]);
+    let (id, _) = assemble_at(&mut w, DIM, POS, None).unwrap();
+    {
+        let mut s = lock();
+        let v = s.vessels.get_mut(&id).unwrap();
+        v.local_tanks = false;
+        let i = v
+            .body
+            .blocks
+            .iter()
+            .position(|c| c.local == [0; 3])
+            .unwrap();
+        v.cargo[i].replace_data(&member).unwrap();
+        v.body.position[0] += 5.;
+    }
+    save(&w);
+    clear();
+    load(&w);
+    disassemble_vessel(&mut w, id, None).unwrap();
+    let top = [15, 65, 10];
+    assert_eq!(
+        tanks::controller(&w.contents[&top], top),
+        Some([15, 64, 10])
+    );
+    lock().glued_boxes.clear();
+    let (id, count) = assemble_at(&mut w, DIM, top, None).unwrap();
+    assert_eq!(count, 1);
+    lock().vessels.get_mut(&id).unwrap().body.position[0] += 4.;
+    disassemble_vessel(&mut w, id, None).unwrap();
+    let single = &w.contents[&[19, 65, 10]];
+    assert!(!single.contains_key(&"Controller".into()));
+    assert_eq!(sublevel::number(single, "Height"), Some(1));
+    assert_eq!(sublevel::number(single, "Uninitialized"), Some(1));
+    clear();
+}
