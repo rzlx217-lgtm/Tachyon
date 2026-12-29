@@ -138,12 +138,20 @@ impl ConnectorGraph {
     /// Supply one face per storage, in server traversal order. Each source
     /// gives its face, available energy and per-tick extraction limit. Pass
     /// the resulting sources and machines directly to `tick_energisers`.
+    /// Unmatched sources remain untouched. Every machine retains its place
+    /// in the input order, even when it has no connector on the given face.
     pub fn bind_energisers<'a>(
         &self,
         states: &[ConnectorState<'_>],
         sources: impl IntoIterator<Item = (EnergyFace<'a>, &'a mut u64, u64)>,
         blocks: impl IntoIterator<Item = EnergiserBlock<'a, EnergyFace<'a>>>,
-    ) -> Result<(Vec<(usize, PullSource<'a>)>, Vec<EnergiserBlock<'a>>), &'static str> {
+    ) -> Result<
+        (
+            Vec<(usize, PullSource<'a>)>,
+            Vec<EnergiserBlock<'a, Option<usize>>>,
+        ),
+        &'static str,
+    > {
         let mut seen = BTreeSet::new();
         let mut supports = BTreeMap::new();
         for state in states {
@@ -189,15 +197,13 @@ impl ConnectorGraph {
         }
         let mut machines = Vec::new();
         for block in blocks {
-            if let Some((index, _)) = resolve(block.connector)? {
-                machines.push(EnergiserBlock {
-                    connector: index,
-                    block: block.block,
-                    data: block.data,
-                    rpm: block.rpm,
-                    belt: block.belt,
-                });
-            }
+            machines.push(EnergiserBlock {
+                connector: resolve(block.connector)?.map(|(index, _)| index),
+                block: block.block,
+                data: block.data,
+                rpm: block.rpm,
+                belt: block.belt,
+            });
         }
         Ok((pulls, machines))
     }

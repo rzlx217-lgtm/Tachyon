@@ -179,6 +179,7 @@ fn deliver(machine: &mut Energiser, offered: u64, wires: &mut [u64], path: &[usi
 pub struct ConnectorGraph {
     positions: BTreeMap<[i32; 3], usize>,
     neighbours: BTreeMap<usize, Vec<(usize, usize)>>,
+    networks: BTreeMap<usize, usize>,
     capacity: Vec<u64>,
     remaining: Vec<u64>,
 }
@@ -194,12 +195,40 @@ impl ConnectorGraph {
         {
             return false;
         }
+        self.networks.clear();
         let wire = self.capacity.len();
         self.capacity.push(conductivity);
         self.remaining.push(conductivity);
         self.neighbours.entry(a).or_default().push((b, wire));
         self.neighbours.entry(b).or_default().push((a, wire));
         true
+    }
+
+    // ElectricalNetwork.addNode follows the loaded wires. A dimension may
+    // contain independent networks, each with its own consumer count. Keep
+    // saturated wires in their network until the topology itself changes.
+    fn index_networks(&mut self) {
+        if !self.networks.is_empty() {
+            return;
+        }
+        let mut pending = Vec::new();
+        for &root in self.neighbours.keys() {
+            if self.networks.contains_key(&root) {
+                continue;
+            }
+            self.networks.insert(root, root);
+            pending.push(root);
+            while let Some(node) = pending.pop() {
+                for &(other, _) in &self.neighbours[&node] {
+                    if let std::collections::btree_map::Entry::Vacant(entry) =
+                        self.networks.entry(other)
+                    {
+                        entry.insert(root);
+                        pending.push(other);
+                    }
+                }
+            }
+        }
     }
 
     /// NetworkPathManager.tick replenishes all wires after the last pull.
@@ -428,8 +457,8 @@ pub struct EnergiserBlock<'a, C = usize> {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub struct BlockTick {
-    pub connector: usize,
+pub struct BlockTick<C = usize> {
+    pub connector: C,
     /// Surplus from an invalidated recipe or imported credit. Belt
     /// cancellation reports its own surplus in `charge`.
     pub restored_overflow: u64,
@@ -439,31 +468,46 @@ pub struct BlockTick {
 impl ConnectorGraph {
     /// CreateNewAgeNeoForge runs its network at LevelTickEvent.Pre, before
     /// block entities. Check all records before changing energy or stacks.
-    pub fn tick_energisers(
+    /// Results follow the supplied block order. A block bound to `None`
+    /// still consumes local energy and times out interrupted belt charges.
+    pub fn tick_energisers<C: Copy + Into<Option<usize>>>(
         &mut self,
         recipes: &Recipes,
         sources: &mut [(usize, PullSource<'_>)],
-        blocks: &mut [EnergiserBlock<'_>],
+        blocks: &mut [EnergiserBlock<'_, C>],
         max_depth: usize,
         speed_multiplier: f64,
         item_tag: impl Fn(&str, &str) -> bool,
         stack_limit: impl Fn(&str) -> u32,
-    ) -> Result<Vec<BlockTick>, String> {
+    ) -> Result<Vec<BlockTick<C>>, String> {
         let mut machines = Vec::with_capacity(blocks.len());
         let mut seen = std::collections::BTreeSet::new();
         for block in &*blocks {
-            if !seen.insert(block.connector) {
+            if let Some(index) = block.connector.into()
+                && !seen.insert(index)
+            {
                 return Err("duplicate energiser connector".into());
             }
             machines.push(block.data.read_machine(block.block, recipes, &item_tag)?);
         }
-        let mut targets: Vec<_> = blocks
-            .iter()
-            .zip(&mut machines)
-            .map(|(block, (machine, _))| (block.connector, machine))
-            .collect();
+        self.index_networks();
+        let mut networks = BTreeMap::new();
+        for (block, (machine, _)) in blocks.iter().zip(&mut machines) {
+            if let Some(index) = block.connector.into()
+                && let Some(&network) = self.networks.get(&index)
+            {
+                networks
+                    .entry(network)
+                    .or_insert_with(Vec::new)
+                    .push((index, machine));
+            }
+        }
         for (connector, source) in sources {
-            source.transfer_network(self, *connector, &mut targets, max_depth);
+            if let Some(network) = self.networks.get(connector)
+                && let Some(targets) = networks.get_mut(network)
+            {
+                source.transfer_network(self, *connector, targets, max_depth);
+            }
         }
         self.finish_tick();
         let mut results = Vec::with_capacity(blocks.len());
@@ -887,7 +931,7 @@ mod tests {
         let mut first = 30;
         let mut second = 100;
         let block = "create_new_age:basic_energiser";
-        let mut blocks = [
+        let mut blocks: [EnergiserBlock<'_>; 2] = [
             EnergiserBlock {
                 connector: 1,
                 block,
@@ -1059,7 +1103,7 @@ mod tests {
         let mut stored = 2000;
         let mut tick = |nodes: &[ConnectorData]| {
             let mut graph = ConnectorGraph::from_connectors(nodes, 0.5).unwrap();
-            let mut targets = [EnergiserBlock {
+            let mut targets: [EnergiserBlock<'_>; 1] = [EnergiserBlock {
                 connector: 1,
                 block: "create_new_age:basic_energiser",
                 data: &mut data,
@@ -1163,7 +1207,7 @@ mod tests {
                 )
                 .unwrap();
             assert_eq!(results.len(), 1);
-            assert_eq!(nodes[results[0].connector].position(), [8, 65, 2]);
+            assert_eq!(nodes[results[0].connector.unwrap()].position(), [8, 65, 2]);
             assert_eq!(stored, 300 - expected);
             if expected == 0 {
                 assert_eq!(held, bottles());
@@ -1172,6 +1216,122 @@ mod tests {
                 assert_eq!(results[0].charge, ChargeTick::Converted);
                 assert_eq!(held.id, "minecraft:experience_bottle");
                 assert_eq!((held.amount, data.stored, data.charged), (2, 50, 0));
+            }
+        }
+    }
+
+    #[test]
+    fn disconnected_energisers_process_local_energy_and_refund_interrupted_work_once() {
+        let mut graph = ConnectorGraph::from_connectors(&[], 1.0).unwrap();
+        let recipes = recipes();
+        let mut released: EnergiserData = serde_json::from_str(r#"{"Energy":70}"#).unwrap();
+        let mut running: EnergiserData = serde_json::from_str(r#"{"Energy":120}"#).unwrap();
+        let mut source = 200;
+        let mut first = bottles();
+        let mut second = bottles();
+        let face = |x| EnergyFace {
+            position: [x, 64, 0],
+            face: "up",
+        };
+        for tick in 0..=11 {
+            let blocks = [
+                EnergiserBlock {
+                    connector: face(1),
+                    block: "create_new_age:basic_energiser",
+                    data: &mut released,
+                    rpm: 125.0,
+                    belt: (tick == 0).then_some(&mut first),
+                },
+                EnergiserBlock {
+                    connector: face(2),
+                    block: "create_new_age:basic_energiser",
+                    data: &mut running,
+                    rpm: 250.0,
+                    belt: (tick == 0).then_some(&mut second),
+                },
+            ];
+            let (mut pulls, mut machines) = graph
+                .bind_energisers(&[], [(face(3), &mut source, 200)], blocks)
+                .unwrap();
+            let results = graph
+                .tick_energisers(
+                    &recipes,
+                    &mut pulls,
+                    &mut machines,
+                    24,
+                    1.0,
+                    |_, _| false,
+                    |_| 64,
+                )
+                .unwrap();
+            assert_eq!(results.len(), 2);
+            assert!(results.iter().all(|r| r.connector.is_none()));
+            assert_eq!(source, 200);
+            if tick == 0 {
+                assert_eq!(
+                    results[0].charge,
+                    ChargeTick::Holding {
+                        charged: 48,
+                        needed: 100
+                    }
+                );
+                assert_eq!(results[1].charge, ChargeTick::Converted);
+                assert_eq!(second.id, "minecraft:experience_bottle");
+            } else if tick == 10 {
+                assert_eq!(results[0].charge, ChargeTick::Cancelled { overflow: 0 });
+            } else {
+                assert_eq!(results[0].charge, ChargeTick::Idle);
+            }
+            assert_eq!(released.stored, if tick < 10 { 22 } else { 70 });
+        }
+        assert_eq!(first, bottles());
+        assert_eq!((running.stored, released.charged), (20, 0));
+    }
+
+    #[test]
+    fn each_network_shares_only_with_its_own_consumers_and_reindexes_after_a_join() {
+        let mut graph = ConnectorGraph::default();
+        graph.connect(0, 1, 100);
+        graph.connect(0, 2, 100);
+        graph.connect(3, 4, 100);
+        let mut stores: [EnergiserData; 3] =
+            std::array::from_fn(|_| serde_json::from_str("{}").unwrap());
+        let mut source = 180;
+        let mut isolated = 60;
+        for (depth, expected, left) in [
+            (0, [0, 0, 0], 180),
+            (2, [45, 45, 0], 90),
+            (2, [75, 75, 30], 0),
+        ] {
+            let mut blocks: Vec<EnergiserBlock<'_>> = [1, 2, 4]
+                .into_iter()
+                .zip(&mut stores)
+                .map(|(connector, data)| EnergiserBlock {
+                    connector,
+                    block: "create_new_age:basic_energiser",
+                    data,
+                    rpm: 0.0,
+                    belt: None,
+                })
+                .collect();
+            graph
+                .tick_energisers(
+                    &Recipes::default(),
+                    &mut [
+                        (0, PullSource::new(&mut source, "pull", 90)),
+                        (5, PullSource::new(&mut isolated, "pull", 60)),
+                    ],
+                    &mut blocks,
+                    depth,
+                    1.0,
+                    |_, _| false,
+                    |_| 64,
+                )
+                .unwrap();
+            assert_eq!(stores.each_ref().map(|data| data.stored), expected);
+            assert_eq!((source, isolated), (left, 60));
+            if left == 90 {
+                assert!(graph.connect(0, 3, 100));
             }
         }
     }
