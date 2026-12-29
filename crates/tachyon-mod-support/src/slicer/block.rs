@@ -131,6 +131,8 @@ impl SlicerBlock {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::slicer::{SlicerData, SlicerRegistry};
+    use serde_json::json;
 
     fn recipes(createfood: bool) -> Recipes {
         let cut = br#"{"type":"farmersdelight:cutting","ingredients":[{"tag":"c:foods/dough"}],
@@ -275,5 +277,143 @@ mod tests {
             })]
         );
         assert!(SlicerBlock::restore(Some(301)).is_err());
+    }
+
+    fn registry() -> SlicerRegistry<'static> {
+        SlicerRegistry {
+            max_damage: &|id| (id == "test:knife").then_some(10),
+            item_tag: &tags,
+            stack_limit: &|_| 64,
+        }
+    }
+
+    #[test]
+    fn saved_belt_stroke_preserves_components_and_never_pays_twice() {
+        let recipes = recipes(true);
+        let mut saved = json!({
+            "Running": true, "Mode": 1, "Finished": true, "Ticks": 120,
+            "HeldItem": {"id": "test:knife", "count": 1, "components": {
+                "minecraft:damage": 3, "test:private": {"recipe": [1,2,3]}
+            }},
+            "Speed": -256.0, "x": 18
+        });
+        let mut block: SlicerData = serde_json::from_value(saved.clone()).unwrap();
+        let mut input = Product {
+            id: "test:dough".into(),
+            count: 2,
+        };
+        let mut outputs = vec![None];
+        let mut draws = 0;
+        let mut tick = |block: &mut SlicerData| {
+            block
+                .tick_belt(
+                    &recipes,
+                    drive(-256.0),
+                    &mut input,
+                    &mut outputs,
+                    &registry(),
+                    || {
+                        draws += 1;
+                        0.25
+                    },
+                )
+                .unwrap()
+        };
+        assert_eq!(tick(&mut block), SlicerTick::Cut);
+        saved["Ticks"] = json!(150);
+        saved["HeldItem"]["components"]["minecraft:damage"] = json!(4);
+        let actual = serde_json::to_value(block).unwrap();
+        assert_eq!(actual, saved);
+        let mut restored: SlicerData = serde_json::from_value(actual).unwrap();
+        for _ in 0..4 {
+            assert_eq!(tick(&mut restored), SlicerTick::Moving);
+        }
+        assert_eq!(tick(&mut restored), SlicerTick::Finished);
+        let finished = serde_json::to_value(restored).unwrap();
+        assert_eq!(finished["Running"], false);
+        assert_eq!(finished["Ticks"], 270);
+        assert_eq!(finished["HeldItem"], saved["HeldItem"]);
+        let mut restarted = serde_json::from_value(finished).unwrap();
+        assert_eq!(tick(&mut restarted), SlicerTick::Moving);
+        assert_eq!(serde_json::to_value(restarted).unwrap()["Ticks"], 30);
+        assert_eq!((input.count, draws), (1, 2));
+        assert_eq!(
+            outputs,
+            [Some(Product {
+                id: "createfood:slice".into(),
+                count: 2
+            })]
+        );
+    }
+
+    #[test]
+    fn last_tool_use_removes_the_mount_and_allows_return_after_reload() {
+        let recipes = recipes(false);
+        let mut block: SlicerData = serde_json::from_value(json!({
+            "Running": true, "Mode": 1, "Finished": false, "Ticks": 120,
+            "HeldItem": {"id": "test:knife", "components": {"minecraft:max_damage": 1}}
+        }))
+        .unwrap();
+        let mut input = Product {
+            id: "test:dough".into(),
+            count: 1,
+        };
+        let mut outputs = vec![None];
+        let mut tick = |block: &mut SlicerData| {
+            block
+                .tick_belt(
+                    &recipes,
+                    drive(-256.0),
+                    &mut input,
+                    &mut outputs,
+                    &registry(),
+                    || 0.25,
+                )
+                .unwrap()
+        };
+        assert_eq!(tick(&mut block), SlicerTick::Cut);
+        let saved = serde_json::to_value(block).unwrap();
+        assert!(saved.get("HeldItem").is_none());
+        let mut restored = serde_json::from_value(saved).unwrap();
+        assert_eq!(tick(&mut restored), SlicerTick::Moving);
+        assert_eq!(input.count, 0);
+    }
+
+    #[test]
+    fn invalid_belt_data_cannot_consume_the_held_stack() {
+        let recipes = recipes(false);
+        let mut input = Product {
+            id: "test:dough".into(),
+            count: 2,
+        };
+        let mut outputs = vec![None];
+        for (mode, ticks, damage) in [
+            (2, 120, 0),
+            (1, -120, 0),
+            (1, 301, 0),
+            (1, 120, 10),
+            (1, 120, -1),
+        ] {
+            let saved = json!({
+                "Running": true, "Mode": mode, "Finished": false, "Ticks": ticks,
+                "HeldItem": {"id": "test:knife", "count": 1, "components": {"minecraft:damage": damage}}
+            });
+            let mut block: SlicerData = serde_json::from_value(saved.clone()).unwrap();
+            assert!(
+                block
+                    .tick_belt(
+                        &recipes,
+                        drive(-256.0),
+                        &mut input,
+                        &mut outputs,
+                        &registry(),
+                        || panic!("unexpected roll")
+                    )
+                    .is_err()
+            );
+            assert_eq!(serde_json::to_value(block).unwrap(), saved);
+            assert_eq!(input.count, 2);
+            assert_eq!(outputs, [None]);
+        }
     }
 }

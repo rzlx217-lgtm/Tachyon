@@ -1,0 +1,150 @@
+//! Slice & Dice 4.3.4 SlicerBlockEntity and Create 6.0.10 PressingBehaviour.
+//! The host maps its NBT compound to serde values and commits it alongside
+//! the transported stack and destination slots from the same server tick.
+use super::{Product, SlicerBlock, SlicerDrive, SlicerInventory, SlicerTick, valid_id};
+use crate::machines::Recipes;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+
+const BELT: i32 = 1;
+
+#[derive(Debug, Deserialize, Serialize)]
+struct HeldItem {
+    id: String,
+    #[serde(default = "one")]
+    count: u32,
+    #[serde(default, skip_serializing_if = "Map::is_empty")]
+    components: Map<String, Value>,
+    #[serde(flatten)]
+    extra: Map<String, Value>,
+}
+
+fn one() -> u32 {
+    1
+}
+
+impl HeldItem {
+    fn durability(&self, default_max: &dyn Fn(&str) -> Option<u32>) -> Result<(u32, u32), String> {
+        if self.count != 1 || !valid_id(&self.id) {
+            return Err("invalid slicer tool stack".into());
+        }
+        let Some(base) = default_max(&self.id) else {
+            return Err("unknown slicer tool".into());
+        };
+        let read = |key: &str, default| match self.components.get(key) {
+            None => Ok(default),
+            Some(value) => value
+                .as_u64()
+                .and_then(|n| u32::try_from(n).ok())
+                .ok_or_else(|| format!("invalid slicer tool component {key}")),
+        };
+        if self.components.contains_key("!minecraft:damage")
+            || self.components.contains_key("!minecraft:max_damage")
+        {
+            return Err("removed slicer tool durability component".into());
+        }
+        let max = read("minecraft:max_damage", base)?;
+        let damage = read("minecraft:damage", 0)?;
+        if damage >= max || max > i32::MAX as u32 {
+            return Err("invalid slicer tool durability".into());
+        }
+        Ok((max - damage, damage))
+    }
+}
+
+/// Fields of the block entity, including unrelated data to preserve on save.
+/// Validate against the live registry on each tick, before mutating any stack.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct SlicerData {
+    running: bool,
+    mode: i32,
+    finished: bool,
+    ticks: i32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    held_item: Option<HeldItem>,
+    #[serde(flatten)]
+    extra: Map<String, Value>,
+}
+
+/// Resolve all item properties against the same active pack as the recipe.
+pub struct SlicerRegistry<'a> {
+    pub max_damage: &'a dyn Fn(&str) -> Option<u32>,
+    pub item_tag: &'a dyn Fn(&str, &str) -> bool,
+    pub stack_limit: &'a dyn Fn(&str) -> u32,
+}
+
+impl SlicerData {
+    /// Create keeps Finished set across subsequent starts. Running and Ticks
+    /// alone determine whether an active stroke has already reached contact.
+    fn stroke(&self) -> Result<SlicerBlock, String> {
+        if !(0..=2).contains(&self.mode) || (self.running && self.mode != BELT) {
+            return Err("unsupported slicer mode".into());
+        }
+        let ticks = u16::try_from(self.ticks).map_err(|_| "invalid slicer stroke")?;
+        let stroke = SlicerBlock::restore(Some(ticks))?;
+        // A completed press retains the last tick count until the next start.
+        Ok(if self.running {
+            stroke
+        } else {
+            SlicerBlock::default()
+        })
+    }
+
+    /// Call for a held stack or the return stroke. The host supplies the base
+    /// max damage for registered tools and resolves enchantment effects before
+    /// setting consume_tool_durability. No mutation occurs on invalid data.
+    pub fn tick_belt(
+        &mut self,
+        recipes: &Recipes,
+        mut drive: SlicerDrive,
+        input: &mut Product,
+        outputs: &mut Vec<Option<Product>>,
+        registry: &SlicerRegistry<'_>,
+        draw: impl FnMut() -> f32,
+    ) -> Result<SlicerTick, String> {
+        let mut block = self.stroke()?;
+        let (tool_id, (mut uses, damage)) = match self.held_item.as_ref() {
+            Some(tool) => {
+                drive.consume_tool_durability &=
+                    !tool.components.contains_key("minecraft:unbreakable");
+                (tool.id.as_str(), tool.durability(registry.max_damage)?)
+            }
+            None => ("", (0, 0)),
+        };
+        let before = uses;
+        let result = block.tick(
+            recipes,
+            drive,
+            SlicerInventory {
+                tool_id,
+                remaining_uses: &mut uses,
+                input,
+                outputs,
+            },
+            registry.item_tag,
+            registry.stack_limit,
+            draw,
+        );
+        if uses != before {
+            if uses == 0 {
+                self.held_item = None;
+            } else if let Some(tool) = &mut self.held_item {
+                tool.components
+                    .insert("minecraft:damage".into(), Value::from(damage + 1));
+            }
+        }
+        if let Some(ticks) = block.progress() {
+            self.running = true;
+            self.mode = BELT;
+            self.ticks = i32::from(ticks);
+        } else if self.running {
+            self.running = false;
+            self.finished = result == SlicerTick::Finished;
+            if !self.finished {
+                self.ticks = 0;
+            }
+        }
+        Ok(result)
+    }
+}
