@@ -1,0 +1,36 @@
+{
+  "template": "minecraft:iron_block",
+  "item": true,
+  "properties": {
+    "hardness": 3,
+    "light": 4,
+    "explosion_resistance": 6,
+    "requires_tool": true,
+    "sounds": "minecraft:copper_block",
+    "push_reaction": "IMMOVEABLE"
+  },
+  "state_properties": {
+    "axis": {
+      "type": "enum",
+      "values": [
+        "x",
+        "y",
+        "z"
+      ]
+    },
+    "charge": {
+      "type": "enum",
+      "values": [
+        "empty",
+        "one",
+        "two",
+        "three",
+        "full"
+      ]
+    }
+  },
+  "default_state": {
+    "axis": "y",
+    "charge": "empty"
+  }
+}

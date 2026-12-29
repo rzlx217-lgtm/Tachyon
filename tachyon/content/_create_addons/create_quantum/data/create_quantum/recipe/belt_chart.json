@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    " P ",
+    "LCL",
+    " P "
+  ],
+  "key": {
+    "P": "minecraft:paper",
+    "L": "create_quantum:lunar_prism",
+    "C": "minecraft:compass"
+  },
+  "result": {
+    "id": "create_quantum:belt_chart"
+  }
+}

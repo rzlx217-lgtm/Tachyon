@@ -1,0 +1,11 @@
+{
+  "template": "minecraft:deepslate",
+  "item": true,
+  "properties": {
+    "hardness": 2,
+    "light": 0,
+    "explosion_resistance": 6,
+    "requires_tool": true,
+    "sounds": "minecraft:basalt"
+  }
+}

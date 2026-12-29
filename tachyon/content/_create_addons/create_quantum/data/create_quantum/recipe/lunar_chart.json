@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    " P ",
+    "ACA",
+    " P "
+  ],
+  "key": {
+    "P": "minecraft:paper",
+    "A": "minecraft:amethyst_shard",
+    "C": "minecraft:compass"
+  },
+  "result": {
+    "id": "create_quantum:lunar_chart"
+  }
+}

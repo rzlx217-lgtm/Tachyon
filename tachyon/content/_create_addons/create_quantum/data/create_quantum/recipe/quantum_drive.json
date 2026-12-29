@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "CAC",
+    "SDS",
+    "CRC"
+  ],
+  "key": {
+    "C": "create:copper_sheet",
+    "A": "minecraft:amethyst_shard",
+    "S": "create:shaft",
+    "D": "create:andesite_casing",
+    "R": "minecraft:redstone_block"
+  },
+  "result": {
+    "id": "create_quantum:quantum_drive"
+  }
+}

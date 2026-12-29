@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "ILI",
+    "SDS",
+    "IRI"
+  ],
+  "key": {
+    "I": "create_quantum:stellar_ingot",
+    "L": "create_quantum:lunar_prism",
+    "S": "create:shaft",
+    "D": "create:andesite_casing",
+    "R": "minecraft:redstone_block"
+  },
+  "result": {
+    "id": "create_quantum:quantum_motor"
+  }
+}

@@ -1,0 +1,64 @@
+{
+  "variants": {
+    "axis=y,charge=empty": {
+      "model": "create_quantum:block/quantum_drive_empty"
+    },
+    "axis=z,charge=empty": {
+      "model": "create_quantum:block/quantum_drive_empty",
+      "x": 90
+    },
+    "axis=x,charge=empty": {
+      "model": "create_quantum:block/quantum_drive_empty",
+      "x": 90,
+      "y": 90
+    },
+    "axis=y,charge=one": {
+      "model": "create_quantum:block/quantum_drive_one"
+    },
+    "axis=z,charge=one": {
+      "model": "create_quantum:block/quantum_drive_one",
+      "x": 90
+    },
+    "axis=x,charge=one": {
+      "model": "create_quantum:block/quantum_drive_one",
+      "x": 90,
+      "y": 90
+    },
+    "axis=y,charge=two": {
+      "model": "create_quantum:block/quantum_drive_two"
+    },
+    "axis=z,charge=two": {
+      "model": "create_quantum:block/quantum_drive_two",
+      "x": 90
+    },
+    "axis=x,charge=two": {
+      "model": "create_quantum:block/quantum_drive_two",
+      "x": 90,
+      "y": 90
+    },
+    "axis=y,charge=three": {
+      "model": "create_quantum:block/quantum_drive_three"
+    },
+    "axis=z,charge=three": {
+      "model": "create_quantum:block/quantum_drive_three",
+      "x": 90
+    },
+    "axis=x,charge=three": {
+      "model": "create_quantum:block/quantum_drive_three",
+      "x": 90,
+      "y": 90
+    },
+    "axis=y,charge=full": {
+      "model": "create_quantum:block/quantum_drive_full"
+    },
+    "axis=z,charge=full": {
+      "model": "create_quantum:block/quantum_drive_full",
+      "x": 90
+    },
+    "axis=x,charge=full": {
+      "model": "create_quantum:block/quantum_drive_full",
+      "x": 90,
+      "y": 90
+    }
+  }
+}

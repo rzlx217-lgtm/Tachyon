@@ -1965,6 +1965,7 @@ dependencies = [
  "megamap-engine",
  "mod-aeronautics",
  "mod-create",
+ "mod-quantum-voyages",
  "naga",
  "ndk-context",
  "objc2 0.6.5",
@@ -3748,6 +3749,17 @@ dependencies = [
  "create-kinetics",
  "flate2",
  "horizon-mod-api",
+]
+
+[[package]]
+name = "mod-quantum-voyages"
+version = "0.1.0"
+dependencies = [
+ "create-kinetics",
+ "horizon-mod-api",
+ "horizon-mod-package",
+ "mod-create",
+ "serde_json",
 ]
 
 [[package]]

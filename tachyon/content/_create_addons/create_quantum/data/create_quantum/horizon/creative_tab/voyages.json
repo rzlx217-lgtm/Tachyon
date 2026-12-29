@@ -1,0 +1,17 @@
+{
+  "title": "itemGroup.create_quantum.voyages",
+  "icon": "create_quantum:lunar_chart",
+  "items": [
+    "create_quantum:quantum_drive",
+    "create_quantum:quantum_motor",
+    "create_quantum:lunar_chart",
+    "create_quantum:belt_chart",
+    "create_quantum:quantum_cell",
+    "create_quantum:charged_cell",
+    "create_quantum:stellar_ingot",
+    "create_quantum:regolith",
+    "create_quantum:lunar_prism",
+    "create_quantum:meteorite",
+    "create_quantum:stellar_ore"
+  ]
+}

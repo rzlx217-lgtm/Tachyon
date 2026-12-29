@@ -1,0 +1,56 @@
+# Create: Quantum Voyages
+
+Ubah putaran poros Create menjadi energi kuantum (QE). Gunakan energi itu untuk mengunjungi Bulan, menyeberangi sabuk asteroid, lalu membawa pulang bahan pembuat motor portabel.
+
+## Pemasangan di Windows
+
+Add-on ini terhubung langsung ke runtime Rust Tachyon 26.3. Satu paket berisi program Windows x64, konten bawaan, dan definisi add-on. Pemain menyediakan resource Minecraft dan impor Create 6.0.10 sendiri.
+
+1. Buka run hijau **Create Quantum Voyages** di tab Actions. Unduh artefak **Tachyon-Quantum-Voyages-Windows-x64**.
+2. Buat folder uji baru dan salin folder `resources` dari instalasi Tachyon 26.3 Anda. Ekstrak artefak ke folder uji tersebut dan gabungkan kedua folder `resources`. Pastikan `Tachyon.exe`, `resources/horizon-resources.json` dan `resources/tachyon-mods/_create_addons/create_quantum/horizon-mod.toml` ada pada jalur tersebut. `revision.txt` menyebut commit pembuat program dan `SHA256SUMS` memuat checksum program.
+3. Jalankan `Tachyon.exe`. Gunakan instalasi uji terpisah. Di peluncur, pasang atau impor **Create 6.0.10** dan aktifkan. Saat paket Create siap, Tachyon mengaktifkan Quantum Voyages bersama Create. Mulai dunia baru. Untuk LAN, gunakan build dan paket yang sama pada semua perangkat.
+4. Simpan cadangan dunia sebelum mencoba mod. Pulang ke Dunia Utama dahulu sebelum menonaktifkan add-on atau Create. Untuk menonaktifkan add-on saja, tutup game dan gunakan `mod.create_quantum:false` di `horizon-mods.txt` pada instalasi itu.
+
+## Perjalanan pertama
+
+1. Buat **Penggerak Kuantum** dan **Peta Bulan**. Di mode kreatif, keduanya ada di tab **Create: Penjelajahan Kuantum**.
+2. Klik ujung poros Create yang berputar untuk memasang penggerak. Kedua soket kuningan mengikuti sumbu muka penempatan. Sambungkan kincir air, engkol, atau motor kreatif. Penggerak memerlukan 16 SU per RPM. Saat jaringan kelebihan beban, pengisian berhenti.
+3. Klik penggerak dengan tangan kosong untuk membaca energi. Satu segmen menyala tiap 2.000 QE, hingga 8.000 QE. Komparator mengeluarkan sinyal 0, 4, 8, 12 atau 15. Setiap 8 RPM menghasilkan 1 QE per tick, jadi pada 32 RPM, pengisian 2.000 QE perlu sekitar 25 detik pada 20 TPS.
+4. Berdirilah di lantai padat di Dunia Utama. Bawa beliung batu atau lebih baik, makanan, dan blok jembatan. Gunakan Peta Bulan pada penggerak untuk berangkat. Biaya 2.000 QE mencakup perjalanan pulang. Peta bisa dipakai kembali.
+5. Di Bulan, gunakan peta ke udara untuk memindai koordinat X dan Z gugus **Prisma Bulan** terdekat. Cari dua pilar batu dan kristal biru. Tambang setidaknya dua prisma untuk peta berikutnya dan satu lagi untuk motor.
+6. **Untuk pulang**, mengendap sambil menggunakan peta ke udara. Jika peta hilang, klik **Relai Pulang** bergambar rumah dengan tangan kosong di X 8, Y 65, Z 5. Kedua tujuan punya relai. Titik pulang tersimpan pada pemain dan tidak memerlukan penggerak kedua.
+7. Buat **Peta Asteroid** dan isi penggerak hingga 4.000 QE. Gunakan peta itu pada penggerak di Dunia Utama. Pindai koordinat bijih, bangun jembatan di antara asteroid dan tambang **Bijih Bintang** berwarna ungu. Hindari jatuh ke kehampaan. Air menguap dan tempat tidur tidak menetapkan titik muncul di kedua tujuan.
+8. Lebur empat bijih menjadi **Batangan Bintang** dan buat **Motor Kuantum**. Isi **Sel Kuantum Kosong** pada penggerak dengan 4.000 QE. Gunakan sel terisi pada motor kosong untuk memperoleh 64 RPM dan kapasitas 1.024 SU selama 20 detik pada 20 TPS. Sel kosong kembali ke tangan. Motor tetap menghabiskan energi ketika porosnya macet atau tidak terhubung.
+
+## Resep meja kerja
+
+Setiap kotak pada pola mewakili satu slot. Tanda titik berarti slot kosong.
+
+| Hasil | Pola tiga baris | Bahan |
+| --- | --- | --- |
+| Penggerak Kuantum | `CAC / SDS / CRC` | C lembaran tembaga Create, A pecahan ametis, S poros Create, D casing andesit Create, R blok redstone |
+| Peta Bulan | `.P. / ACA / .P.` | P kertas, A pecahan ametis, C kompas |
+| Peta Asteroid | `.P. / LCL / .P.` | P kertas, L Prisma Bulan, C kompas |
+| Sel Kuantum Kosong | `.G. / CAC / .G.` | G kaca, C lembaran tembaga Create, A pecahan ametis |
+| Motor Kuantum | `ILI / SDS / IRI` | I Batangan Bintang, L Prisma Bulan, S poros Create, D casing andesit Create, R blok redstone |
+
+## Batas dan pemecahan masalah
+
+- Perjalanan memindahkan pemain antardimensi melalui penggerak. Turun dari kendaraan sebelum berangkat. Kapal, penerbangan bebas antaraplanet dan sistem oksigen berada di luar cakupan versi ini.
+- Koordinat pemindai menunjuk lokasi endapan yang dibentuk generator. Setelah lokasi ditambang, pindah sekurangnya 64 blok untuk mencari gugus lain.
+- Lokasi pendaratan awal di kedua tujuan berada di X 8, Y 65, Z 8. Sisakan ruang dua blok di atas lantai. Untuk chunk yang masih termuat, sistem mencari lantai kosong di dekat titik tujuan. Saat pulang, titik muncul dunia menjadi cadangan jika lokasi lama terhalang. Chunk yang belum termuat baru bisa dibaca setelah server membukanya.
+- Jika mesin tidak menyala, periksa arah soket, kapasitas stres dan putaran poros. Muatan mesin tersimpan di dunia. Habiskan atau pindahkan energi ke sel sebelum menambang mesin.
+- Jika tab mod tidak muncul, pastikan Create aktif, `horizon-mods/create/.tachyon-create-horizon-v4` sudah terbentuk melalui impor dan folder konten cocok dengan versi program. Memasang file konten saja pada biner lama tidak mengaktifkan kode Rust.
+
+## Integrasi dan pengujian
+
+`crates/mod-quantum-voyages` memakai API mod native, jaringan `mod_create::report_kinetic_node`, penyimpanan block entity, dan attachment pemain. `crates/horizon-client/src/tachyon_native_mods.rs` memeriksa paket sebelum memasang hook. Konten berada di `tachyon/content/_create_addons/create_quantum` agar pemindai konten biasa melewatinya ketika Create tidak aktif. Dua tujuan memakai generator deterministik yang sama dengan aturan medan terpisah. Tekstur dibuat dari awal dengan `python tachyon/art/quantum_voyages.py` dan Pillow.
+
+```sh
+cargo fmt -p mod-quantum-voyages --check
+cargo test --locked -p mod-quantum-voyages
+cargo clippy --locked -p mod-quantum-voyages --all-targets --no-deps -- -D warnings
+cargo test --locked -p horizon-client --lib -- tachyon_native_mods::tests
+```
+
+Workflow `.github/workflows/create-quantum-voyages.yml` menjalankan tes di Linux, memeriksa kompilasi pustaka mod untuk Android ARM64, dan membangun artefak Windows pada push di branch fitur atau main. Artefak di Actions disimpan 14 hari. Untuk pengujian manual, uji pula mesin terhenti, pengisian sel tanpa muatan cukup, pulang setelah menyimpan dan membuka ulang dunia, serta dua pemain dengan lokasi pulang yang berbeda.

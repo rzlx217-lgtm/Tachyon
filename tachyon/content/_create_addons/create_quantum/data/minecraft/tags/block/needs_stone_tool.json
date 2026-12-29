@@ -1,0 +1,9 @@
+{
+  "replace": false,
+  "values": [
+    "create_quantum:quantum_drive",
+    "create_quantum:quantum_motor",
+    "create_quantum:lunar_prism",
+    "create_quantum:stellar_ore"
+  ]
+}

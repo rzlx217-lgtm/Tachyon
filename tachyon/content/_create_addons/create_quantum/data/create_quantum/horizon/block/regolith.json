@@ -1,0 +1,11 @@
+{
+  "template": "minecraft:clay",
+  "item": true,
+  "properties": {
+    "hardness": 0.7,
+    "light": 0,
+    "explosion_resistance": 6,
+    "requires_tool": false,
+    "sounds": "minecraft:tuff"
+  }
+}

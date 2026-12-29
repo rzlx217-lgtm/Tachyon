@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    " G ",
+    "CAC",
+    " G "
+  ],
+  "key": {
+    "G": "minecraft:glass",
+    "C": "create:copper_sheet",
+    "A": "minecraft:amethyst_shard"
+  },
+  "result": {
+    "id": "create_quantum:quantum_cell"
+  }
+}

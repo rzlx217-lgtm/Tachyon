@@ -28,14 +28,45 @@ const BUILTIN_WITH_CREATE: &[mod_api::__private::native::BuiltMod] = &[
     mod_create::BUILT,
 ];
 
-/// Full inventory, with the optional Aquatic Ambitions package after Create.
-pub const BUILTIN_MODS: &[mod_api::__private::native::BuiltMod] = &[
+const WITH_AQUATIC: &[mod_api::__private::native::BuiltMod] = &[
     horizon_quests::BUILT,
     mod_aeronautics::BUILT,
     jei_horizon::BUILT,
     mod_create::BUILT,
     mod_create::AQUATIC_BUILT,
 ];
+
+const WITH_QUANTUM: &[mod_api::__private::native::BuiltMod] = &[
+    horizon_quests::BUILT,
+    mod_aeronautics::BUILT,
+    jei_horizon::BUILT,
+    mod_create::BUILT,
+    mod_quantum_voyages::BUILT,
+];
+
+/// Full inventory. Keep the order identical in the hooks and bundled packages.
+pub const BUILTIN_MODS: &[mod_api::__private::native::BuiltMod] = &[
+    horizon_quests::BUILT,
+    mod_aeronautics::BUILT,
+    jei_horizon::BUILT,
+    mod_create::BUILT,
+    mod_create::AQUATIC_BUILT,
+    mod_quantum_voyages::BUILT,
+];
+
+fn inventory(
+    create: bool,
+    aquatic: bool,
+    quantum: bool,
+) -> &'static [mod_api::__private::native::BuiltMod] {
+    match (create, aquatic, quantum) {
+        (false, _, _) => BUILTIN_BASE,
+        (true, false, false) => BUILTIN_WITH_CREATE,
+        (true, true, false) => WITH_AQUATIC,
+        (true, false, true) => WITH_QUANTUM,
+        (true, true, true) => BUILTIN_MODS,
+    }
+}
 
 static CREATE_ACTIVE: AtomicBool = AtomicBool::new(false);
 
@@ -117,6 +148,40 @@ fn aquatic_ready(home: &std::path::Path) -> Option<packages::AdjacentManifest> {
     .then_some(pkg)
 }
 
+/// Nested content keeps the ordinary built-in content scan from admitting the
+/// recipes and blocks without their code. Older installations can lack this folder.
+fn quantum_ready(
+    root: &std::path::Path,
+    home: &std::path::Path,
+) -> Option<packages::AdjacentManifest> {
+    let expected = mod_quantum_voyages::BUILT;
+    if horizon_client::mod_list::ModList::load(home)
+        .disabled
+        .contains(expected.id)
+    {
+        return None;
+    }
+    let dir = root.join("_create_addons").join(expected.id);
+    if !dir.join("horizon-mod.toml").is_file() {
+        return None;
+    }
+    let pkg = packages::read_bundled_native(&dir)
+        .inspect_err(|error| {
+            log::warn!(
+                "Tachyon: cannot load Quantum Voyages at {}: {error}",
+                dir.display()
+            );
+        })
+        .ok()?;
+    let m = &pkg.manifest;
+    (m.id == expected.id
+        && m.version == expected.version
+        && m.side == expected.side
+        && m.native.is_none()
+        && m.wasm.is_none())
+    .then_some(pkg)
+}
+
 /// Initializes the `horizon-mod-api` platform slots, registers Tachyon's statically linked
 /// native mods, and reads their bundled asset/data manifests from `brand::content()` and
 /// (when staged) `<home>/horizon-mods/create`.
@@ -130,13 +195,15 @@ pub fn install() -> Runtime {
     let staged_aquatic = staged_create
         .as_ref()
         .and_then(|_| aquatic_ready(&horizon_client::logging::game_home()));
-    let builtin = if staged_aquatic.is_some() {
-        BUILTIN_MODS
-    } else if has_create {
-        BUILTIN_WITH_CREATE
-    } else {
-        BUILTIN_BASE
-    };
+    let staged_quantum = staged_create
+        .as_ref()
+        .and_then(|_| horizon_client::brand::content())
+        .and_then(|root| quantum_ready(root, &horizon_client::logging::game_home()));
+    let builtin = inventory(
+        has_create,
+        staged_aquatic.is_some(),
+        staged_quantum.is_some(),
+    );
     INIT.call_once(|| {
         if let Err(error) = horizon_engine_slots::install_seal(mod_points::__private::seal) {
             log::warn!("Tachyon: engine seal already installed: {error}");
@@ -169,6 +236,9 @@ pub fn install() -> Runtime {
             CREATE_ACTIVE.store(true, Ordering::Relaxed);
             if staged_aquatic.is_some() {
                 mods.push(mod_create::aquatic_entry());
+            }
+            if staged_quantum.is_some() {
+                mods.push(mod_quantum_voyages::entry());
             }
         }
         mod_api::__private::install(mods.into());
@@ -217,6 +287,7 @@ pub fn install() -> Runtime {
 
     bundled.extend(staged_create);
     bundled.extend(staged_aquatic);
+    bundled.extend(staged_quantum);
 
     if bundled.len() == builtin.len() {
         Runtime::from_bundled(builtin, bundled)
@@ -252,6 +323,33 @@ mod tests {
             }
         }
         Ok(())
+    }
+
+    #[test]
+    fn quantum_is_bundled_only_alongside_create_and_respects_the_off_switch() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tachyon/content");
+        let id = mod_quantum_voyages::ID;
+        let temp =
+            TempDir(std::env::temp_dir().join(format!("quantum-test-{}", std::process::id())));
+        fs::create_dir_all(&temp.0).unwrap();
+        assert!(quantum_ready(&temp.0, &temp.0).is_none());
+        assert_eq!(quantum_ready(&root, &temp.0).unwrap().manifest.id, id);
+        for aquatic in [false, true] {
+            let ids = |create, quantum| {
+                inventory(create, aquatic, quantum)
+                    .iter()
+                    .map(|m| m.id)
+                    .collect::<Vec<_>>()
+            };
+            assert!(!ids(false, true).contains(&id));
+            assert!(!ids(true, false).contains(&id));
+            let loaded = ids(true, true);
+            assert_eq!(loaded.last(), Some(&id));
+            assert!(loaded.contains(&"create"));
+            assert_eq!(loaded.contains(&mod_create::AQUATIC_BUILT.id), aquatic);
+        }
+        fs::write(temp.0.join("horizon-mods.txt"), format!("mod.{id}:false\n")).unwrap();
+        assert!(quantum_ready(&root, &temp.0).is_none());
     }
 
     #[test]

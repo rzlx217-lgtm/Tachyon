@@ -1,0 +1,11 @@
+{
+  "template": "minecraft:deepslate_iron_ore",
+  "item": true,
+  "properties": {
+    "hardness": 3,
+    "light": 9,
+    "explosion_resistance": 6,
+    "requires_tool": true,
+    "sounds": "minecraft:amethyst_block"
+  }
+}

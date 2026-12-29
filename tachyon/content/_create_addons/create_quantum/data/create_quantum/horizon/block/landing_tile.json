@@ -1,0 +1,12 @@
+{
+  "template": "minecraft:bedrock",
+  "item": false,
+  "properties": {
+    "hardness": -1,
+    "light": 3,
+    "explosion_resistance": 3600000,
+    "requires_tool": false,
+    "sounds": "minecraft:copper_block",
+    "push_reaction": "IMMOVEABLE"
+  }
+}
