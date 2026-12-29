@@ -192,6 +192,8 @@ impl api::Tags for TestTags {
                 "simulated:merging_glue" => {
                     item == api::__private::parts_installation::item_key(20)
                 }
+                "c:plates/gold" => item == api::__private::parts_installation::item_key(33),
+                "c:plates/iron" => item == api::__private::parts_installation::item_key(34),
                 "aeronautics:burner_fire" => {
                     item == api::__private::parts_installation::item_key(13)
                 }
@@ -395,6 +397,10 @@ impl KeysBackend for World {
             (22, "minecraft:soul_torch"),
             (23, "minecraft:flint_and_steel"),
             (24, "minecraft:campfire"),
+            (33, "example:gold_plate"),
+            (34, "example:iron_plate"),
+            (35, "create:golden_sheet"),
+            (36, "create:iron_sheet"),
         ]
         .into_iter()
         .chain(EXTRA_WHEEL_ITEMS)

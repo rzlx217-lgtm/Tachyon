@@ -1,4 +1,4 @@
-//! Ground adjustable-burner redstone state and tagged fuel variant handling.
+//! Ground adjustable-burner redstone and variant selection for both gas emitters.
 use super::lock;
 use aeronautics_physics::Pos;
 use create_kinetics::rules::contraption::State as CreateState;
@@ -148,15 +148,27 @@ pub(crate) fn use_item_on(
     let level = host.level(event.click.dimension.key().id())?;
     let current = level.block_state(&*host, pos)?;
     let mut state = CreateState::parse(&host.block_state_string(current)?);
-    if state.name != BLOCK {
-        return None;
-    }
-    let wanted = if item_in_tag(host, item, "aeronautics:burner_fire") {
-        "fire"
-    } else if item_in_tag(host, item, "minecraft:soul_fire_base_blocks") {
-        "soulful"
-    } else {
-        return None;
+    let (wanted, sound) = match state.name.as_str() {
+        BLOCK if item_in_tag(host, item, "aeronautics:burner_fire") => {
+            ("fire", "minecraft:block.netherrack.place")
+        }
+        BLOCK if item_in_tag(host, item, "minecraft:soul_fire_base_blocks") => {
+            ("soulful", "minecraft:block.soul_sand.place")
+        }
+        super::steam_vent::BLOCK => {
+            // Native packs may supply the sheets without the common item tags.
+            let id = item.id(host);
+            let variant = if item_in_tag(host, item, "c:plates/gold") || id == "create:golden_sheet"
+            {
+                "gold"
+            } else if item_in_tag(host, item, "c:plates/iron") || id == "create:iron_sheet" {
+                "iron"
+            } else {
+                return None;
+            };
+            (variant, "minecraft:block.copper.place")
+        }
+        _ => return None,
     };
     if state.get("variant") == Some(wanted) {
         return None;
@@ -167,7 +179,7 @@ pub(crate) fn use_item_on(
     if !may_change_variant(host, player) {
         return Some(InteractionResult::Fail);
     }
-    // HotAirBurnerBlock.useItemOn uses the item as a selector in both game modes.
+    // Both blocks use the item as a selector in both game modes.
     state.set("variant", wanted);
     let next = host.block_state_id(&state.text())?;
     if level.set_block(
@@ -179,11 +191,6 @@ pub(crate) fn use_item_on(
     {
         return Some(InteractionResult::Fail);
     }
-    let sound = if wanted == "fire" {
-        "minecraft:block.netherrack.place"
-    } else {
-        "minecraft:block.soul_sand.place"
-    };
     let _ = level.play_sound(
         host,
         sound,

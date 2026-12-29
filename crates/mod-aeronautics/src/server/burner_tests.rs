@@ -199,3 +199,51 @@ fn ground_variant_only_rejects_actual_changes_and_keeps_both_stacks() {
     }
     clear();
 }
+
+#[test]
+fn steam_vent_changes_finish_with_tagged_plates_or_native_sheets_without_spending_the_item() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let player =
+        api::__private::game::player_ref(api::EntityRef::new(api::WorldEpoch::new(1), 7), 7);
+    let mut world = World {
+        blocks: [(POS, state(161))].into(),
+        online: vec![player],
+        deny_build: true,
+        ..Default::default()
+    };
+    let stack = |id| ItemStack::new(api::__private::parts_installation::item_key(id), 3).unwrap();
+    let data = Compound::from([("SignalStrength".into(), Tag::Int(12))]);
+    world.contents.insert(POS, data.clone());
+    world.held = Some(stack(13));
+    assert_eq!(use_variant(&mut world, Hand::Main), None);
+    world.held = Some(stack(33));
+    assert_eq!(
+        use_variant(&mut world, Hand::Main),
+        Some(InteractionResult::Fail)
+    );
+    world.deny_build = false;
+    world.refuse_block = Some(POS);
+    assert_eq!(
+        use_variant(&mut world, Hand::Main),
+        Some(InteractionResult::Fail)
+    );
+    assert!(world.sounds.is_empty());
+    world.refuse_block = None;
+    for (gold, iron) in [(33, 34), (35, 36)] {
+        world.held = Some(stack(gold));
+        world.offhand = Some(stack(iron));
+        for (hand, next) in [(Hand::Main, 162), (Hand::Off, 161)] {
+            assert_eq!(
+                use_variant(&mut world, hand),
+                Some(InteractionResult::Success)
+            );
+            assert_eq!(world.blocks[&POS], state(next));
+            assert_eq!(world.contents[&POS], data);
+            assert_eq!(world.held.as_ref().unwrap().count(), 3);
+            assert_eq!(world.offhand.as_ref().unwrap().count(), 3);
+            assert_eq!(use_variant(&mut world, hand), None);
+            assert_eq!(world.sounds, ["minecraft:block.copper.place"]);
+            world.sounds.clear();
+        }
+    }
+}

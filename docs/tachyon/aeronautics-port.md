@@ -2,6 +2,12 @@
 
 **29 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 72 — pelat Steam Vent
+
+Di darat, pemain yang boleh membangun dapat mengganti lapisan ventilasi dengan item dari `c:plates/gold` atau `c:plates/iron`. Lembaran `create:golden_sheet` dan `create:iron_sheet` juga dikenali jika tag belum tersedia di paket. Pelat tidak berkurang. Server mempertahankan arah, air, daya dan isi entitas blok, lalu memainkan `minecraft:block.copper.place` bila perubahan berhasil. Acuan memakai efek lokal, sedangkan Tachyon mengirimnya dari server seperti pada Adjustable Burner.
+
+Pada 29 Desember 2026, `cargo check` dan 489 tes `mod-aeronautics --lib` lulus secara serial dan offline. Uji mencakup kedua tangan, tag dari mod lain, pilihan yang sama, pembatasan izin dan penolakan perubahan oleh dunia. Pergantian lapisan di kapal serta pemeriksaan tampilan dan pendengaran di LAN masih terbuka.
+
 ## Milestone 71 — Steam Vent di atas tangki Create
 
 `SteamVentBlockEntity` memisahkan `RawSignalStrength` dari `SignalStrength`. Di darat, daya lokal menyalakan indikator blok. Katup mengikuti daya terbesar di antara ventilasi yang terhubung secara horizontal pada satu tangki. Server membaca `Controller`, `Size` dan `Height` dari tangki hingga 3 × 3, mempertahankan pembacaan terakhir saat chunk tidak tersedia, dan menutup katup bila tangki dilepas. Suara buka dan tutup mengikuti perubahan katup. Semburan saat selubung bocor memakai sinyal gabungan. Data ventilasi tetap tersimpan saat kapal dirakit dan didaratkan.

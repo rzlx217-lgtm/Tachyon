@@ -189,7 +189,15 @@ pub(super) fn tick_world(host: &mut dyn ServerHost, pos: Pos, data: &mut Compoun
 }
 
 #[mod_api::horizon_part]
-impl BlockPart for Vent {}
+impl BlockPart for Vent {
+    fn use_item_on(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut mod_api::UseItemOnEvent<'_>,
+    ) -> Option<mod_api::InteractionResult> {
+        super::burner::use_item_on(host, event)
+    }
+}
 #[mod_api::horizon_part]
 impl BlockEntityPart for Vent {
     fn block_entity(
