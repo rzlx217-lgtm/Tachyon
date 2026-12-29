@@ -46,6 +46,99 @@ impl Tier {
     }
 }
 
+/// WireType.getConductivity by dropped item. The host supplies one shared
+/// allowance per undirected connection per tick.
+pub fn wire_conductivity(item: &str, multiplier: f64) -> Option<u64> {
+    let base = match item {
+        "create_new_age:copper_wire" => 1024.0,
+        "create_new_age:overcharged_iron_wire" => 2048.0,
+        "create_new_age:overcharged_golden_wire" => 4096.0,
+        "create_new_age:overcharged_diamond_wire" => 8192.0,
+        _ => return None,
+    };
+    if !multiplier.is_finite() || multiplier < 0.0 {
+        return None;
+    }
+    Some((base * multiplier) as i64 as u64)
+}
+
+/// Host-resolved routes in traversal order. Each route lists indices into
+/// the shared wire allowances. Omit the source connector itself.
+pub struct EnergiserTarget<'a> {
+    pub machine: &'a mut Energiser,
+    pub paths: &'a [&'a [usize]],
+}
+
+/// One source for a network tick. Keep this borrow across retries to avoid
+/// spending the extraction limit twice.
+pub struct PullSource<'a> {
+    stored: &'a mut u64,
+    remaining: u64,
+}
+
+impl<'a> PullSource<'a> {
+    /// ElectricalNetwork.tick probes extractable energy without a debit.
+    pub fn new(stored: &'a mut u64, mode: &str, max_extract: u64) -> Self {
+        let remaining = if mode == "pull" {
+            max_extract.min(*stored)
+        } else {
+            0
+        };
+        Self { stored, remaining }
+    }
+
+    /// ElectricalNetwork.insert divides the offer into rounded-up shares,
+    /// then offers surplus again while any consumer makes progress.
+    pub fn transfer(&mut self, wires: &mut [u64], targets: &mut [EnergiserTarget<'_>]) -> u64 {
+        if targets.is_empty() {
+            return 0;
+        }
+        let offered = self.remaining;
+        let share = offered.div_ceil(targets.len() as u64);
+        while self.remaining > 0 {
+            let before = self.remaining;
+            for target in &mut *targets {
+                let mut available = share.min(self.remaining);
+                for &path in target.paths {
+                    if available == 0 {
+                        break;
+                    }
+                    let Some(limit) = path_limit(wires, path) else {
+                        continue;
+                    };
+                    let accepted = target.machine.insert(available.min(limit));
+                    if accepted == 0 {
+                        break;
+                    }
+                    for &wire in path {
+                        wires[wire] -= accepted;
+                    }
+                    *self.stored -= accepted;
+                    self.remaining -= accepted;
+                    available -= accepted;
+                }
+            }
+            if before == self.remaining {
+                break;
+            }
+        }
+        offered - self.remaining
+    }
+}
+
+// Validate before inserting. A repeated wire would spend its capacity twice.
+fn path_limit(wires: &[u64], path: &[usize]) -> Option<u64> {
+    let mut limit = u64::MAX;
+    for (i, &wire) in path.iter().enumerate() {
+        let remaining = *wires.get(wire)?;
+        if remaining == 0 || path[..i].contains(&wire) {
+            return None;
+        }
+        limit = limit.min(remaining);
+    }
+    (!path.is_empty()).then_some(limit)
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum ChargeTick {
     Idle,
@@ -260,6 +353,88 @@ mod tests {
             id: "minecraft:glass_bottle".into(),
             amount: 2,
         }
+    }
+
+    #[test]
+    fn shared_wires_limit_consumers_and_alternate_routes_take_the_surplus() {
+        let mut first = Energiser::new(Tier::Basic);
+        let mut second = Energiser::new(Tier::Basic);
+        let mut stored = 4000;
+        let mut wires = [
+            wire_conductivity("create_new_age:copper_wire", 1.0).unwrap(),
+            wire_conductivity("create_new_age:overcharged_iron_wire", 1.0).unwrap(),
+            wire_conductivity("create_new_age:overcharged_golden_wire", 0.125).unwrap(),
+        ];
+        let mut targets = [
+            EnergiserTarget {
+                machine: &mut first,
+                paths: &[&[0, 1]],
+            },
+            EnergiserTarget {
+                machine: &mut second,
+                paths: &[&[0], &[2]],
+            },
+        ];
+        let mut source = PullSource::new(&mut stored, "pull", 1501);
+        assert_eq!(source.transfer(&mut wires, &mut targets), 1501);
+        assert_eq!(source.transfer(&mut wires, &mut targets), 0);
+        assert_eq!((first.stored(), second.stored()), (751, 750));
+        assert_eq!(wires, [0, 1297, 35]);
+        assert_eq!(stored, 2499);
+    }
+
+    #[test]
+    fn full_consumers_release_their_share_and_broken_routes_spend_nothing() {
+        let mut first = Energiser::new(Tier::Basic);
+        first.insert(9990);
+        let mut second = Energiser::new(Tier::Basic);
+        let mut stored = 200;
+        let mut wires = [150, 120];
+        let mut targets = [
+            EnergiserTarget {
+                machine: &mut first,
+                paths: &[&[0]],
+            },
+            EnergiserTarget {
+                machine: &mut second,
+                paths: &[&[], &[0, 0], &[0, 2], &[1]],
+            },
+        ];
+        let mut source = PullSource::new(&mut stored, "pull", u64::MAX);
+        assert_eq!(source.transfer(&mut wires, &mut targets), 130);
+        assert_eq!(source.transfer(&mut wires, &mut targets), 0);
+        assert_eq!((first.stored(), second.stored()), (10_000, 120));
+        assert_eq!(wires, [140, 0]);
+        assert_eq!(stored, 70);
+    }
+
+    #[test]
+    fn only_pull_debits_the_source_and_the_belt_spends_the_buffer_once() {
+        let mut machine = Energiser::new(Tier::Basic);
+        let mut stored = 100;
+        let mut wires = [1024];
+        let mut targets = [EnergiserTarget {
+            machine: &mut machine,
+            paths: &[&[0]],
+        }];
+        for (mode, accepted) in [("inert", 0), ("pull", 100)] {
+            let mut source = PullSource::new(&mut stored, mode, 1024);
+            assert_eq!(source.transfer(&mut wires, &mut targets), accepted);
+        }
+        let mut held = bottles();
+        assert_eq!(
+            machine.tick(
+                &recipes(),
+                250.0,
+                1.0,
+                Some(&mut held),
+                |_, _| false,
+                |_| 64
+            ),
+            ChargeTick::Converted
+        );
+        assert_eq!(held.id, "minecraft:experience_bottle");
+        assert_eq!((stored, wires, machine.stored()), (0, [924], 0));
     }
 
     #[test]
