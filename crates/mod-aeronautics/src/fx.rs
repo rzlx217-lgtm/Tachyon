@@ -391,15 +391,16 @@ pub(crate) fn tick_vessel_fx(
 
     let speed = v_len(body.velocity);
     if speed > 1.5 {
+        let mut contacts = body.wheel_motion.iter().filter_map(|wheel| wheel.contact);
         if speed > 2.0
             && let Some(&smoke_key) = SMOKE.get()
         {
             let opts = ParticleOptions::simple(smoke_key);
-            for &(_, world) in body.wheel_contacts.iter().take(4) {
+            for world in contacts.clone().take(4) {
                 level.send_particles(host, &opts, None, world, [0.18, 0.05, 0.18], 0.01, 1);
             }
         }
-        if let Some(&(_, world)) = body.wheel_contacts.first()
+        if let Some(world) = contacts.next()
             && (tick + body.id) % 12 == 0
         {
             let vol = (speed as f32 / 14.0).clamp(0.15, 0.5);

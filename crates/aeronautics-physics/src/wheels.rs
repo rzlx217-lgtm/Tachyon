@@ -31,6 +31,14 @@ pub struct WheelVisualState {
     pub grounded: bool,
 }
 
+/// Transient server state. Only the integrated angle goes onto the wire.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WheelMotion {
+    pub local: Pos,
+    pub contact: Option<Vec3>,
+    rate: f32,
+}
+
 /// Result of one ground-wheel suspension & drive evaluation step.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct WheelSummary {
@@ -39,8 +47,7 @@ pub struct WheelSummary {
     pub force_world: Vec3,
     pub torque_local: Vec3,
     pub wheel_states: Vec<WheelVisualState>,
-    /// Mount and actual world hit for each supported tire, in mount order.
-    pub contacts: Vec<(Pos, Vec3)>,
+    pub motion: Vec<WheelMotion>,
 }
 
 /// Evaluates every mounted wheel on the contraption against world terrain via `is_solid`.
@@ -63,6 +70,7 @@ pub fn step_wheels(
         blocks,
         input,
         0.05,
+        &[],
         &[],
         &crate::onboard::evaluate_onboard(
             blocks,
@@ -151,6 +159,7 @@ pub(crate) fn step_with_raycast<C: Into<WheelContact>>(
     input: PilotInput,
     dt: f64,
     prev_visuals: &[WheelVisualState],
+    prev_motion: &[WheelMotion],
     net: &crate::onboard::OnboardNetworkState,
     cast: impl Fn(Vec3, Vec3, f64) -> Option<C>,
 ) -> WheelSummary {
@@ -179,11 +188,11 @@ pub(crate) fn step_with_raycast<C: Into<WheelContact>>(
         .iter()
         .any(|(c, _)| (f64::from(c.local[2]) + 0.5 - mass.center_of_mass[2]).abs() > 0.05);
     let mut wheel_states = Vec::with_capacity(total_wheels);
-    let mut contacts = Vec::new();
+    let mut motion = Vec::with_capacity(total_wheels);
     let omega_world = quat_rotate(orientation, omega_local);
     let tau = std::f32::consts::TAU;
 
-    for (cell, tire) in wheels {
+    for (index, (cell, tire)) in wheels.into_iter().enumerate() {
         // WheelMountBlockEntity applies both suspension and tire forces at
         // the centre of the cell in front of the mount, in the vessel frame.
         let local_center = v_add(cell.local.map(|n| f64::from(n) + 0.5), cell.facing.unit());
@@ -197,7 +206,15 @@ pub(crate) fn step_with_raycast<C: Into<WheelContact>>(
         let rest_len = tire.rest_length();
 
         let is_front = !has_front_back_split || r_local[2] < -0.05;
-        let prev = prev_visuals.iter().find(|w| w.local == cell.local);
+        let prev = prev_visuals
+            .get(index)
+            .filter(|w| w.local == cell.local)
+            .or_else(|| prev_visuals.iter().find(|w| w.local == cell.local));
+        let prev_rate = prev_motion
+            .get(index)
+            .filter(|w| w.local == cell.local)
+            .or_else(|| prev_motion.iter().find(|w| w.local == cell.local))
+            .map_or(0., |w| w.rate);
         let prev_spin = prev.map_or(0., |w| w.spin_rad);
         let prev_yaw = prev.map_or(0., |w| w.steer_rad);
         let (signal, brake) = net
@@ -233,46 +250,48 @@ pub(crate) fn step_with_raycast<C: Into<WheelContact>>(
 
         let rpm = net.drives.get(&cell.local).copied();
         let rolling_speed = v_dot(vel_local, forward);
-        let free_spin = (rolling_speed / tire.radius()) as f32;
-        let driven_spin = rpm.map(|r| r * tau / 60.);
-        let rolling_axis = if cell.facing.unit()[0] != 0. {
+        let axle_x = cell.facing.unit()[0] != 0.;
+        let rolling_axis = if axle_x {
             v_scale(forward, -1.)
         } else {
             forward
         };
-        let Some((contact, point)) = terrain_contact(
+        let terrain = terrain_contact(
             hub_world,
             quat_rotate(orientation, rolling_axis),
             down_world,
             rest_len,
             &cast,
-        ) else {
-            let air_spin_rate = driven_spin.unwrap_or(free_spin * 0.25) * (1. - brake);
-            let spin_rad = (prev_spin + air_spin_rate * dt as f32).rem_euclid(tau);
-            wheel_states.push(WheelVisualState {
-                local: cell.local,
-                compression: 0.0,
-                rest_length: rest_len as f32,
-                steer_rad,
-                spin_rad,
-                grounded: false,
-            });
-            continue;
-        };
-
-        grounded_wheels += 1;
-        contacts.push((cell.local, point));
-        let compression = (rest_len - contact.distance).clamp(0.0, rest_len);
-        let spin_rate = driven_spin.unwrap_or(free_spin) * (1. - brake);
-        let spin_rad = (prev_spin + spin_rate * dt as f32).rem_euclid(tau);
+        );
+        // Offroad's animation drops contact at full extension. Forces have
+        // an additional quarter block of reach, which must not raise dust.
+        let touching = terrain.filter(|(hit, _)| hit.distance <= rest_len);
+        let compression = touching.map_or(0., |(hit, _)| rest_len - hit.distance);
+        let shaft_rpm = rpm.unwrap_or(0.) * if axle_x { -1. } else { 1. };
+        let shaft_rate = shaft_rpm * tau / 60. * (1. - brake);
+        let coast = shaft_rate + (prev_rate - shaft_rate) * 0.8_f32.powf((20. * dt) as f32);
+        let rate = touching.map_or(coast, |(hit, _)| {
+            let rolling = (-v_dot(vel_local, rolling_axis) / tire.radius()) as f32;
+            let grip = hit.grip().min(1.) as f32;
+            (1. - grip) * coast + grip * rolling
+        });
+        motion.push(WheelMotion {
+            local: cell.local,
+            contact: touching.map(|(_, point)| point),
+            rate,
+        });
         wheel_states.push(WheelVisualState {
             local: cell.local,
             compression: compression as f32,
             rest_length: rest_len as f32,
             steer_rad,
-            spin_rad,
-            grounded: true,
+            spin_rad: (prev_spin + rate * dt as f32).rem_euclid(tau),
+            grounded: touching.is_some(),
         });
+        let Some((contact, _)) = terrain else {
+            continue;
+        };
+        grounded_wheels += 1;
 
         // Spring + vertical damping force along local +Y (respects ValueBox suspension stiffness).
         let stiffness_mult = f64::from(strength(cell)) / f64::from(DEFAULT_STRENGTH);
@@ -326,7 +345,7 @@ pub(crate) fn step_with_raycast<C: Into<WheelContact>>(
         force_world,
         torque_local,
         wheel_states,
-        contacts,
+        motion,
     }
 }
 
@@ -446,6 +465,7 @@ mod tests {
                 },
                 dt,
                 prev,
+                &[],
                 &net,
                 |_, _, _| Some(0.75),
             )
@@ -491,6 +511,7 @@ mod tests {
                 },
                 0.05,
                 &[],
+                &[],
                 &Default::default(),
                 |_, _, _| {
                     Some(WheelContact {
@@ -515,6 +536,61 @@ mod tests {
                 assert!((force[2] / stone[2] - longitudinal).abs() < 1e-9);
             }
         }
+    }
+
+    #[test]
+    fn wheel_spin_blends_braked_shaft_and_tread_motion_at_the_extension_limit() {
+        let run = |face, brake, distance, friction, prev: &WheelSummary| {
+            let mut wheel = BlockCell::new([0; 3], "offroad:wheel_mount", face);
+            wheel.tire = Some(TireKind::WaterWheel);
+            let blocks = [wheel];
+            let mass = crate::mass::compute_mass_properties(&blocks);
+            let mut net = crate::onboard::OnboardNetworkState::default();
+            net.drives.insert([0; 3], 60.);
+            net.wheel_inputs.insert([0; 3], (0, brake));
+            step_with_raycast(
+                [0.; 3],
+                [-2., 0., 5.],
+                crate::IDENTITY_QUAT,
+                [0.; 3],
+                &mass,
+                &blocks,
+                Default::default(),
+                0.05,
+                &prev.wheel_states,
+                &prev.motion,
+                &net,
+                |_, _, _| {
+                    Some(WheelContact {
+                        distance,
+                        friction,
+                        normal: None,
+                    })
+                },
+            )
+        };
+        let idle = WheelSummary::default();
+        for (face, sign) in [
+            (Facing::East, -1.),
+            (Facing::West, -1.),
+            (Facing::South, 1.),
+            (Facing::North, 1.),
+        ] {
+            let lifted = run(face, 0, 1.75, 1., &idle);
+            assert!(!lifted.wheel_states[0].grounded);
+            assert_eq!(lifted.grounded_wheels, 1);
+            assert!(lifted.motion[0].contact.is_none());
+            let braking = run(face, 15, 3., 1., &lifted);
+            // 60 RPM means 18 degrees per tick. First take 20%, then retain 80% when braking.
+            for (state, deg) in [(&lifted, 3.6_f32), (&braking, 6.48)] {
+                let expected = (sign * deg).rem_euclid(360.);
+                assert!((state.wheel_states[0].spin_rad.to_degrees() - expected).abs() < 1e-4);
+            }
+        }
+        let spin = |friction| run(Facing::North, 0, 1.65, friction, &idle).wheel_states[0].spin_rad;
+        assert!((spin(1.) - 0.1).abs() < 1e-6);
+        assert!((spin(1.65) - 0.1).abs() < 1e-6);
+        assert!((spin(0.) - 0.06654867).abs() < 1e-6);
     }
 
     #[test]
@@ -566,6 +642,7 @@ mod tests {
                 &blocks,
                 PilotInput::default(),
                 0.05,
+                &[],
                 &[],
                 &net,
                 |origin, _, _| {
@@ -643,6 +720,7 @@ mod tests {
             PilotInput::default(),
             0.05,
             &[],
+            &[],
             &Default::default(),
             ground,
         );
@@ -655,6 +733,7 @@ mod tests {
             &[stiff],
             PilotInput::default(),
             0.05,
+            &[],
             &[],
             &Default::default(),
             ground,

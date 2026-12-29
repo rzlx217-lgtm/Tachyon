@@ -979,11 +979,12 @@ pub fn step_prepared_with_surfaces<S: AsRef<[[f64; 6]]>>(
             input,
             dt,
             &body.wheel_visuals,
+            &body.wheel_motion,
             net,
             |origin, down, length| wheels::raycast_shapes(origin, down, length, shapes, friction),
         );
         body.wheel_visuals = wheel_res.wheel_states;
-        body.wheel_contacts = wheel_res.contacts;
+        body.wheel_motion = wheel_res.motion;
 
         let mut total_force = v_add(
             v_add(gravity_force, buoy.force_world),

@@ -2,6 +2,12 @@
 
 **29 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 66 — putaran roda saat menggelinding dan selip
+
+Putaran ban di kapal mengikuti `WheelMountBlockEntity` Offroad 1.3.3. Saat terangkat, setiap tick 20 TPS mendekatkan kecepatan putar 20% ke sasaran poros yang sudah dikurangi rem. Arah poros X dan Z berlawanan. Saat menapak, kecepatan pusat roda sepanjang arah gelinding dan radius menentukan putaran. Pada es, gerak gelinding menyumbang 10% dan poros yang dihaluskan menyumbang 90%. Margin fisika 0,25 blok di bawah jangkauan visual tetap menerima gaya tanpa menghasilkan debu. Laju putar sementara tidak disimpan atau dikirim ke klien.
+
+Pada 29 Desember, `cargo check`, 484 tes `mod-aeronautics --lib` dan 173 tes `aeronautics-physics --lib` lulus. Satu benchmark diabaikan. Uji putaran mencakup keempat arah horizontal, pengereman setelah terangkat, batu, es dan permukaan bercengkeraman tinggi. Animasi dudukan di darat, kalibrasi gaya serta pemeriksaan tampilan di LAN masih terbuka.
+
 ## Milestone 65 — titik suara dan debu ban
 
 Setiap ban menyimpan titik dunia dari sinar suspensi terdekat selama satu langkah fisika. Jika jaraknya sama, sinar tengah diutamakan. Debu dan bunyi kerikil kini mengikuti titik itu, termasuk saat hanya satu sinar samping menyentuh tepian. Pelepasan ban menghapus kontak lama. Tidak ada perubahan format simpanan atau paket. Efek kerikil dan debu ini tambahan Tachyon. Kesesuaian audio dengan Offroad masih perlu diperiksa dalam permainan.
