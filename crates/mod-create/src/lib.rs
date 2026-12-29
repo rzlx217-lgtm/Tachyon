@@ -1000,6 +1000,15 @@ const CREATE_RECIPE_TYPES: &[&str] = &[
     "create:splashing",
 ];
 
+#[cfg(feature = "quantum-voyages")]
+pub use mod_quantum_voyages::BUILT as QUANTUM_BUILT;
+
+/// Quantum Voyages is a separate mod, installed only alongside a staged Create package.
+#[cfg(feature = "quantum-voyages")]
+pub fn quantum_entry() -> mod_api::ModEntry {
+    mod_quantum_voyages::entry(report_kinetic_node)
+}
+
 /// The package version supported by the native fan and importer.
 pub const AQUATIC_BUILT: mod_api::__private::native::BuiltMod =
     mod_api::__private::native::BuiltMod {

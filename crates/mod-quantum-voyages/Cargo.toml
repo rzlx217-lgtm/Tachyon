@@ -9,7 +9,6 @@ description = "Create add-on for Tachyon with shaft-powered quantum storage and 
 [dependencies]
 create-kinetics = { path = "../mod-create/src/kinetics" }
 horizon-mod-api = { path = "../horizon-mod-api" }
-mod-create = { path = "../mod-create" }
 
 [dev-dependencies]
 horizon-mod-api = { path = "../horizon-mod-api", features = ["testing"] }

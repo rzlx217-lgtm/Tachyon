@@ -66,6 +66,11 @@ class Pilot(Control):
     def status(self):
         return self.send("status")
 
+    def wait_ticks(self, ticks):
+        target = self.send("simulation")["game_time"] + ticks
+        until(lambda: self.send("simulation")["game_time"], lambda t: t >= target,
+              f"server tick {target}", 40, 0.4)
+
     def dimension(self, dim, expected=None, seconds=100):
         def landed(s):
             player = s.get("player") or {}
@@ -199,6 +204,34 @@ def depart(p):
     return base, drive
 
 
+def cross_gap(p):
+    # Project the ray from the hub over the void onto a level shelf.
+    # Cover both standing and crouching eye heights.
+    p.send("fill 7 65 13 9 68 40 minecraft:air")
+    p.send("fill 7 64 28 9 64 40 minecraft:smooth_stone")
+    p.hand(CHARGED)
+    p.wait_ticks(31)
+    p.send("key shift down")
+    try:
+        p.send("look 0 -65")
+        p.wait_ticks(5)
+        p.send("mouse right click")
+        p.wait_ticks(5)
+        p.check_hand(CHARGED)
+        p.dimension(BELT, (8.5, 65, 8.5))
+        p.send("look 0 3.2")
+        p.wait_ticks(5)
+        p.send("mouse right click")
+        p.check_hand(EMPTY)
+    finally:
+        p.send("key shift up")
+    x, y, z = p.dimension(BELT)
+    if abs(x - 8.5) > 0.2 or abs(y - 65) > 0.2 or not 28 <= z <= 41:
+        raise AssertionError(f"wrong quantum leap destination {(x, y, z)}")
+    p.send("look -90 12")
+    p.photo("leap")
+
+
 def finish(p, base, drive):
     p.dimension(MOON, (8.5, 65, 8.5))
     p.gravity(0.08 / 6)
@@ -208,15 +241,20 @@ def finish(p, base, drive):
     p.gravity(0.08)
     p.charge(drive, "three")
     p.hand("create_quantum:belt_chart")
-    time.sleep(2)
+    p.wait_ticks(31)
     p.click(drive, DRIVE)
     p.pad(BELT, "create_quantum:stellar_ore", 40)
+    cross_gap(p)
+    p.hand("create_quantum:belt_chart")
+    p.wait_ticks(31)
+    p.send("look 0 -15")
     p.send("key shift down")
-    time.sleep(0.7)
-    p.send("mouse right click")
-    time.sleep(0.5)
-    p.send("key shift up")
-    p.dimension(HOME, base)
+    try:
+        p.wait_ticks(5)
+        p.send("mouse right click")
+        p.dimension(HOME, base)
+    finally:
+        p.send("key shift up")
     p.gravity(0.08)
     p.charge(drive, "one")
     p.photo("return")

@@ -5,6 +5,9 @@ edition = "2024"
 license = "MIT"
 publish = false
 
+[features]
+quantum-voyages = ["dep:mod-quantum-voyages"]
+
 [dependencies]
 # The only form the launcher takes (reference/sdk/03-in-a-project.md). `cargo` outside the launcher needs the
 # temporary path swap that tools/check_package.sh does on a copy.
@@ -12,6 +15,8 @@ horizon-mod-api = { path = "../horizon-mod-api" }
 # The rotation rules, with no dependency on the game, so `cargo test` runs them in seconds. A local crate has
 # to live under src/: the package takes nothing else.
 create-kinetics = { path = "src/kinetics" }
+# The Tachyon build supplies the optional add-on with the active shaft network.
+mod-quantum-voyages = { path = "../mod-quantum-voyages", optional = true }
 # Registry dependencies: pinned in Cargo.lock by `horizon-launcher native-lock mod`.
 # Gzip for the schematic files.
 flate2 = { version = "1.1.10", default-features = false, features = ["zlib-rs", "runtime_detection"] }

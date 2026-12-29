@@ -41,7 +41,7 @@ const WITH_QUANTUM: &[mod_api::__private::native::BuiltMod] = &[
     mod_aeronautics::BUILT,
     jei_horizon::BUILT,
     mod_create::BUILT,
-    mod_quantum_voyages::BUILT,
+    mod_create::QUANTUM_BUILT,
 ];
 
 /// Full inventory. Keep the order identical in the hooks and bundled packages.
@@ -51,7 +51,7 @@ pub const BUILTIN_MODS: &[mod_api::__private::native::BuiltMod] = &[
     jei_horizon::BUILT,
     mod_create::BUILT,
     mod_create::AQUATIC_BUILT,
-    mod_quantum_voyages::BUILT,
+    mod_create::QUANTUM_BUILT,
 ];
 
 fn inventory(
@@ -154,7 +154,7 @@ fn quantum_ready(
     root: &std::path::Path,
     home: &std::path::Path,
 ) -> Option<packages::AdjacentManifest> {
-    let expected = mod_quantum_voyages::BUILT;
+    let expected = mod_create::QUANTUM_BUILT;
     if horizon_client::mod_list::ModList::load(home)
         .disabled
         .contains(expected.id)
@@ -238,7 +238,7 @@ pub fn install() -> Runtime {
                 mods.push(mod_create::aquatic_entry());
             }
             if staged_quantum.is_some() {
-                mods.push(mod_quantum_voyages::entry());
+                mods.push(mod_create::quantum_entry());
             }
         }
         mod_api::__private::install(mods.into());
@@ -328,7 +328,7 @@ mod tests {
     #[test]
     fn quantum_is_bundled_only_alongside_create_and_respects_the_off_switch() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tachyon/content");
-        let id = mod_quantum_voyages::ID;
+        let id = mod_create::QUANTUM_BUILT.id;
         let temp =
             TempDir(std::env::temp_dir().join(format!("quantum-test-{}", std::process::id())));
         fs::create_dir_all(&temp.0).unwrap();

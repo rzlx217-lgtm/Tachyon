@@ -26,8 +26,7 @@ mod_points = { package = "horizon-mod-points", path = "../horizon-mod-points" }
 horizon-engine-slots = { path = "../horizon-engine-slots" }
 horizon-mod-api-macros = { path = "../horizon-mod-api-macros" }
 horizon-quests = { path = "../horizon-quests" }
-mod-create = { path = "../mod-create" }
-mod-quantum-voyages = { path = "../mod-quantum-voyages" }
+mod-create = { path = "../mod-create", features = ["quantum-voyages"] }
 tachyon-mod-support = { path = "../tachyon-mod-support" }
 mod-aeronautics = { path = "../mod-aeronautics" }
 jei_horizon = { path = "../jei-horizon" }

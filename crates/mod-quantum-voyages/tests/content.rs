@@ -29,6 +29,7 @@ fn content() -> Content {
     assert_eq!(package.manifest.id, BUILT.id);
     assert_eq!(package.manifest.version, BUILT.version);
     assert_eq!(package.manifest.side, BUILT.side);
+    assert!(package.has_icon);
     assert!(package.manifest.dependencies.contains_key("create"));
     Content::read_declaring(&addon(), &package.manifest, &[]).unwrap()
 }
@@ -100,6 +101,69 @@ fn all_block_states_and_inventory_entries_have_models_textures_and_names() {
         let data = read(assets.join(format!("items/{path}.json")));
         model(&assets, data["model"]["model"].as_str().unwrap());
     }
+}
+
+#[test]
+fn translated_tooltips_show_both_fares_and_only_attach_to_the_addon() {
+    use mod_api::{__private as api, Identifier, ItemStack, Text, prelude::*, text::TextContent};
+    let pack = content();
+    let assets = addon().join("assets/create_quantum/lang");
+    let lang = [
+        read(assets.join("en_us.json")),
+        read(assets.join("id_id.json")),
+    ];
+    let addon = mod_quantum_voyages::entry(|_, _, _| unreachable!());
+    mod_api::testing::with_mods(vec![addon].into(), || {
+        api::install_parts(api::mods(), &api::part_tests::rule_schema(), |_| true).unwrap();
+        let entries = &pack.creative_tabs[0].items;
+        api::resolve_items(
+            entries
+                .iter()
+                .map(String::as_str)
+                .chain(["minecraft:compass"]),
+        )
+        .unwrap();
+        let host = mod_api::testing::FakeHost::new();
+        let hover = |id| {
+            let key = host.item_key(&Identifier::parse(id).unwrap()).unwrap();
+            let mut lines = Vec::new();
+            mod_api::dispatch_tooltip(&host, &ItemStack::of(key), &mut lines);
+            lines
+        };
+        assert!(hover("minecraft:compass").is_empty());
+        for id in entries {
+            let lines = hover(id);
+            for (line, _) in &lines {
+                let TextContent::Translatable { key, arguments, .. } = &line.content else {
+                    panic!("untranslated tooltip for {id}");
+                };
+                for table in &lang {
+                    assert_eq!(
+                        table[key].as_str().unwrap().matches("%s").count(),
+                        arguments.len()
+                    );
+                }
+            }
+            match id.as_str() {
+                "create_quantum:lunar_chart" | "create_quantum:belt_chart" => {
+                    let cost = if id.ends_with("lunar_chart") {
+                        "2000"
+                    } else {
+                        "4000"
+                    };
+                    assert_eq!(
+                        lines[0].0,
+                        Text::translate("create_quantum.tip.fare", vec![Text::literal(cost)])
+                    );
+                    assert_eq!(lines.len(), 3);
+                }
+                "create_quantum:quantum_drive" | "create_quantum:quantum_motor" => {
+                    assert_eq!(lines.len(), 2)
+                }
+                _ => {}
+            }
+        }
+    });
 }
 
 #[test]

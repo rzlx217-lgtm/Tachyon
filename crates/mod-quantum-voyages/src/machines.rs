@@ -8,14 +8,14 @@ use mod_api::{
 };
 
 use crate::{
-    Failure, number, text,
+    Failure, ReportNode, number, text,
     travel::{self, Route},
 };
 
-const DRIVE: &str = "create_quantum:quantum_drive";
-const MOTOR: &str = "create_quantum:quantum_motor";
-const EMPTY: &str = "create_quantum:quantum_cell";
-const CHARGED: &str = "create_quantum:charged_cell";
+pub(super) const DRIVE: &str = "create_quantum:quantum_drive";
+pub(super) const MOTOR: &str = "create_quantum:quantum_motor";
+pub(super) const EMPTY: &str = "create_quantum:quantum_cell";
+pub(super) const CHARGED: &str = "create_quantum:charged_cell";
 
 // Keep fractions from slow wheels and reduction gears without accumulating float error.
 const SCALE: i32 = 256;
@@ -29,11 +29,16 @@ enum Machine {
     Motor,
 }
 
-pub(super) fn register(r: &mut dyn Registrar) {
-    for (id, part) in [(DRIVE, Machine::Drive), (MOTOR, Machine::Motor)] {
+struct Connected {
+    machine: Machine,
+    report: ReportNode,
+}
+
+pub(super) fn register(r: &mut dyn Registrar, report: ReportNode) {
+    for (id, machine) in [(DRIVE, Machine::Drive), (MOTOR, Machine::Motor)] {
         // Attaching a block entity part also installs its BlockPart.
         let kind = r.block_entity_type(id).blocks(&[id]).build();
-        r.block_entity_part(&kind, part)
+        r.block_entity_part(&kind, Connected { machine, report })
             .expect("quantum block entity");
     }
 }
@@ -111,8 +116,9 @@ impl Machine {
         if self == Self::Drive
             && let Some(route) = Route::chart(held)
         {
-            let next = spend(energy, route.cost() * SCALE)?;
-            return travel::launch(host, player, route, |host| save(host, entity, next));
+            return travel::launch(host, player, route, |host, cost| {
+                save(host, entity, spend(energy, cost * SCALE)?)
+            });
         }
         let (next, replacement) = match (self, held) {
             (Self::Drive, EMPTY) => (spend(energy, CELL)?, CHARGED),
@@ -120,26 +126,8 @@ impl Machine {
             (Self::Motor, CHARGED) => return Err(Failure::Message("create_quantum.busy")),
             _ => return Err(Failure::Message("create_quantum.cell_hint")),
         };
-        // Re-read the selected slot and commit the energy and the casing together.
-        let slot = player.selected_slot(host).ok_or(Failure::Unavailable)? as u32;
-        let stack = player
-            .inventory_slots(host)
-            .ok_or(Failure::Unavailable)?
-            .into_iter()
-            .find(|(index, _)| *index == slot)
-            .ok_or(Failure::Unavailable)?
-            .1;
-        if stack.count() != 1 || stack.item().id(host) != held {
-            return Err(Failure::Unavailable);
-        }
-        let item = host
-            .item_key(&Identifier::parse(replacement).map_err(|_| Failure::Unavailable)?)
-            .ok_or(Failure::Unavailable)?;
-        let new = ItemStack::of(item);
         host.transaction(|host, _| {
-            player
-                .set_inventory_slot(host, slot, Some(new))
-                .map_err(|_| Failure::Unavailable)?;
+            exchange_cell(host, player, held, replacement)?;
             save(host, entity, next)
         })?;
         let _ = level.play_sound(
@@ -162,6 +150,33 @@ impl Machine {
     }
 }
 
+/// Re-read the selected slot inside the caller's transaction. A stale click
+/// cannot spend a different stack, even when the client changed hotbar slots.
+pub(super) fn exchange_cell(
+    host: &mut dyn ServerHost,
+    player: PlayerRef,
+    held: &str,
+    replacement: &str,
+) -> Result<(), Failure> {
+    let slot = player.selected_slot(host).ok_or(Failure::Unavailable)? as u32;
+    let stack = player
+        .inventory_slots(host)
+        .ok_or(Failure::Unavailable)?
+        .into_iter()
+        .find(|(index, _)| *index == slot)
+        .ok_or(Failure::Unavailable)?
+        .1;
+    if stack.count() != 1 || stack.item().id(host) != held {
+        return Err(Failure::Unavailable);
+    }
+    let item = host
+        .item_key(&Identifier::parse(replacement).map_err(|_| Failure::Unavailable)?)
+        .ok_or(Failure::Unavailable)?;
+    player
+        .set_inventory_slot(host, slot, Some(ItemStack::of(item)))
+        .map_err(|_| Failure::Unavailable)
+}
+
 fn spend(energy: i32, cost: i32) -> Result<i32, Failure> {
     if energy >= cost {
         Ok(energy - cost)
@@ -181,7 +196,7 @@ fn save(host: &mut dyn ServerHost, entity: BlockEntityRef, energy: i32) -> Resul
 }
 
 #[mod_api::horizon_part]
-impl BlockPart for Machine {
+impl BlockPart for Connected {
     fn state_for_placement(
         &self,
         level: &dyn LevelHost,
@@ -210,7 +225,7 @@ impl BlockPart for Machine {
         if player.is_spectator(host) != Some(false) || player.is_fake(host) != Some(false) {
             return Some(InteractionResult::Fail);
         }
-        if let Err(msg) = self.interact(host, player, click.pos, &held) {
+        if let Err(msg) = self.machine.interact(host, player, click.pos, &held) {
             let _ = player.action_bar(host, msg.render());
         }
         Some(InteractionResult::Success)
@@ -236,7 +251,7 @@ impl BlockPart for Machine {
 }
 
 #[mod_api::horizon_part]
-impl BlockEntityPart for Machine {
+impl BlockEntityPart for Connected {
     fn block_entity(
         &self,
         _: mod_api::LevelSide<'_>,
@@ -272,15 +287,15 @@ impl BlockEntityPart for Machine {
         else {
             return;
         };
-        let before = self.read(&event.entity.nbt);
-        let (rpm, broken) =
-            mod_create::report_kinetic_node(dim, event.pos, self.node(axis, before));
-        let after = self.step(before, rpm, broken);
+        let machine = self.machine;
+        let before = machine.read(&event.entity.nbt);
+        let (rpm, broken) = (self.report)(dim, event.pos, machine.node(axis, before));
+        let after = machine.step(before, rpm, broken);
         if after != before {
             event.entity.nbt.insert(CHARGE.into(), Tag::Int(after));
             *event.reply = mod_api::BlockEntityTickReply::Changed;
         }
-        let segments = self.segments(after);
+        let segments = machine.segments(after);
         if state.property(&states, "charge") != Ok(Some(segments)) {
             host.set_block_property(event.pos, "charge", segments);
         }

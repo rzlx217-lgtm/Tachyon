@@ -1,10 +1,12 @@
-"""Draw original 16 px Quantum Voyages sprites. Run with Python and Pillow."""
+"""Draw the original Quantum Voyages sprites and package icon with Pillow."""
+from math import cos, sin, tau
 from pathlib import Path
 from random import Random
 
 from PIL import Image, ImageDraw
 
-OUT = Path(__file__).resolve().parents[1] / "content/_create_addons/create_quantum/assets/create_quantum/textures"
+PACK = Path(__file__).resolve().parents[1] / "content/_create_addons/create_quantum"
+OUT = PACK / "assets/create_quantum/textures"
 INK, SHADOW, PANEL, EDGE, SILVER = "#0e1125", "#18243c", "#324760", "#63899f", "#bbdfe0"
 RUST, BRASS, GOLD, GLINT = "#703628", "#ba672f", "#f6b64f", "#ffecaa"
 CYAN = ("#125773", "#148bad", "#33efea", "#d2fffa")
@@ -172,7 +174,53 @@ def inventory():
     store(im, "item/stellar_ingot")
 
 
+def icon():
+    im = Image.new("RGBA", (64, 64))
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle((0, 0, 63, 63), 10, INK, PANEL, 2)
+    d.arc((2, 2, 61, 61), 192, 261, EDGE)
+    rng = Random(107)
+    for _ in range(56):
+        d.point((rng.randrange(5, 59), rng.randrange(5, 59)), rng.choice((PANEL, EDGE, LILAC[0])))
+
+    def orbit(start, end, colour, width):
+        points = []
+        for t in range(start, end+1):
+            a = tau * t / 180
+            x, y = 32*cos(a), 8*sin(a)
+            points.append((round(32 + 0.91*x + 0.41*y), round(31 - 0.41*x + 0.91*y)))
+        d.line(points, colour, width)
+
+    orbit(90, 180, LILAC[1], 2)
+    teeth = []
+    for i in range(12):
+        for da, r in ((-0.3, 18), (-0.19, 23), (0.19, 23), (0.3, 18)):
+            angle = tau * (i+da)/12
+            teeth.append((round(31.5+r*cos(angle)), round(31.5+r*sin(angle))))
+    for y, colour in ((3, RUST), (1, BRASS), (0, GOLD)):
+        d.polygon([(a, b+y) for a, b in teeth], colour)
+    for n, colour in ((14, GLINT), (15, BRASS), (16, RUST), (17, INK), (18, CYAN[0]), (19, SHADOW)):
+        d.ellipse((n, n, 63-n, 63-n), colour)
+    d.arc((14, 14, 49, 49), 160, 298, GLINT, 2)
+    top, bottom, left, right = (32, 18), (32, 45), (22, 31), (41, 31)
+    d.polygon([top, right, bottom, left], CYAN[1], INK)
+    d.polygon([top, left, (32, 34)], CYAN[2])
+    d.polygon([top, (32, 34), right], "#29cce8")
+    d.polygon([right, bottom, (32, 34)], CYAN[0])
+    d.line((25, 30, 31, 22, 29, 29), CYAN[3], 2)
+    orbit(0, 90, INK, 5)
+    orbit(0, 90, LILAC[1], 3)
+    orbit(2, 88, LILAC[2], 2)
+    orbit(15, 71, LILAC[3], 1)
+    for x, y, n, tint in [(10, 10, 3, CYAN[2]), (54, 52, 2, GLINT), (55, 18, 4, LILAC[2])]:
+        d.line((x-n, y, x+n, y), tint)
+        d.line((x, y-n, x, y+n), tint)
+        d.rectangle((x-1, y-1, x+1, y+1), "#ffffff")
+    im.resize((128, 128), Image.Resampling.NEAREST).save(PACK / "icon.png")
+
+
 if __name__ == "__main__":
     machines()
     terrain()
     inventory()
+    icon()

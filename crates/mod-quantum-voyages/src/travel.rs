@@ -1,12 +1,14 @@
 //! Only the server authorizes travel. The return point belongs to the player,
 //! survives a save and is independent of the chart or the machine's lifetime.
 use mod_api::{
-    AttachmentCodec, AttachmentType, BlockPart, Compound, Flow, Hand, Holder, HostSide,
-    HostTransaction, InteractionResult, LevelRef, PlayerRef, Registrar, RightClickItemEvent,
-    ServerHost, SoundSource, Tag, Text,
+    AttachmentCodec, AttachmentType, BlockPart, Compound, Hand, Holder, HostTransaction,
+    InteractionResult, LevelRef, PlayerRef, Registrar, ServerHost, SoundSource, Tag, Text,
 };
 
 use crate::{Failure, number, text};
+
+mod leap;
+pub(super) use leap::leap;
 
 pub(super) const HOME: &str = "minecraft:overworld";
 pub(super) const MOON: &str = "create_quantum:moon";
@@ -23,12 +25,16 @@ pub(super) enum Route {
 }
 
 impl Route {
+    pub(super) const CHARTS: [(&'static str, Self); 2] = [
+        ("create_quantum:lunar_chart", Self::Moon),
+        ("create_quantum:belt_chart", Self::Belt),
+    ];
+
     pub(super) fn chart(item: &str) -> Option<Self> {
-        match item {
-            "create_quantum:lunar_chart" => Some(Self::Moon),
-            "create_quantum:belt_chart" => Some(Self::Belt),
-            _ => None,
-        }
+        Self::CHARTS
+            .into_iter()
+            .find(|(id, _)| *id == item)
+            .map(|(_, route)| route)
     }
 
     pub(super) fn level(dim: &str) -> Option<Self> {
@@ -54,20 +60,85 @@ impl Route {
     }
 }
 
-static ANCHOR: AttachmentType<Compound> = AttachmentType {
+// A queued transfer can be vetoed by another mod even after teleport_to_level
+// returns true. Hold the fare for a retry until the arrival actually happens.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Flight {
+    home: Option<Pos>,
+    pending: Option<(&'static str, Pos)>,
+    prepaid: i32,
+}
+
+impl Flight {
+    fn read(data: &Compound) -> Self {
+        let target = match data.get(&"Destination".into()) {
+            Some(Tag::String(id)) => match id.to_string_lossy().as_ref() {
+                MOON => Some(MOON),
+                BELT => Some(BELT),
+                HOME => Some(HOME),
+                _ => None,
+            },
+            _ => None,
+        };
+        let prepaid = match data.get(&"Prepaid".into()) {
+            Some(Tag::Int(qe)) if [Route::Moon.cost(), Route::Belt.cost()].contains(qe) => *qe,
+            _ => 0,
+        };
+        Self {
+            home: position(data, "Home"),
+            pending: target.zip(position(data, "Arrival")),
+            prepaid,
+        }
+    }
+
+    fn write(&self) -> Compound {
+        let mut data = Compound::new();
+        if let Some(pos) = self.home {
+            data.insert("Home".into(), Tag::IntArray(pos.to_vec()));
+        }
+        if let Some((dim, pos)) = self.pending {
+            data.insert("Destination".into(), Tag::String(dim.into()));
+            data.insert("Arrival".into(), Tag::IntArray(pos.to_vec()));
+        }
+        if self.prepaid > 0 {
+            data.insert("Prepaid".into(), Tag::Int(self.prepaid));
+        }
+        data
+    }
+
+    fn book(&mut self, route: Route, from: Pos, target: Pos) -> i32 {
+        let due = (route.cost() - self.prepaid).max(0);
+        self.prepaid += due;
+        self.home = Some(from);
+        self.pending = Some((route.id(), target));
+        due
+    }
+
+    fn confirm(&mut self) {
+        if let Some((dim, _)) = self.pending.take() {
+            if let Some(route) = Route::level(dim) {
+                self.prepaid = (self.prepaid - route.cost()).max(0);
+            } else {
+                self.home = None;
+            }
+        }
+    }
+}
+
+static ANCHOR: AttachmentType<Flight> = AttachmentType {
     namespace: crate::ID,
     name: "departure",
-    default: Compound::new,
+    default: Flight::default,
     codec: Some(AttachmentCodec {
-        encode: |value| Ok(value.clone()),
-        decode: |value| Ok(value.clone()),
+        encode: |value| Ok(value.write()),
+        decode: |value| Ok(Flight::read(value)),
     }),
     copy_on_death: false,
     sync: false,
 };
 
-fn home(data: &Compound) -> Option<Pos> {
-    let Tag::IntArray(coords) = data.get(&"Home".into())? else {
+fn position(data: &Compound, key: &str) -> Option<Pos> {
+    let Tag::IntArray(coords) = data.get(&key.into())? else {
         return None;
     };
     let [x, y, z]: Pos = coords.as_slice().try_into().ok()?;
@@ -120,6 +191,26 @@ fn safe(host: &dyn ServerHost, level: LevelRef, pos: Pos) -> bool {
         })
 }
 
+fn nearby(goal: Pos, border: [f64; 4], mut free: impl FnMut(Pos) -> bool) -> Option<Pos> {
+    let [x, y, z] = goal;
+    for radius in 0_i32..=4 {
+        for dy in [0, 1, -1, 2, -2, 3, -3, 4, -4] {
+            for dx in -radius..=radius {
+                for dz in -radius..=radius {
+                    if dx.abs().max(dz.abs()) != radius {
+                        continue;
+                    }
+                    let p = [x + dx, y + dy, z + dz];
+                    if within_border(p, border) && free(p) {
+                        return Some(p);
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
 fn landing(host: &dyn ServerHost, dest: &str, goal: Pos) -> Result<Pos, Failure> {
     let border = host
         .level(host.dimension())
@@ -128,31 +219,17 @@ fn landing(host: &dyn ServerHost, dest: &str, goal: Pos) -> Result<Pos, Failure>
     if !within_border(goal, border) {
         return Err(Failure::Message("create_quantum.border"));
     }
-    // The first journey opens a new level. The generator guarantees its pad.
-    // A parked level may have unloaded the arrival chunk since the last visit.
+    // The server opens an unloaded destination only after accepting the trip.
+    // Check it again in player_changed_dimension, when the chunks are ready.
     let Some(level) = host.level(dest).filter(|level| level.is_loaded(host, goal)) else {
-        return Ok(goal);
+        return if dest == host.dimension() {
+            Err(Failure::Unavailable)
+        } else {
+            Ok(goal)
+        };
     };
-    let [x, y, z] = goal;
-    for dy in [0, 1, -1, 2, -2, 3] {
-        for (dx, dz) in [
-            (0, 0),
-            (1, 0),
-            (-1, 0),
-            (0, 1),
-            (0, -1),
-            (1, 1),
-            (-1, 1),
-            (1, -1),
-            (-1, -1),
-        ] {
-            let p = [x + dx, y + dy, z + dz];
-            if within_border(p, border) && safe(host, level, p) {
-                return Ok(p);
-            }
-        }
-    }
-    Err(Failure::Message("create_quantum.obstructed"))
+    nearby(goal, border, |p| safe(host, level, p))
+        .ok_or(Failure::Message("create_quantum.obstructed"))
 }
 
 fn available(host: &dyn ServerHost, player: PlayerRef) -> Result<(), Failure> {
@@ -170,16 +247,12 @@ fn available(host: &dyn ServerHost, player: PlayerRef) -> Result<(), Failure> {
 }
 
 fn jump(host: &mut dyn ServerHost, player: PlayerRef, dest: &str, pos: Pos) -> Result<(), Failure> {
-    let entity = player.entity();
-    let velocity = entity.velocity(host);
-    entity.set_velocity(host, [0.; 3]);
-    if !entity.teleport_to_level(host, dest, center(pos), None) {
-        if let Some(old) = velocity {
-            entity.set_velocity(host, old);
-        }
+    if !player
+        .entity()
+        .teleport_to_level(host, dest, center(pos), None)
+    {
         return Err(Failure::Unavailable);
     }
-    entity.reset_fall_distance(host);
     player.set_item_cooldown(host, COOLDOWN, 30);
     Ok(())
 }
@@ -188,7 +261,7 @@ pub(super) fn launch(
     host: &mut dyn ServerHost,
     player: PlayerRef,
     route: Route,
-    debit: impl FnOnce(&mut dyn ServerHost) -> Result<(), Failure>,
+    debit: impl FnOnce(&mut dyn ServerHost, i32) -> Result<(), Failure>,
 ) -> Result<(), Failure> {
     available(host, player)?;
     if host.dimension() != HOME {
@@ -201,11 +274,18 @@ pub(super) fn launch(
         .map(|v| v.floor() as i32);
     let takeoff = landing(host, HOME, from)?;
     let target = landing(host, route.id(), LANDING)?;
+    let holder = Holder::Player(player.uuid());
+    let mut flight = ANCHOR
+        .get_existing(host, holder)
+        .map_err(|_| Failure::Unavailable)?
+        .unwrap_or_default();
+    let due = flight.book(route, takeoff, target);
     host.transaction(|host, _| {
-        debit(host)?;
-        let data = Compound::from([("Home".into(), Tag::IntArray(takeoff.to_vec()))]);
+        if due > 0 {
+            debit(host, due)?;
+        }
         ANCHOR
-            .set(host, Holder::Player(player.uuid()), data)
+            .set(host, holder, flight)
             .map_err(|_| Failure::Unavailable)?;
         // Last fallible operation. A refused transfer rolls back both journaled writes.
         jump(host, player, route.id(), target)
@@ -217,18 +297,33 @@ fn recall(host: &mut dyn ServerHost, player: PlayerRef) -> Result<(), Failure> {
     if Route::level(host.dimension()).is_none() {
         return Err(Failure::Message("create_quantum.space_only"));
     }
-    let saved = ANCHOR
-        .get_existing(host, Holder::Player(player.uuid()))
-        .map_err(|_| Failure::Unavailable)?;
+    let holder = Holder::Player(player.uuid());
+    let mut flight = ANCHOR
+        .get_existing(host, holder)
+        .map_err(|_| Failure::Unavailable)?
+        .unwrap_or_default();
     let level = player.level(host).ok_or(Failure::Unavailable)?;
+    // The player may have disconnected in transit and logged back in at
+    // the destination without receiving player_changed_dimension.
+    if flight
+        .pending
+        .is_some_and(|(dim, _)| dim == host.dimension())
+    {
+        flight.confirm();
+    }
     let spawn = || level.respawn_data(host).map(|s| s.pos);
-    let dest = saved
-        .as_ref()
-        .and_then(home)
+    let dest = flight
+        .home
         .and_then(|pos| landing(host, HOME, pos).ok())
         .or_else(|| landing(host, HOME, spawn()?).ok())
         .ok_or(Failure::Message("create_quantum.obstructed"))?;
-    jump(host, player, HOME, dest)
+    flight.pending = Some((HOME, dest));
+    host.transaction(|host, _| {
+        ANCHOR
+            .set(host, holder, flight)
+            .map_err(|_| Failure::Unavailable)?;
+        jump(host, player, HOME, dest)
+    })
 }
 
 // Use transient modifiers so a save opened without the mod never traps a player in low
@@ -280,6 +375,86 @@ pub(super) fn gravity(host: &mut dyn ServerHost, uuid: u128) {
     }
 }
 
+// A bridge or sky base may have been dismantled while the player was away.
+// When the old height is entirely empty, check the actual surface underneath.
+fn home_surface(host: &dyn ServerHost, level: LevelRef, [x, _, z]: Pos) -> Option<Pos> {
+    let border = level.world_border(host)?;
+    let mut columns: Vec<_> = (-4..=4)
+        .flat_map(|dx| (-4..=4).map(move |dz| (x + dx, z + dz)))
+        .collect();
+    columns.sort_unstable_by_key(|&(a, b)| (a - x).pow(2) + (b - z).pow(2));
+    let heights = host
+        .surface_heights(HOME, &columns, mod_api::Heightmap::MotionBlocking)
+        .ok()?;
+    columns
+        .into_iter()
+        .zip(heights)
+        .find_map(|((a, b), height)| {
+            let p = [a, height?, b];
+            (within_border(p, border) && safe(host, level, p)).then_some(p)
+        })
+}
+
+// Only correct a landing requested by this drive, never a portal, a death, or
+// a command moving a player to some other position in the same dimension.
+fn settle(host: &mut dyn ServerHost, player: PlayerRef, dim: &str) -> Result<(), Failure> {
+    let holder = Holder::Player(player.uuid());
+    let Some(mut flight) = ANCHOR
+        .get_existing(host, holder)
+        .map_err(|_| Failure::Unavailable)?
+    else {
+        return Ok(());
+    };
+    let Some((target, goal)) = flight.pending else {
+        return Ok(());
+    };
+    if dim != target
+        || player
+            .entity()
+            .position(host)
+            .map(|p| p.map(|v| v.floor() as i32))
+            != Some(goal)
+    {
+        return Ok(());
+    }
+    let site = landing(host, dim, goal);
+    let site = match site {
+        Ok(pos) => pos,
+        Err(reason) if dim != HOME => {
+            // Somebody built over an unloaded pad. Keep the fare for a retry
+            // and send the traveller back once. Never bounce between levels.
+            let pos = landing(host, HOME, flight.home.ok_or(Failure::Unavailable)?)?;
+            flight.pending = Some((HOME, pos));
+            ANCHOR
+                .set(host, holder, flight)
+                .map_err(|_| Failure::Unavailable)?;
+            jump(host, player, HOME, pos)?;
+            return Err(reason);
+        }
+        Err(reason) => {
+            let level = player.level(host).ok_or(Failure::Unavailable)?;
+            home_surface(host, level, goal)
+                .or_else(|| landing(host, HOME, level.respawn_data(host)?.pos).ok())
+                .ok_or(reason)?
+        }
+    };
+    if site != goal && !player.entity().teleport_to(host, center(site), None) {
+        return Err(Failure::Unavailable);
+    }
+    player.entity().reset_fall_distance(host);
+    flight.confirm();
+    if flight == Flight::default() {
+        ANCHOR
+            .remove(host, holder)
+            .map_err(|_| Failure::Unavailable)?;
+    } else {
+        ANCHOR
+            .set(host, holder, flight)
+            .map_err(|_| Failure::Unavailable)?;
+    }
+    Ok(())
+}
+
 pub(super) fn arrived(host: &mut dyn ServerHost, event: &mod_api::PlayerChangedDimensionEvent<'_>) {
     if Route::level(event.to).is_none() && Route::level(event.from).is_none() {
         return;
@@ -288,13 +463,14 @@ pub(super) fn arrived(host: &mut dyn ServerHost, event: &mod_api::PlayerChangedD
     let Some(player) = host.player(event.player) else {
         return;
     };
+    if let Err(reason) = settle(host, player, event.to) {
+        let _ = player.tell(host, reason.render());
+        return;
+    }
     let msg = match (Route::level(event.to), event.from) {
         (Some(Route::Moon), _) => "create_quantum.moon_arrival",
         (Some(Route::Belt), _) => "create_quantum.belt_arrival",
-        (None, MOON | BELT) if event.to == HOME => {
-            let _ = ANCHOR.remove(host, Holder::Player(event.player));
-            "create_quantum.home"
-        }
+        (None, MOON | BELT) if event.to == HOME => "create_quantum.home",
         _ => return,
     };
     let _ = player.tell(host, text(msg));
@@ -312,26 +488,14 @@ pub(super) fn arrived(host: &mut dyn ServerHost, event: &mod_api::PlayerChangedD
     }
 }
 
-pub(super) fn use_chart(host: HostSide<'_>, event: &mut RightClickItemEvent<'_>) -> Flow {
-    let HostSide::Server(host) = host else {
-        return Flow::Continue;
-    };
-    if event.click.hand != Hand::Main {
-        return Flow::Continue;
-    }
-    let Some(chart) = Route::chart(&event.click.stack.item().id(host)) else {
-        return Flow::Continue;
-    };
-    let Some(player) = host.player(event.click.player) else {
-        return Flow::Continue;
-    };
+pub(super) fn use_chart(host: &mut dyn ServerHost, player: PlayerRef, chart: Route) {
     if let Some(here) = Route::level(host.dimension()) {
         if player.is_secondary_use_active(host) == Some(true) {
             if let Err(msg) = recall(host, player) {
                 let _ = player.action_bar(host, msg.render());
             }
-        } else {
-            let [x, _, z] = event.click.pos;
+        } else if let Some(pos) = player.entity().position(host) {
+            let [x, _, z] = pos.map(|v| v.floor() as i32);
             let [sx, sz] = crate::space::survey(here, x, z);
             let key = match here {
                 Route::Moon => "create_quantum.moon_scan",
@@ -345,8 +509,6 @@ pub(super) fn use_chart(host: HostSide<'_>, event: &mut RightClickItemEvent<'_>)
             Text::translate("create_quantum.chart", vec![number(chart.cost())]),
         );
     }
-    *event.cancellation_result = InteractionResult::Consume;
-    Flow::Cancel
 }
 
 struct Relay;
@@ -374,5 +536,7 @@ impl BlockPart for Relay {
     }
 }
 
+#[cfg(test)]
+mod host_tests;
 #[cfg(test)]
 mod tests;

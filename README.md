@@ -16,6 +16,10 @@ Tachyon adalah fork [Horizon](https://github.com/horizon-rust/horizon) berbasis 
 
 Gunakan [Horizon Quests](crates/horizon-quests) untuk melihat tugas dan mengambil hadiah. Tandai lokasi pabrik atau tempat pendaratan di [Megamap](tachyon/content/megamap) agar mudah ditemukan lagi.
 
+## Create: Quantum Voyages
+
+Di cabang ini kamu bisa mengisi sel kuantum dari putaran poros Create, menjelajahi Bulan dan melompat antarasteroid. Bawa pulang Prisma Bulan dan Bijih Bintang untuk merakit motor portabel. [Panduan pemasangan, resep dan perjalanan pertama](docs/tachyon/quantum-voyages.md) menjelaskan cara menyiapkan dunia uji.
+
 ## Progres port
 
 **13 Desember 2026** · Rilis Windows #21 dan Android #26 memakai [versi kode yang sama](https://github.com/barkfart34-netizen/Tachyon/commit/eca3786654bc131be91ada469ecc8b46bf64b014).

@@ -61,7 +61,8 @@ fn world_seed_changes_terrain_and_the_belt_has_open_space() {
 #[test]
 fn real_registrar_installs_the_generator_and_both_space_levels() {
     use mod_api::__private as api;
-    mod_api::testing::with_mods(vec![crate::entry()].into(), || {
+    let addon = crate::entry(|_, _, _| unreachable!("registration must not tick machines"));
+    mod_api::testing::with_mods(vec![addon].into(), || {
         api::install_parts(api::mods(), &api::part_tests::rule_schema(), |s| {
             s.min_y == 0 && s.height == 160
         })

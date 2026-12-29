@@ -1,15 +1,13 @@
 //! Create: Quantum Voyages. Native hooks shared by Tachyon's desktop and Android launchers.
 #![forbid(unsafe_code)]
 
+mod guide;
 mod machines;
 mod sky;
 mod space;
 mod travel;
 
-use mod_api::{
-    __private::native::BuiltMod, Flow, Hooks, HostSide, ModEntry, Registrar, RegistrationContext,
-    RightClickItemEvent, Side,
-};
+use mod_api::{__private::native::BuiltMod, Hooks, ModEntry, Registrar, RegistrationContext, Side};
 
 pub const ID: &str = "create_quantum";
 
@@ -50,23 +48,32 @@ pub const BUILT: BuiltMod = BuiltMod {
     side: Side::Both,
 };
 
-pub fn entry() -> ModEntry {
-    ModEntry::new(ID, hooks())
+/// Report a node to the host Create network and read the last solved speed and break flag.
+pub type ReportNode = fn(&'static str, create_kinetics::Pos, create_kinetics::Node) -> (f32, bool);
+
+pub fn entry(report: ReportNode) -> ModEntry {
+    ModEntry::new(
+        ID,
+        Box::new(Voyages {
+            report: Some(report),
+        }),
+    )
 }
 
 #[derive(Default)]
-struct Voyages;
+struct Voyages {
+    report: Option<ReportNode>,
+}
 
 #[mod_api::horizon_mod]
 impl Hooks for Voyages {
     fn register(&self, r: &mut dyn Registrar, _: &RegistrationContext) {
-        machines::register(r);
+        if let Some(report) = self.report {
+            machines::register(r, report);
+        }
         space::register(r);
         travel::register(r);
-    }
-
-    fn right_click_item(&self, host: HostSide<'_>, event: &mut RightClickItemEvent<'_>) -> Flow {
-        travel::use_chart(host, event)
+        guide::register(r);
     }
 
     fn render_level_stage(
