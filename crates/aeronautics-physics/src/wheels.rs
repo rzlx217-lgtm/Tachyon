@@ -8,6 +8,15 @@ use crate::math::{Pos, Quat, Vec3, quat_rotate, quat_rotate_inv, v_add, v_cross,
 pub const STRENGTH: std::ops::RangeInclusive<i32> = 5..=180;
 pub const DEFAULT_STRENGTH: i32 = 10;
 
+/// WheelMountBlock.hasShaftTowards exposes only the rear axle. Use the
+/// same Create stress load for a mounted wheel in either network.
+pub fn mount_node(facing: create_kinetics::Dir) -> create_kinetics::Node {
+    create_kinetics::Node {
+        impact: 4.,
+        ..create_kinetics::Node::passive(create_kinetics::Kind::shafts(&[facing.opposite()]))
+    }
+}
+
 /// Old vessel saves store a multiplier. Keep that representation while the
 /// block entity and Create's board use integral suspension strength.
 pub fn strength(cell: &BlockCell) -> i32 {

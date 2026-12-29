@@ -689,3 +689,66 @@ fn wheel_fx_follow_a_banked_tires_only_contact_and_stop_after_liftoff() {
     crate::fx::tick_vessel_fx(&mut w, level, &body, 23);
     assert_eq!((w.sounds.len(), w.particles.len()), (1, 1));
 }
+
+#[test]
+fn stationary_mount_steers_and_coasts_on_a_rear_shaft_without_per_tick_updates() {
+    use api::Direction::{North, South, Up};
+    use create_kinetics::{Kind, Node};
+    use tires::ground_motion::{pose, tick, update_tag};
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let (mut w, player, level, pos, tire) = fixture();
+    w.held = Some(tire);
+    assert!(tires::ground(
+        &mut w,
+        player,
+        level,
+        pos,
+        Dir::East.normal()
+    ));
+    let mut data = w.contents[&pos].clone();
+    let original = data.clone();
+    let drive = |world: &World, data: &mut Compound, side: Dir| {
+        tick(world, pos, data, |_, mount, node| {
+            let motor = Node {
+                generated: 60.,
+                capacity: 16.,
+                ..Node::passive(Kind::Motor(side.opposite()))
+            };
+            let at = [0, 1, 2].map(|i| mount[i] + side.normal()[i]);
+            let network = create_kinetics::solve(&[(mount, node), (at, motor)].into());
+            (network.speeds[&mount], false)
+        })
+    };
+    assert!(!drive(&w, &mut data, Dir::East));
+    assert_eq!(data, original);
+    w.signals.insert(([3, 64, 6], South), 15);
+    assert!(drive(&w, &mut data, Dir::West));
+    let initial = update_tag(&data);
+    assert_eq!(initial.len(), 2);
+    assert_eq!(
+        initial[&"MountedTire".into()],
+        Tag::String("offroad:tire".into())
+    );
+    assert!(!initial.contains_key(&"Items".into()));
+    // During tick 10, the mount turns -12 degrees and the rim turns -3.6.
+    assert_eq!(pose(&initial, 10, 0.5), (-6., 358.2));
+    assert_eq!(pose(&initial, 11, 0.), (-12., 356.4));
+    w.clock = Some(12);
+    assert!(!drive(&w, &mut data, Dir::West));
+    assert_eq!(update_tag(&data), initial);
+    // A late joiner reconstructs the same two steps from the initial tag.
+    assert_eq!(pose(&update_tag(&data), 12, 0.), (-19.2, 349.92));
+    w.signals.insert(([3, 64, 4], North), 15);
+    w.signals.insert(([3, 65, 5], Up), 15);
+    assert!(drive(&w, &mut data, Dir::West));
+    let braking = update_tag(&data);
+    assert_eq!(pose(&braking, 12, 0.), pose(&initial, 12, 0.));
+    assert_eq!(pose(&braking, 13, 0.), (-11.52, 344.736));
+    assert_eq!(pose(&braking, 1012, 0.), (0., 324.));
+    // No stationary animation data may be carried onto a vessel and back.
+    w.contents.insert(pos, data);
+    let (id, _) = assemble_at(&mut w, DIM, pos, None).unwrap();
+    disassemble_vessel(&mut w, id, None).unwrap();
+    assert_eq!(w.contents[&pos], original);
+    clear();
+}

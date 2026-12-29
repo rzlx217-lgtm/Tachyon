@@ -8,7 +8,6 @@ use std::collections::BTreeMap;
 // Tachyon balance values per RPM for parts outside Create's stress table.
 const PORTABLE_CAPACITY: f32 = 32.0;
 const PROPELLER_LOAD: f32 = 8.0;
-const AXLE_LOAD: f32 = 4.0;
 const BOREHEAD_BEARING_LOAD: f32 = 8.0;
 const MOUNTED_POTATO_CANNON_LOAD: f32 = 2.0;
 const TORSION_SPRING_INPUT_LOAD: f32 = 16.0;
@@ -38,7 +37,7 @@ fn node(cell: &BlockCell, signal: u8, machine: &Machine, terminals: (bool, bool)
     let role = catalog::classify(id).role;
     let actuator = match role {
         BlockRole::Propeller | BlockRole::GyroPropeller => Some(PROPELLER_LOAD),
-        BlockRole::WheelMount => Some(AXLE_LOAD),
+        BlockRole::WheelMount => return Some(crate::wheels::mount_node(facing)),
         _ => None,
     };
     if let Some(impact) = actuator {

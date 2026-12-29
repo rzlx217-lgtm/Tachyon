@@ -1,6 +1,7 @@
 //! Wheel Mount has one player-operated slot. Store it in the native container
 //! so a normal removal scatters it once and a transfer carries it as cargo.
 use super::*;
+pub(super) mod ground_motion;
 use aeronautics_physics::{BlockCell, wheels};
 use mod_api::{BlockEntityPart, BlockPart, Compound, LevelRef, ModContainer, RandomSource, Tag};
 
@@ -154,6 +155,32 @@ impl BlockEntityPart for Mount {
         Some(Compound::new())
     }
 
+    fn block_entity_ticks(
+        &self,
+        _: &dyn mod_api::Host,
+        event: &mut mod_api::BlockEntityTicksEvent<'_>,
+    ) {
+        event.ticks = true;
+    }
+
+    fn block_entity_tick(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut mod_api::BlockEntityTickEvent<'_>,
+    ) {
+        *event.reply = if ground_motion::tick(
+            host,
+            event.pos,
+            &mut event.entity.nbt,
+            mod_create::report_kinetic_node,
+        ) {
+            host.block_entity_sync(event.pos);
+            mod_api::BlockEntityTickReply::Changed
+        } else {
+            mod_api::BlockEntityTickReply::Unchanged
+        };
+    }
+
     fn block_entity_on_load(
         &self,
         host: mod_api::HostSide<'_>,
@@ -168,15 +195,7 @@ impl BlockEntityPart for Mount {
         &self,
         event: &mut mod_api::BlockEntityUpdateTagEvent<'_>,
     ) -> Option<Compound> {
-        // Client BE copies have no inventory slots. Only the mounted model id
-        // has to cross the network, not private components of the returned item.
-        let id = event
-            .entity
-            .nbt
-            .get(&"MountedTire".into())
-            .cloned()
-            .unwrap_or_else(|| Tag::String("".into()));
-        Some(Compound::from([("MountedTire".into(), id)]))
+        Some(ground_motion::update_tag(&event.entity.nbt))
     }
 
     fn block_entity_render_bounding_box(
@@ -216,13 +235,24 @@ impl BlockEntityPart for Mount {
             _ => return,
         };
         let u = facing.unit();
+        let (steer, spin) = ground_motion::pose(
+            &event.entity.nbt,
+            event.draw.game_time(),
+            event.draw.partial(),
+        );
+        // Match the vessel renderer: steer about the kingpin, then move
+        // the rim another ten sixteenths along the rotated axle.
         event.draw.push();
         event.draw.translate([
-            0.5 + 1.375 * u[0] as f32,
+            0.5 + 0.75 * u[0] as f32,
             0.5 - tire.suspension_extension(0.),
-            0.5 + 1.375 * u[2] as f32,
+            0.5 + 0.75 * u[2] as f32,
         ]);
-        event.draw.rotate_about([0., 1., 0.], yaw, [0.; 3]);
+        event.draw.rotate_about([0., 1., 0.], yaw + steer, [0.; 3]);
+        event.draw.translate([0., 0., -0.625]);
+        event
+            .draw
+            .rotate_about([0., 0., 1.], spin * (u[0] - u[2]) as f32, [0.; 3]);
         event.draw.rotate_about([1., 0., 0.], 90., [0.; 3]);
         let _ = event.draw.item(
             &ItemStack::of(key),
@@ -344,6 +374,7 @@ pub(super) fn loaded(host: &mut dyn ServerHost, entity: mod_api::BlockEntityRef)
 }
 
 fn store(data: &mut Compound, item: Option<Compound>) {
+    ground_motion::clear(data);
     if let Some(mut item) = item {
         if let Some(id) = item.get(&"id".into()) {
             data.insert("MountedTire".into(), id.clone());
@@ -369,6 +400,7 @@ pub(super) fn restore(cell: &mut BlockCell, cargo: &mut CargoBlock) -> Result<()
     }
     let mut data = cargo.data()?.unwrap_or_default();
     let mut changed = import_current_stack(&mut data)?;
+    changed |= ground_motion::clear(&mut data);
     if !data.contains_key(&"ScrollValue".into()) && cell.suspension_stiffness > 0. {
         changed |= configure(&mut data, wheels::strength(cell));
     }
