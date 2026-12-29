@@ -32,7 +32,9 @@ Keterangan status berlaku pada cakupan di kolom kedua. **Data** berarti berkas a
 
 ## Cara memakai dan batas implementasi
 
-**M1 dan M2.** Pada server internal atau LAN, tahan tombol mengendap lalu gunakan buku biasa atau aksesori yang cocok untuk membuka Curios. Menu hopper dipakai hanya saat Curios aktif dan tepat lima definisi slot tersedia. Pilih item dengan klik biasa atau pindahkan cepat. Seret lintas slot belum didukung. Data `tachyon:curios_equipment` menyimpan komponen ItemStack dan divalidasi terhadap aturan slot aktif secara utuh. Klip GeckoLib berasal dari berkas `.animation.json` pada paket yang menang. Visual aksesori dan kecocokan pose model masih perlu diuji.
+**M1 dan M2.** Pada server internal atau LAN, tahan tombol mengendap lalu gunakan buku biasa atau aksesori yang cocok untuk membuka Curios. Menu hopper dipakai hanya saat Curios aktif dan tepat lima definisi slot tersedia. Pilih item dengan klik biasa atau pindahkan cepat. Seret lintas slot belum didukung. Data `tachyon:curios_equipment` menyimpan komponen ItemStack dan divalidasi terhadap aturan slot aktif secara utuh. Pemuat slot mengikuti rujukan tag item `#curios:...` serta `#supplementaries:keys` pada slot `belt`, termasuk penggantian isi tag oleh paket berprioritas lebih tinggi. `suppsquared:heavy_key` hanya diterima bila terdaftar di dunia aktif. Entri dengan syarat `neoforge:conditions`, termasuk `supplementaries:key` dan `supplementaries:quiver` dari JAR acuan, tetap dilewati sampai flag mod tersedia. Tag eksternal lainnya belum dibaca.
+
+Klip GeckoLib berasal dari berkas `.animation.json` pada paket yang menang. Visual aksesori dan kecocokan pose model masih perlu diuji.
 
 Gunakan `backpacked:backpack` di tangan untuk membuka peti sesuai kapasitas ransel pemain. Slot tangan yang memegang ransel terkunci. Aturan dan daftar larangan berasal dari `config/backpacked.backpack.toml`. Tanpa berkas itu, kapasitas awal 9 slot dengan batas 45. Pembukaan kapasitas melalui tantangan permainan belum tersedia. Muat ulang harus mempertahankan isi, komponen item dan kapasitas.
 

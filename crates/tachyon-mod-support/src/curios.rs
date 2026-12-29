@@ -96,6 +96,8 @@ struct Assignment {
 
 #[derive(Deserialize)]
 struct ItemTag {
+    #[serde(rename = "neoforge:conditions")]
+    conditions: Option<serde_json::Value>,
     #[serde(default)]
     replace: bool,
     values: Vec<Entry>,
@@ -116,7 +118,7 @@ enum Entry {
 enum Resource<'a> {
     Slot(&'a str),
     Assignment,
-    Tag(&'a str),
+    Tag(&'a str, &'a str),
 }
 
 fn valid_name(name: &str) -> bool {
@@ -131,6 +133,13 @@ fn resource(path: &str) -> Option<Resource<'_>> {
         .strip_prefix("data/")?
         .strip_suffix(".json")?
         .split_once('/')?;
+    // Only claim the Curios namespace and the external tag referenced by
+    // Supplementaries' belt. Other item tags belong to the main pack loader.
+    if let Some(name) = tail.strip_prefix("tags/item/") {
+        return ((ns == "curios" || (ns == "supplementaries" && name == "keys"))
+            && name.split('/').all(valid_name))
+        .then_some(Resource::Tag(ns, name));
+    }
     let (folder, name) = tail.rsplit_once('/')?;
     if !valid_name(ns) || !valid_name(name) {
         return None;
@@ -138,7 +147,6 @@ fn resource(path: &str) -> Option<Resource<'_>> {
     match folder {
         "curios/slots" => Some(Resource::Slot(name)),
         "curios/entities" => Some(Resource::Assignment),
-        "tags/item" if ns == "curios" => Some(Resource::Tag(name)),
         _ => None,
     }
 }
@@ -209,9 +217,12 @@ impl Loader {
                     self.assigned.extend(a.slots);
                 }
             }
-            Some(Resource::Tag(id)) => {
+            Some(Resource::Tag(ns, id)) => {
                 let tag: ItemTag = serde_json::from_slice(bytes).map_err(invalid)?;
-                let items = self.tags.entry(id.into()).or_default();
+                if tag.conditions.is_some() {
+                    return Ok(());
+                }
+                let items = self.tags.entry(format!("{ns}:{id}")).or_default();
                 if tag.replace {
                     items.clear();
                 }
@@ -222,8 +233,8 @@ impl Loader {
         Ok(())
     }
 
-    /// Without an item registry, expose required entries only. Nested tags
-    /// and conditional items (e.g. Supplementaries flags) stay unavailable.
+    /// Without an item registry, expose only fully required paths. Conditional
+    /// items (e.g. Supplementaries flags) stay unavailable in both modes.
     pub fn player_slots(&self) -> Vec<Slot> {
         self.resolve(|_, required| required)
     }
@@ -231,6 +242,48 @@ impl Loader {
     /// Only offer items known to the destination registry, including optional ones.
     pub fn player_slots_with(&self, exists: impl Fn(&str) -> bool) -> Vec<Slot> {
         self.resolve(|id, _| exists(id))
+    }
+
+    fn tag_items(&self, slot: &str, include: &impl Fn(&str, bool) -> bool) -> BTreeSet<String> {
+        let mut items = BTreeSet::new();
+        let root = format!("curios:{slot}");
+        let mut pending = vec![(root.as_str(), true)];
+        let mut visited = BTreeSet::new();
+        // The same nested tag can appear first through an optional path and
+        // later through a required one. Follow each kind of path at most once.
+        while let Some((tag, required_path)) = pending.pop() {
+            let Some(entries) = self.tags.get(tag) else {
+                continue;
+            };
+            if !visited.insert((tag, required_path)) {
+                continue;
+            }
+            for entry in entries {
+                let (id, required) = match entry {
+                    Entry::Direct(id) => (id, true),
+                    Entry::Detailed {
+                        id,
+                        required,
+                        conditions: None,
+                    } => (id, required.unwrap_or(true)),
+                    Entry::Detailed { .. } => continue,
+                };
+                let required = required_path && required;
+                if let Some(nested) = id.strip_prefix('#') {
+                    pending.push((nested, required));
+                    continue;
+                }
+                let (ns, name) = id.split_once(':').unwrap_or(("minecraft", id));
+                if !valid_name(ns) || !name.split('/').all(valid_name) {
+                    continue;
+                }
+                let item = format!("{ns}:{name}");
+                if include(&item, required) {
+                    items.insert(item);
+                }
+            }
+        }
+        items
     }
 
     fn resolve(&self, include: impl Fn(&str, bool) -> bool) -> Vec<Slot> {
@@ -241,33 +294,13 @@ impl Loader {
             };
             let size = (i64::from(layout.base.unwrap_or(1)) + layout.modifier)
                 .clamp(0, i64::from(u16::MAX)) as u16;
-            let mut items = BTreeSet::new();
-            for entry in self.tags.get(id).into_iter().flatten() {
-                let (item, required) = match entry {
-                    Entry::Direct(item) => (item, true),
-                    Entry::Detailed {
-                        id,
-                        required,
-                        conditions: None,
-                    } => (id, required.unwrap_or(true)),
-                    Entry::Detailed { .. } => continue,
-                };
-                let (ns, name) = item.split_once(':').unwrap_or(("minecraft", item));
-                if !valid_name(ns) || !name.split('/').all(valid_name) {
-                    continue;
-                }
-                let item = format!("{ns}:{name}");
-                if include(&item, required) {
-                    items.insert(item);
-                }
-            }
             slots.push(Slot {
                 id: id.clone(),
                 size,
                 order: layout.order.unwrap_or(1000),
                 icon: layout.icon.clone(),
                 render_toggle: layout.render_toggle.unwrap_or(true),
-                items,
+                items: self.tag_items(id, &include),
             });
         }
         slots.sort_by_key(|s| s.order);
@@ -519,6 +552,53 @@ mod tests {
             loader.player_slots_with(|id| id != "example:helm")[0].items,
             BTreeSet::from(["example:hat".into(), "example:opt".into()])
         );
+    }
+
+    #[test]
+    fn belt_follows_replaced_key_tags_and_validates_equipment_against_the_live_registry() {
+        let mut loader = Loader::default();
+        loader.assign_default_player_slots();
+        load(&mut loader, "data/example/curios/slots/belt.json", "{}");
+        load(
+            &mut loader,
+            "data/curios/tags/item/belt.json",
+            r##"{"values":["#supplementaries:keys"]}"##,
+        );
+        let keys = "data/supplementaries/tags/item/keys.json";
+        load(&mut loader, keys, r#"{"values":["example:obsolete"]}"#);
+        load(
+            &mut loader,
+            keys,
+            r##"{"replace":true,"values":[
+            {"id":"supplementaries:key","neoforge:conditions":[{"type":"supplementaries:flag","flag":"key"}]},
+            {"id":"suppsquared:heavy_key","required":false},"#curios:extras/spare"]}"##,
+        );
+        load(
+            &mut loader,
+            keys,
+            r#"{"replace":true,"neoforge:conditions":[{"type":"example:unknown"}],"values":["example:locked"]}"#,
+        );
+        load(
+            &mut loader,
+            "data/curios/tags/item/extras/spare.json",
+            r##"{"values":["#curios:belt","example:spare"]}"##,
+        );
+        assert_eq!(
+            loader.player_slots()[0].items,
+            BTreeSet::from(["example:spare".into()])
+        );
+        let active = loader.player_slots_with(|id| id != "example:spare");
+        assert_eq!(
+            active[0].items,
+            BTreeSet::from(["suppsquared:heavy_key".into()])
+        );
+        let mut equipment = Equipment::default();
+        equipment
+            .equip(&active, "belt", 0, "suppsquared:heavy_key")
+            .unwrap();
+        let saved = equipment.save().unwrap();
+        let removed = loader.player_slots_with(|id| id != "suppsquared:heavy_key");
+        assert!(Equipment::load(&saved, &removed).is_err());
     }
 
     #[test]
