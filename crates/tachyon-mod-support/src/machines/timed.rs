@@ -6,6 +6,9 @@ use crate::industry::{Mode, Output, ProcessError, Product, Recipe};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
+mod distillation;
+pub use distillation::DistillationTankData;
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum MachineTick {
     Idle,
@@ -605,5 +608,109 @@ mod tests {
         assert_eq!(input.amount, 0);
         assert_eq!(out[1].contents, Some(product("test:gasoline", 50)));
         assert_eq!(resumed.progress(), None);
+    }
+
+    fn layer(y: i32, fluid: Option<Product>) -> DistillationTankData {
+        let tank = fluid.map_or_else(|| json!({}), |f| json!({"Fluid":f}));
+        serde_json::from_value(json!({
+            "id":"createdieselgenerators:distillation_tank_block_entity", "x":3, "y":y, "z":-7,
+            "Size":2, "Height":1, "TankContent":tank, "Progress":-1, "Window":true
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn saved_tower_pauses_before_countdown_then_only_pays_for_complete_batches() {
+        let recipes = tower(3, 50);
+        let mut base = layer(7, Some(product("test:oil", 200)));
+        let mut diesel = layer(8, None);
+        let mut gas = layer(9, Some(product("test:gasoline", 31951)));
+        let mut tick = |base: &mut DistillationTankData, gas: &mut DistillationTankData| {
+            base.tick_block(
+                &recipes,
+                [&mut diesel, gas],
+                Some((Heat::Heated, 2)),
+                8000,
+                oil,
+            )
+            .unwrap()
+        };
+        assert_eq!(
+            tick(&mut base, &mut gas),
+            MachineTick::Blocked(ProcessError::BlockedOutput)
+        );
+        let saved = serde_json::to_value(&base).unwrap();
+        assert_eq!(saved["Progress"], 3);
+        assert_eq!(saved["TanksFull"], true);
+        assert_eq!(saved["TankContent"]["Fluid"]["amount"], 200);
+        gas = layer(9, Some(product("test:gasoline", 31950)));
+        assert_eq!(
+            tick(&mut base, &mut gas),
+            MachineTick::Distilling {
+                elapsed: 1,
+                duration: 3
+            }
+        );
+        let saved = serde_json::to_value(base).unwrap();
+        assert_eq!(saved["Progress"], 2);
+        assert!(saved.get("TanksFull").is_none());
+        let mut restored = serde_json::from_value(saved).unwrap();
+        assert_eq!(
+            tick(&mut restored, &mut gas),
+            MachineTick::Distilling {
+                elapsed: 2,
+                duration: 3
+            }
+        );
+        assert_eq!(tick(&mut restored, &mut gas), MachineTick::Distilled);
+        assert_eq!(
+            tick(&mut restored, &mut gas),
+            MachineTick::Blocked(ProcessError::BlockedOutput)
+        );
+        let saved = serde_json::to_value(restored).unwrap();
+        assert_eq!(saved["TankContent"]["Fluid"]["amount"], 100);
+        assert_eq!(saved["Window"], true);
+        assert_eq!(
+            serde_json::to_value(diesel).unwrap()["TankContent"]["Fluid"],
+            json!(product("test:diesel", 50))
+        );
+        assert_eq!(
+            serde_json::to_value(gas).unwrap()["TankContent"]["Fluid"],
+            json!(product("test:gasoline", 32000))
+        );
+    }
+
+    #[test]
+    fn two_superheated_burners_share_a_cycle_and_cannot_use_an_unaligned_layer() {
+        let recipes = tower(60, 50);
+        let mut base = layer(-5, Some(product("test:oil", 200)));
+        let mut diesel = layer(-4, None);
+        let mut gas = layer(-3, None);
+        let mut tick = |a: &mut DistillationTankData, b: &mut DistillationTankData| {
+            base.tick_block(&recipes, [a, b], Some((Heat::Superheated, 2)), 8000, oil)
+        };
+        assert!(tick(&mut gas, &mut diesel).is_err());
+        for elapsed in 1..40 {
+            assert_eq!(
+                tick(&mut diesel, &mut gas).unwrap(),
+                MachineTick::Distilling {
+                    elapsed,
+                    duration: 40
+                }
+            );
+        }
+        assert_eq!(tick(&mut diesel, &mut gas).unwrap(), MachineTick::Distilled);
+        assert_eq!(tick(&mut diesel, &mut gas).unwrap(), MachineTick::Idle);
+        let saved = serde_json::to_value(base).unwrap();
+        assert_eq!(saved["Progress"], -1);
+        assert_eq!(saved["TankContent"], json!({}));
+        assert_eq!(
+            serde_json::to_value(diesel).unwrap()["TankContent"]["Fluid"],
+            json!(product("test:diesel", 150))
+        );
+        assert_eq!(
+            serde_json::to_value(gas).unwrap()["TankContent"]["Fluid"],
+            json!(product("test:gasoline", 150))
+        );
     }
 }

@@ -22,7 +22,13 @@ pub(super) struct TankContent {
 
 impl Segment {
     pub(super) fn checked(&self, capacity: u32) -> Result<Option<&Product>, &'static str> {
-        let fluid = self.content.fluid.as_ref();
+        self.content.checked(capacity)
+    }
+}
+
+impl TankContent {
+    pub(super) fn checked(&self, capacity: u32) -> Result<Option<&Product>, &'static str> {
+        let fluid = self.fluid.as_ref();
         if fluid.is_some_and(|p| !valid_id(&p.id) || !(1..=capacity).contains(&p.amount)) {
             return Err("invalid Create tank contents");
         }

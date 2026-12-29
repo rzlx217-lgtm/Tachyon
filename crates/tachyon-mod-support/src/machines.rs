@@ -11,7 +11,7 @@ mod small_engine;
 mod tank;
 mod timed;
 pub use small_engine::{MediumEngineData, PoweredShaft, SmallEngineData};
-pub use timed::{Heat, MachineClock, MachineTick};
+pub use timed::{DistillationTankData, Heat, MachineClock, MachineTick};
 
 #[derive(Default, Debug)]
 pub struct Recipes {
