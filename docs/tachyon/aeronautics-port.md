@@ -2,6 +2,12 @@
 
 **29 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 69 — tenaga poros, hambatan dan rem analog
+
+Pada putaran positif, poros X mendorong ke +Z dan poros Z ke -X sebelum kemudi. Gaya poros mengikuti 1,75 kali RPM bertanda dalam satuan Offroad, memakai konversi massa M68. Hambatan gelinding dan gaya lateral memakai beban efektif tiap roda. Daya atas 0 sampai 15 menurunkan dorongan hingga nol sekaligus menaikkan koefisien hambatan dari 0,075 ke 0,375. Cengkeraman sepanjang arah gelinding dibatasi pada 1. Kendaraan tanpa penggerak poros tetap dapat memakai throttle Tachyon. Pengali torsi dan bantuan kemudi pilot masih perlu dikalibrasi.
+
+Pada 29 Desember, pemeriksaan `mod-aeronautics`, 176 tes fisika dan 484 tes Aeronautics lulus. Satu benchmark diabaikan. Uji mencakup empat arah, rem 0, 5 dan 15, putaran balik dan gerak menyamping. Uji engkol barat sebelumnya mengharapkan gaya +Z untuk -32 RPM. Sesuai `WheelMountBlockEntity.sable$physicsTick`, uji sekarang mengharapkan -4480 N, lalu +4480 N setelah engkol dibalik. Beban berlebih tetap menghentikan penggerak.
+
 ## Milestone 68 — beban efektif per roda
 
 Pegas dan peredam memakai massa efektif di pusat roda satu blok di depan dudukan. Seperti `MassData.getInverseNormalMass` Sable 2.0.6, perhitungan memakai jarak dari pusat massa dan tensor inersia kapal untuk impuls ke atas dalam koordinat lokal. Batas panel mengurangi beban efektif saat roda menopang kapal berat. Menaikkan nilai melewati beban roda tidak lagi menambah gaya. Radius masih mengubah jarak kontak. Ban dengan kompresi dan beban sama kini memberi dukungan yang sama.

@@ -309,16 +309,23 @@ pub(crate) fn step_with_raycast<C: Into<WheelContact>>(
         let scale = 10. * wheel_load(mass, r_local, cell);
         let spring_f = (40. * stroke - vel_local[1]) * scale;
 
-        // The redstone level above the mount scales shaft speed and traction
-        // continuously. Side power only steers this particular tire.
-        let drive = rpm.map_or(input.throttle, |r| r / 64.) * (1. - brake);
-        let drive_force = f64::from(drive) * tire.max_drive_force() * drive_scale;
-        let rolling_drag = -rolling_speed * (140. + 2_260. * f64::from(brake));
+        // A positive X shaft drives along +Z, a positive Z shaft along -X.
+        // Pilot-only rovers retain Tachyon's independent throttle control.
+        let drive_force = if let Some(rpm) = rpm {
+            -f64::from(rpm) * 1.75 * DEFAULT_BLOCK_MASS_KG
+        } else {
+            f64::from(input.throttle) * tire.max_drive_force() * drive_scale
+        };
+        let brake = f64::from(brake);
+        let rolling_drag = -rolling_speed * (0.075 + 0.3 * brake) * 2. * scale;
         let grip = contact.grip();
-        let lateral_f = -v_dot(vel_local, across) * 1_650. * grip;
+        let lateral_f = -v_dot(vel_local, across) * 1.2 * scale * grip;
         let traction = v_add(
             v_scale(across, lateral_f),
-            v_scale(forward, (drive_force + rolling_drag) * grip.min(1.)),
+            v_scale(
+                forward,
+                (drive_force * (1. - brake) + rolling_drag) * grip.min(1.),
+            ),
         );
         let support = contact
             .normal
@@ -544,6 +551,48 @@ mod tests {
                 assert_eq!(force[1], stone[1]);
                 assert!((force[2] / stone[2] - longitudinal).abs() < 1e-9);
             }
+        }
+    }
+
+    #[test]
+    fn shaft_drive_and_analog_braking_obey_both_axes_and_the_hub_load() {
+        let mass = MassProperties::default();
+        let run = |face, rpm, brake| {
+            let mut mount = BlockCell::new([0; 3], "offroad:wheel_mount", face);
+            mount.tire = Some(TireKind::Standard);
+            let mut net = crate::onboard::OnboardNetworkState::default();
+            net.drives.insert([0; 3], rpm);
+            net.wheel_inputs.insert([0; 3], (0, brake));
+            step_with_raycast(
+                [0.; 3],
+                [2., 0., 2.],
+                crate::IDENTITY_QUAT,
+                [0.; 3],
+                &mass,
+                &[mount],
+                Default::default(),
+                0.05,
+                &[],
+                &[],
+                &net,
+                |_, _, _| Some(1_f64),
+            )
+            .force_world
+        };
+        // At 50 kg effective mass the lateral reaction is -1200 N and
+        // rolling resistance spans -150 to -750 N. 30 RPM supplies 4200 N.
+        for (face, drive_axis, rpm) in [
+            (Facing::East, 2, 30.),
+            (Facing::West, 2, 30.),
+            (Facing::South, 0, -30.),
+            (Facing::North, 0, -30.),
+        ] {
+            for (brake, expected) in [(0, 4050.), (5, 2450.), (15, -750.)] {
+                let force = run(face, rpm, brake);
+                assert!((force[drive_axis] - expected).abs() < 0.001, "{force:?}");
+                assert_eq!(force[2 - drive_axis], -1200.);
+            }
+            assert_eq!(run(face, -rpm, 0)[drive_axis], -4350.);
         }
     }
 

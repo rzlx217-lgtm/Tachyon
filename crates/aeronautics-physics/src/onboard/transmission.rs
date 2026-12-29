@@ -658,7 +658,12 @@ mod tests {
                 |_, _, _| Some(0.1),
             )
         };
-        assert!(drive(&parts).force_world[2] > 0.);
+        // The west-facing crank supplies -32 RPM along X. The Offroad
+        // mount drives along Z with the same sign, irrespective of facing.
+        assert_eq!(drive(&parts).force_world[2], -4480.);
+        parts[0].machine.as_mut().unwrap().backwards = true;
+        assert_eq!(drive(&parts).force_world[2], 4480.);
+        parts[0].machine.as_mut().unwrap().backwards = false;
         parts[1].id = "create:mechanical_press".into();
         assert_eq!(drive(&parts).force_world[2], 0.);
         assert_eq!(drive(&parts).wheel_states[0].spin_rad, 0.);
