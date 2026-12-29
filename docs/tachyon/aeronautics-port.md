@@ -2,6 +2,12 @@
 
 **29 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 60 — varian cairan pada Docking Connector
+
+Port dock menerima bentuk sumber dan aliran dari keluarga cairan yang sama jika seluruh komponen cocok. `CFluidType.equals` memeriksa `Fluid.isSame` dan patch komponen. Pengisian yang memindahkan cairan menyimpan ID kiriman terakhir. Penolakan saat tangki penuh atau komponen berbeda mempertahankan isi semula. Migrasi menghapus salinan Java hanya jika jenis, komponen dan jumlah sesuai dengan tangki penerima yang sudah terisi.
+
+Pada 29 Desember, kedua tes awal gagal saat dock menolak 325 mB untuk tangki darat dan 150 mB untuk cadangan kapal. Setelah perbaikan, `cargo check` dan 477 tes `mod-aeronautics --lib` lulus dengan `--offline -j 1`. Kompilasi ulang tes memakai `--config profile.test.package.mod-aeronautics.codegen-units=256` setelah LLVM kehabisan memori. Uji mencakup air, lava, Levitite Blend serta air berkomponen saat pengiriman, muat ulang dan pendaratan. Host uji menyediakan pemetaan keluarga. Pipa di dunia nyata, codec komponen lengkap dan inisiasi transfer dari kapal masih perlu diuji.
+
 ## Milestone 59 — model Wheel Mount setelah pemuatan dan pendaratan
 
 Saat chunk dimuat, kargo dipulihkan atau peta ban lama dimigrasikan, server menyelaraskan ID model `MountedTire` dengan item pada slot roda. Slot kosong menghapus model lama. Perbaikan mempertahankan komponen privat item dan pengaturan mount. Jika slot rusak, data dibiarkan utuh. Penulisan yang ditolak dapat dicoba lagi saat dimuat ulang.

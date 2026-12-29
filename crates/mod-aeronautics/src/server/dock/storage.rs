@@ -81,7 +81,7 @@ impl Buffer {
         other: &mut Self,
     ) -> Result<(), Text> {
         self.items.send(host, address, &mut other.items)?;
-        self.tanks.send(address, &mut other.tanks);
+        self.tanks.send(host, address, &mut other.tanks);
         Ok(())
     }
     fn store(&self, host: &dyn ServerHost, data: &mut Compound) -> Result<(), Text> {
@@ -166,7 +166,9 @@ pub(super) fn migrate(host: &dyn ServerHost, data: &Compound) -> Option<Compound
     }
     if let Some(receipt) = fluid {
         match &native.tanks.slots[1] {
-            Some(other) if *other != receipt => return None,
+            Some((variant, n)) if *n != receipt.1 || !variant.matches(host, &receipt.0) => {
+                return None;
+            }
             Some(_) => {}
             None => {
                 native.tanks.slots[1] = Some(receipt);

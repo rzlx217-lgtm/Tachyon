@@ -363,15 +363,25 @@ const EXTRA_WHEEL_ITEMS: [(u32, &str); 8] = [
     (32, "create:mechanical_roller"),
 ];
 
+const FLUID_KEYS: [&str; 6] = [
+    "minecraft:water",
+    "minecraft:lava",
+    "aeronautics:levitite_blend",
+    "minecraft:flowing_water",
+    "minecraft:flowing_lava",
+    "aeronautics:flowing_levitite_blend",
+];
+
 impl KeysBackend for World {
     fn fluid_key_id(&self, key: api::FluidKey) -> String {
-        if key == api::__private::parts_installation::fluid_key(3) {
-            "aeronautics:levitite_blend".into()
-        } else if key == api::__private::parts_installation::fluid_key(2) {
-            "minecraft:lava".into()
-        } else {
-            "minecraft:water".into()
-        }
+        FLUID_KEYS
+            .iter()
+            .enumerate()
+            .find_map(|(i, id)| {
+                (api::__private::parts_installation::fluid_key(i as u32 + 1) == key)
+                    .then(|| (*id).into())
+            })
+            .expect("unknown test fluid")
     }
     fn item_key_id(&self, key: api::ItemKey) -> String {
         for (n, id) in [
@@ -484,6 +494,19 @@ impl ItemsHost for World {
     }
 }
 impl TagsHost for World {
+    fn fluid_is_same(&self, a: &str, b: &str) -> bool {
+        [
+            ["minecraft:water", "minecraft:flowing_water"],
+            ["minecraft:lava", "minecraft:flowing_lava"],
+            [
+                "aeronautics:levitite_blend",
+                "aeronautics:flowing_levitite_blend",
+            ],
+        ]
+        .iter()
+        .any(|pair| pair.contains(&a) && pair.contains(&b))
+    }
+
     fn tags(&self) -> &dyn api::Tags {
         &self.tags
     }
@@ -510,12 +533,8 @@ impl BlockStatesHost for World {
         (fuel == stack.item()).then(|| ItemStack::of(container))
     }
     fn fluid_key(&self, id: &str) -> Option<api::FluidKey> {
-        let i = match id {
-            "minecraft:water" => 1,
-            "minecraft:lava" => 2,
-            _ => return None,
-        };
-        Some(api::__private::parts_installation::fluid_key(i))
+        let i = FLUID_KEYS.iter().position(|name| *name == id)?;
+        Some(api::__private::parts_installation::fluid_key(i as u32 + 1))
     }
     fn block_state_id(&self, name: &str) -> Option<BlockState> {
         match name {

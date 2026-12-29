@@ -1350,6 +1350,96 @@ fn batch_water(w: &World, batch: i32) -> api::FluidResource {
 }
 
 #[test]
+fn dock_tanks_match_fluid_families_and_keep_the_last_successful_fill_type() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut w = setup();
+    advance(&mut w, 11);
+    let a = fluid_port(&mut w, BASE);
+    let b = fluid_port(&mut w, OTHER);
+    let tagged = batch_water(&w, 1);
+    for (still, moving) in [
+        ("minecraft:water", "minecraft:flowing_water"),
+        ("minecraft:lava", "minecraft:flowing_lava"),
+        (
+            "aeronautics:levitite_blend",
+            "aeronautics:flowing_levitite_blend",
+        ),
+    ] {
+        let source = fluid(&w, still);
+        let flow = fluid(&w, moving);
+        w.transaction(|h, tx| {
+            assert_eq!(a.insert_any(h, tx, &source, 675), 675);
+            assert_eq!(a.insert_any(h, tx, &flow, 800), 325);
+            assert_eq!(a.insert_any(h, tx, &source, 1), 0);
+            assert_eq!(b.resource(h, 0), Some(flow.clone()));
+            assert_eq!(b.extract_any(h, tx, &tagged, 10), 0);
+            assert_eq!(b.extract_any(h, tx, &source, 50), 50);
+            assert_eq!(a.insert_any(h, tx, &tagged, 50), 0);
+            assert_eq!(b.resource(h, 0), Some(flow.clone()));
+            assert_eq!(a.insert_any(h, tx, &source, 50), 50);
+            assert_eq!(b.resource(h, 0), Some(source.clone()));
+            assert_eq!(b.extract_any(h, tx, &flow, 1000), 1000);
+            Ok::<_, ()>(())
+        })
+        .unwrap();
+    }
+    clear();
+}
+
+#[test]
+fn dock_aliases_merge_on_import_and_across_pending_and_delivered_ship_fills() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut w = setup();
+    let source = batch_water(&w, 3);
+    let mut stack = api::FluidStack::new(w.fluid_key("minecraft:flowing_water").unwrap(), 1);
+    stack.components = Some(Box::new(water_patch(3).into()));
+    let flow = api::FluidResource::of(&stack);
+    advance(&mut w, 10);
+    let power = [14, 65, 10];
+    place(&mut w, power, 72);
+    lock().glued_boxes.insert(DIM.into(), vec![[OTHER, power]]);
+    let (ship, _) = assemble(&mut w, DIM, OTHER, None, None).unwrap();
+    tick(&mut w);
+    let a = fluid_port(&mut w, BASE);
+    w.transaction(|h, tx| {
+        assert_eq!(a.insert_any(h, tx, &flow, 200), 200);
+        assert_eq!(a.insert_any(h, tx, &source, 150), 150);
+        Ok::<_, ()>(())
+    })
+    .unwrap();
+    tick(&mut w);
+    w.transaction(|h, tx| {
+        assert_eq!(a.insert_any(h, tx, &flow, 900), 650);
+        Ok::<_, ()>(())
+    })
+    .unwrap();
+    tick(&mut w);
+    load(&w);
+    disassemble_vessel(&mut w, ship, None).unwrap();
+    let b = fluid_port(&mut w, OTHER);
+    assert_eq!(b.resource(&mut w, 0), Some(flow));
+    let holder = w.block_entity(w.level(DIM).unwrap(), OTHER).unwrap();
+    w.contents
+        .get_mut(&OTHER)
+        .unwrap()
+        .extend(java_cargo(1000, water_patch(3)));
+    dock::loaded(&mut w, holder);
+    let Tag::Compound(tank) = &w.contents[&OTHER][&"Tank".into()] else {
+        panic!()
+    };
+    assert_eq!(tank[&"Amount".into()], Tag::Long(0));
+    assert_eq!(b.amount(&mut w, 0), 1000);
+    w.transaction(|h, tx| {
+        assert_eq!(b.extract_any(h, tx, &source, 1000), 1000);
+        Ok::<_, ()>(())
+    })
+    .unwrap();
+    dock::loaded(&mut w, holder);
+    assert_eq!(b.amount(&mut w, 0), 0);
+    clear();
+}
+
+#[test]
 fn dock_pipes_keep_the_imported_variant_separate_until_it_drains() {
     let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
     let mut w = setup();

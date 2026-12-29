@@ -47,6 +47,13 @@ impl Variant {
         Self::new(id.to_string_lossy(), patch)
     }
 
+    // SingleTank accepts source and flowing variants of the same fluid.
+    // Identical saved IDs also work for tank-only and unavailable fluids.
+    pub(super) fn matches(&self, host: &dyn ServerHost, other: &Self) -> bool {
+        self.patch == other.patch
+            && (self.id == other.id || host.fluid_is_same(&self.id, &other.id))
+    }
+
     fn from_resource(host: &dyn ServerHost, resource: &FluidResource) -> Option<Self> {
         let stack = resource.to_stack(1);
         let id = stack.key()?.id(host);
@@ -139,30 +146,35 @@ impl Tanks {
         write_target(data, TARGET, self.target);
     }
 
-    pub(super) fn send(&mut self, address: Address, other: &mut Self) {
+    pub(super) fn send(&mut self, host: &dyn ServerHost, address: Address, other: &mut Self) {
         if self.target.is_some_and(|target| target != address) {
             return;
         }
-        if let Some((id, amount)) = &mut self.slots[0] {
-            let (dest, stored) = other.slots[1].get_or_insert_with(|| (id.clone(), 0));
-            if dest == id {
-                let moved = (*amount).min(CAPACITY - *stored);
-                *stored += moved;
-                *amount -= moved;
-                if *amount == 0 {
-                    self.slots[0] = None;
-                    self.target = None;
-                }
+        if let Some((fluid, amount)) = &mut self.slots[0] {
+            *amount -= other.receive(host, fluid, *amount as u32) as i32;
+            if *amount == 0 {
+                self.slots[0] = None;
+                self.target = None;
             }
         }
     }
 
-    fn space(&self, fluid: &Variant) -> u32 {
+    fn space(&self, host: &dyn ServerHost, fluid: &Variant) -> u32 {
         match &self.slots[1] {
             None => CAPACITY as u32,
-            Some((id, n)) if id == fluid => (CAPACITY - *n) as u32,
+            Some((id, n)) if id.matches(host, fluid) => (CAPACITY - *n) as u32,
             _ => 0,
         }
+    }
+
+    // A successful fill sets the tank's concrete type to the incoming one.
+    fn receive(&mut self, host: &dyn ServerHost, fluid: &Variant, amount: u32) -> u32 {
+        let space = self.space(host, fluid);
+        let moved = space.min(amount);
+        if moved > 0 {
+            self.slots[1] = Some((fluid.clone(), CAPACITY - (space - moved) as i32));
+        }
+        moved
     }
 }
 
@@ -210,17 +222,18 @@ impl Port {
             let holder = host.block_entity(self.at.level, peer.1)?;
             data = holder.data(&*host)?;
             tanks = Tanks::read(&data).ok()?;
-            let moved = amount.min(tanks.space(&id));
-            tanks.slots[1].get_or_insert((id, 0)).1 += moved as i32;
+            let moved = tanks.receive(host, &id, amount);
             (holder, moved)
         } else {
             let dest = Tanks::read(&storage::vessel_data(host.dimension(), peer)?).ok()?;
             let reserved = match &tanks.slots[0] {
-                Some((name, n)) if name == &id && tanks.target == Some(peer) => *n as u32,
+                Some((name, n)) if name.matches(host, &id) && tanks.target == Some(peer) => {
+                    *n as u32
+                }
                 None => 0,
                 _ => return None,
             };
-            let moved = amount.min(dest.space(&id).saturating_sub(reserved));
+            let moved = amount.min(dest.space(host, &id).saturating_sub(reserved));
             tanks.slots[0] = Some((id, (reserved + moved) as i32));
             tanks.target = Some(peer);
             (self.holder, moved)
@@ -291,7 +304,7 @@ impl ResourceHandler<FluidResource> for Port {
         let Some((name, n)) = &mut tanks.slots[slot] else {
             return 0;
         };
-        if Variant::from_resource(&*host, resource).as_ref() != Some(name) {
+        if !Variant::from_resource(&*host, resource).is_some_and(|id| name.matches(host, &id)) {
             return 0;
         }
         let moved = amount.min(*n as u32);
