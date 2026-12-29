@@ -8,6 +8,7 @@ pub mod enchanter;
 pub mod energiser;
 pub mod grindstone;
 pub mod lantern;
+pub mod medium_engine;
 pub mod printer;
 mod small_engine;
 mod tank;

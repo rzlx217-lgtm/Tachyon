@@ -15,7 +15,7 @@ pub struct MediumEngineData {
     #[serde(default)]
     pub disabled: bool,
     #[serde(flatten)]
-    engine: EngineData,
+    pub(super) engine: EngineData,
 }
 
 /// MediumEngineBlockEntity reads the attached powered shaft each server tick.
@@ -28,10 +28,10 @@ pub struct PoweredShaft {
 }
 
 #[derive(Deserialize, Serialize)]
-struct EngineData {
-    id: String,
+pub(super) struct EngineData {
+    pub(super) id: String,
     #[serde(rename = "Tanks")]
-    tanks: [Segment; 1],
+    pub(super) tanks: [Segment; 1],
     #[serde(default)]
     load: f32,
     #[serde(default)]
@@ -40,7 +40,7 @@ struct EngineData {
     counter: f32,
     // The host owns the speed setting, modulator and kinetic network state.
     #[serde(flatten)]
-    extra: Map<String, Value>,
+    pub(super) extra: Map<String, Value>,
 }
 
 impl SmallEngineData {
@@ -69,6 +69,8 @@ impl SmallEngineData {
 }
 
 impl MediumEngineData {
+    pub(super) const CAPACITY: u32 = 4000;
+
     /// Pass None for a disconnected shaft. Redstone cuts generated rotation
     /// without erasing the current load or the fractional fuel debit.
     pub fn tick_block(
@@ -116,7 +118,7 @@ impl EngineData {
     ) -> Result<u32, &'static str> {
         let (capacity, minimum) = match mode {
             Mode::GasolineFuel => (2000, 0.3),
-            Mode::DieselFuel => (4000, 0.5),
+            Mode::DieselFuel => (MediumEngineData::CAPACITY, 0.5),
             _ => return Err("unsupported kinetic engine fuel"),
         };
         if !rpm.is_finite() || !load.is_finite() || load < 0.0 {
