@@ -344,6 +344,17 @@ impl EnergiserData {
         recipes: &Recipes,
         item_tag: impl Fn(&str, &str) -> bool,
     ) -> Result<(Energiser, u64), String> {
+        let (machine, overflow) = self.read_machine(block, recipes, item_tag)?;
+        self.write_machine(&machine);
+        Ok((machine, overflow))
+    }
+
+    fn read_machine(
+        &self,
+        block: &str,
+        recipes: &Recipes,
+        item_tag: impl Fn(&str, &str) -> bool,
+    ) -> Result<(Energiser, u64), String> {
         self.check_mode()?;
         let tier = Tier::from_block(block).ok_or("unknown energiser block")?;
         if self.needed > 99 * u64::from(u32::MAX) || self.charged > self.needed {
@@ -377,12 +388,16 @@ impl EnergiserData {
         if self.binding.is_none() {
             overflow = self.charged - machine.insert(self.charged);
         }
-        self.update(&machine)?;
         Ok((machine, overflow))
     }
 
     pub fn update(&mut self, machine: &Energiser) -> Result<(), String> {
         self.check_mode()?;
+        self.write_machine(machine);
+        Ok(())
+    }
+
+    fn write_machine(&mut self, machine: &Energiser) {
         self.stored = machine.stored;
         self.charged = 0;
         self.needed = 0;
@@ -395,7 +410,75 @@ impl EnergiserData {
                 timeout: batch.timeout,
             }
         });
-        Ok(())
+    }
+}
+
+/// Include idle machines so they can refill and count down interrupted batches.
+pub struct EnergiserBlock<'a> {
+    pub connector: usize,
+    pub block: &'a str,
+    pub data: &'a mut EnergiserData,
+    pub rpm: f32,
+    pub belt: Option<&'a mut Product>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct BlockTick {
+    pub connector: usize,
+    /// Surplus from an invalidated recipe or imported credit. Belt
+    /// cancellation reports its own surplus in `charge`.
+    pub restored_overflow: u64,
+    pub charge: ChargeTick,
+}
+
+impl ConnectorGraph {
+    /// CreateNewAgeNeoForge runs its network at LevelTickEvent.Pre, before
+    /// block entities. Check all records before changing energy or stacks.
+    pub fn tick_energisers(
+        &mut self,
+        recipes: &Recipes,
+        sources: &mut [(usize, PullSource<'_>)],
+        blocks: &mut [EnergiserBlock<'_>],
+        max_depth: usize,
+        speed_multiplier: f64,
+        item_tag: impl Fn(&str, &str) -> bool,
+        stack_limit: impl Fn(&str) -> u32,
+    ) -> Result<Vec<BlockTick>, String> {
+        let mut machines = Vec::with_capacity(blocks.len());
+        let mut seen = std::collections::BTreeSet::new();
+        for block in &*blocks {
+            if !seen.insert(block.connector) {
+                return Err("duplicate energiser connector".into());
+            }
+            machines.push(block.data.read_machine(block.block, recipes, &item_tag)?);
+        }
+        let mut targets: Vec<_> = blocks
+            .iter()
+            .zip(&mut machines)
+            .map(|(block, (machine, _))| (block.connector, machine))
+            .collect();
+        for (connector, source) in sources {
+            source.transfer_network(self, *connector, &mut targets, max_depth);
+        }
+        self.finish_tick();
+        let mut results = Vec::with_capacity(blocks.len());
+        for (block, (mut machine, restored_overflow)) in blocks.iter_mut().zip(machines) {
+            let charge = machine.tick(
+                recipes,
+                block.rpm,
+                speed_multiplier,
+                block.belt.as_deref_mut(),
+                &item_tag,
+                &stack_limit,
+            );
+            block.data.write_machine(&machine);
+            results.push(BlockTick {
+                connector: block.connector,
+                restored_overflow,
+                charge,
+            });
+        }
+        Ok(results)
     }
 }
 
@@ -785,6 +868,82 @@ mod tests {
         assert_eq!(machine.stored(), 10_000);
         assert_eq!(tick(&mut machine, false, 64), ChargeTick::Idle);
         assert_eq!(held, bottles());
+    }
+
+    #[test]
+    fn a_network_tick_validates_all_blocks_then_routes_both_sources_before_charging() {
+        let mut graph = ConnectorGraph::default();
+        graph.connect(0, 1, 60);
+        graph.connect(2, 0, 80);
+        let recipes = recipes();
+        let mut data: EnergiserData = serde_json::from_str("{}").unwrap();
+        let mut invalid: EnergiserData = serde_json::from_str(r#"{"Energy":10001}"#).unwrap();
+        let mut held = bottles();
+        let mut first = 30;
+        let mut second = 100;
+        let block = "create_new_age:basic_energiser";
+        let mut blocks = [
+            EnergiserBlock {
+                connector: 1,
+                block,
+                data: &mut data,
+                rpm: 250.0,
+                belt: Some(&mut held),
+            },
+            EnergiserBlock {
+                connector: 3,
+                block,
+                data: &mut invalid,
+                rpm: 0.0,
+                belt: None,
+            },
+        ];
+        for tick in 0..2 {
+            let mut sources = [
+                (0, PullSource::new(&mut first, "pull", 100)),
+                (2, PullSource::new(&mut second, "pull", 100)),
+            ];
+            if tick == 0 {
+                assert!(
+                    graph
+                        .tick_energisers(
+                            &recipes,
+                            &mut sources,
+                            &mut blocks,
+                            24,
+                            1.0,
+                            |_, _| false,
+                            |_| 64
+                        )
+                        .is_err()
+                );
+            }
+            let outcome = graph
+                .tick_energisers(
+                    &recipes,
+                    &mut sources,
+                    &mut blocks[..1],
+                    24,
+                    1.0,
+                    |_, _| false,
+                    |_| 64,
+                )
+                .unwrap();
+            if tick == 0 {
+                assert_eq!(
+                    outcome[0].charge,
+                    ChargeTick::Holding {
+                        charged: 60,
+                        needed: 100
+                    }
+                );
+                assert_eq!((first, second), (0, 70));
+            } else {
+                assert_eq!(outcome[0].charge, ChargeTick::Converted);
+            }
+        }
+        assert_eq!(held.id, "minecraft:experience_bottle");
+        assert_eq!((first, second, data.stored, data.charged), (0, 10, 20, 0));
     }
 
     #[test]
