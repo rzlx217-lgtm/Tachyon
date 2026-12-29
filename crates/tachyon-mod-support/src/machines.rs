@@ -7,6 +7,7 @@ pub mod column;
 pub mod energiser;
 pub mod grindstone;
 pub mod lantern;
+pub mod printer;
 mod small_engine;
 mod tank;
 mod timed;

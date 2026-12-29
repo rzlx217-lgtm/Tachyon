@@ -2,7 +2,7 @@
 //! intersecting the block box inflated by 0.5 and routes pipes at its back.
 use crate::industry::{Output, Product};
 
-const XP: &str = "create_enchantment_industry:experience";
+pub(super) const XP: &str = "create_enchantment_industry:experience";
 
 /// The host supplies spendable XP points, not levels or the lifetime counter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
