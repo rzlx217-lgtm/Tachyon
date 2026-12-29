@@ -151,7 +151,19 @@ impl LinkedTypewriter {
         self.sync_messages()
     }
 
-    pub(super) fn release_all(&mut self) -> Vec<ClientMsg> {
+    pub(super) fn target(&self) -> (u64, u32) {
+        (self.vessel_id, self.block_index)
+    }
+
+    pub(super) fn close(mut self, outbox: &mut Vec<ClientMsg>) {
+        outbox.extend(self.release_all());
+        outbox.push(ClientMsg::CloseTypewriter {
+            vessel_id: self.vessel_id,
+            block_index: self.block_index,
+        });
+    }
+
+    fn release_all(&mut self) -> Vec<ClientMsg> {
         self.physical.clear();
         self.pointer = None;
         self.sync_messages()
@@ -414,5 +426,23 @@ mod tests {
                 .all(|m| matches!(m, ClientMsg::TypewriterKey { pressed: false, .. }))
         );
         assert!(screen.release_all().is_empty());
+        screen.physical.insert(1);
+        screen.sync_messages();
+        let mut outbox = Vec::new();
+        screen.close(&mut outbox);
+        assert!(matches!(
+            outbox.as_slice(),
+            [
+                ClientMsg::TypewriterKey {
+                    key: 1,
+                    pressed: false,
+                    ..
+                },
+                ClientMsg::CloseTypewriter {
+                    vessel_id: 7,
+                    block_index: 3
+                }
+            ]
+        ));
     }
 }

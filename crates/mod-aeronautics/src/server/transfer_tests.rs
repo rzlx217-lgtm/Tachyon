@@ -6,7 +6,7 @@ use mod_api::{self as api, Compound, ConfigFileError, ConfigFiles, ConfigPath, L
 use std::cell::RefCell;
 
 const DIM: &str = "minecraft:overworld";
-const STATES: [&str; 165] = [
+const STATES: [&str; 166] = [
     "minecraft:air",
     "minecraft:stone",
     "minecraft:oak_planks",
@@ -172,6 +172,7 @@ const STATES: [&str; 165] = [
     "aeronautics:steam_vent[facing=north,powered=true,variant=gold,waterlogged=true]",
     "aeronautics:steam_vent[facing=north,powered=false,variant=gold,waterlogged=true]",
     "create:fluid_tank",
+    "simulated:linked_typewriter[facing=north,powered=false]",
 ];
 
 fn state(i: u32) -> BlockState {
@@ -235,6 +236,7 @@ struct World {
     synced: Vec<Pos>,
     clock: Option<i64>,
     feet: Option<Vec3>,
+    reach: Option<f64>,
     comparator_updates: Vec<Pos>,
     held: Option<ItemStack>,
     offhand: Option<ItemStack>,
@@ -746,6 +748,11 @@ impl PlayersClientBackend for World {}
 impl PlayersClientBackendMut for World {}
 impl LivingClientBackend for World {}
 impl LivingBackend for World {
+    fn living_attribute_value(&self, _: api::LivingRef, id: &str) -> Option<f64> {
+        (id == "minecraft:block_interaction_range")
+            .then_some(self.reach)
+            .flatten()
+    }
     fn living_health(&self, _: api::LivingRef) -> Option<f32> {
         Some(20.)
     }
@@ -1027,6 +1034,13 @@ impl PlayersBackendMut for World {
         self.stat_awards
             .push((player.uuid(), kind, key.into(), amount));
         true
+    }
+    fn player_action_bar(
+        &mut self,
+        _: PlayerRef,
+        _: api::Text,
+    ) -> Result<bool, api::TextFormError> {
+        Ok(true)
     }
     fn player_tell(&mut self, _: PlayerRef, _: api::Text) -> Result<bool, api::TextFormError> {
         Ok(true)
@@ -2166,6 +2180,9 @@ mod burner_tests;
 
 #[path = "steam_vent_tests.rs"]
 mod steam_vent_tests;
+
+#[path = "typewriter_tests.rs"]
+mod typewriter_tests;
 
 #[path = "tires_tests.rs"]
 mod tires_tests;

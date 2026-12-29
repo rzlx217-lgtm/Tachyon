@@ -508,6 +508,12 @@ impl IPayloadHandler for NetHandler {
                         } => {
                             ui::queue_altitude_sensor(vessel_id, block_index, min_y, max_y);
                         }
+                        net::ServerMsg::CloseTypewriter {
+                            vessel_id,
+                            block_index,
+                        } => {
+                            ui::close_typewriter(vessel_id, block_index);
+                        }
                         net::ServerMsg::OpenLinkedTypewriter {
                             vessel_id,
                             block_index,

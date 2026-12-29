@@ -150,6 +150,10 @@ pub enum ClientMsg {
         block_index: u32,
         name: String,
     },
+    CloseTypewriter {
+        vessel_id: u64,
+        block_index: u32,
+    },
     /// A typewriter key (index into `TYPEWRITER_KEYS`) went down or up.
     TypewriterKey {
         vessel_id: u64,
@@ -268,6 +272,14 @@ impl ClientMsg {
                 out.extend_from_slice(&block_index.to_le_bytes());
                 push_name(&mut out, name);
             }
+            Self::CloseTypewriter {
+                vessel_id,
+                block_index,
+            } => {
+                out.push(16);
+                out.extend_from_slice(&vessel_id.to_le_bytes());
+                out.extend_from_slice(&block_index.to_le_bytes());
+            }
             Self::TypewriterKey {
                 vessel_id,
                 block_index,
@@ -308,6 +320,10 @@ impl ClientMsg {
         }
         let mut r = Reader(&data[1..]);
         match r.u8()? {
+            16 if r.0.len() == 12 => Some(Self::CloseTypewriter {
+                vessel_id: r.u64()?,
+                block_index: r.u32()?,
+            }),
             14 if r.0.is_empty() => Some(Self::ReleaseHandleGrab),
             15 => {
                 let dimension = r.identifier()?;
@@ -785,6 +801,11 @@ pub enum ServerMsg {
         block_index: u32,
         min_y: i32,
         max_y: i32,
+    },
+    /// The machine moved out of range, was landed, or another machine took over.
+    CloseTypewriter {
+        vessel_id: u64,
+        block_index: u32,
     },
     OpenLinkedTypewriter {
         vessel_id: u64,
@@ -1557,6 +1578,14 @@ impl ServerMsg {
                 out.extend_from_slice(&min_y.to_le_bytes());
                 out.extend_from_slice(&max_y.to_le_bytes());
             }
+            ServerMsg::CloseTypewriter {
+                vessel_id,
+                block_index,
+            } => {
+                out.push(35);
+                out.extend_from_slice(&vessel_id.to_le_bytes());
+                out.extend_from_slice(&block_index.to_le_bytes());
+            }
             ServerMsg::OpenLinkedTypewriter {
                 vessel_id,
                 block_index,
@@ -1781,6 +1810,10 @@ impl ServerMsg {
     pub fn decode(data: &[u8]) -> Option<Self> {
         let mut r = Reader(data);
         match r.u8()? {
+            35 if r.0.len() == 12 => Some(Self::CloseTypewriter {
+                vessel_id: r.u64()?,
+                block_index: r.u32()?,
+            }),
             34 => {
                 let dimension = r.identifier()?;
                 if r.0.is_empty() || r.0.len() > 25 * 512 || !r.0.len().is_multiple_of(25) {
@@ -2589,6 +2622,24 @@ mod tests {
 
     #[test]
     fn typewriter_packets_roundtrip_and_reject_out_of_range_keys() {
+        let close = ClientMsg::CloseTypewriter {
+            vessel_id: 12,
+            block_index: 4,
+        };
+        let mut bytes = close.encode();
+        assert_eq!(ClientMsg::decode(&bytes), Some(close));
+        assert_eq!(ClientMsg::decode(&bytes[..bytes.len() - 1]), None);
+        bytes.push(0);
+        assert_eq!(ClientMsg::decode(&bytes), None);
+        let close = ServerMsg::CloseTypewriter {
+            vessel_id: 12,
+            block_index: 4,
+        };
+        let mut bytes = close.encode();
+        assert_eq!(ServerMsg::decode(&bytes), Some(close));
+        assert_eq!(ServerMsg::decode(&bytes[..bytes.len() - 1]), None);
+        bytes.push(0);
+        assert_eq!(ServerMsg::decode(&bytes), None);
         let freq = ClientMsg::SetTypewriterFrequency {
             vessel_id: 12,
             block_index: 4,

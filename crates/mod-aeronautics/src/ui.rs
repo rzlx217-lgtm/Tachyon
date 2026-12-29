@@ -296,6 +296,18 @@ pub(crate) fn queue_altitude_sensor(vessel_id: u64, block_index: u32, min_y: i32
     s.want_close = false;
 }
 
+pub(crate) fn close_typewriter(vessel_id: u64, block_index: u32) {
+    let mut s = lock();
+    if let Some(ActiveUi::LinkedTypewriter(screen)) = &s.active
+        && screen.target() == (vessel_id, block_index)
+    {
+        // The server already revoked control. Do not echo a close on a new session.
+        s.active = None;
+        s.want_open = false;
+        s.want_close = true;
+    }
+}
+
 pub(crate) fn queue_linked_typewriter(
     vessel_id: u64,
     block_index: u32,
@@ -348,9 +360,7 @@ impl UiState {
         match self.active.take() {
             Some(ActiveUi::Cargo(_)) => self.outbox.push(ClientMsg::CargoClose),
             Some(ActiveUi::Receiver(screen)) => screen.close(&mut self.outbox),
-            Some(ActiveUi::LinkedTypewriter(mut typewriter)) => {
-                self.outbox.extend(typewriter.release_all())
-            }
+            Some(ActiveUi::LinkedTypewriter(typewriter)) => typewriter.close(&mut self.outbox),
             _ => {}
         }
     }
@@ -466,9 +476,11 @@ pub(crate) fn tick(host: &mut dyn ClientHost) {
         host.mod_screen_close(crate::ID);
     } else if open_now && host.mod_screen() != Some(crate::ID) && !host.mod_screen_open(crate::ID) {
         let mut s = lock();
-        if s.active.is_some() {
-            s.want_open = false;
+        if matches!(s.active, Some(ActiveUi::LinkedTypewriter(_))) {
+            // A refused screen must not reserve a machine or keep polling keys.
+            s.close_active();
         }
+        s.want_open = false;
     }
 }
 
@@ -962,14 +974,13 @@ pub(crate) fn screen_key_pressed_pre(
             }
             s.active = Some(ActiveUi::AltitudeSensor(sensor));
         }
-        Some(ActiveUi::LinkedTypewriter(mut typewriter)) => {
+        Some(ActiveUi::LinkedTypewriter(typewriter)) => {
             // E is a typewriter key here (polled in `tick`), never a close key.
             if event.key == "key.keyboard.escape"
                 || event.key == "key.keyboard.enter"
                 || event.key == "key.keyboard.kp.enter"
             {
-                let released = typewriter.release_all();
-                s.outbox.extend(released);
+                typewriter.close(&mut s.outbox);
                 s.want_close = true;
                 return Flow::Cancel;
             }
@@ -1087,10 +1098,7 @@ pub(crate) fn screen_mouse_button_pressed_pre(
         if let Some(outcome) = outcome {
             s.outbox.extend(outcome.msgs);
             if outcome.close {
-                if let Some(ActiveUi::LinkedTypewriter(typewriter)) = s.active.as_mut() {
-                    let released = typewriter.release_all();
-                    s.outbox.extend(released);
-                }
+                s.close_active();
                 s.want_close = true;
             }
         }

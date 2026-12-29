@@ -33,6 +33,7 @@ mod sublevel;
 pub(crate) mod swivel;
 pub(crate) mod tires;
 pub(crate) mod torsion;
+mod typewriter;
 
 use crate::transfer::{self, CargoBlock, Cell, Edit, error};
 use create_kinetics::rules::{
@@ -278,6 +279,10 @@ struct State {
     #[serde(skip)]
     receiver_editors: HashMap<u128, receiver::Editor>,
     #[serde(skip)]
+    typewriters: HashMap<u128, typewriter::Session>,
+    #[serde(skip)]
+    typewriter_links: HashSet<typewriter::Link>,
+    #[serde(skip)]
     grabs: HashMap<u128, VesselGrab>,
     #[serde(with = "position_map")]
     mounted_tires: HashMap<(String, Pos), TireKind>,
@@ -407,6 +412,7 @@ fn save_path() -> mod_api::ConfigPath {
 }
 
 pub(crate) fn load(host: &dyn ServerHost) {
+    typewriter::reset();
     inductor::clear();
     receiver::clear();
     sensors::clear();
@@ -514,6 +520,7 @@ fn lock() -> MutexGuard<'static, State> {
 }
 
 pub(crate) fn clear() {
+    typewriter::reset();
     inductor::clear();
     receiver::clear();
     sensors::clear();
@@ -607,7 +614,7 @@ pub(crate) fn player_logged_in(host: &mut dyn ServerHost, player_uuid: u128) {
 pub(crate) fn player_logged_out(host: &mut dyn ServerHost, player_uuid: u128) {
     pilot::dismount_passenger(host, player_uuid, None);
     plunger::release(host, player_uuid);
-    let mut stale_typewriter: Vec<(u8, [String; 2], [i32; 3])> = Vec::new();
+    typewriter::disconnect(host, player_uuid, None);
     let updated = {
         let mut s = lock();
         s.glue_first_corner.remove(&player_uuid);
@@ -622,43 +629,8 @@ pub(crate) fn player_logged_out(host: &mut dyn ServerHost, player_uuid: u128) {
         s.viewers.remove(&player_uuid);
         s.receiver_editors.remove(&player_uuid);
         s.grabs.remove(&player_uuid);
-        for v in s.vessels.values_mut() {
-            let held: Vec<(usize, [i32; 3])> = v
-                .body
-                .blocks
-                .iter()
-                .enumerate()
-                .filter(|(_, c)| !c.typewriter_pressed.is_empty())
-                .map(|(i, c)| (i, c.local))
-                .collect();
-            for (idx, local) in held {
-                let pt = v.body.local_to_world([
-                    f64::from(local[0]) + 0.5,
-                    f64::from(local[1]) + 0.5,
-                    f64::from(local[2]) + 0.5,
-                ]);
-                let pos = pt.map(|c| c.floor() as i32);
-                let cell = &mut v.body.blocks[idx];
-                if cell.id == "simulated:linked_typewriter" {
-                    for &key in &cell.typewriter_pressed {
-                        let pair = cell
-                            .typewriter_frequencies
-                            .get(usize::from(key))
-                            .cloned()
-                            .unwrap_or_default();
-                        if pair.iter().any(|id| !id.is_empty()) {
-                            stale_typewriter.push((link_level_of(&v.dimension), pair, pos));
-                        }
-                    }
-                }
-                cell.typewriter_pressed.clear();
-            }
-        }
         s.leave(player_uuid)
     };
-    for (level, pair, pos) in stale_typewriter {
-        mod_create::manual_entry_remove(level, &pair[0], &pair[1], pos);
-    }
     if let Some(snap) = updated {
         broadcast_msg(host, &ServerMsg::Snapshot(snap));
     }
@@ -1337,6 +1309,7 @@ pub(crate) fn disassemble_vessel(
         commit_transfer(host, &next, &create_glue, &restored)
     })?;
     *lock() = next;
+    typewriter::landed(host, vessel_id);
     inductor::transferred(host, level, &inductors);
     receiver::transferred(host, level, &receivers);
     sensors::transferred(host, level, &instruments);
@@ -1823,89 +1796,6 @@ fn apply_block_setting(
     }
 }
 
-fn set_typewriter_frequency(
-    host: &mut dyn ServerHost,
-    player_uuid: u128,
-    vessel_id: u64,
-    block_index: usize,
-    key: u8,
-    slot: u8,
-    item_id: &str,
-) {
-    if usize::from(key) >= crate::net::TYPEWRITER_KEYS.len()
-        || slot >= 2
-        || (!item_id.is_empty() && !crate::net::valid_typewriter_frequency(item_id))
-    {
-        return;
-    }
-    let Some(player) = host.player(player_uuid) else {
-        return;
-    };
-    let dim = player_dim(&*host, player);
-    let Some(eye) = player
-        .entity()
-        .position(&*host)
-        .map(|p| [p[0], p[1] + 1.62, p[2]])
-    else {
-        return;
-    };
-    let mut snap_out = None;
-    {
-        let mut s = lock();
-        let grabber = grabber_of(&s.grabs, vessel_id);
-        if let Some(v) = s.vessels.get_mut(&vessel_id)
-            && v.dimension == dim
-            && let Some(local) = v.body.blocks.get(block_index).map(|c| c.local)
-            && v.body.blocks[block_index].id == "simulated:linked_typewriter"
-        {
-            let pt = v.body.local_to_world([
-                f64::from(local[0]) + 0.5,
-                f64::from(local[1]) + 0.5,
-                f64::from(local[2]) + 0.5,
-            ]);
-            if v_len(v_sub(eye, pt)) > 10.0 {
-                return;
-            }
-            let Some(cell) = v.body.blocks.get_mut(block_index) else {
-                return;
-            };
-            let key_idx = usize::from(key);
-            if cell.typewriter_frequencies.len() <= key_idx {
-                cell.typewriter_frequencies
-                    .resize_with(key_idx + 1, || [String::new(), String::new()]);
-            }
-            cell.typewriter_frequencies[key_idx][usize::from(slot)] = item_id.to_owned();
-            while cell
-                .typewriter_frequencies
-                .last()
-                .is_some_and(|pair| pair.iter().all(|id| id.is_empty()))
-            {
-                cell.typewriter_frequencies.pop();
-            }
-            v.body.refresh_structure();
-            snap_out = Some(v.snapshot(grabber));
-        }
-    }
-    if let Some(snap) = snap_out {
-        save(host);
-        broadcast_msg(host, &ServerMsg::Snapshot(snap));
-        let label = crate::net::TYPEWRITER_KEYS[usize::from(key)].1;
-        tell(
-            host,
-            player_uuid,
-            &format!(
-                "Typewriter key {label} frequency {}: {}",
-                slot + 1,
-                if item_id.is_empty() {
-                    "(empty)"
-                } else {
-                    item_id
-                }
-            ),
-        );
-    }
-}
-
 fn typewriter_transition(
     cell: &mut aeronautics_physics::BlockCell,
     key: u8,
@@ -1920,63 +1810,6 @@ fn typewriter_transition(
     } else {
         cell.typewriter_pressed.retain(|k| *k != key);
         Some("simulated:block.linked_typewriter.untap")
-    }
-}
-
-fn set_typewriter_key(
-    host: &mut dyn ServerHost,
-    player_uuid: u128,
-    vessel_id: u64,
-    block_index: usize,
-    key: u8,
-    pressed: bool,
-) {
-    if usize::from(key) >= crate::net::TYPEWRITER_KEYS.len() {
-        return;
-    }
-    let Some(player) = host.player(player_uuid) else {
-        return;
-    };
-    let dim = player_dim(&*host, player);
-    let Some(eye) = player
-        .entity()
-        .position(&*host)
-        .map(|p| [p[0], p[1] + 1.62, p[2]])
-    else {
-        return;
-    };
-    let (at, event, pair) = {
-        let mut s = lock();
-        let Some(v) = s.vessels.get_mut(&vessel_id).filter(|v| v.dimension == dim) else {
-            return;
-        };
-        let Some(block) = v.body.blocks.get(block_index) else {
-            return;
-        };
-        let at = v
-            .body
-            .local_to_world(block.local.map(|n| f64::from(n) + 0.5));
-        if block.id != "simulated:linked_typewriter" || v_len(v_sub(eye, at)) > 10.0 {
-            return;
-        }
-        let cell = &mut v.body.blocks[block_index];
-        let Some(event) = typewriter_transition(cell, key, pressed) else {
-            return;
-        };
-        let pair = cell.typewriter_frequencies.get(usize::from(key)).cloned();
-        (at, event, pair)
-    };
-    if let Some(pair) = pair.filter(|pair| pair.iter().any(|id| !id.is_empty())) {
-        let level = link_level_of(&dim);
-        let pos = at.map(|n| n.floor() as i32);
-        if pressed {
-            mod_create::manual_entry_add(level, &pair[0], &pair[1], pos);
-        } else {
-            mod_create::manual_entry_remove(level, &pair[0], &pair[1], pos);
-        }
-    }
-    if let Some(level) = host.level(&dim) {
-        let _ = level.play_sound(host, event, at, SoundSource::Blocks, 1., 1.);
     }
 }
 
@@ -2158,19 +1991,24 @@ pub(crate) fn on_client_packet(host: &mut dyn ServerHost, player_uuid: u128, dat
                 slot,
                 half,
             ),
+            ClientMsg::CloseTypewriter {
+                vessel_id,
+                block_index,
+            } => {
+                typewriter::disconnect(host, player_uuid, Some((vessel_id, block_index as usize)));
+            }
             ClientMsg::TypewriterKey {
                 vessel_id,
                 block_index,
                 key,
                 pressed,
             } => {
-                set_typewriter_key(
+                typewriter::input(
                     host,
                     player_uuid,
-                    vessel_id,
-                    block_index as usize,
+                    (vessel_id, block_index as usize),
                     key,
-                    pressed,
+                    typewriter::Input::Key(pressed),
                 );
             }
             ClientMsg::SetNameplate {
@@ -2187,14 +2025,12 @@ pub(crate) fn on_client_packet(host: &mut dyn ServerHost, player_uuid: u128, dat
                 slot,
                 item_id,
             } => {
-                set_typewriter_frequency(
+                typewriter::input(
                     host,
                     player_uuid,
-                    vessel_id,
-                    block_index as usize,
+                    (vessel_id, block_index as usize),
                     key,
-                    slot,
-                    &item_id,
+                    typewriter::Input::Frequency(slot, item_id),
                 );
             }
             ClientMsg::ReleaseHandleGrab => release_handle_grab(player_uuid),
@@ -3271,28 +3107,7 @@ fn try_interact_vessel(
         crate::interact::VesselInteraction::OpenLinkedTypewriter {
             vessel_id,
             block_index,
-        } => {
-            let msg = {
-                let s = lock();
-                let Some(vessel) = s.vessels.get(&vessel_id) else {
-                    return false;
-                };
-                let Some(cell) = vessel.body.blocks.get(block_index) else {
-                    return false;
-                };
-                if cell.id != "simulated:linked_typewriter" {
-                    return false;
-                }
-                ServerMsg::OpenLinkedTypewriter {
-                    vessel_id,
-                    block_index: block_index as u32,
-                    held_item: held_item_id(&*host, player),
-                    frequencies: typewriter_frequencies_of(cell),
-                }
-            };
-            send_to_player(host, player_uuid, &msg);
-            true
-        }
+        } => typewriter::open(host, player, (vessel_id, block_index)),
         crate::interact::VesselInteraction::Lever => true,
         crate::interact::VesselInteraction::Disassemble { vessel_id } => {
             land_with_sound(host, player_uuid, &dim, vessel_id);
@@ -3845,45 +3660,7 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
     let mut docks = dock::prepare(host, level, dimension, &mut dock_steps);
     merging::constrain(&mut docks, dimension);
 
-    // Keep held typewriter keys' manual link entries alive (Create's prune drops
-    // entries nobody touches); releases remove them immediately.
-    {
-        let mut held_entries: Vec<(u8, [String; 2], [i32; 3])> = Vec::new();
-        {
-            let s = lock();
-            for v in s.vessels.values() {
-                if v.dimension != dimension {
-                    continue;
-                }
-                for cell in &v.body.blocks {
-                    if cell.id != "simulated:linked_typewriter"
-                        || cell.typewriter_pressed.is_empty()
-                    {
-                        continue;
-                    }
-                    let pt = v.body.local_to_world([
-                        f64::from(cell.local[0]) + 0.5,
-                        f64::from(cell.local[1]) + 0.5,
-                        f64::from(cell.local[2]) + 0.5,
-                    ]);
-                    let pos = pt.map(|c| c.floor() as i32);
-                    for &key in &cell.typewriter_pressed {
-                        let pair = cell
-                            .typewriter_frequencies
-                            .get(usize::from(key))
-                            .cloned()
-                            .unwrap_or_default();
-                        if pair.iter().any(|id| !id.is_empty()) {
-                            held_entries.push((link_level_of(&dimension), pair, pos));
-                        }
-                    }
-                }
-            }
-        }
-        for (level, pair, pos) in held_entries {
-            mod_create::manual_entry_touch(level, &pair[0], &pair[1], pos);
-        }
-    }
+    typewriter::tick(host, dimension);
 
     // Resolve air states once per tick so build_terrain_colliders skips air without hitting block_shape.
     let air_states: Vec<_> = ["minecraft:air", "minecraft:cave_air", "minecraft:void_air"]
