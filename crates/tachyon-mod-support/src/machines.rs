@@ -3,6 +3,7 @@
 use crate::{industry, slicer};
 use std::{collections::BTreeMap, sync::Arc};
 
+pub mod column;
 pub mod energiser;
 pub mod grindstone;
 pub mod lantern;
