@@ -89,6 +89,7 @@ pub fn scan_connected(
             machine: None,
             local,
             id: sample.id,
+            payload_kg: 0,
             facing: sample.facing,
             powered: sample.powered,
             dock: None,

@@ -26,6 +26,11 @@ pub const ACTION_INTERACT_VESSEL: u8 = 6;
 pub const ACTION_STAFF_THROW: u8 = 7;
 pub const ACTION_GLUE_RESIZE: u8 = 8;
 pub const ACTION_GLUE_RELEASE: u8 = 9;
+pub const ACTION_ASSIST: u8 = 10;
+pub const ACTION_STAGE: u8 = 11;
+pub const ACTION_CUTOFF: u8 = 12;
+pub const ACTION_WARP: u8 = 13;
+pub const ACTION_LAUNCH: u8 = 14;
 
 const CLIENT_MSG_MAGIC: u8 = 0xA1;
 
@@ -710,11 +715,15 @@ pub(crate) fn advance_foot(value: f32, locked: bool) -> f32 {
 }
 
 /// Separate from the pose so existing clients can ignore the cockpit panel.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+mod navigation;
+pub use navigation::{FlightMode, FlightPanel};
+
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RocketReadout {
     pub remaining: i32,
     pub capacity: i32,
     pub guided: bool,
+    pub flight: Option<FlightPanel>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -1400,11 +1409,14 @@ impl ServerMsg {
         let mut out = Vec::new();
         match self {
             ServerMsg::Rocket { vessel_id, readout } => {
-                out.push(36);
+                out.push(if readout.flight.is_some() { 37 } else { 36 });
                 out.extend_from_slice(&vessel_id.to_le_bytes());
                 out.extend_from_slice(&readout.remaining.to_le_bytes());
                 out.extend_from_slice(&readout.capacity.to_le_bytes());
                 out.push(u8::from(readout.guided));
+                if let Some(panel) = readout.flight {
+                    panel.encode(&mut out);
+                }
             }
             ServerMsg::DockFeet { dimension, feet } => {
                 out.push(34);
@@ -1829,7 +1841,7 @@ impl ServerMsg {
     pub fn decode(data: &[u8]) -> Option<Self> {
         let mut r = Reader(data);
         match r.u8()? {
-            36 if r.0.len() == 17 => {
+            tag @ (36 | 37) if tag == 37 || r.0.len() == 17 => {
                 let vessel_id = r.u64()?;
                 let remaining = r.i32()?;
                 let capacity = r.i32()?;
@@ -1849,6 +1861,13 @@ impl ServerMsg {
                         remaining,
                         capacity,
                         guided: mode != 0,
+                        flight: if tag == 37 && mode == 1 {
+                            Some(FlightPanel::decode(r)?)
+                        } else if tag == 36 {
+                            None
+                        } else {
+                            return None;
+                        },
                     },
                 })
             }
@@ -2444,6 +2463,7 @@ mod tests {
                 remaining,
                 capacity,
                 guided: true,
+                flight: None,
             },
         };
         let valid = msg(3674, 8000);

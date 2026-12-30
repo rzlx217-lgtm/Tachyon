@@ -377,7 +377,24 @@ impl IPayloadHandler for NetHandler {
         payload: PayloadBytes,
         context: &mut dyn IPayloadContext,
     ) -> Result<(), PayloadHandleError> {
-        let failed = |e: PayloadContextError| PayloadHandleError::Failed(format!("{e:?}"));
+        // A main-thread payload blocks the ordered reader until its next frame.
+        // At low frame rates a single ship sends more poses than that reader
+        // can process, delaying the level change and even the next keepalive.
+        // Queue the owned bytes in order, retaining the original connection's
+        // budget. All decoding and world access still happen on its main thread.
+        context
+            .enqueue_work(Arc::new(VesselMessage(payload)))
+            .map_err(|e| PayloadHandleError::Failed(format!("vessel queue: {e:?}")))?;
+        Ok(())
+    }
+}
+
+struct VesselMessage(PayloadBytes);
+
+impl mod_api::PayloadWork for VesselMessage {
+    fn run(&self, context: &mut dyn IPayloadContext) -> Result<(), String> {
+        let payload = &self.0;
+        let failed = |e: PayloadContextError| format!("{e:?}");
         match context.flow() {
             PayloadDirection::ToServer => {
                 let player = context.player().map_err(failed)?.uuid();
@@ -663,7 +680,9 @@ impl Hooks for Mod {
         // The native hooks load even before the optional Simulated pack is imported.
         placement::register(r);
         let mut handlers = r.payload_handlers();
-        let mut view = handlers.registrar("1");
+        let mut view = handlers
+            .registrar("1")
+            .executes_on(mod_api::HandlerThread::Network);
         let handler = Arc::new(NetHandler);
         view.play_bidirectional(
             PayloadId(net::PAYLOAD_ID.to_owned()),
@@ -953,7 +972,13 @@ impl Hooks for Mod {
         if solid::local_pilot_vessel_id().is_some() {
             throttle_hold().press(event.key);
         }
+        let mission = solid::local_pilot_vessel_id().filter(|id| solid::flight(*id).is_some());
         let action = match event.key {
+            "key.keyboard.g" => mission.map(|id| (id, net::ACTION_ASSIST)),
+            "key.keyboard.j" => mission.map(|id| (id, net::ACTION_STAGE)),
+            "key.keyboard.r" => mission.map(|id| (id, net::ACTION_WARP)),
+            "key.keyboard.z" => mission.map(|id| (id, net::ACTION_CUTOFF)),
+            "key.keyboard.space" => mission.map(|id| (id, net::ACTION_LAUNCH)),
             "key.keyboard.v" => Some((
                 solid::local_pilot_vessel_id().unwrap_or(0),
                 net::ACTION_TOGGLE_PILOT,
@@ -1105,6 +1130,23 @@ impl Hooks for Mod {
     fn camera_distance(&self, host: &dyn ClientHost, event: &mut mod_api::CameraDistanceEvent<'_>) {
         if let Some(distance) = solid::rocket_camera(host.dimension()) {
             event.distance = event.distance.max(distance);
+        }
+    }
+
+    fn render_level_stage(
+        &self,
+        host: &dyn ClientHost,
+        event: &mut mod_api::RenderLevelStageEvent<'_>,
+    ) {
+        if host.dimension() == mod_quantum_voyages::rocket::blueprint::ORBIT
+            && event.stage == mod_api::RenderLevelStage::AfterSky
+        {
+            use aeronautics_physics::rocket::orbit::{PARKING, RADIUS};
+            let position = solid::local_pilot_vessel_id()
+                .and_then(solid::flight)
+                .and_then(|p| p.orbit)
+                .map_or([PARKING, 0., 0.], |o| o.position);
+            mod_quantum_voyages::orbital_sky(event, position, RADIUS);
         }
     }
 

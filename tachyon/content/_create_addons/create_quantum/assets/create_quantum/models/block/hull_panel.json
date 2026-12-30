@@ -1,0 +1,3 @@
+{"parent":"minecraft:block/block","textures":{"hull_panel":"create_quantum:block/hull_panel","particle":"create_quantum:block/hull_panel"},
+"elements":[
+  {"from":[0,0,0],"to":[16,16,16],"faces":{"north":{"texture":"#hull_panel","uv":[0,0,16,16],"cullface":"north"},"south":{"texture":"#hull_panel","uv":[0,0,16,16],"cullface":"south"},"east":{"texture":"#hull_panel","uv":[0,0,16,16],"cullface":"east"},"west":{"texture":"#hull_panel","uv":[0,0,16,16],"cullface":"west"},"up":{"texture":"#hull_panel","uv":[0,0,16,16],"cullface":"up"},"down":{"texture":"#hull_panel","uv":[0,0,16,16],"cullface":"down"}}}]}

@@ -20,6 +20,55 @@ pub(super) fn draw(host: &dyn ClientHost, event: &mut RenderLevelStageEvent<'_>)
         Route::Belt => &BELT,
     }
     .get_or_init(|| build(route));
+    paint(event, scene, |p| p);
+}
+
+/// In a local orbital frame the central body's direction is the reverse of
+/// the measured radius vector. Its angular radius follows asin(R / distance).
+/// Reuse the shaded surface, with a separate transform for the fixed stars.
+pub fn orbital_sky(event: &mut RenderLevelStageEvent<'_>, position: Point, radius: f64) {
+    if event.stage != RenderLevelStage::AfterSky {
+        return;
+    }
+    static SKY: OnceLock<Vec<WorldQuad>> = OnceLock::new();
+    static PLANET: OnceLock<Vec<WorldQuad>> = OnceLock::new();
+    let stars = SKY.get_or_init(starfield);
+    paint(event, stars, |p| p);
+    let planet = PLANET.get_or_init(|| {
+        let mut spherical = Vec::new();
+        planet(Route::Moon, &mut spherical);
+        spherical
+    });
+    let [x, y, z] = position;
+    let length = x.hypot(y).hypot(z);
+    if !length.is_finite() || radius <= 0. || length < radius {
+        return;
+    }
+    let yaw = z.atan2(x);
+    let pitch = (-y / length).asin() - 0.24;
+    let (s, c) = yaw.sin_cos();
+    let (v, h) = pitch.sin_cos();
+    let (sin, cos) = 26_f64.to_radians().sin_cos();
+    let aperture = (radius / (length * length - radius * radius).max(1.).sqrt()).min(3.5);
+    paint(event, planet, |[a, b, d]| {
+        let u = a * aperture / 4.45;
+        let t = (b * cos - d * sin) * aperture / 4.45;
+        // Keep the sky inside the star shell even for a close approach.
+        let distance = 17. / (1. + u * u + t * t).sqrt();
+        let flat = h - v * t;
+        [
+            distance * (c * u + s * flat),
+            distance * (v + h * t),
+            distance * (s * u - c * flat),
+        ]
+    });
+}
+
+fn paint(
+    event: &mut RenderLevelStageEvent<'_>,
+    scene: &[WorldQuad],
+    transform: impl Fn(Point) -> Point,
+) {
     let usage = event.draw.usage();
     if usage.quad_capacity.saturating_sub(usage.quads) < scene.len() as u32 {
         return;
@@ -31,6 +80,7 @@ pub(super) fn draw(host: &dyn ClientHost, event: &mut RenderLevelStageEvent<'_>)
         for (out, tile) in batch.iter_mut().zip(tiles) {
             *out = *tile;
             for corner in &mut out.corners {
+                *corner = transform(*corner);
                 for i in 0..3 {
                     corner[i] += eye[i];
                 }
@@ -47,6 +97,12 @@ fn tile(corners: [Point; 4], color: u32) -> WorldQuad {
 }
 
 fn build(route: Route) -> Vec<WorldQuad> {
+    let mut out = starfield();
+    planet(route, &mut out);
+    out
+}
+
+fn starfield() -> Vec<WorldQuad> {
     let mut out = Vec::new();
     let background = 0xff020407;
     for side in [-32., 32.] {
@@ -88,7 +144,6 @@ fn build(route: Route) -> Vec<WorldQuad> {
             rgb([207., 218., 225.], 0.32 + 0.68 * bright),
         );
     }
-    planet(route, &mut out);
     out
 }
 

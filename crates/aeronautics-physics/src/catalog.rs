@@ -227,6 +227,27 @@ pub fn classify(id: &str) -> BlockMass {
         };
     }
     match id {
+        // Hollow sandwich panels, pressure glazing and hot structure. These are
+        // passive loads. The rocket flight controller supplies the actual thrust.
+        "create_quantum:hull_panel"
+        | "create_quantum:rocket_fairing"
+        | "create_quantum:heat_shield"
+        | "create_quantum:thrust_frame"
+        | "create_quantum:cabin_glass"
+        | "create_quantum:pressure_chamber"
+        | "create_quantum:booster_clamp" => BlockMass {
+            mass_kg: match id {
+                "create_quantum:hull_panel" | "create_quantum:rocket_fairing" => 12.,
+                "create_quantum:heat_shield" => 18.,
+                "create_quantum:thrust_frame" => 22.,
+                "create_quantum:cabin_glass" => 28.,
+                "create_quantum:booster_clamp" => 45.,
+                _ => 240.,
+            },
+            drag_area: 0.12,
+            buoyant_lift_n: 0.,
+            role: BlockRole::Hull,
+        },
         "aeronautics:adjustable_burner" | "create:blaze_burner" => BlockMass {
             mass_kg: 95.0,
             drag_area: 0.8,

@@ -1,0 +1,3 @@
+{"parent":"minecraft:block/block","textures":{"thermal_tile":"create_quantum:block/thermal_tile","particle":"create_quantum:block/thermal_tile"},
+"elements":[
+  {"from":[0,0,0],"to":[16,16,16],"faces":{"north":{"texture":"#thermal_tile","uv":[0,0,16,16],"cullface":"north"},"south":{"texture":"#thermal_tile","uv":[0,0,16,16],"cullface":"south"},"east":{"texture":"#thermal_tile","uv":[0,0,16,16],"cullface":"east"},"west":{"texture":"#thermal_tile","uv":[0,0,16,16],"cullface":"west"},"up":{"texture":"#thermal_tile","uv":[0,0,16,16],"cullface":"up"},"down":{"texture":"#thermal_tile","uv":[0,0,16,16],"cullface":"down"}}}]}

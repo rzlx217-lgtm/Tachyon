@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "ISI",
+    "APA",
+    "ISI"
+  ],
+  "key": {
+    "I": "create:iron_sheet",
+    "S": "create:shaft",
+    "A": "create:andesite_alloy",
+    "P": "create:fluid_pipe"
+  },
+  "result": {
+    "id": "create_quantum:thrust_frame",
+    "count": 16
+  }
+}

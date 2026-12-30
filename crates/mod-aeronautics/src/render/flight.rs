@@ -1,4 +1,5 @@
 //! Shared pilot instruments. Fit complete readings so a sign or a unit never falls off-screen.
+mod trajectory;
 use super::{draw_horizon, horizon_margin};
 use crate::solid::Instruments;
 use mod_api::DrawContext;
@@ -29,6 +30,10 @@ fn rocket_panel(
     braking: bool,
     tr: impl Fn(&str) -> String,
 ) {
+    if let Some(panel) = r.flight {
+        trajectory::panel(draw, t, r, panel, mobile, tr);
+        return;
+    }
     let [width, height] = draw.size();
     let map = if mobile {
         crate::touch::FlightHud.map_limit(height) + 10.
@@ -355,6 +360,7 @@ mod tests {
                     };
                     let mut s = instruments();
                     s.rocket = Some(crate::net::RocketReadout {
+                        flight: None,
                         remaining: 4000,
                         capacity: 8000,
                         guided,

@@ -52,6 +52,18 @@ pub(crate) fn debit(
             .is_some_and(|s| s.split('[').next() == Some(id))
     })?
     .ok_or(Failure::Message("create_quantum.refuel_drive"))?;
+    charge_from(host, level, pos, missing)
+}
+
+pub(crate) fn charge_from(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    pos: Pos,
+    missing: i32,
+) -> Result<i32, Failure> {
+    if !(1..=2 * crate::rocket::CELL_QE).contains(&missing) {
+        return Err(Failure::Unavailable);
+    }
     let drive = host.block_entity(level, pos).ok_or(Failure::Unavailable)?;
     let energy = Machine::Drive.read(&drive.data(host).ok_or(Failure::Unavailable)?);
     let left = spend(energy, missing * SCALE)?;

@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    " I ",
+    "IAI",
+    " I "
+  ],
+  "key": {
+    "I": "create:iron_sheet",
+    "A": "create:andesite_alloy"
+  },
+  "result": {
+    "id": "create_quantum:hull_panel",
+    "count": 32
+  }
+}

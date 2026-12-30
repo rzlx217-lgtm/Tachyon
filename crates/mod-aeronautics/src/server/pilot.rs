@@ -314,6 +314,16 @@ pub(super) fn request(host: &mut dyn ServerHost, uuid: u128, requested: u64) {
     let current = lock().pilots.get(&uuid).copied();
     if requested != 0 {
         if current == Some(requested) {
+            // Prevent an accidental sneak press from dropping a pilot from a
+            // 40-block cabin. Brake requests a safe abort while on a route.
+            if lock()
+                .vessels
+                .get(&requested)
+                .is_some_and(|v| v.guidance.is_some())
+            {
+                tell_error(host, uuid, rocket::message("in_flight"));
+                return;
+            }
             let update = lock().leave(uuid);
             if let Some(snap) = update {
                 broadcast_msg(host, &ServerMsg::Snapshot(snap));

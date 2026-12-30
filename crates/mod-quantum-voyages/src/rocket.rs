@@ -1,9 +1,11 @@
 //! Rocket blocks are owned by Quantum Voyages. The Aeronautics runtime reads the
 //! same tank data from its moving cargo and handles piloting and transfer.
+pub mod blueprint;
+
 use crate::{
     Failure,
     machines::{CHARGED, EMPTY, exchange_cell, refuel},
-    number,
+    number, text,
     travel::{self, Route},
 };
 use mod_api::{
@@ -20,7 +22,7 @@ pub const PAD: &str = "create_quantum:launch_pad";
 pub const HUB: &str = "create_quantum:landing_tile";
 pub const HOME: &str = travel::HOME;
 pub const CELL_QE: i32 = 4_000;
-pub const MAX_HEIGHT: i32 = 10;
+pub const MAX_HEIGHT: i32 = 46;
 pub const LANDING_PAD: [i32; 3] = [
     travel::LANDING[0],
     travel::LANDING[1] - 1,
@@ -37,6 +39,70 @@ pub fn safe_exit(host: &dyn ServerHost, level: LevelRef, pos: [i32; 3]) -> bool 
 
 pub fn remember_home(host: &mut dyn ServerHost, player: PlayerRef, home: Option<[i32; 3]>) {
     travel::rocket_anchor(host, player, home);
+}
+
+/// Feed a manifold one complete tank at a time. The drive and tank are
+/// journalled together, including the last partially discharged tank.
+pub fn fill_manifold(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    pad: [i32; 3],
+    tanks: &[[i32; 3]],
+) -> Result<Text, Box<Text>> {
+    let is = |p, id| {
+        level
+            .block_state(host, p)
+            .and_then(|s| host.block_state_string(s))
+            .is_some_and(|v| v.split('[').next() == Some(id))
+    };
+    let drive = blueprint::at(pad, [0, -1, 0]);
+    if !is(pad, PAD) || !is(drive, crate::machines::DRIVE) {
+        return Err(Box::new(text("create_quantum.rocket.drive_below")));
+    }
+    let mut total = 0;
+    let mut next = None;
+    for &pos in tanks {
+        if !is(pos, TANK) {
+            return Err(Box::new(Failure::Unavailable.render()));
+        }
+        let entity = host
+            .block_entity(level, pos)
+            .ok_or_else(|| Failure::Unavailable.render())?;
+        let current = fuel(
+            &entity
+                .data(host)
+                .ok_or_else(|| Failure::Unavailable.render())?,
+        );
+        total += current;
+        if current < CELL_QE && next.is_none() {
+            next = Some((pos, entity, CELL_QE - current));
+        }
+    }
+    if let Some((pos, entity, missing)) = next {
+        host.transaction(|host, _| {
+            refuel::charge_from(host, level, drive, missing)?;
+            let mut change = Compound::new();
+            set_fuel(&mut change, CELL_QE);
+            (entity.merge_data(host, change) == Ok(true))
+                .then_some(())
+                .ok_or(Failure::Unavailable)
+        })
+        .map_err(Failure::render)?;
+        host.set_block_property(pos, "fuel", "full");
+        total += missing;
+        let _ = level.play_sound(
+            host,
+            "minecraft:block.iron_trapdoor.close",
+            pad.map(|c| f64::from(c) + 0.5),
+            SoundSource::Blocks,
+            0.75,
+            1.15,
+        );
+    }
+    Ok(Text::translate(
+        "create_quantum.rocket.manifold",
+        vec![number(total), number(tanks.len() as i32 * CELL_QE)],
+    ))
 }
 
 pub fn fuel(nbt: &Compound) -> i32 {
@@ -79,8 +145,10 @@ pub(super) fn register(r: &mut dyn Registrar) {
             menu: Some("minecraft:generic_9x3".into()),
         },
     );
-    let key = r.block_key(FIN);
-    r.block_part(key, Fin);
+    for part in [FIN, blueprint::SLOPE] {
+        let key = r.block_key(part);
+        r.block_part(key, Fin);
+    }
 }
 
 #[mod_api::horizon_part]
@@ -94,7 +162,9 @@ impl BlockPart for Fin {
             [1, 0, 0] => "east",
             [-1, 0, 0] => "west",
             [0, 0, 1] => "south",
-            _ => "north",
+            [0, 0, -1] => "north",
+            _ => ["north", "east", "south", "west"]
+                [((event.context.yaw / 90.).round() as i32).rem_euclid(4) as usize],
         };
         Some(level.state_with_property(event.state, "facing", facing))
     }

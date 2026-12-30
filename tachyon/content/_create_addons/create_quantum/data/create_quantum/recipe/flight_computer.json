@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "GCG",
+    "EPE",
+    "IRI"
+  ],
+  "key": {
+    "I": "create:iron_sheet",
+    "G": "create_quantum:cabin_glass",
+    "C": "minecraft:compass",
+    "E": "create:electron_tube",
+    "P": "create:precision_mechanism",
+    "R": "minecraft:repeater"
+  },
+  "result": {
+    "id": "create_quantum:flight_computer",
+    "count": 1
+  }
+}

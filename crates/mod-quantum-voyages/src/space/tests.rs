@@ -28,6 +28,26 @@ fn pads_have_an_unbroken_floor_two_blocks_of_headroom_and_an_emergency_exit() {
 }
 
 #[test]
+fn the_heavy_berth_and_catwalk_are_clear_of_terrain_in_both_worlds() {
+    let [cx, _, cz] = crate::rocket::blueprint::BERTH;
+    for route in [Route::Moon, Route::Belt] {
+        for x in -8_i32..=8 {
+            for z in -8..=8 {
+                let col = at(route, 27, cx + x, cz + z);
+                assert!(matches!(col[&64], Material::Pad | Material::Light));
+                assert!(col.range(65..).next().is_none());
+            }
+        }
+        for z in cz..LANDING[2] - 4 {
+            assert!(matches!(
+                at(route, 5, cx, z)[&64],
+                Material::Pad | Material::Light
+            ));
+        }
+    }
+}
+
+#[test]
 fn charts_locate_real_outcrops_on_both_sides_of_the_origin() {
     for seed in [0, 7, 154, u64::MAX] {
         for x in [-29_999_810, -99, -14, 0, 8, 73, 29_999_765] {
@@ -68,9 +88,9 @@ fn real_registrar_installs_the_generator_and_both_space_levels() {
         })
         .unwrap();
         let dimensions = api::dimension_declarations();
-        assert_eq!(dimensions.len(), 2);
+        assert_eq!(dimensions.len(), 3);
         let generators = api::chunk_generator_declarations();
-        for id in [MOON, BELT] {
+        for id in [MOON, BELT, crate::rocket::blueprint::ORBIT] {
             let (_, settings) = dimensions.iter().find(|(name, _)| name == id).unwrap();
             assert!(
                 generators

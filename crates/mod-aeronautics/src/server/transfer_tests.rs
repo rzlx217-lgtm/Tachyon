@@ -6,7 +6,7 @@ use mod_api::{self as api, Compound, ConfigFileError, ConfigFiles, ConfigPath, L
 use std::cell::RefCell;
 
 const DIM: &str = "minecraft:overworld";
-const STATES: [&str; 177] = [
+const STATES: [&str; 187] = [
     "minecraft:air",
     "minecraft:stone",
     "minecraft:oak_planks",
@@ -184,6 +184,16 @@ const STATES: [&str; 177] = [
     "create_quantum:cargo_module",
     "create_quantum:rocket_fin[facing=north]",
     "create_quantum:landing_tile",
+    "create_quantum:pressure_chamber",
+    "create_quantum:hull_panel",
+    "create_quantum:thrust_frame",
+    "create_quantum:heat_shield",
+    "create_quantum:cabin_glass",
+    "create_quantum:booster_clamp",
+    "create_quantum:boarding_hatch",
+    "create_quantum:flight_computer",
+    "create_quantum:quantum_drive[axis=x,charge=full]",
+    "create_quantum:rocket_fairing[facing=north]",
 ];
 
 fn state(i: u32) -> BlockState {
@@ -630,8 +640,34 @@ impl api::ServerHost for World {
 }
 api::impl_server_host_areas!(
     World,
-    except(config, services, mod_state, entities, block_entities)
+    except(
+        config,
+        services,
+        mod_state,
+        entities,
+        block_entities,
+        block_states
+    )
 );
+impl BlockStatesServerHost for World {
+    fn set_block_property(&mut self, pos: Pos, key: &str, value: &str) -> bool {
+        let Some(&old) = self.blocks.get(&pos) else {
+            return false;
+        };
+        let Some(name) = BlockStatesHost::block_state_string(self, old) else {
+            return false;
+        };
+        let Some((block, _)) = name.split_once('[') else {
+            return false;
+        };
+        let Some(s) = BlockStatesHost::block_state_id(self, &format!("{block}[{key}={value}]"))
+        else {
+            return false;
+        };
+        self.blocks.insert(pos, s);
+        s != old
+    }
+}
 impl BlockEntitiesServerHost for World {
     fn block_entity_sync(&mut self, pos: Pos) {
         self.synced.push(pos);
@@ -968,6 +1004,7 @@ impl BlockStatesBackend for World {
                 .chain([148, 149])
                 .chain(160..=167)
                 .chain(170..=174)
+                .chain([185])
                 .any(|i| s == state(i)),
         )
     }

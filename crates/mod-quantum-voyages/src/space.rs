@@ -50,6 +50,10 @@ pub(super) fn register(r: &mut dyn Registrar) {
     for route in [Route::Moon, Route::Belt] {
         r.register_dimension(route.id(), settings(route));
     }
+    let mut vacuum = settings(Route::Belt);
+    vacuum.fog_color = Some("#020305".into());
+    vacuum.ambient_light = 0.6;
+    r.register_dimension(crate::rocket::blueprint::ORBIT, vacuum);
 }
 
 fn settings(route: Route) -> DimensionSettings {
@@ -84,6 +88,29 @@ fn settings(route: Route) -> DimensionSettings {
 
 impl ChunkGenerator for Space {
     fn build_terrain(&self, chunk: &mut dyn ChunkAccess) {
+        // The orbital rendezvous platform is also a safe place to reconnect
+        // after a lost network session. Nothing generates in the flight volume.
+        if chunk.level() == crate::rocket::blueprint::ORBIT {
+            if chunk.pos().x == 0 && chunk.pos().z == 0 {
+                let keys = self.0.map(|key| chunk.state(key));
+                for dx in -6_i32..=6 {
+                    for dz in -6_i32..=6 {
+                        let r = dx.abs().max(dz.abs());
+                        if r > 1 && dx.abs() > 1 && dz.abs() > 1 && r < 6 {
+                            continue;
+                        }
+                        let m = if r == 6 && (dx + dz) % 2 == 0 {
+                            Material::Light
+                        } else {
+                            Material::Pad
+                        };
+                        chunk.set_block([8 + dx, 64, 8 + dz], keys[m as usize]);
+                    }
+                }
+                chunk.set_block([8, 65, 5], keys[Material::Relay as usize]);
+            }
+            return;
+        }
         let route = match chunk.level() {
             MOON => Route::Moon,
             BELT => Route::Belt,
@@ -147,6 +174,38 @@ pub(super) fn survey(route: Route, x: i32, z: i32) -> [i32; 2] {
 
 fn column(route: Route, seed: u64, x: i32, z: i32, mut put: impl FnMut(i32, Material)) {
     use Material::*;
+    // A second berth has a clear overhead cylinder for an individually
+    // built launch vehicle. It never occupies the relay or the small pad.
+    let [bx, _, bz] = crate::rocket::blueprint::BERTH;
+    let (dx, dz) = ((x - bx).abs(), (z - bz).abs());
+    let rim = dx.max(dz);
+    let bridge = dx <= 1 && (bz + 10..LANDING[2] - 4).contains(&z);
+    if rim <= 9 || bridge {
+        if route == Route::Moon {
+            put(0, Bedrock);
+            for i in 1..63 {
+                put(i, Basalt);
+            }
+        } else if rim <= 9 {
+            for i in (52 + rim)..63 {
+                put(i, Rock);
+            }
+        }
+        put(63, Basalt);
+        let edge = if bridge {
+            dx == 1 && z.rem_euclid(4) == 0
+        } else {
+            rim == 9 && (dx + dz) % 3 == 0 || rim == 8 && dx == dz
+        };
+        put(64, if edge { Light } else { Pad });
+        if rim == 9 && dx == dz {
+            for i in 65..=69 {
+                put(i, Copper);
+            }
+            put(70, Light);
+        }
+        return;
+    }
     let [sx, sz] = survey(route, x, z);
     let [u, v] = [x - sx, z - sz];
     let near = u * u + v * v;

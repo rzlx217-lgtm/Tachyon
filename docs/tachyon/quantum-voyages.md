@@ -11,7 +11,56 @@ Add-on ini terhubung langsung ke runtime Rust Tachyon 26.3. Satu paket berisi pr
 3. Jalankan `Tachyon.exe`. Gunakan instalasi uji terpisah. Di peluncur, pasang atau impor **Create 6.0.10** dan **Create Aeronautics 1.3.3**. Aktifkan Create, Simulated, Aeronautics, dan Offroad. Saat paket Create siap, Tachyon mengaktifkan Quantum Voyages bersama Create. Mulai dunia baru. Untuk LAN, gunakan build dan paket yang sama pada semua perangkat.
 4. Simpan cadangan dunia sebelum mencoba mod. Pulang ke Dunia Utama dahulu sebelum menonaktifkan add-on atau Create. Untuk menonaktifkan add-on saja, tutup game dan gunakan `mod.create_quantum:false` di `horizon-mods.txt` pada instalasi itu.
 
-## Merakit roket
+## Merancang roket besar
+
+**Mulailah dengan bentuk yang Anda inginkan.** Semua bagian ditempatkan satu per satu di dunia seperti blok Minecraft. Mesin mengenali sambungan enam sisi. Sentuhan di sudut tidak menyambung dua blok. Komputer hanya membaca struktur. Ia tidak membuat badan roket atau memperbaiki bagian yang hilang.
+
+Buka `Hanggar-3D.html` dari paket Windows untuk merancang tanpa koneksi internet. **Desain baru** membuka landasan kosong. Pilih blok dan klik atau usap petak. Klik kanan untuk menghapus. **Cermin X** membantu memasang dua sisi dengan arah berlawanan. **Salin ke atas** menyalin satu lapis pada denah. Klik sebuah blok di model 3D untuk menemukan lapisan dan jenisnya. **Simpan desain** menyimpan JSON yang bisa Anda buka lagi di Hanggar. Rakit sendiri setiap lapisan di dunia. File JSON tidak mengubah dunia.
+
+**Garuda-36** adalah contoh opsional di [Garuda-36.json](Garuda-36.json). Tingginya 36 blok dengan bentang 15 blok dan kedalaman 7 blok. Sebanyak 1.055 blok membentuk satu badan utama dan dua booster. Dek mesin memiliki tujuh pasang mesin dan ruang tekanan. Inti membawa delapan tangki dan dua ruang kargo. Anda juga bisa merancang roket tanpa booster, dengan mesin kembar di luar sumbu, atau kabin yang lebih rendah dari ujung hidung.
+
+### Cara membangun
+
+1. Pilih bidang datar, misalnya 21 × 21 untuk Garuda. Buat lantai padat di bawah mesin dan tempat booster kembali. Letakkan **Penggerak Kuantum** dengan poros horizontal, lalu **Landasan Peluncuran** tepat di atasnya. Anggap landasan sebagai X 0, Y 0, Z 0. Pada denah, atas berarti utara atau Z negatif.
+2. Susun semua **Mesin Roket Kuantum** pada Y 1. Pusat bidang mesin boleh kosong. Di Y 2, tempatkan **Ruang Tekanan** tepat di atas setiap mesin. Setiap mesin dengan ruang tekanan menyediakan 96 kN dan mengangkat beban rancangan hingga 4.800 kg. Sisakan jalur kosong ke langit setidaknya 52 blok di atas bagian tertinggi.
+3. Hubungkan ruang tekanan ke **Tangki Bahan Bakar Kuantum** dengan **Rangka Penyalur Bahan Bakar**. Tangki boleh saling menempel. Rangka, ruang tekanan, tangki, dan klem bisa mengalirkan bahan bakar. Panel dan kaca hanya membentuk badan. Setelah booster dilepas, mesin utama harus tetap terhubung ke tangki.
+4. Buat badan berongga menggunakan **Panel Badan Roket**. Pasang **Ubin Pelindung Panas** di bagian bawah dan **Kaca Kabin** di sekitar kabin. Pasang **Pelapis Aerodinamis** di sisi luar untuk meruncingkan bahu atau hidung. Taruh **satu Kokpit Roket** tepat di sumbu landasan minimal di Y 3. Buat akses dari permukaan dengan **Pintu Masuk Roket** dan pasang **Komputer Penerbangan** agar mudah dicapai dari tanah.
+5. Jika memakai booster, sisakan celah satu blok sepanjang sisinya. Hubungkan hanya dengan **Klem Pemisah Booster**, sejajarkan jalur bahan bakar, dan beri setiap booster mesin sendiri. Maksimum empat booster. Tangki, kokpit, kargo, pintu, dan komputer tetap di badan utama. Hindari sayap di atas jalur pulang booster.
+6. Klik komputer dengan tangan kosong. Periksa massa, dimensi, rasio dorong terhadap berat, sisa toleransi pusat massa, muatan dan harga perjalanan. Klik dengan kunci pas Create untuk mengisi satu tangki setiap kali. Jika penggerak kehabisan energi, biarkan poros mengisinya lagi. Untuk Garuda, komputer ada di X 0, Y 2, Z 3, pintu tepat di atasnya, dan kargo ada di kedua sisi pintu.
+
+### Apa yang menentukan kelayakan terbang
+
+| Pemeriksaan | Cara memperbaiki |
+| --- | --- |
+| Ukuran | Tempatkan maksimal 2.048 blok dalam X dan Z −7 sampai +7, tinggi maksimal 46 blok. Landasan tetap di tanah. |
+| Bentuk | Tinggi minimal 1,25 kali bentang terbesar. Jika penampang terbesar lebih dari tiga blok, isi lapisan teratas maksimal setengah penampang tersebut. Luas proyeksi memengaruhi hambatan udara dalam penerbangan manual. |
+| Keseimbangan | Setiap barang di ruang kargo menambah 1 kg pada letak ruang itu. Geser kargo atau mesin hingga pusat massa berada dalam batas koreksi. Toleransi 12% jarak vertikal antara pusat massa dan mesin, dibatasi 0,30–1,40 m. |
+| Tahapan | Periksa dorongan dan keseimbangan seluruh rakitan, inti setelah pemisahan, dan setiap booster. Setiap bagian perlu jalur turun sendiri. |
+| Ruang | Singkirkan penyangga, derek, dan bagian lepas dari kolom yang dilalui roket. Sediakan lantai aman di luar jejak roket untuk turun dari kabin. |
+
+Untuk **setiap 6.000 kg atau bagiannya**, siapkan satu tangki penuh (4.000 QE) untuk Bulan atau dua untuk sabuk asteroid. Biaya mencakup perjalanan pulang. Garuda tanpa muatan memerlukan 16.000 QE ke Bulan dan 32.000 QE ke sabuk asteroid. Biaya dihitung sebelum lepas landas dan dipotong sekali setelah tujuan menerima roket. Hanggar memperkirakan distribusi kargo secara merata. Angka komputer di dunia memakai posisi barang yang sebenarnya.
+
+### Penerbangan manual melalui orbit
+
+Klik pintu atau kokpit dengan **Peta Bulan** atau **Peta Asteroid**. Anda kini duduk di kabin. Gunakan **F5** untuk melihat roket dari luar. **G** menyalakan atau mematikan bantuan kapan saja. Mode awal manual. Perintah `/aero status` menyalin bacaan penerbangan ke obrolan.
+
+| Fase | Kendali dan sasaran |
+| --- | --- |
+| Landasan | Tekan **Spasi** sekali untuk hitung mundur delapan detik. **B** membatalkan peluncuran. |
+| Menanjak | **Spasi** menaikkan gas, **C** menurunkannya, **Z** mematikan dorongan. Garis putih menunjukkan gas untuk melayang. |
+| Pemisahan | Saat radar melewati 12 m tekan **J**. Jika belum dipisah, roket menunggu di sekitar 21 m. Kedua booster kembali sendiri. Tambah gas bila perlu. Pada 44 m mesin kuantum membawa inti ke orbit parkir. |
+| Orbit | **W** menambah laju, **S** melawan laju. **Spasi / C** memberi dorongan radial keluar / masuk. **A / D** mengubah bidang orbit. **R** mempercepat gerak orbit 8× saat meluncur bebas. Dorongan mengembalikan laju waktu ke 1×. |
+| Transfer | Tekan **J** saat panel mengizinkan transfer. **B** mengalihkan roket kembali ke tempat keberangkatan. Jalur yang tidak aman atau cadangan Δv yang habis juga memicu pengalihan. |
+| Pendekatan | Tunggu roket melayang 28 m di atas landasan tujuan. Tekan **C** sebentar untuk mulai turun. **WASD** mengoreksi posisi hingga satu blok. |
+| Menyentuh tanah | Ketuk **Spasi** untuk mengerem sebelum menyentuh tanah. Usahakan laju turun maksimal 3 m/dtk. **B** mengaktifkan bantuan pendaratan. Saat berhenti, roket kembali menjadi blok dan Anda turun ke lantai di sampingnya. |
+
+**Latihan orbit pertama.** Pada ketinggian awal 200 m, tahan W sampai titik tertinggi lintasan (**Ap**) mendekati 600 m untuk Bulan atau 1.100 m untuk asteroid. Lepaskan dan tekan R. Saat mendekati Ap, matikan percepatan waktu dan dorong maju lagi agar titik terendah (**Pe**) naik. Gunakan S bila Ap terlalu tinggi. Pertahankan kemiringan di bawah 8°. Garis emas putus-putus menunjukkan sasaran, garis pucat menunjukkan lintasan saat ini. Setiap lintasan membawa cadangan manuver Δv 360 m/dtk. Nilai ini terpisah dari QE untuk transfer.
+
+**Di tujuan**, landasan besar berada di X 8, Y 64, Z −24. Ikuti jalan terang menuju relai dan area penjelajahan. Untuk pulang bersama kargo, gunakan peta yang sama pada pintu lagi. Pertahankan kokpit, lantai dan ruang kosong di lokasi asal. Inti bisa kembali tanpa booster. Booster yang sudah mendarat tersambung lagi saat inti kembali ke susunan semula.
+
+Pada layar sentuh, **Mulai**, **Bantu**, **Pisah** dan **Loncat** mengikuti fase misi. Tombol **Pro / Retro**, **R + / R −** dan **N + / N −** mengatur arah dorongan selama di orbit.
+
+## Roket ringan untuk latihan
 
 ![Susunan dua tangki, cara mengisi energi dan kendali roket](Panduan-cepat.png)
 
@@ -60,7 +109,7 @@ Klik kanan kokpit dengan tangan kosong. Sediakan bahan bakar di tangki. Tekan **
 | X | Kembalikan roket menjadi blok saat sudah mendarat. Pilot turun di sisi landasan |
 | V atau Shift | Tinggalkan kemudi. Hindari turun saat masih di udara |
 
-Untuk perjalanan antardimensi, gunakan satu kokpit paling atas dan modul roket saja dalam ruang 3 × 3 × 10 dengan satu pilot. Semua mesin harus sejajar di lapisan terbawah. Setiap mesin mengangkat sampai 1.200 kg massa struktur menurut Aeronautics. Saat kelebihan beban, kurangi modul atau tambahkan mesin. Bangunan yang ditempel dengan Super Glue dapat digunakan untuk eksperimen penerbangan lokal. Pisahkan bagian tambahan sebelum memakai peta.
+Rute langsung roket ringan memakai satu kokpit paling atas dan komponen ringan dalam ruang 3 × 3 × 10 dengan satu pilot. Dengan memasang satu ruang tekanan, Anda beralih ke aturan roket besar dan penerbangan orbit. Semua mesin harus sejajar di lapisan terbawah. Setiap mesin mengangkat sampai 1.200 kg massa struktur menurut Aeronautics. Saat kelebihan beban, kurangi modul atau tambahkan mesin. Lepaskan blok biasa dan sambungan Super Glue sebelum menerbangkan misi.
 
 ## Perjalanan dengan Penggerak Kuantum
 
@@ -109,10 +158,12 @@ Lihat ke selatan sedikit di atas cakrawala. Planet biru terlihat dari Bulan, sed
 
 ## Batas dan pemecahan masalah
 
-- Penerbangan manual berlangsung dalam satu dimensi. Antardimensi memakai perpindahan terpandu antara landasan. Versi ini belum menyimulasikan orbit kontinu, oksigen, atau pakaian astronaut.
+- Roket besar memakai fisika Aeronautics di dekat landasan dan simulasi orbit tiga dimensi berskala kecil di ruang orbit. Peralihan antarwilayah menggunakan transfer kuantum. Pilot masih dibatasi koridor landasan saat lepas landas dan mendarat. Pendaratan keras dicatat, tanpa merusak kapal. Versi ini belum memodelkan tata surya berskala nyata, suhu masuk atmosfer, oksigen, atau pakaian astronaut.
+- Satu roket membawa satu pilot. Tunggu sampai roket sebelumnya mengosongkan landasan dan ruang orbit. Jika sambungan terputus di orbit, buka kembali dunia dengan pemain yang sama. Gunakan B untuk kembali ke tempat keberangkatan.
+- Buka tab **Bahan** di Hanggar untuk melihat jumlah setiap blok dan resep. Angka energi dihitung untuk rancangan saat itu. Periksa kembali setelah menambah kargo atau mengubah mesin.
 - Jika roket ditolak, periksa jalur di atas setiap modul dan akses ke landasan. Kosongkan area pusat di X 8, Y 65, Z 8 di tujuan. Roket lain yang sudah mendarat dapat menghalangi jalur. Pendaratan tidak mengganti blok yang menghalangi. Jangan tinggalkan kemudi sewaktu meluncur.
 - Koordinat pemindai menunjuk lokasi endapan yang dibentuk generator. Setelah lokasi ditambang, pindah sekurangnya 64 blok untuk mencari gugus lain.
-- Lokasi pendaratan awal di kedua tujuan berada di X 8, Y 65, Z 8. Sisakan ruang dua blok di atas lantai. Server memeriksa ulang lokasi saat tiba, termasuk jika chunk sempat ditutup. Jika landasan terhalang, server mencari lantai aman di sekitarnya. Jika seluruh landasan hilang, server mencoba membawa pemain kembali ke titik asal.
+- Untuk perjalanan tanpa roket dan roket ringan, lokasi pendaratan awal di kedua tujuan berada di X 8, Y 65, Z 8. Sisakan ruang dua blok di atas lantai. Server memeriksa ulang lokasi saat tiba, termasuk jika chunk sempat ditutup. Jika landasan terhalang, server mencari lantai aman di sekitarnya. Jika seluruh landasan hilang, server mencoba membawa pemain kembali ke titik asal.
 - Bila sebuah mod membatalkan perpindahan setelah biaya dipotong, biaya itu tersimpan pada pemain untuk percobaan berikutnya. Tunggu 1,5 detik lalu gunakan peta lagi. Jika beralih ke tujuan yang lebih mahal, cukup bayar selisihnya. Saat pulang ke pangkalan udara yang sudah dibongkar, sistem mencari permukaan aman di bawahnya atau memeriksa titik muncul dunia.
 - Jika mesin tidak menyala, periksa arah soket, kapasitas stres dan putaran poros. Muatan mesin tersimpan di dunia. Habiskan atau pindahkan energi ke sel sebelum menambang mesin.
 - Jika tab mod tidak muncul, pastikan Create aktif, `horizon-mods/create/.tachyon-create-horizon-v4` sudah terbentuk melalui impor dan folder konten cocok dengan versi program. Memasang file konten saja pada biner lama tidak mengaktifkan kode Rust.

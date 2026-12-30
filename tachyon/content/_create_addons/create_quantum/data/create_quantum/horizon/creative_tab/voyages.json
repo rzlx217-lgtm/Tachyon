@@ -1,6 +1,6 @@
 {
   "title": "itemGroup.create_quantum.voyages",
-  "icon": "create_quantum:rocket_engine",
+  "icon": "create_quantum:flight_computer",
   "items": [
     "create_quantum:quantum_drive",
     "create_quantum:quantum_motor",
@@ -10,6 +10,15 @@
     "create_quantum:cargo_module",
     "create_quantum:rocket_cockpit",
     "create_quantum:rocket_fin",
+    "create_quantum:hull_panel",
+    "create_quantum:heat_shield",
+    "create_quantum:thrust_frame",
+    "create_quantum:pressure_chamber",
+    "create_quantum:booster_clamp",
+    "create_quantum:cabin_glass",
+    "create_quantum:boarding_hatch",
+    "create_quantum:flight_computer",
+    "create_quantum:rocket_fairing",
     "create_quantum:lunar_chart",
     "create_quantum:belt_chart",
     "create_quantum:quantum_cell",

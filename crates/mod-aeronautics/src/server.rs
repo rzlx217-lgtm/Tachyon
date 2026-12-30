@@ -885,7 +885,14 @@ fn scan_structure(
         chassis::is_chassis(id) && chassis::is_sticky(&CreateState::parse(&text), face)
     };
     let attachments = spring::attachments(host, level, &state.springs, dimension);
-    let from_cockpit = rocket::block(host, level, origin).as_deref() == Some(rocket::COCKPIT);
+    let from_cockpit = matches!(
+        rocket::block(host, level, origin).as_deref(),
+        Some(
+            rocket::COCKPIT
+                | mod_quantum_voyages::rocket::blueprint::COMPUTER
+                | mod_quantum_voyages::rocket::blueprint::HATCH
+        )
+    );
     let connected = |a: Pos, b: Pos| {
         // Only purpose-built rocket modules have integral latches. Ordinary
         // payloads still use Create glue and the pad always stays behind.
@@ -1048,6 +1055,7 @@ fn assemble(
             instruments.push((pos, before.state));
         }
         let packed = before.pack(host)?;
+        rocket::load_mass(cell, &packed);
         if cell.id == dock::BASE {
             cell.dock = Some(dock::lift(
                 host,
@@ -2107,7 +2115,8 @@ pub(crate) fn on_client_packet(host: &mut dyn ServerHost, player_uuid: u128, dat
     };
     if matches!(
         pkt.action,
-        ACTION_DISASSEMBLE | ACTION_BURNER_UP | ACTION_BURNER_DOWN
+        ACTION_DISASSEMBLE | ACTION_BURNER_UP | ACTION_BURNER_DOWN | crate::net::ACTION_ASSIST
+            ..=crate::net::ACTION_LAUNCH
     ) {
         let Some(player) = host.player(player_uuid) else {
             return;
@@ -2124,6 +2133,9 @@ pub(crate) fn on_client_packet(host: &mut dyn ServerHost, player_uuid: u128, dat
         }
     }
     match pkt.action {
+        crate::net::ACTION_ASSIST..=crate::net::ACTION_LAUNCH => {
+            rocket::action(pkt.vessel_id, pkt.action)
+        }
         crate::net::ACTION_GLUE_VIEW => send_glue_view(host, player_uuid),
         crate::net::ACTION_GLUE_RELEASE => {
             if host
@@ -2551,6 +2563,10 @@ pub(crate) fn right_click_block(
         return Flow::Cancel;
     }
     let sneaking = player.is_secondary_use_active(&*host).unwrap_or(false);
+    if !sneaking && rocket::ground_click(host, level, player, pos, &block_id, &held_id) {
+        *event.cancellation_result = InteractionResult::Consume;
+        return Flow::Cancel;
+    }
     if block_id == tires::BLOCK && tires::ground(host, player, level, pos, event.click.hit.face) {
         *event.cancellation_result = InteractionResult::Consume;
         return Flow::Cancel;
@@ -4277,6 +4293,13 @@ pub(crate) fn run_mod_command(
             if let Some(vid) = s.pilots.get(&uuid).copied()
                 && let Some(v) = s.vessels.get(&vid)
             {
+                if let Some(lines) = rocket::status(v) {
+                    drop(s);
+                    for line in lines {
+                        let _ = host.commands().feedback(line);
+                    }
+                    return Flow::Cancel;
+                }
                 let t = &v.telemetry;
                 format!(
                     "Kapal #{vid}: {} blok | ALT {:.1}m | SPD {:.1} m/s | LIFT {:.2}x | Grounded={}",

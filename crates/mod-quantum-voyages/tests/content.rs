@@ -102,7 +102,7 @@ fn all_block_states_and_inventory_entries_have_models_textures_and_names() {
                 assert!(variants.contains_key(&format!("fuel={state}")));
             }
         }
-        if path == "rocket_fin" {
+        if matches!(path, "rocket_fin" | "rocket_fairing") {
             for facing in ["north", "east", "south", "west"] {
                 assert!(variants.contains_key(&format!("facing={facing}")));
             }
@@ -266,6 +266,15 @@ fn survival_progression_has_no_missing_or_circular_ingredients() {
         "rocket_cockpit",
         "rocket_engine",
         "rocket_fin",
+        "hull_panel",
+        "heat_shield",
+        "thrust_frame",
+        "pressure_chamber",
+        "booster_clamp",
+        "cabin_glass",
+        "boarding_hatch",
+        "flight_computer",
+        "rocket_fairing",
         "rocket_tank",
         "cargo_module",
         "launch_pad",

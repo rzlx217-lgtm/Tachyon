@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    " I ",
+    "FPF",
+    " R "
+  ],
+  "key": {
+    "F": "create_quantum:thrust_frame",
+    "I": "create:iron_sheet",
+    "P": "minecraft:piston",
+    "R": "minecraft:redstone"
+  },
+  "result": {
+    "id": "create_quantum:booster_clamp",
+    "count": 2
+  }
+}

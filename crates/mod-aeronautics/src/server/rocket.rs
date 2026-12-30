@@ -6,9 +6,30 @@ use aeronautics_physics::{
     IDENTITY_QUAT,
     rocket::{Burn, PAYLOAD_KG},
 };
+pub(super) use mission::action;
 use mod_api::{Compound, LevelRef, Tag};
 use mod_quantum_voyages::rocket::{self as q, CARGO, ENGINE, FIN, HOME, HUB, PAD, TANK};
 pub(super) use q::COCKPIT;
+use q::blueprint as b;
+mod airframe;
+mod mission;
+mod stage;
+mod yard;
+pub(super) use yard::ground_click;
+
+/// Payload changes the inertia as well as the launch verdict. One kilogram
+/// per item, at the actual bay, rather than at the centre of the vessel.
+pub(super) fn load_mass(cell: &mut BlockCell, cargo: &CargoBlock) {
+    if cell.id == CARGO {
+        cell.payload_kg = cargo
+            .read_items()
+            .into_iter()
+            .filter(|(i, _, _)| *i < 27)
+            .map(|(_, _, n)| n.min(99))
+            .take(27)
+            .sum();
+    }
+}
 
 const CLIMB: i32 = 24;
 const DESCENT: i32 = 14;
@@ -21,6 +42,7 @@ const HANDOFF_TIMEOUT: u16 = 1_200;
 enum Phase {
     Ascent,
     Pending,
+    Orbit,
     Descent,
 }
 
@@ -37,6 +59,8 @@ pub(super) struct Guidance {
     target_pad: Pos,
     target_exit: Pos,
     fare: i32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    flight: Option<mission::Flight>,
 }
 
 pub(super) fn message(key: &str) -> Text {
@@ -59,7 +83,7 @@ pub(super) fn block(host: &dyn ServerHost, level: LevelRef, pos: Pos) -> Option<
 }
 
 fn module(id: &str) -> bool {
-    matches!(id, COCKPIT | ENGINE | TANK | FIN | CARGO)
+    matches!(id, COCKPIT | ENGINE | TANK | FIN | CARGO) || b::structural(id)
 }
 
 pub(super) fn coupling(host: &dyn ServerHost, level: LevelRef, a: Pos, b: Pos) -> Option<bool> {
@@ -116,9 +140,11 @@ fn spend(cargo: &mut [CargoBlock], mut due: i32) -> Result<(), Text> {
 fn foot(blocks: &[BlockCell]) -> Result<i32, Text> {
     let lowest = blocks.iter().map(|b| b.local[1]).min().unwrap_or(0);
     if lowest >= -1
-        || !blocks
-            .iter()
-            .any(|b| b.id == ENGINE && b.local == [0, lowest, 0])
+        || !blocks.iter().any(|b| b.id == ENGINE)
+        || (!airframe::advanced(blocks)
+            && !blocks
+                .iter()
+                .any(|b| b.id == ENGINE && b.local == [0, lowest, 0]))
         || !blocks.iter().any(|b| b.id == TANK)
         || blocks.iter().filter(|b| b.id == COCKPIT).count() != 1
         || blocks
@@ -141,10 +167,43 @@ fn inside(pos: Pos, border: [f64; 4]) -> bool {
         && f64::from(pos[2] + 1) <= border[3]
 }
 
-fn exit(host: &dyn ServerHost, level: LevelRef, [x, y, z]: Pos) -> Result<Pos, Text> {
+fn offset(body: &RigidContraption) -> i32 {
+    body.blocks
+        .iter()
+        .filter(|c| c.local[0] == 0)
+        .map(|c| c.local[2] + 2)
+        .max()
+        .unwrap_or(2)
+        .max(2)
+}
+
+fn exit(
+    host: &dyn ServerHost,
+    level: LevelRef,
+    [x, y, z]: Pos,
+    body: &RigidContraption,
+) -> Result<Pos, Text> {
     let border = level.world_border(host).ok_or_else(|| error("unloaded"))?;
+    let ring = offset(body);
+    let filled: HashSet<_> = body
+        .blocks
+        .iter()
+        .map(|c| (c.local[0], c.local[2]))
+        .collect();
+    let outer = (2..=9).flat_map(|r| {
+        [
+            [0, r],
+            [r, 0],
+            [0, -r],
+            [-r, 0],
+            [r, r],
+            [-r, r],
+            [-r, -r],
+            [r, -r],
+        ]
+    });
     for [dx, dz] in [
-        [0, 2],
+        [0, ring],
         [2, 0],
         [-2, 0],
         [0, -2],
@@ -152,7 +211,13 @@ fn exit(host: &dyn ServerHost, level: LevelRef, [x, y, z]: Pos) -> Result<Pos, T
         [-1, 2],
         [2, 1],
         [-2, 1],
-    ] {
+    ]
+    .into_iter()
+    .chain(outer)
+    {
+        if filled.contains(&(dx, dz)) {
+            continue;
+        }
         for dy in [1, 0, 2, -1] {
             let p = [x + dx, y + dy, z + dz];
             if inside(p, border) && q::safe_exit(host, level, p) {
@@ -175,7 +240,20 @@ fn clear(
 ) -> Result<(), Text> {
     let border = level.world_border(host).ok_or_else(|| error("unloaded"))?;
     let (bottom, span) = level.height(host).ok_or_else(|| error("unloaded"))?;
-    let rise = if launching { CLIMB + 5 } else { DESCENT };
+    // The orbital rescue platform is only for the travel handshake.
+    // Check the space the ship will occupy at its actual parking altitude.
+    let orbit = !launching && host.dimension() == b::ORBIT && pad == b::DOCK;
+    let pad = if orbit { pad_at(b::PARK, height) } else { pad };
+    let rise = if orbit {
+        1
+    } else {
+        match (airframe::advanced(&body.blocks), launching) {
+            (false, true) => CLIMB + 5,
+            (false, false) => DESCENT,
+            (true, true) => b::CLIMB + 6,
+            (true, false) => b::DESCENT + 2,
+        }
+    };
     let mut columns = std::collections::BTreeMap::new();
     let mut occupied = HashSet::new();
     for c in &body.blocks {
@@ -188,6 +266,16 @@ fn clear(
     let head = columns.get_mut(&(0, 0)).ok_or_else(|| message("layout"))?;
     head.1 = head.1.max(2);
     for ((x, z), (lo, hi)) in columns {
+        // A missing chamber disconnects its nozzle completely. It is below
+        // the swept section and would otherwise be left firing into the hull.
+        if launching {
+            for y in 1 - height..lo {
+                let p = [pad[0] + x, pad[1] + height + y, pad[2] + z];
+                if block(host, level, p).as_deref().is_some_and(module) {
+                    return Err(reading("loose", &p));
+                }
+            }
+        }
         for y in lo..=hi + rise {
             if launching && occupied.contains(&[x, y, z]) {
                 continue;
@@ -200,7 +288,7 @@ fn clear(
                     Some("minecraft:air" | "minecraft:cave_air" | "minecraft:void_air")
                 )
             {
-                return Err(message("blocked"));
+                return Err(reading("obstacle", &p));
             }
         }
     }
@@ -233,7 +321,7 @@ fn return_pad(data: &Compound, dimension: &str) -> Option<Pos> {
 
 fn validate(body: &RigidContraption) -> Result<i32, Text> {
     let height = foot(&body.blocks)?;
-    let engines = body.blocks.iter().filter(|c| c.id == ENGINE).count();
+    let engines = airframe::power(&body.blocks);
     if body.mass.total_mass > PAYLOAD_KG * engines as f64 {
         return Err(reading(
             "heavy",
@@ -271,6 +359,11 @@ pub(super) fn prepare(
         return Err(message("pilot"));
     }
     let height = validate(&v.body)?;
+    let report = if airframe::advanced(&v.body.blocks) {
+        Some(airframe::inspect(&v.body.blocks)?)
+    } else {
+        None
+    };
     let held = held_item_id(host, player);
     let available = fuel(&v.cargo)?;
     if held.is_empty() {
@@ -283,12 +376,7 @@ pub(super) fn prepare(
     let (route, cost) = q::chart(&held).ok_or_else(|| message("chart"))?;
     // Only integrally latched parts can cross a dimension boundary. Never
     // move a stationary tether, bearing or an additional rider between levels.
-    if height > q::MAX_HEIGHT
-        || v.body.blocks.iter().any(|b| {
-            let [x, y, z] = b.local;
-            !module(&b.id) || x.abs() > 1 || z.abs() > 1 || y > 0
-        })
-    {
+    if height > q::MAX_HEIGHT || v.body.blocks.iter().any(|c| !module(&c.id)) {
         return Err(message("size"));
     }
     let start = pad_at(origin, height);
@@ -296,7 +384,11 @@ pub(super) fn prepare(
         if block(host, level, start).as_deref() != Some(PAD) {
             return Err(message("pad"));
         }
-        (route, q::LANDING_PAD, cost)
+        if let Some(ref r) = report {
+            (route, b::BERTH, r.cost * (cost / q::CELL_QE))
+        } else {
+            (route, q::LANDING_PAD, cost)
+        }
     } else if v.dimension == route {
         if !matches!(block(host, level, start).as_deref(), Some(HUB | PAD)) {
             return Err(message("pad"));
@@ -312,22 +404,23 @@ pub(super) fn prepare(
     if available < fare {
         return Err(reading("fuel", &[available, fare]));
     }
-    let departure = exit(host, level, start)?;
+    let departure = exit(host, level, start, &v.body)?;
     clear(host, level, start, &v.body, height, true)?;
     let border = level.world_border(host).ok_or_else(|| error("unloaded"))?;
     let [x, y, z] = target_pad;
-    if !inside([x - 2, y, z - 2], border) || !inside([x + 2, y, z + 2], border) {
+    let r = if report.is_some() { b::RADIUS } else { 2 };
+    if !inside([x - r, y, z - r], border) || !inside([x + r, y, z + r], border) {
         return Err(message("blocked"));
     }
     // The first visit creates a level only after accepting the transfer.
     // Always check again in the destination hook, including for a parked world.
-    let mut target_exit = [x, y + 1, z + 2];
+    let mut target_exit = [x, y + 1, z + offset(&v.body)];
     if let Some(other) = host
         .level(destination)
         .filter(|l| l.is_loaded(host, target_pad))
     {
         clear(host, other, target_pad, &v.body, height, false)?;
-        target_exit = exit(host, other, target_pad)?;
+        target_exit = exit(host, other, target_pad, &v.body)?;
     }
     v.guidance = Some(Guidance {
         owner: uuid,
@@ -339,12 +432,24 @@ pub(super) fn prepare(
         target_pad,
         target_exit,
         fare,
+        flight: None,
     });
+    if let (Some(r), Some(g)) = (report, v.guidance.as_mut()) {
+        mission::arm(g, r, &v.dimension, cost > q::CELL_QE);
+    }
     Ok(())
 }
 
 pub(super) fn drive(v: &mut ActiveVessel, drive: &mut VesselDrive) {
     v.firing = false;
+    if v.guidance.as_ref().is_some_and(|g| g.flight.is_some()) {
+        mission::drive(v, drive);
+        v.firing = drive.rocket.is_some()
+            && v.guidance
+                .as_ref()
+                .is_some_and(|g| g.phase != Phase::Pending && g.phase != Phase::Orbit);
+        return;
+    }
     if let Some(g) = &mut v.guidance {
         // Expiring the helm is normal after change_level. The level transfer
         // remains in flight until the 5x5 destination region is lit and the
@@ -352,7 +457,7 @@ pub(super) fn drive(v: &mut ActiveVessel, drive: &mut VesselDrive) {
         let cancel = match g.phase {
             Phase::Ascent => drive.input.brake || v.pilot != Some(g.owner) || g.ticks > TIMEOUT,
             Phase::Pending => g.ticks >= HANDOFF_TIMEOUT,
-            Phase::Descent => false,
+            Phase::Descent | Phase::Orbit => false,
         };
         if cancel {
             g.phase = Phase::Descent;
@@ -363,7 +468,7 @@ pub(super) fn drive(v: &mut ActiveVessel, drive: &mut VesselDrive) {
         if g.phase == Phase::Ascent && g.ticks <= IGNITION {
             return;
         }
-        let engines = v.body.blocks.iter().filter(|b| b.id == ENGINE).count();
+        let engines = airframe::power(&v.body.blocks);
         let mut anchor = g.anchor.map(f64::from);
         drive.rocket = if g.phase == Phase::Pending {
             anchor[1] += f64::from(CLIMB);
@@ -380,7 +485,7 @@ pub(super) fn drive(v: &mut ActiveVessel, drive: &mut VesselDrive) {
         && v.bearing.is_none()
         && drive.grab.is_none()
     {
-        let engines = v.body.blocks.iter().filter(|b| b.id == ENGINE).count();
+        let engines = airframe::power(&v.body.blocks);
         if let Some(burn) = Burn::manual(&v.body, engines, drive.input) {
             let power = burn.cost();
             if spend(&mut v.cargo, power).is_ok() {
@@ -404,8 +509,7 @@ fn abort(id: u64) {
     if let Some(v) = lock().vessels.get_mut(&id)
         && let Some(g) = v.guidance.as_mut()
     {
-        g.phase = Phase::Descent;
-        g.ticks = 0;
+        mission::cancel(g, v.dimension == b::ORBIT);
     }
 }
 
@@ -477,26 +581,38 @@ fn transfer(
     }
     let height = validate(&v.body)?;
     clear(host, level, g.target_pad, &v.body, height, false)?;
-    spend(&mut v.cargo, g.fare)?;
-    let cabin = cockpit(&mut v.cargo)?;
-    let mut data = cabin.data()?.ok_or_else(|| error("cargo"))?;
-    if g.destination == HOME {
-        data.remove(&"ReturnPad".into());
-        data.remove(&"ReturnRoute".into());
-    } else {
-        data.insert(
-            "ReturnPad".into(),
-            Tag::IntArray(pad_at(g.anchor, height).to_vec()),
-        );
-        data.insert(
-            "ReturnRoute".into(),
-            Tag::String(g.destination.as_str().into()),
-        );
+    let insertion = g.destination == b::ORBIT;
+    if !insertion && !mission::diverted(g) {
+        spend(&mut v.cargo, g.fare)?;
+        let cabin = cockpit(&mut v.cargo)?;
+        let mut data = cabin.data()?.ok_or_else(|| error("cargo"))?;
+        if g.destination == HOME {
+            data.remove(&"ReturnPad".into());
+            data.remove(&"ReturnRoute".into());
+        } else {
+            data.insert(
+                "ReturnPad".into(),
+                Tag::IntArray(pad_at(g.anchor, height).to_vec()),
+            );
+            data.insert(
+                "ReturnRoute".into(),
+                Tag::String(g.destination.as_str().into()),
+            );
+        }
+        cabin.replace_data(&data)?;
     }
-    cabin.replace_data(&data)?;
-    let anchor = [x, y + height, z];
+    let anchor = if insertion {
+        g.anchor
+    } else {
+        [x, y + height, z]
+    };
     v.dimension.clone_from(&g.destination);
-    v.body.position = [x, y + height + DESCENT, z].map(f64::from);
+    let descent = if g.flight.is_some() {
+        b::DESCENT
+    } else {
+        DESCENT
+    };
+    v.body.position = [x, y + height + descent, z].map(f64::from);
     v.body.orientation = IDENTITY_QUAT;
     v.body.velocity = [0.; 3];
     v.body.angular_velocity = [0.; 3];
@@ -504,13 +620,18 @@ fn transfer(
     v.firing = false;
     v.telemetry = StepTelemetry::default();
     v.hull = None;
-    v.guidance = Some(Guidance {
+    let mut plan = Guidance {
         phase: Phase::Descent,
         ticks: 0,
         anchor,
-        exit: g.target_exit,
+        exit: if insertion { g.exit } else { g.target_exit },
         ..g.clone()
-    });
+    };
+    if plan.flight.is_some() {
+        mission::arrive(v, &mut plan);
+        next.pilots.insert(g.owner, id);
+    }
+    v.guidance = Some(plan);
     let snap = v.snapshot(None);
     persist(host, &next)?;
     *lock() = next;
@@ -543,23 +664,39 @@ pub(crate) fn arrived(host: &mut dyn ServerHost, uuid: u128, from: &str, to: &st
     }
     match transfer(host, id, &g) {
         Ok(snap) => {
-            // The pilot arrives on the adjacent apron and sees their rocket
-            // complete its powered descent. No stale helm across the level swap.
+            // Reset the old level's helm before presenting the new hull to the client.
+            let advanced = g.flight.is_some();
+            let seat = v_add(snap.position, [0.5, 0.56, 0.5]);
             send_to_player(host, g.owner, &ServerMsg::SetLocalPilot(0));
             broadcast_msg(host, &ServerMsg::Remove(id));
             broadcast_msg(host, &ServerMsg::Snapshot(snap));
-            log::info!("Aeronautics: rocket {id} descending in {to}");
-            q::remember_home(host, player, (g.destination != HOME).then_some(g.exit));
+            if advanced {
+                let _ = player.entity().teleport_to(host, seat, None);
+                send_to_player(host, g.owner, &ServerMsg::SetLocalPilot(id));
+            }
+            log::info!("Aeronautics: rocket {id} arrived in {to}");
+            if to == HOME || from == HOME || (from == b::ORBIT && !mission::diverted(&g)) {
+                q::remember_home(host, player, (g.destination != HOME).then_some(g.exit));
+            }
             player.entity().reset_fall_distance(host);
-            let _ = player.action_bar(host, message("descent"));
+            if !advanced {
+                let _ = player.action_bar(host, message("descent"));
+            }
         }
         Err(reason) => {
             abort(id);
             log::warn!("Aeronautics: rocket {id} could not land in {to}, returning to {from}");
             let _ = player.tell(host, reason);
-            let _ = player
-                .entity()
-                .teleport_to_level(host, from, center(g.exit), None);
+            let _ = player.entity().teleport_to_level(
+                host,
+                from,
+                center(if from == b::ORBIT {
+                    b::at(b::DOCK, [0, 1, 0])
+                } else {
+                    g.exit
+                }),
+                None,
+            );
         }
     }
 }
@@ -583,7 +720,7 @@ pub(super) fn disembark(
     let top = [x, y + 1, z];
     let destination = foot(&body.blocks)
         .ok()
-        .and_then(|height| exit(host, level, pad_at(cockpit, height)).ok())
+        .and_then(|height| exit(host, level, pad_at(cockpit, height), body).ok())
         .or_else(|| q::safe_exit(host, level, top).then_some(top));
     if let Some(pos) = destination {
         let _ = player.entity().teleport_to(host, center(pos), None);
@@ -613,7 +750,7 @@ fn touchdown(host: &mut dyn ServerHost, level: LevelRef, id: u64, g: &Guidance) 
             if let Some(player) = host.player(g.owner)
                 && player_dim(host, player) == host.dimension()
             {
-                let key = if host.dimension() == g.destination {
+                let key = if host.dimension() == g.destination && !mission::diverted(g) {
                     "landed"
                 } else {
                     "aborted"
@@ -662,7 +799,57 @@ fn exhaust(host: &mut dyn ServerHost, level: LevelRef, jets: Vec<Vec3>, tick: u6
     }
 }
 
-fn readout(v: &ActiveVessel) -> Option<ServerMsg> {
+/// /aero status also makes the HUD readings available in chat.
+pub(super) fn status(v: &ActiveVessel) -> Option<Vec<Text>> {
+    let f = mission::panel(v)?;
+    let label = |key: &str| Text::translate(format!("tachyon_aeronautics.pilot.{key}"), vec![]);
+    let mut lines = vec![Text::translate(
+        "create_quantum.rocket.deck",
+        vec![
+            label(f.mode.label()),
+            label(if f.assist { "assisted" } else { "manual" }),
+            Text::literal(v.body.blocks.len().to_string()),
+            Text::literal(f.boosters.to_string()),
+            Text::literal(fuel(&v.cargo).ok()?.to_string()),
+            Text::literal(format!(
+                "{:.1}",
+                f.orbit.map_or(f64::from(f.height), |o| o.track().radius
+                    - aeronautics_physics::rocket::orbit::RADIUS)
+            )),
+            Text::literal(format!(
+                "{:.1}",
+                f.orbit.map_or(v.body.velocity[1], |o| o.track().speed)
+            )),
+            Text::literal(f.throttle.to_string()),
+        ],
+    )];
+    if let Some(o) = f.orbit {
+        let t = o.track();
+        let alt = |r: f64| {
+            if r.is_finite() {
+                Text::literal(format!(
+                    "{:.0}",
+                    r - aeronautics_physics::rocket::orbit::RADIUS
+                ))
+            } else {
+                label("escape")
+            }
+        };
+        lines.push(Text::translate(
+            "create_quantum.rocket.orbit_status",
+            vec![
+                alt(t.apoapsis),
+                alt(t.periapsis),
+                Text::literal(format!("{:.1}", t.inclination)),
+                Text::literal(format!("{:.1}", o.remaining)),
+                Text::literal(if o.warp { "8" } else { "1" }),
+            ],
+        ));
+    }
+    Some(lines)
+}
+
+pub(super) fn readout(v: &ActiveVessel) -> Option<ServerMsg> {
     let capacity = v.body.blocks.iter().filter(|b| b.id == TANK).count() as i32 * q::CELL_QE;
     if capacity == 0 {
         return None;
@@ -673,6 +860,7 @@ fn readout(v: &ActiveVessel) -> Option<ServerMsg> {
             remaining: fuel(&v.cargo).ok()?,
             capacity,
             guided: v.guidance.is_some(),
+            flight: mission::panel(v),
         },
     })
 }
@@ -685,6 +873,9 @@ pub(super) fn tick(host: &mut dyn ServerHost, level: LevelRef, id: u64, tick: u6
         let Some(v) = s.vessels.get(&id) else { return };
         let update = v.pilot.is_some()
             && match &v.guidance {
+                Some(g) if g.flight.is_some() => {
+                    g.phase != Phase::Pending && (g.ticks == 1 || tick.is_multiple_of(3))
+                }
                 Some(g) => g.phase == Phase::Ascent && (g.ticks == 1 || g.ticks.is_multiple_of(20)),
                 None => {
                     tick.is_multiple_of(5)
@@ -721,6 +912,10 @@ pub(super) fn tick(host: &mut dyn ServerHost, level: LevelRef, id: u64, tick: u6
         send_to_player(host, uuid, &msg);
     }
     let Some(g) = plan else { return };
+    if g.flight.is_some() {
+        mission::tick(host, level, id, &g, pos, grounded, pilot);
+        return;
+    }
     let altitude = pos[1] - f64::from(g.anchor[1]);
     match g.phase {
         Phase::Ascent if altitude >= f64::from(CLIMB) => {

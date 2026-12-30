@@ -1,0 +1,445 @@
+//! Flight deck for a built-up airframe. Atmospheric forces are resolved by
+//! Rapier and orbital burns by a three-axis central gravity integrator. The
+//! player keeps the same seat and the same hull through both boundaries.
+use super::*;
+use crate::net::{FlightMode, FlightPanel};
+use aeronautics_physics::rocket::orbit::Orbit;
+pub(super) const SEPARATION: f64 = 12.;
+const STAGING_HOLD: f64 = 21.;
+const SAFE_VELOCITY: f64 = 3.;
+
+#[derive(Clone, Serialize, Deserialize)]
+pub(super) struct Flight {
+    origin: String,
+    arrival: String,
+    berth: Pos,
+    apron: Pos,
+    outer: bool,
+    pub(super) boosters: u8,
+    pub(super) thrust: usize,
+    pub(super) area: usize,
+    assisted: bool,
+    started: bool,
+    power: f64,
+    transfer: bool,
+    divert: bool,
+    descent: bool,
+    contact_speed: f64,
+    trim: [f64; 2],
+    pub(super) stage_request: bool,
+    orbit: Option<Orbit>,
+}
+
+pub(super) fn arm(g: &mut Guidance, r: airframe::Report, origin: &str, outer: bool) {
+    g.flight = Some(Flight {
+        origin: origin.into(),
+        arrival: g.destination.clone(),
+        berth: g.target_pad,
+        apron: g.target_exit,
+        outer,
+        boosters: r.stages.len() as u8,
+        thrust: r.thrust,
+        area: r.area,
+        assisted: false,
+        started: false,
+        power: 0.,
+        transfer: false,
+        divert: false,
+        descent: false,
+        contact_speed: 0.,
+        trim: [0.; 2],
+        stage_request: false,
+        orbit: None,
+    });
+    g.destination = b::ORBIT.into();
+    g.target_pad = b::DOCK;
+    g.target_exit = b::at(b::DOCK, [0, 1, 0]);
+}
+
+pub(in crate::server) fn action(id: u64, action: u8) {
+    use crate::net::*;
+    let mut s = lock();
+    let Some(v) = s.vessels.get_mut(&id) else {
+        return;
+    };
+    let Some(g) = v.guidance.as_mut() else {
+        return;
+    };
+    if g.phase == Phase::Pending || v.pilot != Some(g.owner) {
+        return;
+    }
+    let Some(f) = g.flight.as_mut() else {
+        return;
+    };
+    match action {
+        ACTION_ASSIST => {
+            f.assisted = !f.assisted;
+            if f.assisted {
+                f.started = true;
+                f.trim = [0.; 2];
+            }
+        }
+        ACTION_LAUNCH if g.phase == Phase::Ascent => f.started = true,
+        ACTION_CUTOFF => {
+            f.power = 0.;
+            f.assisted = false;
+            f.descent = true;
+        }
+        ACTION_STAGE
+            if g.phase == Phase::Ascent
+                && v.body.position[1] - f64::from(g.anchor[1]) >= SEPARATION =>
+        {
+            f.stage_request = f.boosters > 0;
+        }
+        ACTION_STAGE if g.phase == Phase::Orbit && f.orbit.is_some_and(|o| o.aligned()) => {
+            f.transfer = true
+        }
+        ACTION_WARP
+            if g.phase == Phase::Orbit
+                && let Some(o) = f.orbit.as_mut() =>
+        {
+            o.warp = !o.warp;
+        }
+        _ => {}
+    }
+}
+
+fn hover(body: &RigidContraption, engines: usize) -> f64 {
+    (body.mass.total_mass * aeronautics_physics::math::GRAVITY / (engines.max(1) as f64 * 24000.))
+        .clamp(0., 1.)
+}
+
+pub(super) fn panel(v: &ActiveVessel) -> Option<FlightPanel> {
+    use FlightMode::*;
+    let g = v.guidance.as_ref()?;
+    let f = g.flight.as_ref()?;
+    let reference = if g.phase == Phase::Orbit {
+        b::PARK
+    } else {
+        g.anchor
+    };
+    let [x, h, z] = v_sub(v.body.position, reference.map(f64::from));
+    let mode = match g.phase {
+        Phase::Pending => return None,
+        Phase::Orbit => Orbit,
+        Phase::Ascent if !f.started => Pad,
+        Phase::Ascent if g.ticks <= b::START_DELAY => Countdown,
+        Phase::Ascent if f.boosters > 0 && h >= SEPARATION => Separate,
+        Phase::Ascent => Ascent,
+        Phase::Descent if f.divert => Abort,
+        Phase::Descent if !f.descent => Approach,
+        Phase::Descent => Landing,
+    };
+    Some(FlightPanel {
+        mode,
+        assist: f.assisted,
+        seconds: b::START_DELAY.saturating_sub(g.ticks).div_ceil(20) as u8,
+        boosters: f.boosters,
+        throttle: (f.power * 100.).round() as u8,
+        hover: (hover(&v.body, f.thrust) * 100.).round() as u8,
+        height: h as f32,
+        offset: [x as f32, z as f32],
+        orbit: f.orbit,
+    })
+}
+
+/// During a dimension change the old level may continue to tick. Never
+/// consume an input submitted for one level in the next flight phase.
+pub(super) fn drive(v: &mut ActiveVessel, drive: &mut VesselDrive) {
+    let input = std::mem::take(&mut drive.input);
+    let Some(g) = v.guidance.as_mut() else {
+        return;
+    };
+    let Some(f) = g.flight.as_mut() else {
+        return;
+    };
+    let anchor = g.anchor.map(f64::from);
+    let altitude = v.body.position[1] - anchor[1];
+    let pilot = v.pilot == Some(g.owner);
+    let on_station = v.dimension == b::ORBIT;
+    if g.phase == Phase::Pending {
+        g.ticks = g.ticks.saturating_add(1);
+        let target = if on_station {
+            b::PARK.map(f64::from)
+        } else {
+            v_add(anchor, [0., f64::from(b::CLIMB), 0.])
+        };
+        drive.rocket = Burn::hold(&v.body, f.thrust, target);
+        if g.ticks >= HANDOFF_TIMEOUT {
+            cancel(g, on_station);
+        }
+        return;
+    }
+    if g.phase == Phase::Orbit {
+        drive.rocket = Burn::hold(&v.body, f.thrust, b::PARK.map(f64::from));
+        if !pilot {
+            return;
+        }
+        let Some(o) = f.orbit.as_mut() else {
+            return;
+        };
+        g.ticks = g.ticks.saturating_add(1);
+        if g.ticks > 10 {
+            o.step(input, f.assisted);
+            f.power = (v_len(o.thrust) / 3.6).clamp(0., 1.);
+            if f.assisted && o.aligned() {
+                f.transfer = true;
+            }
+            if input.brake || o.unsafe_path() {
+                f.divert = true;
+                f.transfer = true;
+                f.assisted = true;
+                g.destination = f.origin.clone();
+                g.target_pad = pad_at(
+                    g.anchor,
+                    1 - v.body.blocks.iter().map(|c| c.local[1]).min().unwrap_or(0),
+                );
+                g.target_exit = g.exit;
+                // Transfer skips the debit only while diverting. A refused
+                // diversion can still resume the original paid route.
+            }
+        }
+        return;
+    }
+    if g.phase == Phase::Ascent && (input.brake || !pilot) {
+        g.phase = Phase::Descent;
+        g.ticks = 0;
+        f.divert = true;
+        f.assisted = true;
+        f.descent = true;
+    }
+    let automatic = f.assisted || !pilot || f.divert;
+    let neutral = hover(&v.body, f.thrust);
+    let climb = g.phase == Phase::Ascent;
+    let vy = v.body.velocity[1];
+    if climb {
+        if input.vertical > 0. {
+            f.started = true;
+        }
+        if !f.started {
+            return;
+        }
+        g.ticks = g.ticks.saturating_add(1);
+        if g.ticks <= b::START_DELAY {
+            return;
+        }
+        if g.ticks == b::START_DELAY + 1 {
+            f.power = (neutral + 0.17).min(1.);
+        }
+        if f.boosters > 0 && altitude >= SEPARATION && automatic {
+            f.stage_request = true;
+        }
+        if f.boosters > 0 && altitude >= STAGING_HOLD - 5. && f.power > 0. {
+            drive.rocket = Burn::hold(&v.body, f.thrust, v_add(anchor, [0., STAGING_HOLD, 0.]));
+            f.power = neutral;
+            return;
+        }
+    } else {
+        g.ticks = g.ticks.saturating_add(1);
+        // Contact impulses may already have reversed the velocity on the
+        // tick before Rapier reports a supporting manifold. Retain the last
+        // incoming velocity through contact, including a small rebound.
+        if !v.body.grounded && (altitude > 0.12 || vy < -0.15) {
+            f.contact_speed = (-vy).max(0.);
+        }
+        if input.brake {
+            f.assisted = true;
+        }
+        if !f.descent {
+            if automatic || input.vertical < 0. {
+                f.descent = true;
+                f.power = neutral;
+            } else {
+                f.power = neutral;
+                drive.rocket = Burn::hold(
+                    &v.body,
+                    f.thrust,
+                    v_add(anchor, [0., f64::from(b::DESCENT), 0.]),
+                );
+                return;
+            }
+        }
+    }
+    if automatic {
+        drive.rocket = Burn::guided(&v.body, f.thrust, anchor, climb);
+        f.power = drive
+            .rocket
+            .map_or(0., |r| v_len(r.force()) / (24000. * f.thrust as f64));
+        return;
+    }
+    // A low-power vernier range around hover makes a one-tick tap meaningful.
+    // The pad corridor bounds lateral drift. It does not control vertical speed.
+    f.power = (f.power + f64::from(input.vertical) * 0.0125).clamp(0., 1.);
+    let mut target = anchor;
+    if !climb {
+        for (i, delta) in [-input.yaw, -input.throttle].into_iter().enumerate() {
+            f.trim[i] = (f.trim[i] + 0.04 * f64::from(delta)).clamp(-1., 1.);
+            target[i * 2] += f.trim[i] * (altitude / 6.).clamp(0., 1.);
+        }
+    }
+    drive.rocket = if vy > 12. || (!climb && altitude >= f64::from(b::DESCENT) && vy > 0.) {
+        Burn::station(&v.body, f.thrust, target, if climb { 11. } else { 0. })
+    } else {
+        Burn::metered(&v.body, f.thrust, f.power, f.area, target)
+    };
+}
+
+pub(super) fn diverted(g: &Guidance) -> bool {
+    g.flight.as_ref().is_some_and(|f| f.divert)
+}
+
+pub(super) fn arrive(v: &mut ActiveVessel, g: &mut Guidance) {
+    let Some(f) = g.flight.as_mut() else {
+        return;
+    };
+    if g.destination == b::ORBIT {
+        v.body.position = b::PARK.map(f64::from);
+        g.phase = Phase::Orbit;
+        g.destination = f.arrival.clone();
+        g.target_pad = f.berth;
+        g.target_exit = f.apron;
+        f.orbit = Some(Orbit::new(f.outer));
+    } else {
+        f.orbit = None;
+        g.phase = Phase::Descent;
+        f.descent = false;
+        f.trim = [0.; 2];
+        f.power = hover(&v.body, f.thrust);
+    }
+    f.transfer = false;
+    g.ticks = 0;
+    v.pilot = Some(g.owner);
+    v.pilot_seat = Some([0; 3]);
+    v.last_input = PilotInput::default();
+    v.input_lifetime = 0;
+}
+
+pub(super) fn cancel(g: &mut Guidance, in_orbit: bool) {
+    g.ticks = 0;
+    g.phase = if in_orbit {
+        Phase::Orbit
+    } else {
+        Phase::Descent
+    };
+    if let Some(f) = g.flight.as_mut() {
+        f.transfer = false;
+        f.assisted = !in_orbit;
+        f.divert = !in_orbit;
+        if in_orbit {
+            g.destination = f.arrival.clone();
+            g.target_pad = f.berth;
+            g.target_exit = f.apron;
+        }
+    }
+}
+
+/// The world owns all phase changes. No client action can skip a launch,
+/// substitute an orbit or spend an unconfirmed crossing.
+pub(super) fn tick(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    id: u64,
+    g: &Guidance,
+    pos: Vec3,
+    grounded: bool,
+    pilot: Option<u128>,
+) {
+    let Some(f) = g.flight.as_ref() else {
+        return;
+    };
+    let altitude = pos[1] - f64::from(g.anchor[1]);
+    let owner = pilot == Some(g.owner);
+    match g.phase {
+        Phase::Ascent if f.stage_request && f.boosters > 0 => {
+            if let Err(e) = stage::separate(host, id) {
+                abort(id);
+                tell_error(host, g.owner, e);
+            }
+        }
+        Phase::Ascent if f.boosters == 0 && altitude >= f64::from(b::CLIMB) => {
+            if let Err(e) = travel(host, id, g) {
+                abort(id);
+                tell_error(host, g.owner, e);
+            }
+        }
+        Phase::Ascent if f.started && g.ticks <= b::START_DELAY && g.ticks.is_multiple_of(20) => {
+            let _ = level.play_sound(
+                host,
+                "minecraft:block.note_block.hat",
+                pos,
+                SoundSource::Blocks,
+                0.9,
+                if g.ticks == b::START_DELAY { 1.8 } else { 0.72 },
+            );
+        }
+        Phase::Ascent if f.started && g.ticks > b::START_DELAY + 30 && grounded => {
+            abort(id);
+        }
+        Phase::Orbit if !owner => {
+            // Login after a save in orbit. Reattach the original pilot only.
+            if let Some(p) = host
+                .player(g.owner)
+                .filter(|p| player_dim(host, *p) == b::ORBIT)
+            {
+                let Some(snap) = resume(id, g.owner) else {
+                    return;
+                };
+                let _ = p
+                    .entity()
+                    .teleport_to(host, v_add(snap.position, [0.5, 0.56, 0.5]), None);
+                broadcast_msg(host, &ServerMsg::Snapshot(snap));
+                send_to_player(host, g.owner, &ServerMsg::SetLocalPilot(id));
+            }
+        }
+        Phase::Orbit if f.transfer && owner => {
+            if let Err(e) = travel(host, id, g) {
+                abort(id);
+                tell_error(host, g.owner, e);
+            }
+        }
+        Phase::Pending
+            if g.ticks == 5
+                && owner
+                && host
+                    .player(g.owner)
+                    .is_some_and(|p| player_dim(host, p) == host.dimension()) =>
+        {
+            abort(id);
+            send_to_player(host, g.owner, &ServerMsg::SetLocalPilot(id));
+            tell_error(host, g.owner, message("blocked"));
+        }
+        Phase::Descent if grounded => {
+            touchdown(host, level, id, g);
+            if !f.divert
+                && let Some(p) = host.player(g.owner)
+            {
+                let key = if f.contact_speed <= SAFE_VELOCITY {
+                    "soft"
+                } else {
+                    "hard"
+                };
+                let _ = p.tell(
+                    host,
+                    reading(key, &[(f.contact_speed * 100.).round() as i32]),
+                );
+            }
+        }
+        _ => {}
+    }
+}
+
+fn resume(id: u64, owner: u128) -> Option<crate::net::VesselSnapshot> {
+    let mut s = lock();
+    if s.pilots.contains_key(&owner) || s.passengers.contains_key(&owner) {
+        return None;
+    }
+    let v = s.vessels.get_mut(&id)?;
+    if v.pilot.is_some() {
+        return None;
+    }
+    v.pilot = Some(owner);
+    v.pilot_seat = Some([0; 3]);
+    let snap = v.snapshot(None);
+    s.pilots.insert(owner, id);
+    Some(snap)
+}

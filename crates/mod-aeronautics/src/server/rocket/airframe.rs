@@ -1,0 +1,281 @@
+//! Analyse the actual face-connected structure. No build is matched to a
+//! drawing. Removing the clamp blocks defines the independent flight bodies.
+use super::*;
+use aeronautics_physics::compute_mass_properties;
+use std::collections::{BTreeMap, BTreeSet};
+
+pub(super) const CHAMBER_GAIN: usize = 4;
+
+#[derive(Clone, Debug)]
+pub(super) struct Stage {
+    pub cells: Vec<usize>,
+    pub offset: Pos,
+}
+
+#[derive(Debug)]
+pub(super) struct Report {
+    pub stages: Vec<Stage>,
+    pub main: Vec<usize>,
+    pub thrust: usize,
+    pub main_thrust: usize,
+    pub area: usize,
+    pub margin_mm: i32,
+    pub cost: i32,
+}
+
+fn neighbours(pos: Pos) -> impl Iterator<Item = Pos> {
+    (0..3).flat_map(move |axis| {
+        [-1, 1].map(|sign| {
+            let mut p = pos;
+            p[axis] += sign;
+            p
+        })
+    })
+}
+
+fn component(start: Pos, rest: &mut BTreeSet<Pos>) -> Vec<Pos> {
+    let mut pending = vec![start];
+    let mut out = Vec::new();
+    while let Some(p) = pending.pop() {
+        if rest.remove(&p) {
+            out.push(p);
+            pending.extend(neighbours(p));
+        }
+    }
+    out
+}
+
+pub(super) fn advanced(cells: &[BlockCell]) -> bool {
+    cells.iter().any(|c| {
+        b::structural(&c.id)
+            || c.local[0].abs() > 1
+            || c.local[2].abs() > 1
+            || c.local[1] <= -10
+            || c.local[1] > 0
+    })
+}
+
+pub(super) fn power(cells: &[BlockCell]) -> usize {
+    let count = cells.iter().filter(|b| b.id == ENGINE).count();
+    if !cells.iter().any(|b| b.id == b::CHAMBER) {
+        return count;
+    }
+    let chambers: HashSet<_> = cells
+        .iter()
+        .filter(|b| b.id == b::CHAMBER)
+        .map(|b| b.local)
+        .collect();
+    cells
+        .iter()
+        .filter(|c| c.id == ENGINE)
+        .map(|c| {
+            if chambers.contains(&b::at(c.local, [0, 1, 0])) {
+                CHAMBER_GAIN
+            } else {
+                1
+            }
+        })
+        .sum()
+}
+
+/// The maximum gimbal correction grows with the distance from the nozzles
+/// to the centre of mass. Excess thrust cannot compensate for poor balance.
+fn balance(cells: &[BlockCell]) -> Result<(usize, i32), Text> {
+    let mass = compute_mass_properties(cells);
+    let mut centre = [0.; 3];
+    let mut n = 0;
+    for jet in cells.iter().filter(|b| b.id == ENGINE) {
+        n += 1;
+        for (a, b) in centre.iter_mut().zip(jet.local) {
+            *a += f64::from(b) + 0.5;
+        }
+    }
+    if n == 0 {
+        return Err(message("no_engine"));
+    }
+    let capacity = PAYLOAD_KG * (CHAMBER_GAIN * n) as f64;
+    if mass.total_mass > capacity {
+        return Err(reading(
+            "heavy",
+            &[mass.total_mass.ceil() as i32, capacity as i32],
+        ));
+    }
+    let [x, y, z] = v_sub(mass.center_of_mass, centre.map(|v| v / n as f64));
+    let offset = x.hypot(z);
+    let limit = (0.12 * y).clamp(0.3, 1.4);
+    if offset > limit {
+        return Err(reading(
+            "balance",
+            &[
+                (x * 100.).round() as i32,
+                (z * 100.).round() as i32,
+                (limit * 100.) as i32,
+            ],
+        ));
+    }
+    Ok((CHAMBER_GAIN * n, ((limit - offset) * 1000.).round() as i32))
+}
+
+fn profile(cells: &[BlockCell]) -> Result<usize, Text> {
+    let bounds = compute_mass_properties(cells);
+    let [dx, dy, dz] = v_sub(bounds.bounds_max, bounds.bounds_min);
+    // A tall payload need not be round. A wide flat plate is not a fairing.
+    let mut sections = BTreeMap::<i32, usize>::new();
+    let mut footprint = HashSet::new();
+    for c in cells {
+        let [x, y, z] = c.local;
+        *sections.entry(y).or_default() += 1;
+        footprint.insert((x, z));
+    }
+    let peak = sections.values().max().copied().unwrap_or_default();
+    let nose = sections.last_key_value().map_or(0, |(_, n)| *n);
+    if dy < dx.max(dz) * 1.25 || (peak > 3 && 2 * nose > peak) {
+        return Err(message("profile"));
+    }
+    Ok(footprint.len())
+}
+
+fn subset(cells: &[BlockCell], indices: &[usize]) -> Vec<BlockCell> {
+    indices.iter().map(|&i| cells[i].clone()).collect()
+}
+
+pub(super) fn inspect(cells: &[BlockCell]) -> Result<Report, Text> {
+    let grid: BTreeMap<_, _> = cells
+        .iter()
+        .enumerate()
+        .map(|(i, c)| (c.local, i))
+        .collect();
+    if grid.len() != cells.len()
+        || grid.get(&[0; 3]).is_none_or(|&i| cells[i].id != COCKPIT)
+        || cells.iter().filter(|c| c.id == COCKPIT).count() != 1
+    {
+        return Err(message("layout"));
+    }
+    let low = cells.iter().map(|c| c.local[1]).min().unwrap_or(0);
+    let high = cells.iter().map(|c| c.local[1]).max().unwrap_or(0);
+    if high - low + 1 > q::MAX_HEIGHT
+        || cells
+            .iter()
+            .any(|c| !module(&c.id) || c.local[0].abs() > b::RADIUS || c.local[2].abs() > b::RADIUS)
+    {
+        return Err(message("size"));
+    }
+    let id = |p: &Pos| grid.get(p).map(|&i| cells[i].id.as_str());
+    let mut frame = BTreeSet::new();
+    let mut fuel = BTreeSet::new();
+    let mut clamps = Vec::new();
+    for (i, c) in cells.iter().enumerate() {
+        let p = c.local;
+        if c.id == ENGINE && (p[1] != low || id(&b::at(p, [0, 1, 0])) != Some(b::CHAMBER)) {
+            return Err(reading("chamber", &[p[0], p[1], p[2]]));
+        }
+        if c.id == b::CHAMBER && id(&b::at(p, [0, -1, 0])) != Some(ENGINE) {
+            return Err(reading("nozzle", &[p[0], p[1], p[2]]));
+        }
+        if c.id == b::JOINT {
+            clamps.push(i);
+        } else {
+            frame.insert(p);
+        }
+        if matches!(c.id.as_str(), b::CHAMBER | b::FRAME | b::JOINT | TANK) {
+            fuel.insert(p);
+        }
+    }
+    let main: Vec<_> = component([0; 3], &mut frame)
+        .into_iter()
+        .map(|p| grid[&p])
+        .collect();
+    let Some(seed) = main.iter().map(|&i| &cells[i]).find(|c| c.id == TANK) else {
+        return Err(message("main_tanks"));
+    };
+    component(seed.local, &mut fuel);
+    if let Some(&p) = fuel
+        .iter()
+        .find(|p| matches!(id(p), Some(b::CHAMBER | TANK)))
+    {
+        return Err(reading("plumbing", &p));
+    }
+    let area = profile(cells)?;
+    let (thrust, margin_mm) = balance(cells)?;
+    let main_cells = subset(cells, &main);
+    let (main_thrust, _) = balance(&main_cells)?;
+    if !clamps.is_empty() {
+        // Removing every joint may disconnect a fuel feed or expose a blunt
+        // core. Refuse the launch here, while all parts are still on the pad.
+        profile(&main_cells)?;
+        let mut trunk: BTreeSet<_> = main_cells
+            .iter()
+            .filter(|c| matches!(c.id.as_str(), b::CHAMBER | b::FRAME | TANK))
+            .map(|c| c.local)
+            .collect();
+        component(seed.local, &mut trunk);
+        if let Some(&p) = trunk
+            .iter()
+            .find(|p| matches!(id(p), Some(b::CHAMBER | TANK)))
+        {
+            return Err(reading("plumbing", &p));
+        }
+    }
+    let core_cols: HashSet<_> = main_cells
+        .iter()
+        .map(|c| (c.local[0], c.local[2]))
+        .collect();
+    let mut stages = Vec::new();
+    let mut assigned = BTreeSet::new();
+    let mut columns = core_cols.clone();
+    while let Some(&start) = frame.first() {
+        let group: BTreeSet<_> = component(start, &mut frame).into_iter().collect();
+        let mut indices: Vec<_> = group.iter().map(|p| grid[p]).collect();
+        // No container, crew or fuel cell can accidentally be jettisoned.
+        if stages.len() >= 4
+            || indices.iter().any(|&i| {
+                matches!(
+                    cells[i].id.as_str(),
+                    TANK | CARGO | COCKPIT | b::HATCH | b::COMPUTER
+                )
+            })
+        {
+            return Err(message("clamps"));
+        }
+        let first = indices.len();
+        for &i in &clamps {
+            if neighbours(cells[i].local).any(|p| group.contains(&p)) {
+                if !assigned.insert(i) {
+                    return Err(message("clamps"));
+                }
+                indices.push(i);
+            }
+        }
+        if indices.len() == first {
+            return Err(message("clamps"));
+        }
+        let side = subset(cells, &indices);
+        let footprint: HashSet<_> = side.iter().map(|c| (c.local[0], c.local[2])).collect();
+        if !footprint.is_disjoint(&columns) {
+            return Err(message("clear_separation"));
+        }
+        columns.extend(footprint);
+        balance(&side)?;
+        let jet = side
+            .iter()
+            .find(|c| c.id == ENGINE)
+            .ok_or_else(|| message("no_engine"))?;
+        stages.push(Stage {
+            cells: indices,
+            offset: jet.local,
+        });
+    }
+    if assigned.len() != clamps.len() {
+        return Err(message("clamps"));
+    }
+    let mass = compute_mass_properties(cells).total_mass;
+    Ok(Report {
+        stages,
+        main,
+        thrust,
+        main_thrust,
+        area,
+        margin_mm,
+        cost: (mass / 6000.).ceil().max(1.) as i32 * q::CELL_QE,
+    })
+}

@@ -1,0 +1,127 @@
+//! The flight computer is a read-only survey instrument unless a wrench
+//! explicitly requests fuel. It can never place or replace a hull block.
+use super::*;
+
+fn visit(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    player: PlayerRef,
+    pos: Pos,
+    id: &str,
+    held: &str,
+) -> Result<(), Text> {
+    if player.may_build(host) != Some(true)
+        || player.is_spectator(host) != Some(false)
+        || player.is_fake(host) != Some(false)
+    {
+        return Err(message("pilot"));
+    }
+    let dimension = host.dimension();
+    let glue = mod_create::read_super_glue(host).map_err(|_| error("save"))?;
+    let mut cells = scan_structure(host, level, dimension, pos, &lock(), &glue)?;
+    let seat = cells
+        .iter()
+        .find(|c| c.id == COCKPIT)
+        .ok_or_else(|| message("no_cockpit"))?
+        .local;
+    let origin = b::at(pos, seat);
+    if id == b::HATCH {
+        let (vessel, _) = assemble_at(host, dimension, origin, Some(player.uuid()))?;
+        // A distant hatch is the entrance, never the actual pilot position.
+        player.entity().reset_fall_distance(host);
+        let _ = player
+            .entity()
+            .teleport_to(host, v_add(center(origin), [0., 0.56, 0.]), None);
+        send_to_player(host, player.uuid(), &ServerMsg::SetLocalPilot(vessel));
+        return Ok(());
+    }
+    let mut tanks = Vec::new();
+    let mut energy = 0;
+    for c in &mut cells {
+        c.local = b::base(c.local, seat);
+        let world = b::at(origin, c.local);
+        if c.id == CARGO {
+            load_mass(c, &Cell::capture(host, level, world)?.pack(host)?);
+        }
+        if c.id == TANK {
+            let data = host
+                .block_entity(level, world)
+                .and_then(|be| be.data(host))
+                .ok_or_else(|| error("cargo"))?;
+            tanks.push(world);
+            energy += q::fuel(&data);
+        }
+    }
+    let height = foot(&cells)?;
+    let pad = pad_at(origin, height);
+    let report = airframe::inspect(&cells)?;
+    if held == "create:wrench" {
+        let result = q::fill_manifold(host, level, pad, &tanks).map_err(|e| *e)?;
+        let _ = player.action_bar(host, result);
+        return Ok(());
+    }
+    let mass = aeronautics_physics::compute_mass_properties(&cells);
+    let [dx, dy, dz] = v_sub(mass.bounds_max, mass.bounds_min).map(|v| v as i32);
+    let twr = (report.thrust as f64 * 24000. / (mass.total_mass * aeronautics_physics::GRAVITY)
+        * 100.)
+        .floor() as i32;
+    for line in [
+        reading(
+            "spec",
+            &[
+                cells.len() as i32,
+                dx,
+                dy,
+                dz,
+                mass.total_mass.ceil() as i32,
+            ],
+        ),
+        reading(
+            "thrust",
+            &[
+                report.thrust as i32 / 4,
+                twr,
+                report.margin_mm,
+                report.area as i32,
+            ],
+        ),
+        reading(
+            "stages",
+            &[
+                report.stages.len() as i32,
+                energy,
+                tanks.len() as i32 * q::CELL_QE,
+            ],
+        ),
+        reading("budget", &[report.cost, report.cost * 2]),
+    ] {
+        let _ = player.tell(host, line);
+    }
+    if !matches!(block(host, level, pad).as_deref(), Some(PAD | HUB)) {
+        return Err(reading("pad_at", &pad));
+    }
+    let body = RigidContraption::from_blocks(0, origin.map(f64::from), cells);
+    clear(host, level, pad, &body, height, true)?;
+    exit(host, level, pad, &body)?;
+    let _ = player.action_bar(host, message("certified"));
+    Ok(())
+}
+
+pub(in crate::server) fn ground_click(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    player: PlayerRef,
+    pos: Pos,
+    id: &str,
+    held: &str,
+) -> bool {
+    if !((id == b::HATCH && (held.is_empty() || q::chart(held).is_some()))
+        || (id == b::COMPUTER && matches!(held, "" | "create:wrench")))
+    {
+        return false;
+    }
+    if let Err(reason) = visit(host, level, player, pos, id, held) {
+        let _ = player.tell(host, reason);
+    }
+    true
+}

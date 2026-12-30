@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    " I ",
+    "GDG",
+    " I "
+  ],
+  "key": {
+    "I": "create:iron_sheet",
+    "G": "create_quantum:cabin_glass",
+    "D": "minecraft:iron_door"
+  },
+  "result": {
+    "id": "create_quantum:boarding_hatch",
+    "count": 1
+  }
+}

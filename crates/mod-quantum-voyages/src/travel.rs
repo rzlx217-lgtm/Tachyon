@@ -312,7 +312,9 @@ pub(super) fn launch(
 
 fn recall(host: &mut dyn ServerHost, player: PlayerRef) -> Result<(), Failure> {
     available(host, player)?;
-    if Route::level(host.dimension()).is_none() {
+    if Route::level(host.dimension()).is_none()
+        && host.dimension() != crate::rocket::blueprint::ORBIT
+    {
         return Err(Failure::Message("create_quantum.space_only"));
     }
     let holder = Holder::Player(player.uuid());
@@ -357,10 +359,14 @@ pub(super) fn gravity(host: &mut dyn ServerHost, uuid: u128) {
     let Some(living) = host.living(player.entity()) else {
         return;
     };
-    let factor = Route::level(&dim).map(|route| match route {
-        Route::Moon => 1. / 6.,
-        Route::Belt => 1. / 10.,
-    });
+    let factor = if dim == crate::rocket::blueprint::ORBIT {
+        Some(0.05)
+    } else {
+        Route::level(&dim).map(|route| match route {
+            Route::Moon => 1. / 6.,
+            Route::Belt => 1. / 10.,
+        })
+    };
     let field = Identifier::parse("create_quantum:local_gravity").unwrap();
     // Ordinary jumps are higher too. Leave enough clearance to land on level ground.
     for (attribute, operation, amount) in [

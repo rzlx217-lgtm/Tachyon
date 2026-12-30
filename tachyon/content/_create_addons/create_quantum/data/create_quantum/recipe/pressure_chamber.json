@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "IFI",
+    "CTC",
+    "IFI"
+  ],
+  "key": {
+    "I": "create:iron_sheet",
+    "F": "create:fluid_pipe",
+    "C": "create:copper_sheet",
+    "T": "create:fluid_tank"
+  },
+  "result": {
+    "id": "create_quantum:pressure_chamber",
+    "count": 1
+  }
+}

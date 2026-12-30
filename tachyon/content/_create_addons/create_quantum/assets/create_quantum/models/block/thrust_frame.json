@@ -1,0 +1,3 @@
+{"parent":"minecraft:block/block","textures":{"thrust_frame":"create_quantum:block/thrust_frame","aluminium":"create_quantum:block/aluminium","particle":"create_quantum:block/thrust_frame"},
+"elements":[
+  {"from":[0,0,0],"to":[16,16,16],"faces":{"north":{"texture":"#thrust_frame","uv":[0,0,16,16],"cullface":"north"},"south":{"texture":"#thrust_frame","uv":[0,0,16,16],"cullface":"south"},"east":{"texture":"#thrust_frame","uv":[0,0,16,16],"cullface":"east"},"west":{"texture":"#thrust_frame","uv":[0,0,16,16],"cullface":"west"},"up":{"texture":"#aluminium","uv":[0,0,16,16],"cullface":"up"},"down":{"texture":"#aluminium","uv":[0,0,16,16],"cullface":"down"}}}]}

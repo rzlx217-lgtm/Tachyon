@@ -1,0 +1,7 @@
+{
+  "variants": {
+    "": {
+      "model": "create_quantum:block/thrust_frame"
+    }
+  }
+}

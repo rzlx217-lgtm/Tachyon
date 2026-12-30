@@ -1,0 +1,113 @@
+//! A separation is a single persisted partition of one live vessel. Both
+//! recovery stages and the core keep their own captured block data.
+use super::*;
+
+fn rebuild(original: &ActiveVessel, indices: &[usize], id: u64, offset: Pos) -> ActiveVessel {
+    let mut v = original.clone();
+    let blocks = indices
+        .iter()
+        .map(|&i| {
+            let mut cell = original.body.blocks[i].clone();
+            cell.local = b::base(cell.local, offset);
+            cell
+        })
+        .collect();
+    v.cargo = indices.iter().map(|&i| original.cargo[i].clone()).collect();
+    let mut body = RigidContraption::from_blocks(id, [0.; 3], blocks);
+    let com = body.mass.center_of_mass;
+    body.position = v_sub(
+        original
+            .body
+            .local_to_world(v_add(offset.map(f64::from), com)),
+        com,
+    );
+    body.orientation = original.body.orientation;
+    body.velocity = original.body.velocity;
+    body.angular_velocity = original.body.angular_velocity;
+    body.grounded = false;
+    v.body = body;
+    v.hull = None;
+    v.glue.clear();
+    v.super_glue.clear();
+    v.last_broadcast_tick = 0;
+    v.last_broadcast_pos = v.body.position;
+    v.last_broadcast_ori = v.body.orientation;
+    v
+}
+
+pub(super) fn separate(host: &mut dyn ServerHost, id: u64) -> Result<(), Text> {
+    let mut next = lock().clone();
+    let source = next.vessels.remove(&id).ok_or_else(|| error("missing"))?;
+    let plan = source.guidance.as_ref().ok_or_else(|| message("pilot"))?;
+    if plan.phase != Phase::Ascent
+        || source.pilot != Some(plan.owner)
+        || source.body.position[1] - f64::from(plan.anchor[1]) < mission::SEPARATION
+        || next.passengers.values().any(|&(ship, _)| ship == id)
+        || next.grabs.values().any(|grab| grab.vessel_id == id)
+    {
+        return Err(message("pilot"));
+    }
+    let report = airframe::inspect(&source.body.blocks)?;
+    if report.stages.is_empty() {
+        return Err(message("clamps"));
+    }
+    let mut core = rebuild(&source, &report.main, id, [0; 3]);
+    let flight = core
+        .guidance
+        .as_mut()
+        .and_then(|g| g.flight.as_mut())
+        .ok_or_else(|| message("pilot"))?;
+    flight.boosters = 0;
+    flight.stage_request = false;
+    flight.thrust = report.main_thrust;
+    flight.area = airframe::inspect(&core.body.blocks)?.area;
+    let mut snapshots = vec![core.snapshot(None)];
+    let mut count = core.cargo.len();
+    next.vessels.insert(id, core);
+    next.viewers.retain(|_, (ship, _)| *ship != id);
+    for group in report.stages {
+        next.next_id = next.next_id.checked_add(1).ok_or_else(|| error("limit"))?;
+        let mut side = rebuild(&source, &group.cells, next.next_id, group.offset);
+        count += side.cargo.len();
+        side.pilot = None;
+        side.pilot_seat = None;
+        side.last_input = PilotInput::default();
+        side.input_lifetime = 0;
+        side.name.clear();
+        let [x, _, z] = group.offset.map(f64::from);
+        let length = x.hypot(z).max(1.);
+        side.body.velocity = v_add(side.body.velocity, [1.8 * x / length, 0., 1.8 * z / length]);
+        side.guidance = Some(Guidance {
+            phase: Phase::Descent,
+            anchor: b::at(plan.anchor, group.offset),
+            ticks: 0,
+            destination: source.dimension.clone(),
+            fare: 0,
+            flight: None,
+            owner: 0,
+            ..plan.clone()
+        });
+        snapshots.push(side.snapshot(None));
+        next.vessels.insert(next.next_id, side);
+    }
+    if count != source.cargo.len() {
+        return Err(error("cargo"));
+    }
+    persist(host, &next)?;
+    *lock() = next;
+    for snap in snapshots {
+        broadcast_msg(host, &ServerMsg::Snapshot(snap));
+    }
+    if let Some(level) = host.level(&source.dimension) {
+        let _ = level.play_sound(
+            host,
+            "minecraft:block.piston.contract",
+            source.body.position,
+            SoundSource::Blocks,
+            1.0,
+            0.65,
+        );
+    }
+    log::info!("Aeronautics: rocket {id} released its recovery stages");
+    Ok(())
+}

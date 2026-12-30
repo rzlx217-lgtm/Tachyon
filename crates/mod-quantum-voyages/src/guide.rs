@@ -31,6 +31,51 @@ pub(super) fn register(r: &mut dyn Registrar) {
             Hint(&["create_quantum.tip.motor", "create_quantum.tip.start"]),
         ),
         (EMPTY, Hint(&["create_quantum.tip.empty"])),
+        (
+            "create_quantum:hull_panel",
+            Hint(&["create_quantum.tip.hull_panel"]),
+        ),
+        (
+            "create_quantum:heat_shield",
+            Hint(&["create_quantum.tip.heat_shield"]),
+        ),
+        (
+            "create_quantum:thrust_frame",
+            Hint(&["create_quantum.tip.thrust_frame"]),
+        ),
+        (
+            "create_quantum:pressure_chamber",
+            Hint(&["create_quantum.tip.pressure_chamber"]),
+        ),
+        (
+            "create_quantum:booster_clamp",
+            Hint(&[
+                "create_quantum.tip.booster_clamp",
+                "create_quantum.tip.jettison",
+            ]),
+        ),
+        (
+            "create_quantum:cabin_glass",
+            Hint(&["create_quantum.tip.cabin_glass"]),
+        ),
+        (
+            "create_quantum:boarding_hatch",
+            Hint(&[
+                "create_quantum.tip.boarding_hatch",
+                "create_quantum.tip.hatch_keys",
+            ]),
+        ),
+        (
+            "create_quantum:flight_computer",
+            Hint(&[
+                "create_quantum.tip.flight_computer",
+                "create_quantum.tip.flight_limits",
+            ]),
+        ),
+        (
+            "create_quantum:rocket_fairing",
+            Hint(&["create_quantum.tip.rocket_fairing"]),
+        ),
         (crate::rocket::ENGINE, Hint(&["create_quantum.tip.engine"])),
         (
             crate::rocket::TANK,
@@ -150,7 +195,7 @@ impl ItemPart for Route {
         let block = host.block_state_string(state)?;
         matches!(
             block.split('[').next(),
-            Some(DRIVE | crate::rocket::COCKPIT)
+            Some(DRIVE | crate::rocket::COCKPIT | crate::rocket::blueprint::HATCH)
         )
         .then_some(InteractionResult::Success)
     }

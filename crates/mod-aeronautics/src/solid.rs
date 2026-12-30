@@ -1089,7 +1089,7 @@ pub(crate) fn rocket_camera(dimension: &str) -> Option<f32> {
         .map(|b| -i64::from(b.local[1]))
         .max()
         .unwrap_or(0);
-    Some((6. + height as f32).clamp(7., 16.))
+    Some((6. + height as f32 * if height > 8 { 1.28 } else { 1. }).clamp(7., 64.))
 }
 
 pub(crate) fn enclosed_remote(host: &dyn mod_api::ClientHost, entity: u32) -> bool {
@@ -1119,7 +1119,11 @@ pub(crate) fn guided_rocket(id: u64) -> bool {
     vessels()
         .get(&id)
         .and_then(|v| v.rocket)
-        .is_some_and(|r| r.guided)
+        .is_some_and(|r| r.guided && r.flight.is_none())
+}
+
+pub(crate) fn flight(id: u64) -> Option<crate::net::FlightPanel> {
+    vessels().get(&id).and_then(|v| v.rocket)?.flight
 }
 
 pub(crate) struct Instruments {
@@ -1346,6 +1350,7 @@ mod tests {
         assert_eq!(rocket_camera(dim), None);
         set_local_pilot_vessel(12, Some(6));
         let reading = crate::net::RocketReadout {
+            flight: None,
             remaining: 4000,
             capacity: 8000,
             guided: true,

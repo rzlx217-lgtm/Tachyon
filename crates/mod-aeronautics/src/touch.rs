@@ -26,6 +26,11 @@ enum Key {
     HoldLess,
     HoldMore,
     Land,
+    Launch,
+    Stage,
+    Assist,
+    Warp,
+    Cutoff,
 }
 
 #[derive(Clone, Copy)]
@@ -89,8 +94,38 @@ const CONTROLS: [Button; 17] = [
     button(Key::RollRight, "roll_right", 3, 3),
 ];
 
+// A rocket has no burner, ailerons or helm-release buttons during a
+// mission. Keep the axes fixed while the two stage-specific actions change.
+const ROCKET: [Button; 11] = [
+    button(Key::Assist, "aid", 0, 0),
+    button(Key::Launch, "ignition", 1, 0),
+    button(Key::Forward, "forward", 0, 1),
+    button(Key::Reverse, "reverse", 1, 1),
+    button(Key::Left, "left", 0, 2),
+    button(Key::Right, "right", 1, 2),
+    button(Key::Brake, "abort", 0, 3),
+    button(Key::Stage, "drop", 2, 0),
+    button(Key::Cutoff, "cut", 3, 0),
+    button(Key::Up, "more", 2, 1),
+    button(Key::Down, "less", 3, 1),
+];
+const ORBIT: [Button; 11] = [
+    ROCKET[0],
+    button(Key::Warp, "warp", 1, 0),
+    button(Key::Forward, "pro", 0, 1),
+    button(Key::Reverse, "retro", 1, 1),
+    button(Key::Left, "normal", 0, 2),
+    button(Key::Right, "anti", 1, 2),
+    ROCKET[6],
+    button(Key::Stage, "jump", 2, 0),
+    ROCKET[8],
+    button(Key::Up, "out", 2, 1),
+    button(Key::Down, "in", 3, 1),
+];
+
 #[derive(Default)]
 struct Pad {
+    deck: Option<net::FlightMode>,
     visible: bool,
     nearby: bool,
     passenger: Option<u64>,
@@ -109,7 +144,11 @@ impl Pad {
         } else if self.passenger.is_some() {
             &PASSENGER
         } else if self.pilot.is_some() {
-            &CONTROLS
+            match self.deck {
+                Some(net::FlightMode::Orbit) => &ORBIT,
+                Some(_) => &ROCKET,
+                None => &CONTROLS,
+            }
         } else if self.nearby {
             &ENTER
         } else {
@@ -162,6 +201,11 @@ impl Pad {
                     Key::HeatUp => Some(net::ACTION_BURNER_UP),
                     Key::HeatDown => Some(net::ACTION_BURNER_DOWN),
                     Key::Land => Some(net::ACTION_DISASSEMBLE),
+                    Key::Launch => Some(net::ACTION_LAUNCH),
+                    Key::Stage => Some(net::ACTION_STAGE),
+                    Key::Assist => Some(net::ACTION_ASSIST),
+                    Key::Warp => Some(net::ACTION_WARP),
+                    Key::Cutoff => Some(net::ACTION_CUTOFF),
                     _ => None,
                 };
             }
@@ -283,7 +327,12 @@ pub(crate) fn poll(host: &dyn mod_api::ClientHost, pilot: Option<u64>) -> (Pilot
             };
             solid::near_station(host.dimension(), pos, reach)
         });
+    let deck = pilot.and_then(solid::flight).map(|f| f.mode);
     let mut p = pad();
+    if p.deck.map(|d| d == net::FlightMode::Orbit) != deck.map(|d| d == net::FlightMode::Orbit) {
+        p.clear();
+    }
+    p.deck = deck;
     if p.passenger != passenger {
         p.clear();
         p.passenger = passenger;
@@ -298,6 +347,37 @@ pub(crate) fn poll(host: &dyn mod_api::ClientHost, pilot: Option<u64>) -> (Pilot
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn mission_fingers_keep_axes_live_and_release_only_the_chosen_action() {
+        let mut p = Pad {
+            visible: true,
+            pilot: Some(9),
+            ..Pad::default()
+        };
+        for (phase, key, action) in [
+            (net::FlightMode::Pad, Key::Launch, net::ACTION_LAUNCH),
+            (net::FlightMode::Separate, Key::Stage, net::ACTION_STAGE),
+            (net::FlightMode::Orbit, Key::Warp, net::ACTION_WARP),
+            (net::FlightMode::Orbit, Key::Stage, net::ACTION_STAGE),
+            (net::FlightMode::Landing, Key::Assist, net::ACTION_ASSIST),
+            (net::FlightMode::Landing, Key::Cutoff, net::ACTION_CUTOFF),
+        ] {
+            p.deck = Some(phase);
+            let point = |key| {
+                let [x, y, w, h] = p.layout().iter().find(|b| b.key == key).unwrap().rect;
+                [x + w * 0.5, y + h * 0.5]
+            };
+            let (axis, action_button) = (point(Key::Down), point(key));
+            assert!(p.start(1, axis));
+            assert!(p.start(2, action_button));
+            assert!(p.update(2, action_button, true));
+            let (keys, tap) = p.read(Some(9));
+            assert_eq!((keys.vertical, tap), (-1., Some(action)));
+            assert_eq!(p.read(Some(9)).1, None);
+            p.clear();
+        }
+    }
+
     #[test]
     fn passenger_touch_only_exposes_exit() {
         let mut pad = Pad {

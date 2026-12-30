@@ -599,6 +599,148 @@ def models():
         m.save(name)
 
 
+def heavy_lift():
+    """Tileable flight hardware. The panel seams are quiet at 30 m."""
+    im, d = metal((207, 206, 198), seed=451)
+    for x in (1, 62):
+        d.line((x, 0, x, 63), (179, 178, 171))
+    d.line((0, 0, 63, 0), (226, 223, 216))
+    d.line((0, 63, 63, 63), (153, 154, 151))
+    for x in (5, 58):
+        for y in (5, 32, 59):
+            d.point((x, y), (123, 123, 120))
+            d.point((x, y + 1), WHITE)
+    d.line((11, 4, 16, 4), (142, 142, 137))
+    d.line((11, 6, 13, 6), (175, 173, 164))
+    store(im, "block/hull_panel")
+
+    im, d = metal((40, 42, 44), seed=555)
+    # Stagger the rows so four seams cannot meet in one place.
+    for y in range(0, 64, 16):
+        for x in range(-32 + (y % 32), 64, 32):
+            d.rectangle((x, y, x + 31, y + 15), outline=(19, 21, 23))
+            d.line((x + 1, y + 1, x + 30, y + 1), (73, 75, 78))
+            d.line((x + 1, y + 2, x + 1, y + 14), (53, 54, 56))
+    store(im, "block/thermal_tile")
+
+    im, d = metal((127, 131, 132), seed=937)
+    for x in range(0, 64, 8):
+        for i, col in enumerate([79, 100, 159, 186, 154, 137, 102, 74]):
+            d.line((x + i, 0, x + i, 63), (col - 5, col, col + 2))
+    for y in (0, 55):
+        d.rectangle((0, y, 63, y + 8), (66, 71, 73))
+        trim(d, (0, y, 63, y + 8), (89, 92, 93))
+        for x in range(5, 64, 13):
+            bolt(d, x, y + 4, 1)
+    store(im, "block/thrust_frame")
+
+    im, d = metal((34, 38, 42), seed=242)
+    trim(d, (0, 0, 63, 63), (53, 57, 61))
+    d.rounded_rectangle((4, 4, 59, 59), 8, fill=(6, 9, 11), outline=STEEL, width=2)
+    for y in range(8, 56):
+        s = 12 * exp(-(((y - 25) / 8) ** 2)) - 0.28 * y
+        inset = 11 if y in (8, 55) else 9
+        d.line((inset, y, 63 - inset, y), tint((35, 47, 55), s))
+    d.polygon(((20, 8), (34, 8), (16, 40), (9, 43), (9, 31)), (55, 67, 74))
+    d.line((37, 8, 16, 43), (60, 75, 83))
+    d.line((11, 10, 53, 10), (121, 140, 148))
+    d.line((12, 55, 51, 55), DARK)
+    screws(d, (5, 58), 1)
+    store(im, "block/cabin_glass")
+
+    im, d = metal((167, 170, 168), seed=49)
+    trim(d, (0, 0, 63, 63), STEEL)
+    for k, col in [(4, DARK), (6, PALE), (8, (95, 99, 99)), (9, DARK), (11, PALE)]:
+        d.rounded_rectangle((k, k, 63 - k, 63 - k), 10, fill=col)
+    d.ellipse((17, 13, 46, 42), (62, 67, 70), WHITE, width=2)
+    d.ellipse((20, 16, 43, 39), (12, 19, 25), DARK, width=2)
+    d.arc((23, 19, 40, 36), 190, 302, (107, 122, 135), 2)
+    for x in (24, 39):
+        bolt(d, x, 47, 3)
+    d.rectangle((23, 45, 40, 47), fill=DARK)
+    d.rectangle((25, 45, 38, 46), fill=AMBER)
+    for y in (17, 39):
+        d.rectangle((4, y, 12, y + 6), fill=STEEL, outline=DARK)
+        d.line((5, y + 1, 11, y + 1), WHITE)
+    screws(d)
+    store(im, "block/boarding_hatch")
+
+    im, d = metal((57, 62, 67), seed=13)
+    trim(d, (0, 0, 63, 63), (60, 66, 68))
+    d.rectangle((5, 6, 58, 41), (11, 15, 18), (137, 143, 141), width=1)
+    for x in range(10, 56, 7):
+        d.line((x, 9, x, 37), (31, 40, 46))
+    for y in range(10, 39, 7):
+        d.line((9, y, 53, y), (31, 40, 46))
+    d.ellipse((13, 17, 27, 31), (62, 72, 81))
+    d.ellipse((10, 14, 30, 34), outline=(133, 162, 174))
+    d.ellipse((9, 16, 37, 32), outline=AMBER)
+    d.rectangle((34, 18, 36, 20), WHITE)
+    for i, n in enumerate([10, 6, 8, 9, 3]):
+        d.line((42, 14 + 4 * i, 42 + n, 14 + 4 * i), PALE if i < 4 else AMBER)
+    for x in (10, 18, 26, 34):
+        d.rectangle((x - 3, 46, x + 3, 54), DARK, STEEL)
+        d.line((x - 1, 49, x + 1, 49), AMBER if x == 10 else WHITE)
+    grille(d, 41, 46, 15, 3)
+    screws(d, (3, 60), 1)
+    store(im, "block/flight_computer")
+
+    im, d = metal((100, 99, 94), rolled=True, seed=865)
+    for y in range(4, 62, 6):
+        d.line((0, y, 63, y), tint(STEEL, -46), 2)
+        d.line((0, y - 1, 63, y - 1), (190, 187, 174))
+    for x in (11, 51):
+        d.rectangle((x - 2, 0, x + 2, 63), (73, 63, 54), outline=DARK)
+        d.line((x - 1, 0, x - 1, 63), (191, 157, 114))
+    plate(d, 22, 30)
+    store(im, "block/pressure_chamber")
+
+    im, d = metal((84, 90, 92), seed=709)
+    trim(d, (0, 0, 63, 63), STEEL)
+    d.rectangle((0, 16, 63, 47), fill=DARK)
+    for x in range(-10, 68, 16):
+        d.polygon(((x, 21), (x + 6, 21), (x + 16, 42), (x + 10, 42)), (185, 137, 71))
+    for y in (8, 54):
+        for x in range(8, 62, 12):
+            bolt(d, x, y)
+    store(im, "block/booster_clamp")
+
+    for name, material in (("hull_panel", "hull_panel"), ("heat_shield", "thermal_tile"),
+                           ("thrust_frame", "thrust_frame"), ("cabin_glass", "cabin_glass"),
+                           ("boarding_hatch", "boarding_hatch")):
+        m = Model()
+        m.box((0, 0, 0, 16, 16, 16), material, "aluminium" if name == "thrust_frame" else material)
+        for side, face in m.parts[0]["faces"].items():
+            face["cullface"] = side
+        m.save(name)
+    m = Model()
+    for z in range(0, 16, 2):
+        m.box((0, 0, z, 16, z + 2, z + 2), "hull_panel", crop=True)
+    m.save("rocket_fairing")
+
+    m = Model()
+    m.box((0.5, 0.5, 0.5, 15.5, 15.5, 15.5), "flight_computer", "graphite")
+    for y in (0, 15):
+        m.box((0, y, 0, 16, y + 1, 16), "aluminium", "graphite")
+    m.save("flight_computer")
+
+    m = Model()
+    m.drum(0, 2, 16, "engine_mount")
+    m.drum(2, 13, 13, "pressure_chamber")
+    m.drum(13, 16, 16, "graphite", "coupling")
+    for x in (1, 13):
+        for z in (1, 13):
+            m.box((x, 1.5, z, x + 2, 14, z + 2), "aluminium", "graphite")
+    m.save("pressure_chamber")
+
+    m = Model()
+    m.box((4, 3, 4, 12, 13, 12), "graphite")
+    for y in (0, 12):
+        m.box((2, y, 2, 14, y + 4, 14), "aluminium", "graphite")
+    m.box((0, 4, 0, 16, 12, 16), "booster_clamp", "graphite")
+    m.save("booster_clamp")
+
+
 if __name__ == "__main__":
     machines()
     deck()
@@ -607,3 +749,4 @@ if __name__ == "__main__":
     instruments()
     emblem()
     models()
+    heavy_lift()

@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "IGI",
+    "GGG",
+    "IGI"
+  ],
+  "key": {
+    "I": "create:iron_sheet",
+    "G": "minecraft:tinted_glass"
+  },
+  "result": {
+    "id": "create_quantum:cabin_glass",
+    "count": 8
+  }
+}

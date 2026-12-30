@@ -15,6 +15,9 @@ on:
       - 'Cargo.*'
       - 'tachyon/content/_create_addons/**'
       - 'tachyon/art/quantum_voyages.py'
+      - 'tachyon/art/hanggar.*'
+      - 'docs/tachyon/Garuda-36.json'
+      - '.github/tachyon/garuda.py'
       - 'docs/tachyon/quantum-voyages.md'
       - 'docs/tachyon/Panduan-cepat.png'
       - 'docs/tachyon/Resep-roket.png'
@@ -28,6 +31,9 @@ on:
       - 'crates/horizon-client/src/lan/conn.rs'
       - 'tachyon/content/tachyon_aeronautics/assets/tachyon_aeronautics/lang/**'
       - 'tachyon/art/quantum_voyages.py'
+      - 'tachyon/art/hanggar.*'
+      - 'docs/tachyon/Garuda-36.json'
+      - '.github/tachyon/garuda.py'
       - 'crates/horizon-client/src/tachyon_native_mods.rs'
       - 'crates/horizon-client/Cargo.toml'
       - 'crates/mod-create/**'
@@ -71,6 +77,7 @@ jobs:
         run: |
           python3 tools/check_public_tree.py
           python3 -B .github/tachyon/quantum.py --help
+          python3 -B tachyon/art/hanggar.py "$RUNNER_TEMP/Hanggar-3D.html"
           cargo fmt -p mod-quantum-voyages --check
           rustfmt --edition 2024 --check crates/aeronautics-physics/src/rocket.rs crates/mod-aeronautics/src/server/rocket{,_tests}.rs
           rustfmt --edition 2024 --check crates/horizon-client/src/tachyon_native_mods.rs
@@ -124,6 +131,9 @@ jobs:
           cp -r tachyon/content dist/resources/tachyon-mods
           cp docs/tachyon/quantum-voyages.md dist/BACA-DULU.md
           cp docs/tachyon/{Panduan-cepat,Resep-roket}.png dist/
+          cp docs/tachyon/Garuda-36.json dist/
+          python -B tachyon/art/hanggar.py dist/Hanggar-3D.html
+          test -s dist/Hanggar-3D.html
           cp LICENSE THIRD_PARTY_NOTICES.md dist/
           cp -r LICENSES dist/
           test -s dist/resources/tachyon-mods/_create_addons/create_quantum/horizon-mod.toml
@@ -143,7 +153,16 @@ jobs:
           retention-days: 14
 
   expedition:
+    name: ${{ matrix.flight }}
     needs: windows
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - flight: expedition
+            report: Quantum-Voyages-flight-test
+          - flight: large-rocket
+            report: Quantum-Voyages-large-rocket
     runs-on: windows-2022
     timeout-minutes: 65
     steps:
@@ -173,17 +192,21 @@ jobs:
         if: steps.resources.outputs.cache-matched-key == ''
         run: Write-Output "::warning::No prepared Tachyon 26.3 game cache. Real-world flight test skipped."
       - name: Fly with a quantum drive, cross an asteroid gap and bring an Aeronautics rocket home with cargo
-        if: steps.resources.outputs.cache-matched-key != ''
+        if: steps.resources.outputs.cache-matched-key != '' && matrix.flight == 'expedition'
         run: python -B -u .github/tachyon/quantum.py dist/Tachyon.exe .tachyon/resources/horizon-client/26.3 voyage-report
+      - name: Build a custom hull, release two boosters, fly a manual orbital burn and recover all cargo
+        if: steps.resources.outputs.cache-matched-key != '' && matrix.flight == 'large-rocket'
+        run: python -B -u .github/tachyon/quantum.py dist/Tachyon.exe .tachyon/resources/horizon-client/26.3 voyage-report --large
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && steps.resources.outputs.cache-matched-key != ''
         with:
-          name: Quantum-Voyages-flight-test
+          name: ${{ matrix.report }}
           path: |
             voyage-report/*.png
             voyage-report/depart.json
             voyage-report/reopen.json
             voyage-report/launch.json
             voyage-report/touchdown.json
+            voyage-report/heavy.json
           if-no-files-found: warn
           retention-days: 7

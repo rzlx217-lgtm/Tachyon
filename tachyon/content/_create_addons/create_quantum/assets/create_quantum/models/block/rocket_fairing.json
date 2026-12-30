@@ -1,0 +1,10 @@
+{"parent":"minecraft:block/block","textures":{"hull_panel":"create_quantum:block/hull_panel","particle":"create_quantum:block/hull_panel"},
+"elements":[
+  {"from":[0,0,0],"to":[16,2,2],"faces":{"north":{"texture":"#hull_panel"},"south":{"texture":"#hull_panel"},"east":{"texture":"#hull_panel"},"west":{"texture":"#hull_panel"},"up":{"texture":"#hull_panel"},"down":{"texture":"#hull_panel"}}},
+  {"from":[0,0,2],"to":[16,4,4],"faces":{"north":{"texture":"#hull_panel"},"south":{"texture":"#hull_panel"},"east":{"texture":"#hull_panel"},"west":{"texture":"#hull_panel"},"up":{"texture":"#hull_panel"},"down":{"texture":"#hull_panel"}}},
+  {"from":[0,0,4],"to":[16,6,6],"faces":{"north":{"texture":"#hull_panel"},"south":{"texture":"#hull_panel"},"east":{"texture":"#hull_panel"},"west":{"texture":"#hull_panel"},"up":{"texture":"#hull_panel"},"down":{"texture":"#hull_panel"}}},
+  {"from":[0,0,6],"to":[16,8,8],"faces":{"north":{"texture":"#hull_panel"},"south":{"texture":"#hull_panel"},"east":{"texture":"#hull_panel"},"west":{"texture":"#hull_panel"},"up":{"texture":"#hull_panel"},"down":{"texture":"#hull_panel"}}},
+  {"from":[0,0,8],"to":[16,10,10],"faces":{"north":{"texture":"#hull_panel"},"south":{"texture":"#hull_panel"},"east":{"texture":"#hull_panel"},"west":{"texture":"#hull_panel"},"up":{"texture":"#hull_panel"},"down":{"texture":"#hull_panel"}}},
+  {"from":[0,0,10],"to":[16,12,12],"faces":{"north":{"texture":"#hull_panel"},"south":{"texture":"#hull_panel"},"east":{"texture":"#hull_panel"},"west":{"texture":"#hull_panel"},"up":{"texture":"#hull_panel"},"down":{"texture":"#hull_panel"}}},
+  {"from":[0,0,12],"to":[16,14,14],"faces":{"north":{"texture":"#hull_panel"},"south":{"texture":"#hull_panel"},"east":{"texture":"#hull_panel"},"west":{"texture":"#hull_panel"},"up":{"texture":"#hull_panel"},"down":{"texture":"#hull_panel"}}},
+  {"from":[0,0,14],"to":[16,16,16],"faces":{"north":{"texture":"#hull_panel"},"south":{"texture":"#hull_panel"},"east":{"texture":"#hull_panel"},"west":{"texture":"#hull_panel"},"up":{"texture":"#hull_panel"},"down":{"texture":"#hull_panel"}}}]}

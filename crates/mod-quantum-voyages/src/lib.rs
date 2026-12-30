@@ -5,6 +5,7 @@ mod guide;
 mod machines;
 pub mod rocket;
 mod sky;
+pub use sky::orbital_sky;
 mod space;
 mod travel;
 

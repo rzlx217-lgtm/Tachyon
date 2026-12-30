@@ -3,6 +3,8 @@
 use crate::math::{v_len, v_scale, v_sub};
 use crate::{GRAVITY, PilotInput, RigidContraption, Vec3, quat_rotate};
 
+pub mod orbit;
+
 const ENGINE_NEWTONS: f64 = 24_000.0;
 pub const PAYLOAD_KG: f64 = 1_200.0;
 
@@ -60,6 +62,51 @@ impl Burn {
             body,
             engines,
             [drift[0].clamp(-2., 2.), vertical, drift[2].clamp(-2., 2.)],
+        )
+    }
+
+    /// Unassisted vertical thrust. Chamber setting is a fraction of actual
+    /// available thrust, not a velocity target. Drag depends on projected area.
+    /// A small lateral gimbal holds the chosen touchdown line.
+    pub fn metered(
+        body: &RigidContraption,
+        engines: usize,
+        throttle: f64,
+        area: usize,
+        anchor: Vec3,
+    ) -> Option<Self> {
+        if engines == 0 || !throttle.is_finite() || throttle <= 0. {
+            return None;
+        }
+        let power = ENGINE_NEWTONS * engines as f64 * throttle.clamp(0., 1.);
+        let [vx, vy, vz] = body.velocity;
+        let [x, _, z] = v_sub(anchor, body.position);
+        let needed = [
+            (x * 2. - vx * 3.) * body.mass.total_mass,
+            (z * 2. - vz * 3.) * body.mass.total_mass,
+        ];
+        let max = (power * 0.16 / needed[0].hypot(needed[1]).max(0.001)).min(1.);
+        let [fx, fz] = needed.map(|v| v * max);
+        let drag = 0.5 * 1.225 * 0.45 * area as f64 * vy * vy.abs();
+        let up = (power * power - fx * fx - fz * fz).max(0.).sqrt();
+        Some(Self([fx, (up - drag).max(0.), fz]))
+    }
+
+    pub fn station(
+        body: &RigidContraption,
+        engines: usize,
+        anchor: Vec3,
+        rate: f64,
+    ) -> Option<Self> {
+        let drift = v_sub(anchor, body.position);
+        Self::toward(
+            body,
+            engines,
+            [
+                (drift[0] * 1.5).clamp(-2., 2.),
+                rate.clamp(-8., 14.),
+                (drift[2] * 1.5).clamp(-2., 2.),
+            ],
         )
     }
 

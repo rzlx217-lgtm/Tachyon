@@ -49,6 +49,10 @@ pub struct BlockCell {
     pub machine: Option<Box<Machine>>,
     pub local: Pos,
     pub id: String,
+    /// Carried load in kilograms, in addition to the empty block. Saved with
+    /// a moving craft so its inertia is unchanged across a reload.
+    #[serde(default, skip_serializing_if = "is_empty_payload")]
+    pub payload_kg: u32,
     pub facing: Facing,
     pub powered: bool,
     /// Local piston travel survives suspension, unloading and reassembly.
@@ -99,13 +103,22 @@ pub struct BlockCell {
     pub typewriter_pressed: Vec<u8>,
 }
 
+fn is_empty_payload(kg: &u32) -> bool {
+    *kg == 0
+}
+
 impl BlockCell {
+    pub fn mass_kg(&self) -> f64 {
+        catalog::classify(&self.id).mass_kg + f64::from(self.payload_kg)
+    }
+
     /// Convenience constructor for tests and assemblers.
     pub fn new(local: Pos, id: impl Into<String>, facing: Facing) -> Self {
         Self {
             machine: None,
             local,
             id: id.into(),
+            payload_kg: 0,
             facing,
             powered: false,
             dock: None,
@@ -199,7 +212,7 @@ pub fn compute_mass_properties(blocks: &[BlockCell]) -> MassProperties {
     let mut bmax = [f64::NEG_INFINITY; 3];
 
     for cell in blocks {
-        let m = catalog::classify(&cell.id).mass_kg;
+        let m = cell.mass_kg();
         let c = [
             f64::from(cell.local[0]) + 0.5,
             f64::from(cell.local[1]) + 0.5,
@@ -224,7 +237,7 @@ pub fn compute_mass_properties(blocks: &[BlockCell]) -> MassProperties {
     let mut inertia = [0.0_f64; 3];
     let (mut xy, mut xz, mut yz) = (0., 0., 0.);
     for cell in blocks {
-        let m = catalog::classify(&cell.id).mass_kg;
+        let m = cell.mass_kg();
         let dx = f64::from(cell.local[0]) + 0.5 - com[0];
         let dy = f64::from(cell.local[1]) + 0.5 - com[1];
         let dz = f64::from(cell.local[2]) + 0.5 - com[2];

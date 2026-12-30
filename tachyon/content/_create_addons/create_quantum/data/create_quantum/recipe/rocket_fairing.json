@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "  H",
+    " HH",
+    "HHH"
+  ],
+  "key": {
+    "H": "create_quantum:hull_panel"
+  },
+  "result": {
+    "id": "create_quantum:rocket_fairing",
+    "count": 6
+  }
+}

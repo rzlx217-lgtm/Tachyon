@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "CRC",
+    "IBI",
+    "CRC"
+  ],
+  "key": {
+    "C": "minecraft:clay_ball",
+    "R": "minecraft:red_sand",
+    "I": "create:iron_sheet",
+    "B": "minecraft:basalt"
+  },
+  "result": {
+    "id": "create_quantum:heat_shield",
+    "count": 24
+  }
+}
