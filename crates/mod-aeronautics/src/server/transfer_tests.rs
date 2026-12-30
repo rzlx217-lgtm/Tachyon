@@ -6,7 +6,7 @@ use mod_api::{self as api, Compound, ConfigFileError, ConfigFiles, ConfigPath, L
 use std::cell::RefCell;
 
 const DIM: &str = "minecraft:overworld";
-const STATES: [&str; 168] = [
+const STATES: [&str; 170] = [
     "minecraft:air",
     "minecraft:stone",
     "minecraft:oak_planks",
@@ -175,6 +175,8 @@ const STATES: [&str; 168] = [
     "simulated:linked_typewriter[facing=north,powered=false]",
     "simulated:linked_typewriter[facing=north,powered=true]",
     "create:analog_lever[facing=east]",
+    "create_aviate:propeller_mount[facing=east]",
+    "create_aviate:inline_engine[facing=east]",
 ];
 
 fn state(i: u32) -> BlockState {
@@ -407,6 +409,9 @@ impl KeysBackend for World {
             (34, "example:iron_plate"),
             (35, "create:golden_sheet"),
             (36, "create:iron_sheet"),
+            (61, "create_aviate:wooden_propeller_blade"),
+            (62, "create_aviate:octanated_lava_bucket"),
+            (63, "minecraft:bucket"),
         ]
         .into_iter()
         .chain(EXTRA_WHEEL_ITEMS)
@@ -496,6 +501,13 @@ impl ItemsHost for World {
             "minecraft:coal_block" => Some(api::__private::parts_installation::item_key(13)),
             "minecraft:soul_sand" => Some(api::__private::parts_installation::item_key(14)),
             "offroad:tire" => Some(api::__private::parts_installation::item_key(8)),
+            "create_aviate:wooden_propeller_blade" => {
+                Some(api::__private::parts_installation::item_key(61))
+            }
+            "create_aviate:octanated_lava_bucket" => {
+                Some(api::__private::parts_installation::item_key(62))
+            }
+            "minecraft:bucket" => Some(api::__private::parts_installation::item_key(63)),
             "create:flywheel" => Some(api::__private::parts_installation::item_key(9)),
             "simulated:white_symmetric_sail" => {
                 Some(api::__private::parts_installation::item_key(7))
@@ -926,10 +938,9 @@ impl BlockStatesBackend for World {
                 .chain(77..=80)
                 .chain(83..=84)
                 .chain(90..=93)
-                .chain(99..=114)
-                .chain(119..=140)
+                .chain(99..=140)
                 .chain([148, 149])
-                .chain(160..=167)
+                .chain(160..=169)
                 .any(|i| s == state(i)),
         )
     }
@@ -2196,6 +2207,8 @@ mod steam_vent_tests;
 #[path = "typewriter_tests.rs"]
 mod typewriter_tests;
 
+#[path = "aviate_tests.rs"]
+mod aviate_tests;
 #[path = "tires_tests.rs"]
 mod tires_tests;
 

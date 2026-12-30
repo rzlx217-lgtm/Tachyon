@@ -11,8 +11,8 @@ pub enum Sample {
     Air,
     Skin,
     Heater(f64),
-    /// A stationary steam vent supplies a target volume rather than a fraction.
-    Steam(f64),
+    /// A stationary emitter supplies a target volume rather than a fraction.
+    Volume(f64),
     Solid,
 }
 
@@ -106,8 +106,11 @@ pub fn breach(open: Pos, mut read: impl FnMut(Pos) -> Option<Sample>) -> Option<
                     Heater(fill) if d == Facing::Down && fill > 0. => {
                         source.get_or_insert((q, Heater(fill)));
                     }
-                    Steam(volume) if d == Facing::Down && volume > 0. => {
-                        source.get_or_insert((q, Steam(volume)));
+                    Volume(volume) if d == Facing::Down && volume > 0. => {
+                        let (_, value) = source.get_or_insert((q, Volume(0.)));
+                        if let Volume(total) = value {
+                            *total += volume;
+                        }
                     }
                     Air if d == Facing::Down => {
                         // The bottom of a balloon can be open. Descend only
@@ -133,7 +136,7 @@ pub fn breach(open: Pos, mut read: impl FnMut(Pos) -> Option<Sample>) -> Option<
             continue;
         };
         let fill = match supply {
-            Steam(volume) => volume / cells.len() as f64,
+            Volume(volume) => volume / cells.len() as f64,
             Heater(fill) => fill,
             _ => continue,
         };
@@ -195,7 +198,7 @@ pub(crate) fn refresh(body: &mut crate::RigidContraption) {
                 Some(_) => body
                     .balloons
                     .iter()
-                    .find(|b| b.burner_pos == p)
+                    .find(|b| b.fed_by(p))
                     .map_or(Sample::Solid, |b| Sample::Heater(b.gas_fill)),
             })
         }) else {
@@ -204,7 +207,7 @@ pub(crate) fn refresh(body: &mut crate::RigidContraption) {
         if let Some(pocket) = body
             .balloons
             .iter_mut()
-            .find(|b| b.burner_pos == source && b.volume != 0)
+            .find(|b| b.fed_by(source) && b.volume != 0)
         {
             let cost = jets.len() as f64 / f64::from(pocket.volume);
             if pocket.gas_fill >= cost {
@@ -290,7 +293,7 @@ mod tests {
         let scan = |volume| {
             breach(open, |p| {
                 Some(if p == [0; 3] {
-                    Sample::Steam(volume)
+                    Sample::Volume(volume)
                 } else if p != open && cells.iter().any(|c| c.local == p) {
                     Sample::Skin
                 } else {

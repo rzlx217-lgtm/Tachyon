@@ -16,6 +16,8 @@ pub(crate) const VERTICAL_REACH: i32 = 12;
 const BALLAST_FULL_MASS_UNITS: f64 = 75.0;
 /// Default maximum cubic metres from AeroBlockConfigs.steamVentMaxHotAir.
 pub const STEAM_VENT_CAPACITY: i32 = 5000;
+/// Default maximum cubic metres from AeroBlockConfigs.hotAirBurnerMaxHotAir.
+pub const BURNER_CAPACITY: i32 = 500;
 
 /// Lifting medium contained inside an enclosed/domed envelope pocket.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -46,6 +48,10 @@ pub struct BalloonPocket {
     pub volume: u32,
     pub center_local: Vec3,
     pub burner_pos: Pos,
+    /// Gas emitters feeding the same trapped volume, including the primary
+    /// one. Older saves without this list rebuild it from the hull on load.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub providers: Vec<Pos>,
     pub burner_heat: u8,
     #[serde(default)]
     pub gas_type: LiftingGasType,
@@ -57,6 +63,22 @@ pub struct BalloonPocket {
     /// saves retain their center of lift until the next structure refresh.
     #[serde(default)]
     pub covariance: [Vec3; 3],
+}
+
+impl BalloonPocket {
+    pub(crate) fn fed_by(&self, pos: Pos) -> bool {
+        self.burner_pos == pos || self.providers.contains(&pos)
+    }
+
+    fn supply(&self, volumes: &BTreeMap<Pos, f64>) -> Option<f64> {
+        if self.providers.is_empty() {
+            return volumes.get(&self.burner_pos).copied();
+        }
+        self.providers
+            .iter()
+            .filter_map(|p| volumes.get(p).copied())
+            .reduce(|a, b| a + b)
+    }
 }
 
 /// Net buoyant force (world space) and torque (local body space around CoM).
@@ -174,19 +196,39 @@ pub fn detect_balloons(blocks: &[BlockCell]) -> Vec<BalloonPocket> {
                         .is_some_and(|c| catalog::classify(&c.id).role == BlockRole::Levitite)
                 })
             });
-            let gas_type = if heat_role == BlockRole::SteamVent {
+            let mut providers = Vec::new();
+            // Steam and ordinary hot air have the same default lift and
+            // response times. Collect their targets before capping the sum.
+            let mut has_burner = false;
+            for &[x, y, z] in &visited {
+                let Some(below) = y.checked_sub(1) else {
+                    continue;
+                };
+                let p = [x, below, z];
+                if let Some(c) = by_pos.get(&p) {
+                    let role = catalog::classify(&c.id).role;
+                    if matches!(role, BlockRole::SteamVent | BlockRole::Burner) {
+                        providers.push(p);
+                        has_burner |= role == BlockRole::Burner;
+                    }
+                }
+            }
+            providers.sort_unstable();
+            let gas_type = if !has_burner {
                 LiftingGasType::Steam
             } else if has_adjacent_levitite {
                 LiftingGasType::LevititeVapor
             } else {
                 LiftingGasType::HotAir
             };
-            let initial_heat = if heat_role == BlockRole::SteamVent {
-                // The lamp alone says nothing about the tank or stored gas.
-                0
-            } else {
-                cell.heat.min(15)
-            };
+            // A vent's lamp alone says nothing about the boiler or stored gas.
+            let initial_heat = providers
+                .iter()
+                .filter_map(|p| by_pos.get(p))
+                .filter(|b| catalog::classify(&b.id).role == BlockRole::Burner)
+                .map(|b| b.heat.min(15))
+                .max()
+                .unwrap_or(0);
             // Assembly may capture an already hot envelope. A cold burner
             // starts empty and cannot produce lift until supplied.
             let gas_fill = f64::from(initial_heat) / 15.0;
@@ -195,6 +237,7 @@ pub fn detect_balloons(blocks: &[BlockCell]) -> Vec<BalloonPocket> {
                 center_local: center,
                 covariance: covariance.map(|row| v_scale(row, 1. / count)),
                 burner_pos: bpos,
+                providers,
                 burner_heat: initial_heat,
                 gas_type,
                 gas_fill,
@@ -227,19 +270,17 @@ pub(crate) fn step_supplied_gas(
     burner_override: Option<u8>,
     vertical_input: f32,
     dt: f64,
-    steam: &BTreeMap<Pos, f64>,
+    volumes: &BTreeMap<Pos, f64>,
 ) {
     if !dt.is_finite() || dt <= 0.0 || !vertical_input.is_finite() {
         return;
     }
     let trim = f64::from(vertical_input.clamp(-1.0, 1.0)) * 6.0;
     for pocket in pockets {
-        let target = if pocket.gas_type == LiftingGasType::Steam {
-            if let Some(&volume) = steam.get(&pocket.burner_pos) {
-                (volume / f64::from(pocket.volume.max(1))).clamp(0., 1.)
-            } else {
-                f64::from(pocket.burner_heat.min(15)) / 15.0
-            }
+        let target = if let Some(volume) = pocket.supply(volumes) {
+            (volume / f64::from(pocket.volume.max(1))).clamp(0., 1.)
+        } else if pocket.gas_type == LiftingGasType::Steam {
+            f64::from(pocket.burner_heat.min(15)) / 15.0
         } else {
             let heat = burner_override.unwrap_or(pocket.burner_heat);
             ((f64::from(heat.min(15)) + trim) / 15.0).clamp(0.0, 1.0)
@@ -456,6 +497,68 @@ mod tests {
         );
         assert_eq!(rolled.force_world, [0.0, expected, 0.0]);
         assert!(rolled.torque_local.iter().all(|n| n.abs() < 1e-9));
+    }
+
+    #[test]
+    fn steam_providers_sum_once_in_any_order_and_survive_a_split_and_merge() {
+        let vent = |x| BlockCell::new([x, 0, 0], "aeronautics:steam_vent", Facing::Up);
+        let roof = |x| BlockCell::new([x, 2, 0], "aeronautics:white_envelope", Facing::Up);
+        let mut ship = crate::RigidContraption::from_blocks(
+            1,
+            [0.; 3],
+            vec![vent(0), vent(2), roof(0), roof(1), roof(2)],
+        );
+        let left = [0; 3];
+        let right = [2, 0, 0];
+        let supply = BTreeMap::from([(left, 0.25), (right, 0.5), ([9, 0, 0], 5000.)]);
+        assert_eq!(ship.balloons.len(), 1);
+        assert_eq!(ship.balloons[0].providers, [left, right]);
+        assert_eq!(ship.balloons[0].supply(&supply), Some(0.75));
+        ship.balloons[0].gas_fill = 0.25;
+        step_supplied_gas(&mut ship.balloons, Some(15), 1., 0.05, &supply);
+        assert_eq!(ship.balloons[0].gas_fill, 0.25);
+        ship.blocks.reverse();
+        ship.refresh_structure();
+        assert_eq!(ship.balloons[0].burner_pos, right);
+        assert_eq!(ship.balloons[0].gas_fill, 0.25);
+        ship.blocks
+            .push(BlockCell::new([1, 1, 0], "minecraft:stone", Facing::North));
+        ship.refresh_structure();
+        assert_eq!(ship.balloons.len(), 2);
+        for p in &ship.balloons {
+            assert_eq!(p.volume, 1);
+            assert_eq!(p.gas_fill, 0.375);
+            assert_eq!(p.supply(&supply), Some(supply[&p.burner_pos]));
+        }
+        ship.blocks.pop();
+        ship.refresh_structure();
+        assert_eq!(ship.balloons.len(), 1);
+        assert_eq!(ship.balloons[0].gas_fill, 0.25);
+        ship.blocks.retain(|c| c.local != right);
+        ship.refresh_structure();
+        assert_eq!(ship.balloons[0].burner_pos, left);
+        assert_eq!(ship.balloons[0].gas_fill, 0.25);
+        assert_eq!(ship.balloons[0].supply(&supply), Some(0.25));
+    }
+
+    #[test]
+    fn legacy_pocket_reconnects_vents_without_resetting_fill() {
+        let mut ship = crate::RigidContraption::from_blocks(
+            1,
+            [0.; 3],
+            vec![
+                BlockCell::new([0; 3], "aeronautics:steam_vent", Facing::Up),
+                BlockCell::new([1, 0, 0], "aeronautics:steam_vent", Facing::Up),
+                BlockCell::new([0, 2, 0], "aeronautics:white_envelope", Facing::Up),
+                BlockCell::new([1, 2, 0], "aeronautics:white_envelope", Facing::Up),
+            ],
+        );
+        ship.balloons[0].providers.clear();
+        ship.balloons[0].gas_fill = 0.125;
+        ship.surface_indices.clear();
+        ship.ensure_caches();
+        assert_eq!(ship.balloons[0].providers, [[0; 3], [1, 0, 0]]);
+        assert_eq!(ship.balloons[0].gas_fill, 0.125);
     }
 
     #[test]

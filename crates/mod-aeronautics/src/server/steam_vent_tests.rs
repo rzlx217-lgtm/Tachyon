@@ -23,7 +23,8 @@ fn panel_world() -> World {
 
 #[test]
 fn steam_panel_accepts_side_and_underside_but_leaves_the_top_open() {
-    use crate::interact::steam_panel;
+    let steam_panel =
+        |pos, point| crate::interact::gas_panel(crate::interact::VALUE_STEAM, pos, point);
     for offset in [0., 2.25 / 16., 13.75 / 16., 1.] {
         assert!(steam_panel(POS, [10. + offset, 65.3125, 10.5]));
         assert!(steam_panel(POS, [10.5, 65.3125, 10. + offset]));
@@ -540,11 +541,8 @@ fn onboard_valves_share_analog_input_across_reload_but_only_the_local_lamp_light
     );
     assert_eq!(w.sounds, ["aeronautics:block.steam_vent.open"; 2]);
     let expected_volume = |power: f32| 77. * 0.5 * f64::from(power / 15.);
-    assert_eq!(v.body.onboard.steam_volumes[&[0; 3]], expected_volume(6.));
-    assert_eq!(
-        v.body.onboard.steam_volumes[&[1, 0, 0]],
-        expected_volume(6.)
-    );
+    assert_eq!(v.body.onboard.gas_volumes[&[0; 3]], expected_volume(6.));
+    assert_eq!(v.body.onboard.gas_volumes[&[1, 0, 0]], expected_volume(6.));
     for x in [14.5, 15.5] {
         assert!(w.sound_params.iter().any(|s| s.0 == [x, 65.5, 10.5]));
     }
@@ -584,7 +582,7 @@ fn onboard_valves_share_analog_input_across_reload_but_only_the_local_lamp_light
         assert_eq!(tick_vents(&mut w, &mut v), power == 0);
         assert_eq!(v.body.onboard.steam_signals[&[1, 0, 0]], power as u8);
         assert_eq!(
-            v.body.onboard.steam_volumes[&[1, 0, 0]],
+            v.body.onboard.gas_volumes[&[1, 0, 0]],
             expected_volume(power as f32)
         );
     }

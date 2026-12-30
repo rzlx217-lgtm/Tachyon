@@ -189,10 +189,37 @@ fn index() -> MutexGuard<'static, Nearby> {
 pub(crate) fn register(r: &mut dyn Registrar) {
     let key = r.block_key(BLOCK);
     let _ = KEY.set(key);
-    r.block_part(key, Burner);
+    let kind = r
+        .block_entity_type("adjustable_burner")
+        .blocks(&[BLOCK])
+        .build();
+    r.block_entity_part(&kind, Burner)
+        .expect("adjustable burner block entity");
 }
 
 pub(crate) struct Burner;
+
+#[mod_api::horizon_part]
+impl mod_api::BlockEntityPart for Burner {
+    fn block_entity(
+        &self,
+        _: mod_api::LevelSide<'_>,
+        _: &mut mod_api::BlockEntityEvent<'_>,
+    ) -> Option<mod_api::Compound> {
+        Some(server::burner::initial())
+    }
+
+    fn block_entity_update_tag(
+        &self,
+        event: &mut mod_api::BlockEntityUpdateTagEvent<'_>,
+    ) -> Option<mod_api::Compound> {
+        let amount = server::burner::volume(crate::interact::VALUE_HOT_AIR, &event.entity.nbt);
+        Some(mod_api::Compound::from([(
+            "ScrollValue".into(),
+            mod_api::Tag::Int(amount),
+        )]))
+    }
+}
 
 #[mod_api::horizon_part]
 impl BlockPart for Burner {

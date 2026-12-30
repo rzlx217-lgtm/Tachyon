@@ -4,6 +4,155 @@ use mod_api::UseItemOnEvent;
 const POS: Pos = [10, 65, 10];
 
 #[test]
+fn burner_panel_survives_assembly_rejected_edits_and_landing() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let kind = crate::interact::VALUE_HOT_AIR;
+    let player =
+        api::__private::game::player_ref(api::EntityRef::new(api::WorldEpoch::new(1), 7), 7);
+    let mut world = World {
+        blocks: [(POS, state(115))].into(),
+        contents: [(POS, burner::initial())].into(),
+        feet: Some([10.5, 65.3125 - 1.62, 7.75]),
+        clip: Some(POS),
+        online: vec![player],
+        ..Default::default()
+    };
+    load(&world);
+    let submit = |w: &mut World, value| {
+        on_client_packet(
+            w,
+            7,
+            &ClientMsg::SetGroundSetting {
+                dimension: DIM.into(),
+                pos: POS,
+                kind,
+                value,
+            }
+            .encode(),
+        )
+    };
+    for invalid in [0, 6, 501] {
+        submit(&mut world, invalid);
+    }
+    assert!(world.synced.is_empty());
+    submit(&mut world, 25);
+    assert_eq!(world.synced, [POS]);
+    world.clip = None;
+    let (id, _) = assemble_at(&mut world, DIM, POS, None).unwrap();
+    world.sent.clear();
+    assert!(try_interact_vessel(&mut world, 7, None, ""));
+    assert!(matches!(
+        ServerMsg::decode(&world.sent[0].1.0),
+        Some(ServerMsg::OpenValueBox {
+            kind: crate::interact::VALUE_HOT_AIR,
+            current: 25,
+            min: 5,
+            max: 500,
+            step: 5,
+            ..
+        })
+    ));
+    let edit = |w: &mut World, kind, value| {
+        on_client_packet(
+            w,
+            7,
+            &ClientMsg::SetBlockSetting {
+                vessel_id: id,
+                block_index: 0,
+                kind,
+                value,
+            }
+            .encode(),
+        )
+    };
+    edit(&mut world, crate::interact::VALUE_STEAM, 100);
+    edit(&mut world, kind, 24);
+    world.refuse_save = true;
+    edit(&mut world, kind, 5);
+    world.refuse_save = false;
+    assert_eq!(
+        value_box_bounds(kind, &lock().vessels[&id].body.blocks[0]),
+        Some((25, 5, 500, 5))
+    );
+    edit(&mut world, kind, 5);
+    clear();
+    load(&world);
+    assert_eq!(
+        value_box_bounds(kind, &lock().vessels[&id].body.blocks[0]),
+        Some((5, 5, 500, 5))
+    );
+    disassemble_vessel(&mut world, id, None).unwrap();
+    assert_eq!(
+        sublevel::number(&world.contents[&POS], "ScrollValue"),
+        Some(5)
+    );
+    clear();
+}
+
+#[test]
+fn vessel_power_uses_independent_burners_and_keeps_the_pilot_setting() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let lever = [9, 65, 10];
+    let right = [11, 65, 10];
+    let mut w = World {
+        signal: 15,
+        blocks: [(POS, state(116)), (right, state(118)), (lever, state(167))].into(),
+        ..Default::default()
+    };
+    w.contents
+        .insert(lever, Compound::from([("State".into(), Tag::Int(9))]));
+    load(&w);
+    lock().glued_boxes.insert(DIM.into(), vec![[lever, right]]);
+    let (id, n) = assemble_at(&mut w, DIM, POS, None).unwrap();
+    assert_eq!(n, 3);
+    let mut vessel = lock().vessels.remove(&id).unwrap();
+    assert_eq!(vessel.body.burner_heat, 0);
+    let index = |p| {
+        vessel
+            .body
+            .blocks
+            .iter()
+            .position(|b| b.local == p)
+            .unwrap()
+    };
+    let (l, r, source) = (index([0; 3]), index([1, 0, 0]), index([-1, 0, 0]));
+    for (signal, pilot) in [(9, 0), (4, 3), (0, 3)] {
+        vessel.cargo[source]
+            .replace_data(&Compound::from([("State".into(), Tag::Int(signal))]))
+            .unwrap();
+        sublevel::project(&mut vessel.body.blocks[source], &vessel.cargo[source]).unwrap();
+        vessel.body.burner_heat = pilot;
+        let batch = sublevel::Batch::capture(&vessel);
+        aeronautics_physics::rapier_world::prepare_onboard(&mut vessel.body, None);
+        batch
+            .tick(&mut w, &mut vessel.body)
+            .unwrap()
+            .apply(&mut vessel);
+        assert_eq!(vessel.body.blocks[l].heat, signal as u8);
+        assert_eq!(vessel.body.blocks[r].heat, 0);
+        assert_eq!(vessel.body.burner_heat, pilot);
+        assert_eq!(
+            vessel.cargo[l].state,
+            STATES[if signal > 0 { 116 } else { 115 }]
+        );
+        assert_eq!(vessel.cargo[r].state, STATES[117]);
+        let snap = vessel.snapshot(None);
+        assert_eq!(
+            snap.blocks[l].burner_heat(pilot),
+            if signal > 0 { 15 } else { pilot }
+        );
+        assert_eq!(snap.blocks[r].burner_heat(pilot), pilot);
+        assert!(!snap.blocks[l].soulful_burner(pilot));
+        assert!(snap.blocks[r].soulful_burner(pilot));
+    }
+    lock().vessels.insert(id, vessel);
+    disassemble_vessel(&mut w, id, None).unwrap();
+    assert_eq!(w.blocks[&POS], state(115));
+    assert_eq!(w.blocks[&right], state(117));
+    clear();
+}
+
+#[test]
 fn ground_redstone_tracks_analog_heat_and_only_sounds_on_power_edges() {
     let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
     let mut world = World {

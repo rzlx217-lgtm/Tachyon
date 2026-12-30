@@ -6,6 +6,8 @@ use aeronautics_physics::{
     mass::Machine,
 };
 use mod_api::{BlockEntityPart, BlockPart, Compound, LevelRef, ModContainer, Tag};
+mod engine;
+pub(super) use engine::tick_vessel;
 
 struct Equipment;
 #[mod_api::horizon_part]
@@ -19,12 +21,32 @@ impl BlockEntityPart for Equipment {
     ) -> Option<Compound> {
         Some(Compound::new())
     }
+    fn block_entity_ticks(
+        &self,
+        _: &dyn mod_api::Host,
+        event: &mut mod_api::BlockEntityTicksEvent<'_>,
+    ) {
+        event.ticks = true;
+    }
+    fn block_entity_tick(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut mod_api::BlockEntityTickEvent<'_>,
+    ) {
+        *event.reply = if engine::tick_world(host, event.pos, &mut event.entity.nbt) == Some(true) {
+            mod_api::BlockEntityTickReply::Changed
+        } else {
+            mod_api::BlockEntityTickReply::Unchanged
+        };
+    }
 }
 
 pub(crate) fn register(r: &mut dyn mod_api::Registrar) {
+    let mut equipment = aircraft::ENGINES.to_vec();
+    equipment.extend([HUB, LARGE_HUB, MOTOR]);
     let kind = r
         .block_entity_type("aviate_equipment")
-        .blocks(&[HUB, LARGE_HUB, MOTOR])
+        .blocks(&equipment)
         .build();
     r.block_entity_part(&kind, Equipment)
         .expect("Aviate equipment");
@@ -33,7 +55,7 @@ pub(crate) fn register(r: &mut dyn mod_api::Registrar) {
         r.block_container(
             &key,
             ModContainer {
-                slots: aircraft::hub_limit(id).unwrap() as _,
+                slots: aircraft::hub_limit(id).unwrap(),
                 ..Default::default()
             },
         );
@@ -90,7 +112,9 @@ fn blades(data: &Compound, limit: usize) -> Result<Vec<Compound>, Text> {
 }
 
 pub(super) fn project(cell: &mut BlockCell, m: &mut Machine, data: &Compound) -> Result<(), Text> {
-    if cell.id == MOTOR {
+    if aircraft::cylinders(&cell.id).is_some() {
+        engine::project(&cell.id, m, data)?;
+    } else if cell.id == MOTOR {
         if let Some(direction) = number(data, "MotorFacing")
             .and_then(|v| usize::try_from(v).ok())
             .and_then(|i| {
@@ -132,6 +156,13 @@ pub(super) fn project(cell: &mut BlockCell, m: &mut Machine, data: &Compound) ->
 }
 
 fn handles(id: &str, held: &str, sneaking: bool) -> bool {
+    if aircraft::cylinders(id).is_some() {
+        return !sneaking
+            && matches!(
+                held,
+                engine::BUCKET | "create:wrench" | engine::STARTER | ""
+            );
+    }
     aircraft::hub_limit(id).is_some()
         && (aircraft::blade_units(held, "small").is_some()
             || (held.is_empty() && sneaking)
@@ -208,6 +239,9 @@ fn exchange(
     {
         return Err(error("write"));
     }
+    if aircraft::cylinders(id).is_some() {
+        return engine::interact(host, player, data, id, held, selected, stack);
+    }
     let adding = !held.is_empty() && held != "create:wrench";
     let item = if adding {
         Some(
@@ -280,6 +314,24 @@ pub(super) fn ground(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn pressure_axis_and_motor_direction_ignore_property_sort_order() {
+        for (axis, normal) in [("x", Facing::East), ("y", Facing::Up), ("z", Facing::South)] {
+            for props in [
+                format!("axis={axis},facing=west"),
+                format!("facing=west,axis={axis}"),
+            ] {
+                assert_eq!(
+                    parse_state_props(&format!("create_aviate:reinforced_wing[{props}]")).1,
+                    normal
+                );
+                assert_eq!(
+                    parse_state_props(&format!("create_aviate:redstone_motor[{props}]")).1,
+                    Facing::West
+                );
+            }
+        }
+    }
     const BLADE: &str = "create_aviate:cyan_reinforced_propeller_blade";
     fn blade() -> Compound {
         Compound::from([

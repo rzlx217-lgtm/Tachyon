@@ -5,6 +5,50 @@ use crate::catalog::{BlockMass, BlockRole, DEFAULT_BLOCK_MASS_KG};
 use create_kinetics::belt::DYE_COLORS;
 
 pub const MOTOR: &str = "create_aviate:redstone_motor";
+pub const ENGINES: [&str; 7] = [
+    "create_aviate:inline_engine",
+    "create_aviate:a_bank_engine",
+    "create_aviate:v_bank_engine",
+    "create_aviate:boxer_engine",
+    "create_aviate:radial_engine",
+    "create_aviate:rotary_engine",
+    "create_aviate:large_radial_engine",
+];
+
+/// Each row lists valid total cylinder counts from the engine model catalogue.
+pub fn cylinders(id: &str) -> Option<&'static [u8]> {
+    Some(match id.strip_prefix("create_aviate:")? {
+        "inline_engine" => &[4, 6, 8],
+        "a_bank_engine" | "v_bank_engine" => &[6, 12, 18],
+        "boxer_engine" => &[2, 4, 6],
+        "radial_engine" => &[3, 5, 7, 9, 10, 14, 15, 18, 21, 27, 28],
+        "rotary_engine" => &[3, 5, 7, 9, 10, 14, 15, 18, 21, 27],
+        "large_radial_engine" => &[5, 7, 9, 10, 14, 15, 18, 20, 21, 27, 28, 36],
+        _ => return None,
+    })
+}
+
+pub fn engine_rpm(signal: u8) -> i32 {
+    [
+        0, 16, 32, 48, 64, 80, 96, 112, 128, 148, 164, 184, 200, 220, 236, 256,
+    ][usize::from(signal.min(15))]
+}
+
+pub fn engine_node(facing: create_kinetics::Dir, rpm: i32, cylinders: u8) -> create_kinetics::Node {
+    use create_kinetics::{Kind, Node, generators};
+    let n = f32::from(cylinders);
+    let rpm = rpm.clamp(-256, 256);
+    let capacity = if rpm == 0 {
+        0.
+    } else {
+        (128. * n + 5.5 * n * n) * 96. / rpm.unsigned_abs() as f32
+    };
+    Node {
+        generated: generators::motor_speed(rpm, facing),
+        capacity,
+        ..Node::passive(Kind::Motor(facing))
+    }
+}
 pub const HUB: &str = "create_aviate:propeller_mount";
 pub const LARGE_HUB: &str = "create_aviate:large_propeller_hub";
 

@@ -458,11 +458,12 @@ pub(crate) fn draw_animated_parts(
                 engine::draw(&mut by_model, frame, origin, vessel.orientation, b.facing);
             }
             if b.block_id == "aeronautics:adjustable_burner"
-                && vessel.burner_heat > 0
+                && b.burner_heat(vessel.burner_heat) > 0
                 && models.contains_key(BURNER_FIRE)
             {
                 let pulse = 0.88 + 0.12 * (time * 0.45).sin();
-                let heat_scale = (0.45 + 0.45 * (f32::from(vessel.burner_heat) / 15.0)) * pulse;
+                let heat_scale =
+                    (0.45 + 0.45 * (f32::from(b.burner_heat(vessel.burner_heat)) / 15.0)) * pulse;
                 let origin = solid::to_world(
                     vessel.position,
                     vessel.orientation,
@@ -473,7 +474,7 @@ pub(crate) fn draw_animated_parts(
                         f64::from(b.local[2]) + 0.5,
                     ],
                 );
-                let tint = if vessel.burner_heat >= 11 {
+                let tint = if b.soulful_burner(vessel.burner_heat) {
                     0xFF70_D8FF
                 } else {
                     0xFFFF_FFFF

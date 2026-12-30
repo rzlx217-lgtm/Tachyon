@@ -125,6 +125,128 @@ pub(crate) fn tick(host: &mut dyn ServerHost, level: LevelRef, dimension: &'stat
     }
 }
 
+pub(crate) fn initial() -> mod_api::Compound {
+    mod_api::Compound::from([(
+        "ScrollValue".into(),
+        mod_api::Tag::Int(aeronautics_physics::buoyancy::BURNER_CAPACITY),
+    )])
+}
+
+pub(super) fn tick_vessel(mut cargo: super::CargoBlock, signal: u8) -> Option<super::CargoBlock> {
+    let mut state = CreateState::parse(&cargo.state);
+    let powered = signal > 0;
+    if state.flag("powered") == powered {
+        return None;
+    }
+    state.set("powered", if powered { "true" } else { "false" });
+    cargo.state = state.text();
+    Some(cargo)
+}
+
+pub(crate) fn volume(kind: u8, data: &mod_api::Compound) -> i32 {
+    if kind == crate::interact::VALUE_STEAM {
+        return super::steam_vent::volume(data);
+    }
+    let max = aeronautics_physics::buoyancy::BURNER_CAPACITY;
+    super::sublevel::number(data, "ScrollValue")
+        .unwrap_or(max)
+        .clamp(crate::interact::HOT_AIR_STEP, max)
+}
+
+pub(super) fn configure(kind: u8, data: &mut mod_api::Compound, value: i32) -> bool {
+    if !crate::interact::ground_range(kind).is_some_and(|r| r.contains(&value))
+        || value % crate::interact::ground_step(kind) != 0
+        || volume(kind, data) == value
+    {
+        return false;
+    }
+    data.insert("ScrollValue".into(), mod_api::Tag::Int(value));
+    true
+}
+pub(super) fn set_onboard(
+    host: &mut dyn ServerHost,
+    player: mod_api::PlayerRef,
+    dim: &str,
+    id: u64,
+    index: usize,
+    kind: u8,
+    value: i32,
+) {
+    use super::{
+        ServerMsg, broadcast_msg, check_vessel_sight, grabber_of, held_item_id, lock, persist,
+        pilot, sublevel,
+    };
+    use crate::interact::{gas_panel, gas_tool, raycast_vessel_blocks};
+    if player.may_build(host) != Some(true)
+        || player.is_secondary_use_active(host) == Some(true)
+        || !gas_tool(&held_item_id(host, player))
+    {
+        return;
+    }
+    let Some(level) = host.level(dim) else { return };
+    let Some((eye, look)) = pilot::eye_and_look(host, player) else {
+        return;
+    };
+    let reach = if player.game_mode(host).is_some_and(|m| m as i32 == 1) {
+        5.
+    } else {
+        4.5
+    };
+    // The vessel may have moved since the GUI opened. Resolve the frontmost
+    // shape again before changing the saved machine or sounding feedback.
+    let hit = {
+        let state = lock();
+        let nearby: Vec<_> = state
+            .vessels
+            .values()
+            .filter(|v| v.dimension == dim)
+            .map(|v| (v.body.id, &v.body))
+            .collect();
+        raycast_vessel_blocks(&nearby, eye, look, reach)
+    };
+    let Some(hit) = hit else { return };
+    if hit.vessel_id != id
+        || hit.block_index != index
+        || crate::interact::gas_kind(&hit.block_id) != Some(kind)
+        || !gas_panel(kind, hit.local, hit.local_point)
+        || check_vessel_sight(host, player, level, &hit).is_err()
+    {
+        return;
+    }
+    let mut next = lock().clone();
+    let Some(v) = next.vessels.get_mut(&id) else {
+        return;
+    };
+    let Some(cargo) = v.cargo.get_mut(index) else {
+        return;
+    };
+    let Ok(Some(mut data)) = cargo.data() else {
+        return;
+    };
+    if !configure(kind, &mut data, value)
+        || cargo.replace_data(&data).is_err()
+        || sublevel::project(&mut v.body.blocks[index], cargo).is_err()
+    {
+        return;
+    }
+    cargo.revision = cargo.revision.wrapping_add(1);
+    let at = v.body.local_to_world(hit.local.map(|n| f64::from(n) + 0.5));
+    let snap = v.snapshot(grabber_of(&next.grabs, id));
+    if persist(host, &next).is_err() {
+        return;
+    }
+    *lock() = next;
+    broadcast_msg(host, &ServerMsg::Snapshot(snap));
+    let _ = level.play_sound(
+        host,
+        "minecraft:block.lever.click",
+        at,
+        SoundSource::Blocks,
+        0.45,
+        1.2,
+    );
+}
+
 fn item_in_tag(host: &dyn ServerHost, item: mod_api::ItemKey, tag: &str) -> bool {
     let Some(id) = Identifier::parse(tag).ok() else {
         return false;

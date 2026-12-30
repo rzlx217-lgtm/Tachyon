@@ -67,6 +67,14 @@ impl Cell {
         let data = match host.block_entity(level, pos) {
             Some(entity) => Some(entity.data(host).ok_or_else(|| error("cargo"))?),
             None if host.block_states().has_block_entity(state) == Some(false) => None,
+            // Burners in pre-volume saves had no entity. Only this block can
+            // safely reconstruct its old state from the block and heat map.
+            None if host
+                .block_state_string(state)
+                .is_some_and(|s| s.split('[').next() == Some(crate::server::burner::BLOCK)) =>
+            {
+                Some(crate::server::burner::initial())
+            }
             None => return Err(error("cargo")),
         };
         Ok(Self { state, data })

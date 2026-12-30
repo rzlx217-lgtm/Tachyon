@@ -64,7 +64,7 @@ pub struct OnboardNetworkState {
     pub steam_signals: std::collections::BTreeMap<Pos, u8>,
     /// Cubic metres supplied after boiler sharing, valve power and the local
     /// volume setting. Zero means a dry tank even if the valve is open.
-    pub steam_volumes: std::collections::BTreeMap<Pos, f64>,
+    pub gas_volumes: std::collections::BTreeMap<Pos, f64>,
     pub powered_steam_vents: Vec<usize>,
     /// Directional gearshift terminals after wire and diode propagation.
     pub gearshift_inputs: std::collections::BTreeMap<Pos, (bool, bool)>,
@@ -181,6 +181,7 @@ fn is_potential_redstone_source(id: &str) -> bool {
 fn mechanical(id: &str) -> bool {
     id.starts_with("create:")
         || id == crate::aviate::MOTOR
+        || crate::aviate::cylinders(id).is_some()
         || crate::aviate::hub_limit(id).is_some()
         || crate::aero::propeller_bearing(id)
         || catalog::is_engine(id)
@@ -415,6 +416,7 @@ pub(crate) fn evaluate_with_bearing(
         match catalog::classify(&blocks[orig_idx].id).role {
             BlockRole::Burner => {
                 redstone_burner_heat = redstone_burner_heat.max(sig.min(15));
+                signals.insert(cell.local, sig.min(15));
             }
             BlockRole::SteamVent => {
                 powered_steam_vents.push(orig_idx);

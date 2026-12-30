@@ -13,6 +13,7 @@
   "tachyon_aeronautics.torsion.limit": "Batas sudut",
   "tachyon_aeronautics.gimbal.tilt_limit": "Batas Kemiringan Gimbal",
   "tachyon_aeronautics.steam.volume": "Volume Uap",
+  "tachyon_aeronautics.burner.volume": "Volume Udara Panas",
   "tachyon_aeronautics.torsion.degrees": "°",
   "tachyon_aeronautics.diagram.title": "Diagram kapal",
   "tachyon_aeronautics.diagram.ground_title": "Struktur di dunia",

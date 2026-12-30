@@ -552,6 +552,29 @@ pub fn prepare_onboard(body: &mut RigidContraption, swivel: Option<SwivelDrive>)
             swivel,
         )
     };
+    // A burner in the native server has a saved volume. Keep the existing
+    // pilot controls, but never let another burner's redstone drive this one.
+    if !body.balloons.is_empty() {
+        for cell in &body.blocks {
+            if cell.id != "aeronautics:adjustable_burner" {
+                continue;
+            }
+            let Some(target) = cell.machine.as_ref().and_then(|m| m.target) else {
+                continue;
+            };
+            let setting = target.clamp(5, buoyancy::BURNER_CAPACITY);
+            let signal = body
+                .onboard
+                .signals
+                .get(&cell.local)
+                .copied()
+                .unwrap_or(0)
+                .max(body.burner_heat)
+                .min(15);
+            let amount = f64::from(setting * i32::from(signal)) / 15.;
+            body.onboard.gas_volumes.insert(cell.local, amount);
+        }
+    }
 }
 
 /// Advance bodies after `prepare_onboard` has run for each one this tick.
@@ -953,7 +976,7 @@ pub fn step_prepared_with_surfaces<S: AsRef<[[f64; 6]]>>(
             effective_burner,
             input.vertical,
             dt,
-            &net.steam_volumes,
+            &net.gas_volumes,
         );
         let buoy = buoyancy::solve_buoyancy(
             cm_world[1],
@@ -2084,7 +2107,7 @@ mod tests {
             };
             prepare_onboard(&mut ship, None);
             ship.onboard.steam_signals.insert([0; 3], 15);
-            ship.onboard.steam_volumes.insert([0; 3], volume);
+            ship.onboard.gas_volumes.insert([0; 3], volume);
             step_prepared(
                 &mut [&mut ship],
                 &[drive],
@@ -2103,6 +2126,37 @@ mod tests {
         assert!(half > 0. && full > half);
         assert!(fast < slow && slow < 0.);
         assert_eq!(solve(5000.).0, full);
+    }
+
+    #[test]
+    fn saved_burner_volume_follows_local_redstone_and_cools_when_switched_off() {
+        let mut lever = BlockCell::new([1, 0, 0], "create:analog_lever", Facing::Up);
+        lever.machine = Some(Box::new(crate::mass::Machine {
+            signal: 3,
+            ..Default::default()
+        }));
+        let mut burner = BlockCell::new([0; 3], "aeronautics:adjustable_burner", Facing::Up);
+        burner.machine = Some(Box::new(crate::mass::Machine {
+            target: Some(5),
+            ..Default::default()
+        }));
+        let mut ship = RigidContraption::from_blocks(
+            1,
+            [0., 90., 0.],
+            vec![
+                burner,
+                lever,
+                BlockCell::new([0, 3, 0], "aeronautics:white_envelope", Facing::Up),
+            ],
+        );
+        ship.step(0.05, PilotInput::default(), |_| false);
+        assert_eq!(ship.onboard.gas_volumes[&[0; 3]], 1.);
+        let fill = ship.balloons[0].gas_fill;
+        assert!(fill > 0.);
+        ship.blocks[1].machine.as_mut().unwrap().signal = 0;
+        ship.step(0.05, PilotInput::default(), |_| false);
+        assert_eq!(ship.onboard.gas_volumes[&[0; 3]], 0.);
+        assert!(ship.balloons[0].gas_fill < fill);
     }
 
     #[test]

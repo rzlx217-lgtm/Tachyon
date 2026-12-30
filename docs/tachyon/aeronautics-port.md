@@ -2,6 +2,16 @@
 
 **29 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 81 — pengaturan volume Steam Vent
+
+Panel sisi dan bawah membuka pengatur 50–5.000 m³ dengan langkah 50 m³. Tangan kosong dan kunci pas Create dapat membuka panel. Server memeriksa ulang izin, arah pandang, jarak, penghalang dan posisi kapal sebelum menyimpan `ScrollValue`. Uji pustaka serial Aeronautics meluluskan 508 tes, termasuk kegagalan simpan, pengiriman nilai berulang, muat ulang dan pendaratan. Tampilan panel native dan kontrol sentuh masih perlu diuji di perangkat.
+
+## Milestone 80 — pembagian keluaran boiler Create
+
+Steam Vent di atap tangki ikut menentukan bagian setiap mesin uap dan ventilasi. Semua katup di atas satu tangki dihitung, termasuk katup tertutup dan yang terpisah dari kelompok redstone. Nilai `Engines` tetap menghitung mesin, sedangkan `SteamVents` menyimpan jumlah ventilasi. Laju pengisian balon dan dorongan ventilasi bergantung pada volume yang benar-benar tersedia. Boiler kering tidak memberi dorongan meski lampu katup menyala.
+
+Pada 30 Desember 2026, uji pustaka serial offline meluluskan 505 tes Aeronautics, 182 tes fisika dan 209 tes Create. Satu tes fisika dan satu tes Create diabaikan. Saat itu kapal masih memakai data panas dan suplai air boiler yang tersimpan saat perakitan.
+
 ## Milestone 79 — sinyal kelompok Steam Vent di kapal
 
 Ventilasi yang bersambung di atas pengendali tangki Create yang sama memakai masukan terkuat sebelum langkah fisika. Lampu dan `RawSignalStrength` tetap mengikuti masukan lokal. Server menyimpan `SignalStrength` gabungan dan memainkan bunyi buka atau tutup di posisi dunia katup hanya saat melewati nol. Katup tanpa tangki tetap tertutup walau lampu menyala. Kemudi vertikal tidak lagi memasok uap ke balon, dan lampu menyala saat perakitan tidak langsung mengisi balon.

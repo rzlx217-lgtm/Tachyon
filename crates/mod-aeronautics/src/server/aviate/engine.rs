@@ -1,0 +1,326 @@
+//! One 1,000 mB tank per piston engine. Both world and vessel paths project
+//! the same block entity, so moving the engine cannot refill or restart it.
+use super::*;
+use create_kinetics::{Dir, Kind, Node, generators};
+
+pub(super) const BUCKET: &str = "create_aviate:octanated_lava_bucket";
+pub(super) const STARTER: &str = "create_aviate:redstone_starter";
+const FUEL: &str = "create_aviate:octanated_lava";
+const CAPACITY: i32 = 1000;
+
+fn amount(data: &Compound) -> Result<i32, Text> {
+    let Some(tank) = data.get(&"EngineFuel".into()) else {
+        return Ok(0);
+    };
+    let Tag::Compound(tank) = tank else {
+        return Err(error("cargo"));
+    };
+    if tank.is_empty() {
+        return Ok(0);
+    }
+    let Some(Tag::String(id)) = tank.get(&"id".into()) else {
+        return Err(error("cargo"));
+    };
+    if id.to_string_lossy() != FUEL || tank.len() != 2 {
+        return Err(error("cargo"));
+    }
+    number(tank, "amount")
+        .filter(|n| (0..=CAPACITY).contains(n))
+        .ok_or_else(|| error("cargo"))
+}
+fn store(data: &mut Compound, n: i32) {
+    if n == 0 {
+        data.remove(&"EngineFuel".into());
+        return;
+    }
+    data.insert(
+        "EngineFuel".into(),
+        Tag::Compound(Compound::from([
+            ("id".into(), Tag::String(FUEL.into())),
+            ("amount".into(), Tag::Int(n)),
+        ])),
+    );
+}
+fn cylinders(id: &str, data: &Compound) -> Result<u8, Text> {
+    let variants = aircraft::cylinders(id).ok_or_else(|| error("cargo"))?;
+    match number(data, "EngineCylinders") {
+        None | Some(0) => Ok(variants[0]),
+        Some(n) => u8::try_from(n)
+            .ok()
+            .filter(|c| variants.contains(c))
+            .ok_or_else(|| error("cargo")),
+    }
+}
+fn manual(id: &str) -> bool {
+    matches!(
+        id,
+        "create_aviate:radial_engine" | "create_aviate:rotary_engine"
+    )
+}
+fn duration(id: &str) -> i32 {
+    match id {
+        "create_aviate:a_bank_engine" => 114,
+        "create_aviate:boxer_engine" => 81,
+        _ => 77,
+    }
+}
+fn output(data: &Compound) -> i32 {
+    let rpm = number(data, "TachyonRPM").unwrap_or(0).clamp(0, 256);
+    if number(data, "ScrollValue") == Some(1) {
+        -rpm
+    } else {
+        rpm
+    }
+}
+
+pub(super) fn project(id: &str, m: &mut Machine, data: &Compound) -> Result<(), Text> {
+    m.target = Some(i32::from(cylinders(id, data)?));
+    m.generated = if amount(data)? > 0 {
+        output(data) as f32
+    } else {
+        0.
+    };
+    Ok(())
+}
+
+/// Linear interpolation of the starter's keyframes in normalized time.
+fn start_speed(rpm: i32, elapsed: i32, total: i32) -> i32 {
+    if elapsed >= total {
+        return rpm;
+    }
+    let t = elapsed as f64 / total as f64 * 3.81;
+    let mut last = (0., 0.);
+    for (at, fraction) in [
+        (0.45, 0.025),
+        (1.15, 0.07),
+        (2.1, 0.18),
+        (3.05, 0.43),
+        (3.81, 0.78),
+    ] {
+        if t <= at {
+            let f = last.1 + (fraction - last.1) * (t - last.0) / (at - last.0);
+            return (f * f64::from(rpm)).round() as i32;
+        }
+        last = (at, fraction);
+    }
+    rpm
+}
+
+fn advance(id: &str, data: &mut Compound, signal: u8, overloaded: bool) -> Result<bool, Text> {
+    let mut fuel = amount(data)?;
+    let n = i32::from(cylinders(id, data)?);
+    let signal = signal.min(15);
+    let hand = manual(id) && number(data, "EngineStarter").unwrap_or(0) == 0;
+    let ready = !hand || number(data, "EngineCaught").unwrap_or(0) != 0;
+    let mut elapsed = number(data, "TachyonStart")
+        .unwrap_or(0)
+        .clamp(0, duration(id));
+    let mut remainder = number(data, "TachyonBurn20").unwrap_or(0).clamp(0, 19);
+    let mut rpm = 0;
+    let mut changed = false;
+    if signal == 0 || fuel == 0 || !ready {
+        elapsed = 0;
+    } else {
+        elapsed = (elapsed + 1).min(duration(id));
+        rpm = start_speed(aircraft::engine_rpm(signal), elapsed, duration(id));
+        if !overloaded {
+            // 0.75 mB per cylinder times the redstone fraction (level / 15).
+            remainder += n * i32::from(signal);
+            let used = (remainder / 20).min(fuel);
+            remainder %= 20;
+            if used > 0 {
+                fuel -= used;
+                store(data, fuel);
+                changed = true;
+            }
+            if fuel == 0 {
+                rpm = 0;
+                remainder = 0;
+                elapsed = 0;
+            }
+        }
+    }
+    if (fuel == 0 || signal == 0) && data.remove(&"EngineCaught".into()).is_some() {
+        changed = true;
+    }
+    for (key, value) in [
+        ("TachyonStart", elapsed),
+        ("TachyonRPM", rpm),
+        ("TachyonBurn20", remainder),
+        ("AnalogSignal", i32::from(signal)),
+    ] {
+        if number(data, key).unwrap_or_default() != value {
+            data.insert(key.into(), Tag::Int(value));
+            changed = true;
+        }
+    }
+    Ok(changed)
+}
+
+pub(in crate::server) fn tick_vessel(
+    mut cargo: CargoBlock,
+    id: &str,
+    signal: u8,
+    overloaded: bool,
+) -> Result<Option<CargoBlock>, Text> {
+    let mut data = cargo.data()?.unwrap_or_default();
+    if !advance(id, &mut data, signal, overloaded)? {
+        return Ok(None);
+    }
+    cargo.replace_data(&data)?;
+    Ok(Some(cargo))
+}
+
+pub(super) fn tick_world(host: &mut dyn ServerHost, pos: Pos, data: &mut Compound) -> Option<bool> {
+    let dim = host.dimension();
+    let level = host.level(dim)?;
+    let state = host.block_state_string(level.block_state(host, pos)?)?;
+    let (id, facing, _, _) = parse_state_props(&state);
+    let mut cell = BlockCell::new(pos, &id, facing);
+    let mut m = Machine::default();
+    super::project(&mut cell, &mut m, data).ok()?;
+    let face = Dir::from_name(cell.facing.as_str())?;
+    let mut changed = false;
+    let node = if id == MOTOR {
+        let signal = level.best_neighbor_signal(host, pos)?.clamp(0, 15) as usize;
+        let rpm = i32::from(m.motor_curve?[signal]);
+        Node {
+            generated: generators::motor_speed(rpm, face),
+            capacity: 256.,
+            ..Node::passive(Kind::Motor(face))
+        }
+    } else if aircraft::hub_limit(&id).is_some() {
+        Node {
+            impact: m.rotor?.stress,
+            ..Node::passive(Kind::shafts(&[face.opposite()]))
+        }
+    } else {
+        let signal = level.best_neighbor_signal(host, pos)?.clamp(0, 15) as u8;
+        changed = advance(&id, data, signal, false).ok()?;
+        aircraft::engine_node(face, output(data), cylinders(&id, data).ok()?)
+    };
+    mod_create::report_kinetic_node(dim, pos, node);
+    Some(changed)
+}
+
+pub(super) fn interact(
+    host: &mut dyn ServerHost,
+    player: PlayerRef,
+    data: &mut Compound,
+    id: &str,
+    held: &str,
+    slot: u32,
+    stack: Option<ItemStack>,
+) -> Result<(), Text> {
+    let fuel = amount(data)?;
+    match held {
+        BUCKET if fuel == 0 => store(data, CAPACITY),
+        STARTER if manual(id) && number(data, "EngineStarter").unwrap_or(0) == 0 => {
+            data.insert("EngineStarter".into(), Tag::Byte(1));
+        }
+        "" if manual(id) && fuel > 0 => {
+            data.insert("EngineCaught".into(), Tag::Byte(1));
+            return Ok(());
+        }
+        "create:wrench" => {
+            let reverse = number(data, "ScrollValue") != Some(1);
+            data.insert("ScrollValue".into(), Tag::Int(i32::from(reverse)));
+            return Ok(());
+        }
+        _ => return Ok(()),
+    }
+    if player
+        .has_infinite_materials(host)
+        .ok_or_else(|| error("write"))?
+    {
+        return Ok(());
+    }
+    let stack = stack.ok_or_else(|| error("write"))?;
+    player
+        .set_inventory_slot(host, slot, stack.shrink(1))
+        .map_err(|_| error("write"))?;
+    if held == BUCKET {
+        let bucket = mod_api::Identifier::parse("minecraft:bucket").map_err(|_| error("cargo"))?;
+        let empty = ItemStack::of(host.item_key(&bucket).ok_or_else(|| error("cargo"))?);
+        player.give_stack(host, empty).map_err(|_| error("write"))?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    const INLINE: &str = "create_aviate:inline_engine";
+
+    #[test]
+    fn every_variant_obeys_the_starter_curve_and_stops_on_loss_of_signal() {
+        let mut count = 0;
+        for id in aircraft::ENGINES {
+            for &n in aircraft::cylinders(id).unwrap() {
+                count += 1;
+                let mut data = Compound::from([
+                    ("EngineCylinders".into(), Tag::Int(n.into())),
+                    ("EngineStarter".into(), Tag::Byte(1)),
+                ]);
+                store(&mut data, CAPACITY);
+                let mut old = 0;
+                for _ in 0..duration(id) {
+                    advance(id, &mut data, 4, false).unwrap();
+                    assert!(output(&data) >= old);
+                    old = output(&data);
+                }
+                assert_eq!(output(&data), 64);
+                let fuel = amount(&data).unwrap();
+                assert_eq!(fuel, 1000 - i32::from(n) * 4 * duration(id) / 20);
+                advance(id, &mut data, 0, false).unwrap();
+                assert_eq!(output(&data), 0);
+                assert_eq!(amount(&data).unwrap(), fuel);
+            }
+        }
+        assert_eq!(count, 45);
+    }
+
+    #[test]
+    fn no_free_rotation_and_no_fuel_loss_on_overload_or_partial_ticks() {
+        let mut data = Compound::new();
+        advance(INLINE, &mut data, 15, false).unwrap();
+        assert_eq!(output(&data), 0);
+        store(&mut data, 2);
+        for _ in 0..5 {
+            advance(INLINE, &mut data, 1, true).unwrap();
+        }
+        assert_eq!(amount(&data).unwrap(), 2);
+        for _ in 0..4 {
+            advance(INLINE, &mut data, 1, false).unwrap();
+        }
+        let mut reloaded = data.clone();
+        advance(INLINE, &mut reloaded, 1, false).unwrap();
+        assert_eq!(amount(&reloaded).unwrap(), 1);
+        advance(INLINE, &mut reloaded, 15, false).unwrap();
+        assert_eq!(output(&reloaded), 0);
+        assert_eq!(amount(&reloaded).unwrap(), 0);
+    }
+
+    #[test]
+    fn hand_started_radial_waits_for_a_flick_and_ignores_ordinary_lava() {
+        let id = "create_aviate:radial_engine";
+        let mut data = Compound::new();
+        store(&mut data, 1000);
+        advance(id, &mut data, 15, false).unwrap();
+        assert_eq!(amount(&data).unwrap(), 1000);
+        data.insert("EngineCaught".into(), Tag::Byte(1));
+        for _ in 0..duration(id) {
+            advance(id, &mut data, 15, false).unwrap();
+        }
+        assert_eq!(output(&data), 256);
+        data.insert("ScrollValue".into(), Tag::Int(1));
+        assert_eq!(output(&data), -256);
+        let Tag::Compound(tank) = data.get_mut(&"EngineFuel".into()).unwrap() else {
+            panic!()
+        };
+        tank.insert("id".into(), Tag::String("minecraft:lava".into()));
+        let old = data.clone();
+        assert!(advance(id, &mut data, 15, false).is_err());
+        assert_eq!(data, old);
+    }
+}

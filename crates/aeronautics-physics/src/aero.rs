@@ -511,7 +511,7 @@ pub(crate) fn step_driven(
                 torque_local = v_add(torque_local, v_scale(v_cross(r, f), 0.25));
             }
             BlockRole::SteamVent => {
-                let active = if let Some(&volume) = net.steam_volumes.get(&cell.local) {
+                let active = if let Some(&volume) = net.gas_volumes.get(&cell.local) {
                     (volume / crate::buoyancy::STEAM_VENT_CAPACITY as f64).clamp(0., 1.)
                 } else if let Some(&level) = net.steam_signals.get(&cell.local) {
                     f64::from(level) / 15.

@@ -454,6 +454,29 @@ pub struct RenderBlock {
     pub shape: Option<Vec<[f32; 6]>>,
 }
 
+impl RenderBlock {
+    /// Redstone is local to this burner. The snapshot carries its powered
+    /// bit, while the pilot setting is shared and can be changed by pose updates.
+    pub(crate) fn burner_heat(&self, pilot: u8) -> u8 {
+        if self
+            .state
+            .as_deref()
+            .is_some_and(|s| s.contains("powered=true"))
+        {
+            15
+        } else {
+            pilot.min(15)
+        }
+    }
+
+    pub(crate) fn soulful_burner(&self, pilot: u8) -> bool {
+        self.state
+            .as_deref()
+            .filter(|s| s.contains("variant="))
+            .map_or(pilot >= 11, |s| s.contains("variant=soulful"))
+    }
+}
+
 /// Selection always belongs to the base. Collision splits off a full head at contact.
 pub(crate) fn dock_shape(facing: Facing, step: u8) -> Option<Vec<[f32; 6]>> {
     dock_bounds(facing, step).map(|b| vec![b])

@@ -93,7 +93,7 @@ pub(super) fn tick(host: &mut dyn ServerHost, level: LevelRef, dimension: &str) 
             let cell = match id {
                 "minecraft:air" | "minecraft:cave_air" | "minecraft:void_air" => Sample::Air,
                 "aeronautics:steam_vent" => {
-                    Sample::Steam(steam_vent::world_output(host, level, p)?)
+                    Sample::Volume(steam_vent::world_output(host, level, p)?)
                 }
                 "aeronautics:adjustable_burner" => {
                     let (_, _, powered, variant) = parse_state_props(&text);
@@ -109,7 +109,13 @@ pub(super) fn tick(host: &mut dyn ServerHost, level: LevelRef, dimension: &str) 
                         } else {
                             8
                         });
-                    Sample::Heater(f64::from(heat) / 15.)
+                    let amount = host
+                        .block_entity(level, p)
+                        .and_then(|be| be.data(host))
+                        .map_or(aeronautics_physics::buoyancy::BURNER_CAPACITY, |data| {
+                            burner::volume(crate::interact::VALUE_HOT_AIR, &data)
+                        });
+                    Sample::Volume(f64::from(amount * i32::from(heat.min(15))) / 15.)
                 }
                 _ if airtight(id) => Sample::Skin,
                 _ => Sample::Solid,

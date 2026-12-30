@@ -142,16 +142,18 @@ fn audible(
 ) -> Vec<(LoopKey, Voice)> {
     let mut voices = Vec::new();
     for vessel in vessels {
-        if vessel.burner_heat > 0 {
-            for block in vessel.blocks.iter().filter(|b| b.block_id == burner::BLOCK) {
-                let at = crate::solid::to_world(
-                    vessel.position,
-                    vessel.orientation,
-                    vessel.center_of_mass,
-                    block.local.map(|n| f64::from(n) + 0.5),
-                );
-                burners.add(camera, at, vessel.burner_heat);
+        for block in vessel.blocks.iter().filter(|b| b.block_id == burner::BLOCK) {
+            let heat = block.burner_heat(vessel.burner_heat);
+            if heat == 0 {
+                continue;
             }
+            let at = crate::solid::to_world(
+                vessel.position,
+                vessel.orientation,
+                vessel.center_of_mass,
+                block.local.map(|n| f64::from(n) + 0.5),
+            );
+            burners.add(camera, at, heat);
         }
         let mut radii = None;
         for reading in vessel.drives.iter() {
@@ -336,14 +338,19 @@ pub(crate) fn tick_vessel_fx(
     for cell in &body.blocks {
         let role = catalog::classify(&cell.id).role;
         match role {
-            BlockRole::Burner if body.burner_heat > 0 && burner_count < 6 => {
+            BlockRole::Burner if (body.burner_heat > 0 || cell.heat > 0) && burner_count < 6 => {
                 burner_count += 1;
                 let world = body.local_to_world([
                     f64::from(cell.local[0]) + 0.5,
                     f64::from(cell.local[1]) + 0.9,
                     f64::from(cell.local[2]) + 0.5,
                 ]);
-                let flame_key = if body.burner_heat >= 11 {
+                let soulful = cell
+                    .machine
+                    .as_ref()
+                    .and_then(|m| m.properties.iter().find(|(k, _)| k == "variant"))
+                    .map_or(body.burner_heat >= 11, |(_, v)| v == "soulful");
+                let flame_key = if soulful {
                     SOUL_FLAME.get().or_else(|| FLAME.get())
                 } else {
                     FLAME.get()

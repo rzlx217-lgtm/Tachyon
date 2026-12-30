@@ -261,6 +261,10 @@ pub(super) fn project(cell: &mut BlockCell, cargo: &CargoBlock) -> Result<(), Te
             m.signal = super::steam_vent::strength(&data, super::steam_vent::EFFECTIVE);
             m.target = Some(super::steam_vent::volume(&data));
         }
+        super::burner::BLOCK => {
+            cell.powered = powered;
+            m.target = Some(super::burner::volume(crate::interact::VALUE_HOT_AIR, &data));
+        }
         super::magnet::BLOCK | super::analog::BLOCK => cell.powered = powered,
         super::gimbal::BLOCK => super::gimbal::project(&mut m, &data),
         super::navigation::BLOCK => super::navigation::project(&mut m, &data),
@@ -346,6 +350,7 @@ pub(super) fn restore(
         if (crate::placement::auger::is_auger(&cell.id)
             || aeronautics_physics::aviate::hub_limit(&cell.id).is_some()
             || cell.id == aeronautics_physics::aviate::MOTOR
+            || aeronautics_physics::aviate::cylinders(&cell.id).is_some()
             || super::portable_engine::handles(&cell.id)
             || cell.id == super::ballast::TANK)
             && saved.data()?.is_none()
@@ -365,6 +370,7 @@ pub(super) fn restore(
                 | super::magnet::BLOCK
                 | super::analog::BLOCK
                 | super::steam_vent::BLOCK
+                | super::burner::BLOCK
                 | super::optics::OPTICAL
                 | super::optics::LASER
                 | super::optics::POINTER
@@ -374,6 +380,8 @@ pub(super) fn restore(
                 super::optics::initial(&cell.id)
             } else if cell.id == super::steam_vent::BLOCK {
                 super::steam_vent::initial()
+            } else if cell.id == super::burner::BLOCK {
+                super::burner::initial()
             } else if cell.id == super::analog::BLOCK {
                 super::analog::initial()
             } else if cell.id == super::magnet::BLOCK {
@@ -448,6 +456,7 @@ impl Batch {
                     cakes.capture(v, i);
                 }
                 (cell.id.starts_with("create:")
+                    || aeronautics_physics::aviate::cylinders(&cell.id).is_some()
                     || super::receiver::is_receiver(&cell.id)
                     || super::sensors::handles(&cell.id)
                     || super::optics::handles(&cell.id)
@@ -461,6 +470,7 @@ impl Batch {
                             | super::inductor::ACCUMULATOR
                             | super::gearshift::BLOCK
                             | super::steam_vent::BLOCK
+                            | super::burner::BLOCK
                             | super::magnet::BLOCK
                             | super::analog::BLOCK
                     ))
@@ -537,6 +547,13 @@ impl Batch {
                 Ok((*index, cell.machine, cell.powered))
             })
             .collect::<Result<Vec<_>, Text>>()?;
+        // A change between two positive levels does not change the block
+        // state. Keep the analog reading for landing independently of NBT.
+        for block in &mut body.blocks {
+            if block.id == super::burner::BLOCK {
+                block.heat = body.onboard.signals.get(&block.local).copied().unwrap_or(0);
+            }
+        }
         for (index, machine, powered) in projected {
             let block = &body.blocks[index];
             if block.id == super::steam_vent::BLOCK
@@ -629,6 +646,13 @@ impl Batch {
                 }
                 continue;
             }
+            if cell.id == super::burner::BLOCK {
+                let signal = body.onboard.signals.get(&cell.local).copied().unwrap_or(0);
+                if let Some(update) = super::burner::tick_vessel(cargo, signal) {
+                    updates.push((index, update));
+                }
+                continue;
+            }
             if cell.id == super::steam_vent::BLOCK {
                 let raw = body.onboard.signals.get(&cell.local).copied().unwrap_or(0);
                 let effective = body
@@ -665,6 +689,21 @@ impl Batch {
                     .copied()
                     .unwrap_or_default();
                 if let Some(update) = super::gearshift::tick(cargo, inputs) {
+                    updates.push((index, update));
+                }
+                continue;
+            }
+            if aeronautics_physics::aviate::cylinders(&cell.id).is_some() {
+                let signal = body.onboard.signals.get(&cell.local).copied().unwrap_or(0);
+                let solution = &body.onboard.solution;
+                let overloaded = solution
+                    .network_of
+                    .get(&cell.local)
+                    .and_then(|i| solution.networks.get(*i))
+                    .is_some_and(|n| n.overstressed);
+                if let Some(update) =
+                    super::aviate::tick_vessel(cargo, &cell.id, signal, overloaded)?
+                {
                     updates.push((index, update));
                 }
                 continue;

@@ -378,6 +378,9 @@ fn append(
     }
     for mut pocket in src.body.balloons {
         pocket.burner_pos = t.apply(pocket.burner_pos);
+        for pos in &mut pocket.providers {
+            *pos = t.apply(*pos);
+        }
         dst.body.balloons.push(pocket);
     }
     for (values, old) in [

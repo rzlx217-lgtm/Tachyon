@@ -43,100 +43,6 @@ pub(super) fn volume(data: &Compound) -> i32 {
         .clamp(MIN_VOLUME, MAX_VOLUME)
 }
 
-pub(super) fn configure(data: &mut Compound, value: i32) -> bool {
-    if !(MIN_VOLUME..=MAX_VOLUME).contains(&value)
-        || value % crate::interact::STEAM_STEP != 0
-        || volume(data) == value
-    {
-        return false;
-    }
-    data.insert(VOLUME.into(), Tag::Int(value));
-    true
-}
-
-pub(super) fn set_onboard(
-    host: &mut dyn ServerHost,
-    player: mod_api::PlayerRef,
-    dim: &str,
-    id: u64,
-    index: usize,
-    value: i32,
-) {
-    use super::{
-        ServerMsg, broadcast_msg, check_vessel_sight, grabber_of, held_item_id, lock, persist,
-        pilot, sublevel,
-    };
-    use crate::interact::{raycast_vessel_blocks, steam_panel, steam_tool};
-    if player.may_build(host) != Some(true)
-        || player.is_secondary_use_active(host) == Some(true)
-        || !steam_tool(&held_item_id(host, player))
-    {
-        return;
-    }
-    let Some(level) = host.level(dim) else { return };
-    let Some((eye, look)) = pilot::eye_and_look(host, player) else {
-        return;
-    };
-    let reach = if player.game_mode(host).is_some_and(|m| m as i32 == 1) {
-        5.
-    } else {
-        4.5
-    };
-    // The vessel may have moved since the GUI opened. Resolve the frontmost
-    // shape again before changing the saved machine or sounding feedback.
-    let hit = {
-        let state = lock();
-        let nearby: Vec<_> = state
-            .vessels
-            .values()
-            .filter(|v| v.dimension == dim)
-            .map(|v| (v.body.id, &v.body))
-            .collect();
-        raycast_vessel_blocks(&nearby, eye, look, reach)
-    };
-    let Some(hit) = hit else { return };
-    if hit.vessel_id != id
-        || hit.block_index != index
-        || hit.block_id != BLOCK
-        || !steam_panel(hit.local, hit.local_point)
-        || check_vessel_sight(host, player, level, &hit).is_err()
-    {
-        return;
-    }
-    let mut next = lock().clone();
-    let Some(v) = next.vessels.get_mut(&id) else {
-        return;
-    };
-    let Some(cargo) = v.cargo.get_mut(index) else {
-        return;
-    };
-    let Ok(Some(mut data)) = cargo.data() else {
-        return;
-    };
-    if !configure(&mut data, value)
-        || cargo.replace_data(&data).is_err()
-        || sublevel::project(&mut v.body.blocks[index], cargo).is_err()
-    {
-        return;
-    }
-    cargo.revision = cargo.revision.wrapping_add(1);
-    let at = v.body.local_to_world(hit.local.map(|n| f64::from(n) + 0.5));
-    let snap = v.snapshot(grabber_of(&next.grabs, id));
-    if persist(host, &next).is_err() {
-        return;
-    }
-    *lock() = next;
-    broadcast_msg(host, &ServerMsg::Snapshot(snap));
-    let _ = level.play_sound(
-        host,
-        "minecraft:block.lever.click",
-        at,
-        SoundSource::Blocks,
-        0.45,
-        1.2,
-    );
-}
-
 struct Source {
     origin: Pos,
     width: i32,
@@ -439,7 +345,7 @@ pub(super) fn sample(body: &mut RigidContraption, records: &[(usize, CargoBlock)
             })
             .unwrap_or_default();
         body.onboard.steam_signals.insert(pos, effective);
-        body.onboard.steam_volumes.insert(pos, output);
+        body.onboard.gas_volumes.insert(pos, output);
         if output > 0. {
             body.onboard.powered_steam_vents.push(index);
         }

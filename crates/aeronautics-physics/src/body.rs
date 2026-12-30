@@ -430,6 +430,9 @@ impl RigidContraption {
             self.mass = mass::compute_mass_properties(&self.blocks);
             self.surface_indices = compute_surface_indices(&self.blocks);
             self.envelope_skin = crate::gust::skin(&self.blocks);
+            if self.balloons.iter().any(|b| b.providers.is_empty()) {
+                self.refresh_balloons();
+            }
         }
         let hash = compute_collider_hash(&self.blocks);
         if self.cached_colliders.is_empty() || self.cached_collider_hash != hash {
@@ -442,24 +445,51 @@ impl RigidContraption {
         }
     }
 
+    fn refresh_balloons(&mut self) {
+        // Attaching or removing a spring must not refill an envelope. Preserve
+        // the amount of gas through edits and vent any excess after shrinking.
+        let mut pockets = buoyancy::detect_balloons(&self.blocks);
+        let mut owners = std::collections::HashMap::new();
+        for (i, p) in pockets.iter().enumerate() {
+            owners.insert(p.burner_pos, i);
+            for &pos in &p.providers {
+                owners.insert(pos, i);
+            }
+        }
+        let mut stored = vec![None; pockets.len()];
+        let mut parts = Vec::new();
+        for old in &self.balloons {
+            // A split may leave providers on both sides. Divide the old gas
+            // by the new volumes. A merge adds both amounts before clamping.
+            parts.clear();
+            for pos in std::iter::once(&old.burner_pos).chain(old.providers.iter()) {
+                if let Some(&i) = owners.get(pos)
+                    && pockets[i].gas_type.lift_multiplier() == old.gas_type.lift_multiplier()
+                {
+                    parts.push(i);
+                }
+            }
+            parts.sort_unstable();
+            parts.dedup();
+            let volume: f64 = parts.iter().map(|&i| f64::from(pockets[i].volume)).sum();
+            for &i in &parts {
+                *stored[i].get_or_insert(0.) +=
+                    old.gas_fill.clamp(0., 1.) * f64::from(old.volume) / volume;
+            }
+        }
+        for (p, fill) in pockets.iter_mut().zip(stored) {
+            if let Some(fill) = fill {
+                p.gas_fill = fill.clamp(0., 1.);
+            }
+        }
+        self.balloons = pockets;
+    }
+
     /// Recomputes mass properties, hot-air cavities, and colliders after blocks change.
     pub fn refresh_structure(&mut self) {
         crate::gust::refresh(self);
         self.mass = mass::compute_mass_properties(&self.blocks);
-        // Attaching or removing a spring must not refill an envelope. Preserve
-        // the amount of gas through edits and vent any excess after shrinking.
-        let mut pockets = buoyancy::detect_balloons(&self.blocks);
-        for pocket in &mut pockets {
-            if let Some(old) = self
-                .balloons
-                .iter()
-                .find(|old| old.burner_pos == pocket.burner_pos && old.gas_type == pocket.gas_type)
-            {
-                pocket.gas_fill =
-                    (old.gas_fill * f64::from(old.volume) / f64::from(pocket.volume)).clamp(0., 1.);
-            }
-        }
-        self.balloons = pockets;
+        self.refresh_balloons();
         if !self.gyro_axes.is_empty() {
             let grid = self
                 .blocks

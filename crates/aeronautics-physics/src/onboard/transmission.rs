@@ -35,6 +35,18 @@ fn node(cell: &BlockCell, signal: u8, machine: &Machine, terminals: (bool, bool)
         turn_angle: machine.turn_angle,
     };
     let role = catalog::classify(id).role;
+    if let Some(variants) = crate::aviate::cylinders(id) {
+        let cylinders = machine
+            .target
+            .and_then(|n| u8::try_from(n).ok())
+            .filter(|n| variants.contains(n))
+            .unwrap_or(variants[0]);
+        return Some(crate::aviate::engine_node(
+            facing,
+            machine.generated as i32,
+            cylinders,
+        ));
+    }
     if id == crate::aviate::MOTOR {
         let rpm = machine.motor_curve.map_or(signal.min(15) * 8, |curve| {
             curve[usize::from(signal.min(15))].min(128)

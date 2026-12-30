@@ -39,12 +39,31 @@ pub(crate) const VALUE_SIGNAL: u8 = 8;
 pub(crate) const VALUE_TORSION: u8 = 9;
 pub(crate) const VALUE_GIMBAL_BASE: u8 = 10;
 pub(crate) const VALUE_STEAM: u8 = VALUE_GIMBAL_BASE + 6;
+pub(crate) const VALUE_HOT_AIR: u8 = VALUE_STEAM + 1;
 pub(crate) const STEAM_STEP: i32 = 50;
+pub(crate) const HOT_AIR_STEP: i32 = 5;
+
+pub(crate) fn gas_kind(block: &str) -> Option<u8> {
+    match block {
+        crate::server::steam_vent::BLOCK => Some(VALUE_STEAM),
+        crate::server::burner::BLOCK => Some(VALUE_HOT_AIR),
+        _ => None,
+    }
+}
+
+pub(crate) fn ground_step(kind: u8) -> i32 {
+    match kind {
+        VALUE_STEAM => STEAM_STEP,
+        VALUE_HOT_AIR => HOT_AIR_STEP,
+        _ => 1,
+    }
+}
 
 pub(crate) fn ground_range(kind: u8) -> Option<std::ops::RangeInclusive<i32>> {
     match kind {
         VALUE_WHEEL_STIFFNESS => Some(aeronautics_physics::wheels::STRENGTH),
         VALUE_STEAM => Some(STEAM_STEP..=aeronautics_physics::buoyancy::STEAM_VENT_CAPACITY),
+        VALUE_HOT_AIR => Some(HOT_AIR_STEP..=aeronautics_physics::buoyancy::BURNER_CAPACITY),
         _ => gimbal_face(kind).map(|_| -90..=90),
     }
 }
@@ -52,17 +71,22 @@ pub(crate) fn ground_range(kind: u8) -> Option<std::ops::RangeInclusive<i32>> {
 /// SteamVentValueBoxTransform places its four side panels at (8, 5, 13.75)
 /// sixteenths before rotation. The imported hull sometimes has a full-cube
 /// collision box, so project hits through the outer wall onto that panel.
-pub(crate) fn steam_panel(pos: Pos, point: Vec3) -> bool {
+pub(crate) fn gas_panel(kind: u8, pos: Pos, point: Vec3) -> bool {
+    let normal_offset = match kind {
+        VALUE_STEAM => 5.75 / 16.,
+        VALUE_HOT_AIR => 7.75 / 16.,
+        _ => return false,
+    };
     let [x, y, z] = v_sub(point, pos.map(|p| f64::from(p) + 0.5));
     let radius = f64::from(0.45_f32) / 3.;
     let side = |normal: f64, lateral: f64| {
-        (5.75 / 16. - radius..=0.500001).contains(&normal.abs())
+        (normal_offset - radius..=0.500001).contains(&normal.abs())
             && lateral.hypot(y + 3. / 16.) < radius
     };
     side(x, z) || side(z, x) || ((y + 0.5).abs() < 1e-5 && x.hypot(z) < radius)
 }
 
-pub(crate) fn steam_tool(held: &str) -> bool {
+pub(crate) fn gas_tool(held: &str) -> bool {
     matches!(held, "" | "create:wrench")
 }
 
@@ -391,16 +415,18 @@ pub(crate) fn classify_hit(
             distance: hit.distance,
         });
     }
+    if !sneaking
+        && gas_tool(held_id)
+        && let Some(kind) = gas_kind(&hit.block_id)
+        && gas_panel(kind, hit.local, hit.local_point)
+    {
+        return Some(VesselInteraction::OpenValueBox {
+            vessel_id: hit.vessel_id,
+            block_index: hit.block_index,
+            kind,
+        });
+    }
     match hit.block_id.as_str() {
-        "aeronautics:steam_vent"
-            if !sneaking && steam_tool(held_id) && steam_panel(hit.local, hit.local_point) =>
-        {
-            return Some(VesselInteraction::OpenValueBox {
-                vessel_id: hit.vessel_id,
-                block_index: hit.block_index,
-                kind: VALUE_STEAM,
-            });
-        }
         create_kinetics::rules::value_box_blocks::TORSION if !sneaking => {
             return Some(VesselInteraction::OpenValueBox {
                 vessel_id: hit.vessel_id,
