@@ -782,38 +782,19 @@ fn touchdown(host: &mut dyn ServerHost, level: LevelRef, id: u64, g: &Guidance) 
     }
 }
 
-fn exhaust(host: &mut dyn ServerHost, level: LevelRef, jets: Vec<Vec3>, tick: u64) {
-    for (i, pos) in jets.into_iter().take(8).enumerate() {
-        if let Some(&key) = crate::fx::FLAME.get() {
+// A few atmospheric puffs at the nozzle. The client renders continuous
+// exhaust from pose telemetry and mixes one sound per vehicle.
+fn exhaust(host: &mut dyn ServerHost, level: LevelRef, jets: Vec<Vec3>) {
+    if let Some(&key) = crate::fx::SMOKE.get() {
+        for pos in jets {
             let _ = level.send_particles(
                 host,
                 &mod_api::ParticleOptions::simple(key),
                 None,
-                pos,
-                [0., -0.85, 0.],
-                0.42,
-                0,
-            );
-        }
-        if let Some(&key) = crate::fx::SMOKE.get() {
-            let _ = level.send_particles(
-                host,
-                &mod_api::ParticleOptions::simple(key),
-                None,
-                v_add(pos, [0., -0.7, 0.]),
-                [0.15, 0.28, 0.15],
+                v_add(pos, [0., -1.8, 0.]),
+                [0.16, 0.28, 0.16],
                 0.04,
-                3,
-            );
-        }
-        if i == 0 && tick.is_multiple_of(12) {
-            let _ = level.play_sound(
-                host,
-                "minecraft:entity.firework_rocket.launch",
-                pos,
-                SoundSource::Blocks,
-                0.32,
-                0.56,
+                2,
             );
         }
     }
@@ -911,8 +892,10 @@ pub(super) fn tick(host: &mut dyn ServerHost, level: LevelRef, id: u64, tick: u6
             return;
         }
         let mut jets = Vec::new();
-        if v.firing && tick.is_multiple_of(2) {
-            for c in v.body.blocks.iter().filter(|b| b.id == ENGINE) {
+        if v.firing && tick.is_multiple_of(4) && v.dimension == HOME {
+            let engines = v.body.blocks.iter().filter(|b| b.id == ENGINE);
+            let base = engines.clone().map(|c| c.local[1]).min();
+            for c in engines.filter(|c| Some(c.local[1]) == base).take(8) {
                 let [x, y, z] = c.local.map(f64::from);
                 jets.push(v.body.local_to_world([x + 0.5, y - 0.1, z + 0.5]));
             }
@@ -927,7 +910,7 @@ pub(super) fn tick(host: &mut dyn ServerHost, level: LevelRef, id: u64, tick: u6
             jets,
         )
     };
-    exhaust(host, level, jets, tick);
+    exhaust(host, level, jets);
     if let (Some(uuid), Some(msg)) = (pilot, panel) {
         send_to_player(host, uuid, &msg);
     }

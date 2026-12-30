@@ -139,5 +139,6 @@
   "create_quantum.rocket.orbit_status": "Ap %s m • Pe %s m • i %s° • Δv %s m/dtk • ×%s",
   "create_quantum.rocket.nozzle": "Ruang tekanan di %s %s %s dari kokpit perlu mesin tepat di bawahnya.",
   "create_quantum.rocket.canopy": "Kosongkan dua blok tepat di atas kokpit agar pilot bisa melihat ke luar.",
-  "create_quantum.rocket.coast": "Gravitasi setempat %s%%  •  Hambatan pada 10 m/dtk sekitar %s N"
+  "create_quantum.rocket.coast": "Gravitasi setempat %s%%  •  Hambatan pada 10 m/dtk sekitar %s N",
+  "create_quantum.subtitle.rocket_burn": "Mesin roket bergemuruh"
 }

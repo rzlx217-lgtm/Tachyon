@@ -2,6 +2,7 @@
 
 pub(crate) mod burner;
 pub(crate) mod engine;
+pub(crate) mod plume;
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU8, AtomicU32, Ordering};
@@ -72,6 +73,7 @@ static NEXT: AtomicU8 = AtomicU8::new(0);
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 enum LoopKey {
     Burner,
+    Rocket(u64, bool),
     Rotor(u64, u16, bool),
 }
 static LOOPS: LazyLock<Mutex<HashMap<LoopKey, (Voice, SoundRef)>>> = LazyLock::new(Mutex::default);
@@ -237,7 +239,10 @@ pub(crate) fn client_tick(host: &mut dyn ClientHost) {
     let mut playing = take_loops();
     let mut active = HashMap::new();
     let vessels = crate::solid::render_vessels(host.dimension(), 1.);
-    for (key, voice) in audible(camera, &vessels, burner::ground(camera)) {
+    let voices = plume::voices(host.dimension(), camera)
+        .into_iter()
+        .chain(audible(camera, &vessels, burner::ground(camera)));
+    for (key, voice) in voices.take(MAX_LOOPS) {
         if let Some((old, handle)) = playing.remove(&key) {
             if old.can_reuse(voice) && handle.fade(host, voice.volume, u32::from(PERIOD)) {
                 active.insert(key, (old, handle));
@@ -246,7 +251,15 @@ pub(crate) fn client_tick(host: &mut dyn ClientHost) {
             // SoundRef can fade a loop but cannot retune or move it in place.
             handle.stop(host);
         }
-        let play = SoundPlay::at(voice.event, SoundSource::Ambient, voice.at)
+        let mut play = if matches!(key, LoopKey::Rocket(_, true)) {
+            SoundPlay::ui(voice.event)
+        } else {
+            SoundPlay::at(voice.event, SoundSource::Ambient, voice.at)
+        };
+        if matches!(key, LoopKey::Rocket(..)) {
+            play.source = SoundSource::Blocks;
+        }
+        let play = play
             .with_volume(voice.volume)
             .with_pitch(voice.pitch)
             .looping(0);

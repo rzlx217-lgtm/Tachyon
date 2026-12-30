@@ -1138,6 +1138,9 @@ impl Hooks for Mod {
         host: &dyn ClientHost,
         event: &mut mod_api::RenderLevelStageEvent<'_>,
     ) {
+        if event.stage == mod_api::RenderLevelStage::AfterTranslucentBlocks {
+            fx::plume::draw(host.dimension(), event);
+        }
         if host.dimension() == mod_quantum_voyages::rocket::blueprint::ORBIT
             && event.stage == mod_api::RenderLevelStage::AfterSky
         {

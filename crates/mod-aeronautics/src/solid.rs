@@ -24,6 +24,7 @@ pub(crate) struct ClientVessel {
     passengers: Vec<(u128, [i32; 3])>,
     local_passenger: Option<[i32; 3]>,
     has_inductor: bool,
+    nozzles: Arc<[Vec3]>,
     drive_sequence: u64,
     drives: Arc<Vec<crate::net::DriveReading>>,
     pub snapshot: VesselSnapshot,
@@ -226,6 +227,44 @@ pub(crate) fn set_engine_speeds(id: u64, speeds: Vec<(u16, i8)>) {
     }) {
         v.snapshot.engine_speeds = speeds;
     }
+}
+
+/// Copy only the live engine decks. Geometry submission and sound playback
+/// never run inside the vessel lock.
+pub(crate) fn burning_rockets(dim: &str, partial: f64) -> Vec<crate::fx::plume::Cluster> {
+    use mod_quantum_voyages::rocket::{blueprint::ORBIT, relative_gravity};
+    let pilot = local_pilot_vessel_id();
+    let gravity = relative_gravity(dim);
+    vessels()
+        .values()
+        .filter_map(|v| {
+            let s = &v.snapshot;
+            if s.dimension != dim || v.nozzles.is_empty() {
+                return None;
+            }
+            // In orbit the stationary rendering frame has its own holding force.
+            // Only a commanded orbital manoeuvre should light the nozzles.
+            let force = if dim == ORBIT {
+                v_len(v.rocket?.flight?.orbit?.thrust) / 3.6
+            } else {
+                s.telemetry.lift_ratio * gravity.unwrap_or(1.)
+            };
+            if !force.is_finite() || force <= 0.0001 {
+                return None;
+            }
+            let (pos, ori) = interpolated_pose(v, partial);
+            Some(crate::fx::plume::Cluster {
+                id: s.id,
+                local: pilot == Some(s.id),
+                vacuum: gravity.is_some(),
+                pos,
+                ori,
+                com: s.center_of_mass,
+                jets: Arc::clone(&v.nozzles),
+                power: force.sqrt().min(1.8),
+            })
+        })
+        .collect()
 }
 
 /// The engine generates its own speed even on an overloaded or externally
@@ -503,6 +542,10 @@ pub(crate) fn apply_snapshot(mut snap: VesselSnapshot) {
         },
         |v| v.has_inductor,
     );
+    let nozzles = unchanged_blocks.map_or_else(
+        || crate::fx::plume::nozzles(&snap.blocks),
+        |old| Arc::clone(&old.nozzles),
+    );
     let hull = unchanged_blocks
         .map(|old| Arc::clone(&old.hull))
         .unwrap_or_else(|| Arc::new(Hull::new(&snap)));
@@ -655,6 +698,7 @@ pub(crate) fn apply_snapshot(mut snap: VesselSnapshot) {
             passengers,
             local_passenger,
             has_inductor,
+            nozzles,
             drive_sequence,
             drives,
             cogs,

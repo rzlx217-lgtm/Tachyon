@@ -1,0 +1,11 @@
+{
+  "rocket_burn": {
+    "subtitle": "create_quantum.subtitle.rocket_burn",
+    "sounds": [
+      {
+        "name": "create_quantum:rocket_burn",
+        "attenuation_distance": 80
+      }
+    ]
+  }
+}
