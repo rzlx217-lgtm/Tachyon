@@ -28,7 +28,8 @@ def boxes(drawing):
             for x, symbol in enumerate(row, -7):
                 if symbol != ".":
                     grid[x, y, z] = "create_quantum:" + drawing["parts"][symbol]
-    if len(grid) != 1055 or grid.pop((0, 2, 3)) != COMPUTER:
+    expected = {"Cakra-42": 1178, "Garuda-36": 1055}[drawing["name"]]
+    if len(grid) != expected or grid.pop((0, 2, 3)) != COMPUTER:
         raise AssertionError("Unexpected airframe drawing")
     while grid:
         lo = min(grid)
@@ -49,6 +50,12 @@ def boxes(drawing):
 
 
 def run(q, p, path):
+    drawing = json.loads(path.read_text(encoding="utf-8"))
+    tandem = drawing["name"] == "Cakra-42"
+    height, split = (42, 22) if tandem else (36, 0)
+    full_size, after_sides, orbital = (1180, 890, 349) if tandem else (1055, 765, 765)
+    charges = 5 if tandem else 4
+
     def get(pos):
         return p.block(pos)
 
@@ -81,12 +88,28 @@ def run(q, p, path):
         p.send("key " + key + " tap")
 
     def tanks(base, count):
-        def read():
-            return [get(at(base, 0, y, 0)) for y in range(3, 11)]
+        # A stage cannot draw from the tanks of the other stage.
+        heights = range(3, 11)
+        if tandem:
+            heights = range(3, 7) if base == BERTH else (3, 4, 5, 25, 26, 27, 28)
 
-        q.until(read, lambda s: s.count(q.TANK + "[fuel=full]") == count
-                and s.count(q.TANK + "[fuel=empty]") == 8 - count,
-                f"exactly {count} full tanks", 35)
+        def read():
+            return [get(at(base, 0, y, 0)) for y in heights]
+
+        def filled(s):
+            full, empty = q.TANK + "[fuel=full]", q.TANK + "[fuel=empty]"
+            if tandem and base != BERTH and s[:3].count(full) != min(count, 3):
+                return False
+            return s.count(full) == count and s.count(empty) == len(heights) - count
+
+        q.until(read, filled, f"exactly {count} full tanks", 35)
+
+    def boxes_at(pad, y, swap=False):
+        for dz in (-3, 3):
+            pos = at(pad, 0, y, dz)
+            color = "white" if dz < 0 else "cyan" if swap else "gray"
+            exact(pos, f"minecraft:{color}_shulker_box[facing=up]")
+        q.cargo(p, at(pad, 0, y, 3), 17 if swap else 11)
 
     x, y, z = map(math.floor, p.dimension(q.HOME))
     base = (x, y + 12, z)
@@ -95,13 +118,13 @@ def run(q, p, path):
         return at(base, *delta)
 
     pad, computer, hatch = base, loc(0, 2, 3), loc(0, 3, 3)
-    bay, seat, chamber = loc(1, 3, 3), loc(0, 36, 0), loc(0, 2, 2)
+    bay, seat, chamber = loc(1, split + 3, 3), loc(0, height, 0), loc(0, 2, 2)
     floor = loc(0.5, 1, 6.5)
     drive = loc(0, -1, 0)
     motor = loc(-2, -1, 0)
     print("Heavy pad", base)
     fill(loc(-10, 0, -10), loc(10, 0, 10), "minecraft:polished_andesite")
-    fill(loc(-8, 1, -8), loc(8, 88, 8), "minecraft:air")
+    fill(loc(-8, 1, -8), loc(8, height + 52, 8), "minecraft:air")
     fill(loc(-8, 0, -8), loc(8, 0, 8), "create_quantum:landing_tile")
     for dx, dz in itertools.product([-8, 8], repeat=2):
         block(loc(dx, 0, dz), "create_quantum:apron_light")
@@ -113,7 +136,7 @@ def run(q, p, path):
     block(motor, "create:creative_motor[facing=east]")
     block(loc(-1, -1, 0), "create:shaft[axis=x]")
     p.send(f"chat /data merge block {q.coords(motor)} {{ScrollValue:256}}")
-    for lo, hi, state in boxes(json.loads(path.read_text(encoding="utf-8"))):
+    for lo, hi, state in boxes(drawing):
         if state == q.TANK:
             state += "[fuel=empty]"
         if lo == hi:
@@ -125,11 +148,18 @@ def run(q, p, path):
     exact(computer, "minecraft:air")
     p.send(f"chat /item replace block {q.coords(bay)} container.26 with minecraft:gold_ingot 23")
     q.cargo(p, bay, 23)
+    if tandem:
+        exact(loc(0, 22, 0), "create_quantum:interstage")
+        for dz, color in [(-3, "white"), (3, "gray")]:
+            exact(loc(0, 26, dz), "create_quantum:payload_rack")
+            block(loc(0, 27, dz), f"minecraft:{color}_shulker_box[facing=up]")
+        p.send(f"chat /item replace block {q.coords(loc(0, 27, 3))} container.26 with minecraft:gold_ingot 11")
+        boxes_at(base, 27)
     camera = loc(14.5, 9, 31.5)
     fill(loc(12, 8, 29), loc(16, 8, 33), "minecraft:polished_andesite")
     tp(q.HOME, camera)
     look_at(p, at(camera, 0, 1.62, 0), loc(0, 17, 0))
-    p.landscape("garuda")
+    p.landscape("cakra" if tandem else "garuda")
     tp(q.HOME, floor)
     p.send("chat /gamemode survival")
     q.until(p.status, lambda s: s["creative"] is False, "survival", 20)
@@ -139,12 +169,12 @@ def run(q, p, path):
     p.check_hand(None)
     p.photo("computer")
     p.click(computer, COMPUTER)
-    wait_chat(r"1055 blocks")
-    wait_chat(r"16000 QE.*32000 QE")
+    wait_chat(fr"{full_size} blocks")
+    wait_chat(r"20000 QE.*28000 QE" if tandem else r"16000 QE.*32000 QE")
     p.charge(drive, "full")
     p.hand("create:wrench")
-    for i in range(4):
-        if i == 2:
+    for i in range(charges):
+        if i in (2, 4):
             p.charge(drive, "full")
         p.click(computer, COMPUTER)
         tanks(base, i + 1)
@@ -155,7 +185,7 @@ def run(q, p, path):
     exact(seat, q.COCKPIT)
     exact(loc(0, 1, 0), q.ENGINE)
     q.cargo(p, bay, 23)
-    tanks(base, 4)
+    tanks(base, charges)
     block(loc(0, 2, 0), CHAMBER)
     exact(loc(0, 2, 0), CHAMBER)
 
@@ -164,7 +194,7 @@ def run(q, p, path):
     exact(seat, "minecraft:air")
     exact(pad, q.PAD)
     altitude(q.HOME, seat[1] - 1)
-    status(r"READY.*Manual.*1055 blocks.*2 boosters")
+    status(fr"READY.*Manual.*{full_size} blocks.*2 boosters")
     tap("f5")
     p.send("look 155 24")
     p.photo("armed")
@@ -174,16 +204,22 @@ def run(q, p, path):
     status(r"SEPARATE.*Manual")
     p.landscape("liftoff")
     tap("j")
-    status(r"765 blocks.*0 boosters")
+    status(fr"{after_sides} blocks.*0 boosters")
     p.photo("separation")
     p.send("key space down")
     try:
         altitude(q.HOME, seat[1]+27)
     finally:
         p.send("key space up")
+    if tandem:
+        status(r"STAGE II.*Manual.*890 blocks")
+        p.photo("interstage")
+        tap("j")
+        status(r"RECOVERY.*349 blocks.*8000 QE")
+        p.photo("lower-release")
     altitude(ORBIT, 124)
     p.send("look 178 18")
-    status(r"ORBIT.*Manual.*765 blocks")
+    status(fr"ORBIT.*Manual.*{orbital} blocks")
     p.photo("orbit")
     p.landscape("earth")
     p.send("key w down")
@@ -204,11 +240,11 @@ def run(q, p, path):
     q.until(lambda: p.send("chat-log 2")["chat"], lambda text: "Manual" in str(text),
             "taking control back in orbit", 25)
     tap("g")
-    altitude(q.MOON, 101)
+    altitude(q.MOON, BERTH[1] + height - split + 1)
     p.send("look 155 29")
     p.photo("approach")
     p.dimension(q.MOON, at(BERTH, 0.5, 1, 5.5), 180)
-    exact(at(BERTH, 0, 36, 0), q.COCKPIT)
+    exact(at(BERTH, 0, height - split, 0), q.COCKPIT)
     exact(at(BERTH, 6, 1, 0), "minecraft:air")
     q.cargo(p, at(BERTH, 1, 3, 3), 23)
     tanks(BERTH, 0)
@@ -217,11 +253,20 @@ def run(q, p, path):
     p.send("look 180 -45")
     p.landscape("lunar-deck")
     p.gravity(0.08/6)
+    if tandem:
+        boxes_at(BERTH, 5)
+        rack = at(BERTH, 0, 5, 3)
+        block(rack, "minecraft:air")
+        exact(rack, "minecraft:air")
+        block(rack, "minecraft:cyan_shulker_box[facing=up]")
+        p.send(f"chat /item replace block {q.coords(rack)} container.26 with minecraft:gold_ingot 17")
+        boxes_at(BERTH, 5, True)
+        p.photo("payload-swap")
     p.hand(q.CHART)
     p.click(at(BERTH, 0, 3, 3), HATCH)
-    exact(at(BERTH, 0, 36, 0), "minecraft:air")
-    altitude(q.MOON, 99)
-    status(r"READY.*Manual.*765 blocks")
+    exact(at(BERTH, 0, height - split, 0), "minecraft:air")
+    altitude(q.MOON, BERTH[1] + height - split - 1)
+    status(fr"READY.*Manual.*{orbital} blocks")
     tap("g")
     altitude(ORBIT, 124)
     status(r"ORBIT.*Assisted.*0 QE")
@@ -232,10 +277,13 @@ def run(q, p, path):
         exact(loc(dx, 1, 0), q.ENGINE, 90)
     q.cargo(p, bay, 23)
     tanks(base, 0)
+    if tandem:
+        exact(loc(0, 22, 0), "create_quantum:interstage")
+        boxes_at(base, 27, True)
     p.gravity(0.08)
     p.hand(None)
     p.click(computer, COMPUTER)
-    wait_chat(r"1055 blocks")
+    wait_chat(fr"{full_size} blocks")
     tp(q.HOME, camera)
     look_at(p, at(camera, 0, 1.62, 0), loc(0, 17, 0))
     p.landscape("recovered")

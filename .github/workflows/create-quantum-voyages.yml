@@ -17,6 +17,7 @@ on:
       - 'tachyon/art/quantum_voyages.py'
       - 'tachyon/art/hanggar.*'
       - 'docs/tachyon/Garuda-36.json'
+      - 'docs/tachyon/Cakra-42.json'
       - '.github/tachyon/garuda.py'
       - 'docs/tachyon/quantum-voyages.md'
       - 'docs/tachyon/Panduan-cepat.png'
@@ -33,6 +34,7 @@ on:
       - 'tachyon/art/quantum_voyages.py'
       - 'tachyon/art/hanggar.*'
       - 'docs/tachyon/Garuda-36.json'
+      - 'docs/tachyon/Cakra-42.json'
       - '.github/tachyon/garuda.py'
       - 'crates/horizon-client/src/tachyon_native_mods.rs'
       - 'crates/horizon-client/Cargo.toml'
@@ -131,13 +133,16 @@ jobs:
           cp -r tachyon/content dist/resources/tachyon-mods
           cp docs/tachyon/quantum-voyages.md dist/BACA-DULU.md
           cp docs/tachyon/{Panduan-cepat,Resep-roket}.png dist/
-          cp docs/tachyon/Garuda-36.json dist/
+          cp docs/tachyon/{Garuda-36,Cakra-42}.json dist/
           python -B tachyon/art/hanggar.py dist/Hanggar-3D.html
           test -s dist/Hanggar-3D.html
           cp LICENSE THIRD_PARTY_NOTICES.md dist/
           cp -r LICENSES dist/
           test -s dist/resources/tachyon-mods/_create_addons/create_quantum/horizon-mod.toml
-          test -s dist/resources/tachyon-mods/_create_addons/create_quantum/assets/create_quantum/models/block/rocket_cockpit.json
+          art=dist/resources/tachyon-mods/_create_addons/create_quantum/assets/create_quantum
+          for block in rocket_cockpit interstage payload_rack flight_computer; do
+            test -s "$art/models/block/$block.json"
+          done
           test -s dist/resources/tachyon-mods/tachyon_aeronautics/horizon-mod.toml
           test -s dist/resources/tachyon-mods/_create_decl/manifest.toml.template
           test -z "$(find dist -iname '*.jar' -o -iname '*.class' -o -iname 'horizon-resources.json')"
@@ -163,6 +168,8 @@ jobs:
             report: Quantum-Voyages-flight-test
           - flight: large-rocket
             report: Quantum-Voyages-large-rocket
+          - flight: modular-rocket
+            report: Quantum-Voyages-modular-rocket
     runs-on: windows-2022
     timeout-minutes: 65
     steps:
@@ -197,6 +204,9 @@ jobs:
       - name: Build a custom hull, release two boosters, fly a manual orbital burn and recover all cargo
         if: steps.resources.outputs.cache-matched-key != '' && matrix.flight == 'large-rocket'
         run: python -B -u .github/tachyon/quantum.py dist/Tachyon.exe .tachyon/resources/horizon-client/26.3 voyage-report --large
+      - name: Fly two engine decks, exchange a shulker on the Moon and redock with the lower stage
+        if: steps.resources.outputs.cache-matched-key != '' && matrix.flight == 'modular-rocket'
+        run: python -B -u .github/tachyon/quantum.py dist/Tachyon.exe .tachyon/resources/horizon-client/26.3 voyage-report --modular
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && steps.resources.outputs.cache-matched-key != ''
         with:
@@ -208,5 +218,6 @@ jobs:
             voyage-report/launch.json
             voyage-report/touchdown.json
             voyage-report/heavy.json
+            voyage-report/modular.json
           if-no-files-found: warn
           retention-days: 7

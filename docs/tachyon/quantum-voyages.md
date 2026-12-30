@@ -2,7 +2,15 @@
 
 Ubah putaran poros Create menjadi energi kuantum (QE). Gunakan energi itu untuk mengunjungi Bulan, menyeberangi sabuk asteroid, lalu membawa pulang bahan pembuat motor portabel.
 
-## Pemasangan di Windows
+## Memasang paket uji terbatas
+
+Gunakan berkas draf hanya untuk pengujian pribadi. Paket ini memuat resource Minecraft 26.3. Jangan memublikasikan draf atau mengunggah ulang isinya. Berkas JAR mod pihak ketiga tidak disertakan. Aktifkan **Create 6.0.10**, **Create Aeronautics 1.3.3**, Simulated dan Offroad lewat menu mod Tachyon. Gunakan dunia baru atau salinan cadangan karena ukuran dimensi ruang angkasa berubah.
+
+- **Windows x64**. Ekstrak ZIP ke folder baru. Jalankan `Tachyon.exe` di folder `Tachyon`. Biarkan folder `resources` di sebelahnya. Buka `Hanggar-3D.html` untuk merancang roket secara lokal.
+- **Android ARM64**. Perangkat memerlukan Android 10 atau lebih baru dan Vulkan. Pasang APK, beri waktu untuk ekstraksi pertama dan buka menu mod. File ini memakai ID aplikasi Tachyon biasa. Cadangkan dunia sebelum memperbarui aplikasi, terutama bila sertifikat instalasi lama berbeda. Kontrol sentuh dijelaskan pada bagian penerbangan.
+- **Aktivasi**. Setelah impor, mulai ulang Tachyon dan cari tab **Create: Penjelajahan Kuantum**. Jika tab tidak muncul, periksa status impor Create dan versi program. Dunia LAN memerlukan versi program dan paket mod yang sama.
+
+## Memasang artefak Windows dari Actions
 
 Add-on ini terhubung langsung ke runtime Rust Tachyon 26.3. Satu paket berisi program Windows x64, konten bawaan, dan definisi add-on. Pemain menyediakan resource Minecraft dan impor Create 6.0.10 sendiri.
 
@@ -19,10 +27,39 @@ Buka `Hanggar-3D.html` dari paket Windows untuk merancang tanpa koneksi internet
 
 **Garuda-36** adalah contoh opsional di [Garuda-36.json](Garuda-36.json). Tingginya 36 blok dengan bentang 15 blok dan kedalaman 7 blok. Sebanyak 1.055 blok membentuk satu badan utama dan dua booster. Dek mesin memiliki tujuh pasang mesin dan ruang tekanan. Inti membawa delapan tangki dan dua ruang kargo. Anda juga bisa merancang roket tanpa booster, dengan mesin kembar di luar sumbu, atau kabin yang lebih rendah dari ujung hidung.
 
+## Rangka dua tingkat dan rak muatan
+
+**Cakra-42** di [Cakra-42.json](Cakra-42.json) adalah contoh roket dua tingkat setinggi 42 blok dan selebar 15 blok. Anda bisa mengubahnya atau memulai dari desain kosong. Buka **Pemisahan** di Hanggar untuk melihat empat bagian yang akan terbang sendiri. Di tab **Uji desain**, klik baris kopling, mesin atas, atau rak untuk membuka potongan pada lapisan itu.
+
+| Lapisan Cakra-42 | Yang dirakit |
+| --- | --- |
+| Y 1–2 | Lima pasang mesin dan ruang tekanan di tengah, satu pasang pada setiap booster. Komputer berada di X 0, Y 2, Z 3. |
+| Y 3–21 | Tiga tangki di sumbu Y 3–5, pintu masuk di X 0, Y 3, Z 3. Pada X ±4, Z 0, pasang klem di Y 5 dan 15. Kedua booster berakhir di Y 20. |
+| Y 22 | Sembilan **Cincin Antartahap** membentuk tanda tambah. Dari tengah, rentangkan dua blok ke setiap arah. |
+| Y 23–24 | Lima mesin atas dengan ruang tekanan sendiri, rangka dan komputer kedua. Mesin atas baru menyala saat tingkat bawah lepas. |
+| Y 25–28 | Empat tangki di tengah, dua modul kargo mengapit pintu kedua, dua rak di X 0, Y 26, Z ±3. Untuk memasang muatan lepas, letakkan kotak shulker di Y 27 dan sisakan Y 28 di atasnya untuk membuka tutup. |
+| Y 29–42 | Rangka, panel, pelapis miring, kaca kabin dan satu kokpit di puncak. |
+
+**Merancang sambungan sendiri.** Gunakan satu lapisan pemisah horizontal berisi Cincin Antartahap dan udara. Pasang satu cincin tepat di sumbu landasan dan satu di bawah setiap mesin atas. Semua cincin harus tersambung ke tingkat bawah. Sisakan minimal tiga lapisan di bawah cincin dan jarak tiga blok ke kokpit di atasnya. Jangan meneruskan dinding atau pipa melalui lapisan ini. Setelah terpisah, kedua bagian tetap perlu rangka yang menyatu, tangki, mesin, ruang tekanan dan jalur bahan bakar masing-masing. Klem booster hanya boleh dipasang pada tingkat bawah. Uji daya angkat sekali lagi setelah semua booster lepas. Lima mesin inti Cakra harus mampu mengangkat kedua tingkat sebelum dipisah.
+
+**Mengganti muatan.** Pasang Rak Muatan pada tingkat yang membawa kokpit. Letakkan kotak shulker biasa atau berwarna tepat di atasnya. Kotak tidak perlu dilem. Saat mendarat, buka untuk mengambil barang atau tambang dan ganti seluruh kotak di darat. Komputer menghitung berat kotak serta barang di dalamnya pada posisi rak yang sebenarnya. Tempatkan dua beban berat di sisi berlawanan. Kotak yang hanya menyentuh dinding tidak ikut terbang. Untuk kargo permanen, gunakan Modul Kargo. Hanggar menggambarkan shulker dengan peti skematis dan bisa menguji muatan merata atau terpusat di satu wadah.
+
+**Bahan bakar dua tingkat.** Komputer mengisi cadangan tingkat bawah lebih dahulu. Energi di tingkat atas tidak bisa menutup kekurangan tangki bawah. Untuk tingkat bawah beserta booster, siapkan 4.000 QE per 6.000 kg atau bagiannya. Energi ini dipotong saat pemisahan tingkat bawah berhasil disimpan. Tingkat atas memakai 4.000 QE per 6.000 kg ke Bulan atau 8.000 QE ke sabuk asteroid. Energi atas dipotong saat tiba dan mencakup perjalanan pulang. Jika batal setelah pemisahan, bahan bakar yang sudah digunakan tingkat bawah tetap terpakai.
+
+| Kondisi Cakra-42 | Blok | Massa | Bulan | Sabuk asteroid |
+| --- | ---: | ---: | ---: | ---: |
+| Seluruh roket dengan rak kosong | 1.178 | 23.773 kg | 20.000 QE | 28.000 QE |
+| Tingkat bawah beserta kedua booster | 831 | 15.986 kg | 12.000 QE | 12.000 QE |
+| Tingkat atas dengan rak kosong | 347 | 7.787 kg | 8.000 QE | 16.000 QE |
+
+Untuk Bulan, isi tiga tangki bawah dan dua tangki atas. Untuk asteroid, isi ketujuh tangki. Dua kotak shulker berisi 27 tumpukan berukuran 64 per kotak dan dua modul berisi masing-masing 12 barang menghasilkan massa total 27.413 kg. Periksa ulang angka komputer bila menambah muatan.
+
+**Pulang.** Jangan membongkar tingkat bawah saat tingkat atas sedang pergi. Sesudah booster terpisah, mereka mendarat otomatis di kedua sisi landasan. Tingkat bawah membawa kembali cincin di atasnya. Tingkat atas akan kembali tepat di atas cincin itu. Jika ada penyangga yang hilang, pulihkan cincin di posisi yang dilaporkan sebelum mencoba merapat lagi. Gunakan akses kedua di pintu tingkat atas selama di Bulan atau sabuk asteroid.
+
 ### Cara membangun
 
 1. Pilih bidang datar, misalnya 21 × 21 untuk Garuda. Buat lantai padat di bawah mesin dan tempat booster kembali. Letakkan **Penggerak Kuantum** dengan poros horizontal, lalu **Landasan Peluncuran** tepat di atasnya. Anggap landasan sebagai X 0, Y 0, Z 0. Pada denah, atas berarti utara atau Z negatif.
-2. Susun semua **Mesin Roket Kuantum** pada Y 1. Pusat bidang mesin boleh kosong. Di Y 2, tempatkan **Ruang Tekanan** tepat di atas setiap mesin. Setiap mesin dengan ruang tekanan menyediakan 96 kN dan mengangkat beban rancangan hingga 4.800 kg. Sisakan jalur kosong ke langit setidaknya 52 blok di atas bagian tertinggi.
+2. Susun semua **Mesin Roket Kuantum** tingkat pertama pada Y 1. Pusat bidang mesin boleh kosong. Di Y 2, tempatkan **Ruang Tekanan** tepat di atas setiap mesin. Setiap mesin dengan ruang tekanan menyediakan 96 kN dan mengangkat beban rancangan hingga 4.800 kg. Sisakan jalur kosong ke langit setidaknya 52 blok di atas bagian tertinggi.
 3. Hubungkan ruang tekanan ke **Tangki Bahan Bakar Kuantum** dengan **Rangka Penyalur Bahan Bakar**. Tangki boleh saling menempel. Rangka, ruang tekanan, tangki, dan klem bisa mengalirkan bahan bakar. Panel dan kaca hanya membentuk badan. Setelah booster dilepas, mesin utama harus tetap terhubung ke tangki.
 4. Buat badan berongga menggunakan **Panel Badan Roket**. Pasang **Ubin Pelindung Panas** di bagian bawah dan **Kaca Kabin** di sekitar kabin. Pasang **Pelapis Aerodinamis** di sisi luar untuk meruncingkan bahu atau hidung. Taruh **satu Kokpit Roket** tepat di sumbu landasan minimal di Y 3. Kosongkan dua blok tepat di atas kokpit untuk pilot. Jika hidungnya lebih tinggi, teruskan rangka di samping ruang ini. Buat akses dari permukaan dengan **Pintu Masuk Roket** dan pasang **Komputer Penerbangan** agar mudah dicapai dari tanah.
 5. Jika memakai booster, sisakan celah satu blok sepanjang sisinya. Hubungkan hanya dengan **Klem Pemisah Booster**, sejajarkan jalur bahan bakar, dan beri setiap booster mesin sendiri. Maksimum empat booster. Tangki, kokpit, kargo, pintu, dan komputer tetap di badan utama. Hindari sayap di atas jalur pulang booster.
@@ -32,7 +69,7 @@ Buka `Hanggar-3D.html` dari paket Windows untuk merancang tanpa koneksi internet
 
 Pada roket besar, Anda boleh mengganti bagian dinding dengan blok biasa. Gunakan **Super Glue** Create untuk mengikatnya ke bagian yang ikut terbang. Kaca, kaca film, kaca berwarna, blok besi, tembaga, kuarsa, beton, terakota, papan, dan beberapa casing Create bisa dipakai. Komputer menghitung massa setiap bahan. Misalnya satu panel bermassa 12 kg, kaca 50 kg, dan blok besi 450 kg. Tempel di sisi yang seimbang. Hindari merekatkan lantai, menara peluncuran, peti biasa, atau mesin Create yang tidak termasuk rangka roket.
 
-Sambungan lem ikut bersama bagian yang dilepas dan kembali setelah mendarat. Gunakan **Modul Kargo** untuk barang yang dibawa. Denah Hanggar hanya menghitung bahan roket di paletnya. Setelah menambahkan blok lain, bacalah komputer di dunia untuk mendapatkan angka yang tepat.
+Sambungan lem ikut bersama bagian yang dilepas dan kembali setelah mendarat. Gunakan **Modul Kargo** atau **Rak Muatan** dengan kotak shulker untuk barang yang dibawa. Denah Hanggar hanya menghitung bahan roket di paletnya. Setelah menambahkan blok lain, bacalah komputer di dunia untuk mendapatkan angka yang tepat.
 
 ### Apa yang menentukan kelayakan terbang
 
@@ -44,7 +81,7 @@ Sambungan lem ikut bersama bagian yang dilepas dan kembali setelah mendarat. Gun
 | Tahapan | Periksa dorongan dan keseimbangan seluruh rakitan, inti setelah pemisahan, dan setiap booster. Setiap bagian perlu jalur turun sendiri. |
 | Ruang | Singkirkan penyangga, derek, dan bagian lepas dari kolom yang dilalui roket. Sediakan lantai aman di luar jejak roket untuk turun dari kabin. |
 
-Untuk **setiap 6.000 kg atau bagiannya**, siapkan satu tangki penuh (4.000 QE) untuk Bulan atau dua untuk sabuk asteroid. Biaya mencakup perjalanan pulang. Garuda tanpa muatan memerlukan 16.000 QE ke Bulan dan 32.000 QE ke sabuk asteroid. Biaya dihitung sebelum lepas landas dan dipotong sekali setelah tujuan menerima roket. Hanggar memperkirakan distribusi kargo secara merata. Angka komputer di dunia memakai posisi barang yang sebenarnya.
+Pada roket besar satu tingkat, untuk **setiap 6.000 kg atau bagiannya**, siapkan satu tangki penuh (4.000 QE) untuk Bulan atau dua untuk sabuk asteroid. Biaya mencakup perjalanan pulang. Garuda tanpa muatan memerlukan 16.000 QE ke Bulan dan 32.000 QE ke sabuk asteroid. Biaya dihitung sebelum lepas landas dan dipotong sekali setelah tujuan menerima roket. Di Hanggar, pilih pembagian merata atau satu posisi kargo untuk menguji ketidakseimbangan. Angka komputer di dunia memakai posisi barang yang sebenarnya.
 
 ### Penerbangan manual melalui orbit
 
@@ -54,11 +91,14 @@ Klik pintu atau kokpit dengan **Peta Bulan** atau **Peta Asteroid**. Anda kini d
 | --- | --- |
 | Landasan | Tekan **Spasi** sekali untuk hitung mundur delapan detik. **B** membatalkan peluncuran. |
 | Menanjak | **Spasi** menaikkan gas, **C** menurunkannya, **Z** mematikan dorongan. Garis putih menunjukkan gas untuk melayang. |
-| Pemisahan | Saat radar melewati 12 m tekan **J**. Jika belum dipisah, roket menunggu di sekitar 21 m. Kedua booster kembali sendiri. Tambah gas bila perlu. Pada 44 m mesin kuantum membawa inti ke orbit parkir. |
+| Booster samping | Jika ada booster, tekan **J** mulai 12 m. Roket menunggu di sekitar 21 m hingga dipisah. Booster kembali sendiri. Tambah gas bila perlu. |
+| Tingkat bawah | Jika ada Cincin Antartahap, tekan **J** mulai 26 m. Di sekitar 34 m roket menunggu pemisahan. Tingkat atas melayang di sekitar 36 m sampai tingkat bawah kembali. Pada 44 m mesin kuantum membawa kapal ke orbit parkir. |
 | Orbit | **W** menambah laju, **S** melawan laju. **Spasi / C** memberi dorongan radial keluar / masuk. **A / D** mengubah bidang orbit. **R** mempercepat gerak orbit 8× saat meluncur bebas. Dorongan mengembalikan laju waktu ke 1×. |
 | Transfer | Tekan **J** saat panel mengizinkan transfer. **B** mengalihkan roket kembali ke tempat keberangkatan. Jalur yang tidak aman atau cadangan Δv yang habis juga memicu pengalihan. |
 | Pendekatan | Tunggu roket melayang 28 m di atas landasan tujuan. Tekan **C** sebentar untuk mulai turun. **WASD** mengoreksi posisi hingga satu blok. |
 | Menyentuh tanah | Ketuk **Spasi** untuk mengerem sebelum menyentuh tanah. Usahakan laju turun maksimal 3 m/dtk. **B** mengaktifkan bantuan pendaratan. Saat berhenti, roket kembali menjadi blok dan Anda turun ke lantai di sampingnya. |
+
+Perhatikan nyala di tiap nosel aktif saat menambah gas. Suara mesin mengikuti dorongan. Di ruang hampa pilot masih mendengarnya di kabin, sedangkan pengamat jauh tidak mendengar suara merambat. Roket bertingkat memerlukan peta agar urutan pemisahan dan lokasi pulang dapat ditetapkan.
 
 **Latihan orbit pertama.** Pada ketinggian awal 200 m, tahan W sampai titik tertinggi lintasan (**Ap**) mendekati 600 m untuk Bulan atau 1.100 m untuk asteroid. Lepaskan dan tekan R. Saat mendekati Ap, matikan percepatan waktu dan dorong maju lagi agar titik terendah (**Pe**) naik. Gunakan S bila Ap terlalu tinggi. Pertahankan kemiringan di bawah 8°. Garis emas putus-putus menunjukkan sasaran, garis pucat menunjukkan lintasan saat ini. Setiap lintasan membawa cadangan manuver Δv 360 m/dtk. Nilai ini terpisah dari QE untuk transfer.
 
@@ -115,7 +155,7 @@ Klik kanan kokpit dengan tangan kosong. Sediakan bahan bakar di tangki. Tekan **
 | X | Kembalikan roket menjadi blok saat sudah mendarat. Pilot turun di sisi landasan |
 | V atau Shift | Tinggalkan kemudi. Hindari turun saat masih di udara |
 
-Rute langsung roket ringan memakai satu kokpit paling atas dan komponen ringan dalam ruang 3 × 3 × 10 dengan satu pilot. Dengan memasang satu ruang tekanan, Anda beralih ke aturan roket besar dan penerbangan orbit. Semua mesin harus sejajar di lapisan terbawah. Setiap mesin mengangkat sampai 1.200 kg massa struktur menurut Aeronautics. Saat kelebihan beban, kurangi modul atau tambahkan mesin. Lepaskan blok biasa dan sambungan Super Glue sebelum menerbangkan misi.
+Rute langsung roket ringan memakai satu kokpit paling atas dan komponen ringan dalam ruang 3 × 3 × 10 dengan satu pilot. Dengan memasang satu ruang tekanan, Anda beralih ke aturan roket besar dan penerbangan orbit. Pada roket ringan semua mesin sejajar di lapisan terbawah. Setiap mesin ringan mengangkat sampai 1.200 kg. Untuk mempertahankan rute ringan, gunakan hanya komponen ringan. Rangka besar boleh membawa pelapis biasa yang direkatkan.
 
 ## Perjalanan dengan Penggerak Kuantum
 
@@ -161,6 +201,17 @@ Lihat ke selatan sedikit di atas cakrawala. Planet biru terlihat dari Bulan, sed
 | Kokpit Roket | `GGG / EPE / IAI` | G Kaca Film (Tinted Glass), E Electron Tube, P Precision Mechanism, I Iron Sheet, A Andesite Casing |
 | Modul Kargo | `.I. / IBI / .I.` | I Iron Sheet, B tong |
 | 4 Sirip Pendaratan | `..I / .IF / III` | I Iron Sheet, F Shaft |
+| 32 Panel Badan Roket | `.I. / IAI / .I.` | I Iron Sheet, A Andesite Alloy |
+| 16 Rangka Penyalur Bahan Bakar | `ISI / APA / ISI` | I Iron Sheet, S Shaft, A Andesite Alloy, P Fluid Pipe |
+| 24 Ubin Pelindung Panas | `CRC / IBI / CRC` | C bola tanah liat, R pasir merah, I Iron Sheet, B basal |
+| 8 Kaca Kabin | `IGI / GGG / IGI` | I Iron Sheet, G Kaca Film |
+| 6 Pelapis Aerodinamis | `..H / .HH / HHH` | H Panel Badan Roket |
+| Ruang Tekanan | `IFI / CTC / IFI` | I Iron Sheet, F Fluid Pipe, C Copper Sheet, T Fluid Tank |
+| 2 Klem Pemisah Booster | `.I. / FPF / .R.` | I Iron Sheet, F Rangka Penyalur Bahan Bakar, P piston, R Serbuk Redstone |
+| 4 Cincin Antartahap | `IFI / APA / IFI` | I Iron Sheet, F Rangka Penyalur Bahan Bakar, A Klem Pemisah Booster, P Precision Mechanism |
+| 2 Rak Muatan | `III / F.F / ASA` | I Iron Sheet, F Rangka Penyalur Bahan Bakar, A Andesite Alloy, S Shaft |
+| Pintu Masuk Roket | `.I. / GDG / .I.` | I Iron Sheet, G Kaca Kabin, D pintu besi |
+| Komputer Penerbangan | `GCG / EPE / IRI` | G Kaca Kabin, C kompas, E Electron Tube, P Precision Mechanism, I Iron Sheet, R repeater |
 
 ## Batas dan pemecahan masalah
 
@@ -195,4 +246,6 @@ Workflow `.github/workflows/create-quantum-voyages.yml` menjalankan tes di Linux
 
 Jika cache resource Tachyon 26.3 tersedia di GitHub, job `expedition` menjalankan program dari artefak di dunia sementara. Tes mengisi mesin dari poros Create, menguji sel dan motor, menyimpan dunia di Bulan, memuatnya kembali, memakai relai pulang, mengunjungi sabuk asteroid, menguji lompatan dengan sel, lalu pulang dengan peta. Tes memeriksa posisi, gravitasi, endapan dan sisa muatan. Di dunia kedua, tes merakit roket dalam mode kreatif, mengisi bahan bakar dan meluncur dalam Survival, memeriksa slot kargo terakhir di Bulan, membuka ulang dunia, menambah muatan, lalu membawa roket beserta kargo pulang. Tes berikutnya menerbangkan roket secara manual, mengisi kedua tangki dari poros Create di bawah landasan, lalu menguji perjalanan pulang pergi ke sabuk asteroid dengan kargo. Laporan serta tangkapan layar tersimpan selama 7 hari dalam `Quantum-Voyages-flight-test`. Saat cache tidak tersedia, job menampilkan peringatan dan melewati pengujian di game.
 
-Untuk mengulang pengujian dari repositori di Windows, jalankan `python -B .github/tachyon/quantum.py dist/Tachyon.exe PATH_RESOURCES hasil-uji --jar PATH_JAR_CREATE --aero-jar PATH_JAR_AERONAUTICS`. Sesuaikan jalur ke artefak, resource, dan kedua JAR milik Anda. Gunakan `--rockets-only` untuk menguji roket ringan atau `--large` untuk menguji roket besar. Folder sementara tempat dunia uji disimpan ditampilkan saat mulai. Untuk LAN, uji pula dua pemain dengan lokasi pulang yang berbeda.
+Job `large-rocket` merakit Garuda-36, mencoba peluncuran dengan saluran rusak, mengisi tangki, melepas booster, melakukan manuver manual di orbit dan memeriksa pemulihan kargo. Job `modular-rocket` menggunakan Cakra-42 untuk memeriksa pemisahan kedua, pertukaran kotak di Bulan, pemakaian energi pada kedua tingkat, serta penyatuan kembali di landasan. Hanya pengujian di dunia sementara yang menggunakan perintah untuk mempercepat penyusunan blok.
+
+Untuk mengulang pengujian dari repositori di Windows, jalankan `python -B .github/tachyon/quantum.py dist/Tachyon.exe PATH_RESOURCES hasil-uji --jar PATH_JAR_CREATE --aero-jar PATH_JAR_AERONAUTICS`. Sesuaikan jalur ke artefak, resource, dan kedua JAR milik Anda. Gunakan `--rockets-only` untuk menguji roket ringan atau `--large` untuk Garuda-36. Gunakan `--modular` untuk Cakra-42. Folder sementara tempat dunia uji disimpan ditampilkan saat mulai. Untuk LAN, uji pula dua pemain dengan lokasi pulang yang berbeda.

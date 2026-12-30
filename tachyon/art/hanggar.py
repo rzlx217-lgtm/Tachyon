@@ -37,10 +37,22 @@ def model(part, sprites):
 
 def bundle():
     sample = read(ROOT / 'docs/tachyon/Garuda-36.json')
-    ids = list(dict.fromkeys([v.split('[')[0] for v in sample['parts'].values()] + ['launch_pad']))
+    tandem = read(ROOT / 'docs/tachyon/Cakra-42.json')
+    assert tandem['parts'] | sample['parts'] == tandem['parts']
+    ids = list(dict.fromkeys([v.split('[')[0] for v in tandem['parts'].values()] + ['launch_pad']))
     sprites = {}
     models = {n: model(n, sprites) for n in ids}
-    recipes = {}
+    # A schematic sealed case drawn with our own industrial trim. Never bundle
+    # a vanilla texture in the public offline guide.
+    def case_panel(y, upper, sprite):
+        return {'from': [0, y, 0], 'to': [16, upper, 16], 'faces': {
+            d: {'texture': '#' + sprite, 'uv': [0, 0, 16, 16]}
+            for d in ('north', 'south', 'west', 'east', 'up', 'down')
+        }}
+    models['shulker_box'] = [case_panel(0, 7, 'payload_rack'), case_panel(7, 9, 'aluminium'),
+                             case_panel(9, 16, 'graphite')]
+    recipes = {'shulker_box': [[' S ', ' X ', ' S '],
+                               {'S': 'minecraft:shulker_shell', 'X': 'minecraft:chest'}, 1]}
     lang = read(ART / 'lang/id_id.json')
     labels = {f'create_quantum:{key.split(".")[-1]}': name for key, name in lang.items()
               if key.startswith(('block.create_quantum.', 'item.create_quantum.'))}
@@ -50,6 +62,7 @@ def bundle():
         'minecraft:barrel': 'Tong', 'minecraft:redstone': 'Serbuk Redstone', 'minecraft:magma_block': 'Balok Magma',
         'minecraft:redstone_block': 'Balok Redstone', 'minecraft:smooth_stone': 'Batu Halus',
         'minecraft:clay_ball': 'Bola Tanah Liat', 'minecraft:red_sand': 'Pasir Merah',
+        'minecraft:shulker_shell': 'Cangkang Shulker', 'minecraft:chest': 'Peti',
         'minecraft:iron_door': 'Pintu Besi', 'minecraft:repeater': 'Repeater Redstone'
     })
     for path in sorted((PACK / 'data/create_quantum/recipe').glob('*.json')):
@@ -60,7 +73,7 @@ def bundle():
         for name in recipe['key'].values():
             labels.setdefault(name, name.split(':')[1].replace('_', ' ').title())
         recipes[key] = [recipe['pattern'], recipe['key'], recipe['result'].get('count', 1)]
-    return dict(sample=sample, models=models, sprites=sprites, titles=labels, recipes=recipes,
+    return dict(sample=sample, tandem=tandem, models=models, sprites=sprites, titles=labels, recipes=recipes,
                 logo=image(PACK / 'icon.png'))
 
 

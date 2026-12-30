@@ -33,7 +33,12 @@ button[aria-pressed=true]{background:#32291e;border-color:var(--gold);color:#ffd
 #save{background:#dfbd8c;color:#191b1d;border-color:#dfbd8c;font-weight:600}
 #save:hover{background:#f2ce99}
 #load{position:absolute;opacity:0;width:1px;height:1px}
-.toolbar .actions{flex-wrap:wrap}
+header .actions,.toolbar .actions,.foot .actions{flex-wrap:wrap}
+#loadPoint{width:100%;margin:0 0 5px}
+#segments:empty{display:none}
+#segments{margin:10px 0 4px}
+#segments button{display:flex;align-items:center;justify-content:space-between;width:100%;margin-bottom:4px;text-align:left}
+#segments b{color:var(--gold);font:12px var(--mono)}
 .bench{display:grid;grid-template-columns:minmax(314px,28fr) minmax(300px,43fr) minmax(302px,29fr);gap:clamp(20px,2.1vw,36px);padding-top:21px;border-top:1px solid var(--line)}
 .edit{min-width:0}
 .edit .value{color:var(--metal)}
@@ -65,13 +70,14 @@ input[type=checkbox]{margin:0;width:15px;height:15px}
 #view{display:block;width:100%;height:100%;position:absolute;inset:0;cursor:grab;touch-action:none}
 #view:active{cursor:grabbing}
 .overline{position:absolute;inset:14px 15px auto;pointer-events:none;gap:8px}
-.overline button{pointer-events:auto}
+.overline button{pointer-events:auto;white-space:nowrap}
 .overline .marker{color:#bac3c8;font-size:11px}
 .foot{position:absolute;bottom:14px;left:8px;right:8px;text-align:center;pointer-events:none}
 .foot *{pointer-events:auto}
 .foot .actions{justify-content:center;margin-top:9px}
 .foot button{min-height:32px;padding:6px 10px;font-size:12px}
-#hint{color:var(--metal);font-size:12px}
+#hint{color:var(--metal);font-size:12px;display:block;min-height:1.5em}
+@media(max-width:490px){#hint{min-height:3em}.foot .actions button{padding:3px 5px;font-size:11px}.overline .marker{font-size:10px}.overline button{padding:5px;font-size:11px}}
 aside{min-width:0}
 .tabs{border-bottom:1px solid var(--line);gap:18px;margin-bottom:16px}
 .tabs button{border:none;border-radius:0;background:none;color:var(--metal);padding:0 0 10px;border-bottom:2px solid transparent;font-size:14px}
@@ -114,7 +120,7 @@ dialog h2{font-size:13px}
 <main>
 <header>
 <div class="brand"><img id="logo" alt=""><div>Create: Quantum Voyages<div class="small">Tachyon 26.3 &nbsp; / &nbsp; Aeronautics 1.3.3</div></div></div>
-<div class="actions"><button id="sample">Contoh Garuda-36</button><button id="blank">Desain baru</button></div>
+<div class="actions"><button id="sample">Garuda-36</button><button id="tandem">Cakra-42</button><button id="blank">Desain baru</button></div>
 </header>
 <section class="toolbar">
 <div><h1>Hanggar 3D</h1><span id="name"></span></div>
@@ -136,7 +142,7 @@ dialog h2{font-size:13px}
 <canvas id="view" tabindex="0" aria-label="Model roket. Putar dengan menyeret atau gunakan tombol panah."></canvas>
 <div class="row overline"><span class="marker" id="count"></span><button id="reset">Atur sudut ↺</button></div>
 <div class="foot"><span id="hint">Seret untuk memutar · Klik blok untuk melihat lapisannya</span>
-<div class="actions"><button id="all">Utuh</button><button id="cut">Potongan</button><button id="slice">Satu lapis</button><button id="stage">Lepas booster</button></div></div>
+<div class="actions"><button id="all">Utuh</button><button id="cut">Potongan</button><button id="slice">Satu lapis</button><button id="stage">Pemisahan</button></div></div>
 </section>
 <aside>
 <div class="tabs"><button data-tab="physics">Uji desain</button><button data-tab="materials">Bahan</button><button data-tab="flight">Penerbangan</button></div>
@@ -149,18 +155,22 @@ dialog h2{font-size:13px}
 <h2>Energi pulang pergi</h2>
 <div class="pair"><span>Bulan</span><span class="value" id="moon"></span></div>
 <div class="pair"><span>Sabuk asteroid</span><span class="value" id="belt"></span></div>
-<p class="tip" id="energy"></p>
+<div id="segments"></div><p class="tip" id="energy"></p>
 <h3>Uji muatan</h3>
+<select id="loadPoint" aria-label="Letak muatan"></select>
 <div class="row"><input id="payload" type="range" min="0" max="3456" value="0" aria-label="Jumlah barang"><span class="value" id="payloadText"></span></div>
-<p class="tip">Setiap barang menambah 1 kg. Perkiraan ini membagi muatan rata ke semua kargo. Komputer di game memeriksa posisi barang sebenarnya.</p>
+<p class="tip">Setiap barang menambah 1 kg. Uji beban merata atau pilih satu ruang kargo. Untuk muatan lepas, pasang kotak shulker di atas rak.</p>
 </div>
 <div id="panel-materials" hidden><p class="tip">Jumlah blok untuk satu roket. Klik nama blok untuk membuka resep meja kerja.</p><div id="materials"></div></div>
 <div id="panel-flight" hidden>
 <h2>Persiapan</h2>
 <p class="tip">Rakit setiap blok di dunia. Letakkan landasan di bawah sumbu kokpit. Pasang Penggerak Kuantum tepat di bawah landasan, lalu sambungkan ke poros Create.</p>
 <p class="tip">Periksa komputer dengan tangan kosong. Klik komputer dengan kunci pas untuk mengisi satu tangki setiap kali. Pakai peta pada pintu atau kokpit.</p>
+<h3>Roket dua tingkat</h3>
+<p class="tip">Buat satu lapisan Cincin Antartahap (I) dengan pusat tepat di sumbu. Sambungkan ke rangka bawah dan topang setiap mesin tingkat atas. Sisakan udara pada sisa lapisan ini. Pasang tangki dan saluran rangka terpisah di kedua tingkat.</p>
+<p class="tip">Pasang klem dan booster di bawah kopling. Simpan muatan di tingkat atas. Pada Cakra-42, klik Rak · Y 26 untuk melihat rak, lalu pasang kotak shulker di Y 27. Kosongkan ruang di atasnya untuk membuka tutup. Tukar kotak saat mendarat.</p>
 <h3>Peluncuran</h3>
-<div class="keys"><b>Spasi</b><span>Mulai hitung mundur 8 detik</span><b>Spasi / C</b><span>Tambah atau kurangi dorongan</span><b>J</b><span>Lepaskan booster di atas 12 m</span><b>Z</b><span>Matikan mesin</span><b>G</b><span>Aktifkan atau matikan bantuan</span><b>B</b><span>Batalkan atau pulihkan penerbangan</span></div>
+<div class="keys"><b>Spasi</b><span>Mulai hitung mundur 8 detik</span><b>Spasi / C</b><span>Tambah atau kurangi dorongan</span><b>J</b><span>Lepas booster mulai 12 m. Tekan lagi mulai 26 m untuk melepas tingkat bawah. Tunggu hingga tingkat bawah kembali ke landasan.</span><b>Z</b><span>Matikan mesin</span><b>G</b><span>Aktifkan atau matikan bantuan</span><b>B</b><span>Batalkan atau pulihkan penerbangan</span></div>
 <h3>Orbit</h3>
 <div class="keys"><b>W / S</b><span>Dorong maju atau lawan laju</span><b>Spasi / C</b><span>Dorong radial ke luar atau ke dalam</span><b>A / D</b><span>Ubah bidang orbit</span><b>R</b><span>Percepat waktu 8× saat mesin mati</span><b>J</b><span>Transfer ketika orbit sesuai target</span></div>
 <p class="tip">Naikkan Ap ke 600 m untuk Bulan atau 1.100 m untuk asteroid. Dekati titik tertinggi lintasan, lalu dorong maju lagi agar Pe ikut naik. Jaga kemiringan di bawah 8°.</p>
@@ -179,12 +189,12 @@ const $=id=>document.getElementById(id),words=(id,s)=>$(id).textContent=s;
 const press=(id,b)=>$(id).setAttribute('aria-pressed',String(b));
 const fmt=n=>Math.round(n).toLocaleString('id-ID'), dec=n=>n.toLocaleString('id-ID',{maximumFractionDigits:2});
 const state={yaw:.42,pitch:.223,zoom:1,mode:'all',layer:3,name:'Garuda-36'};
-const symbols=data.sample.parts;
-const base=v=>v.split('[')[0];
-const label=id=>data.titles['create_quantum:'+id]||id;
+const symbols={...data.tandem.parts,Q:'minecraft:shulker_box'};
+const base=v=>v.split('[')[0].replace(/^minecraft:/,'');
+const label=id=>id==='shulker_box'?'Kotak Shulker':data.titles['create_quantum:'+id]||id;
 const parts=Object.keys(data.models);
 const code=id=>Object.keys(symbols).find(k=>base(symbols[k])===id);
-const colors={P:['#d0cfc7','#292c2e'],B:['#393f44','#dde0e3'],F:['#8d969b','#14191b'],T:['#eccd99','#24211c'],E:['#454345','#f4cd9b'],C:['#c3935a','#1a1716'],A:['#866036','#ffeece'],G:['#465a69','#e6ebec'],K:['#d9aa6d','#252425'],L:['#66717a','#f5f5ec'],D:['#65503b','#ffe4c6'],H:['#f6cc8d','#22282c']};
+const colors={I:['#b5986f','#191815'],R:['#7b8892','#111316'],Q:['#2e424f','#e6e9ea'],P:['#d0cfc7','#292c2e'],B:['#393f44','#dde0e3'],F:['#8d969b','#14191b'],T:['#eccd99','#24211c'],E:['#454345','#f4cd9b'],C:['#c3935a','#1a1716'],A:['#866036','#ffeece'],G:['#465a69','#e6ebec'],K:['#d9aa6d','#252425'],L:['#66717a','#f5f5ec'],D:['#65503b','#ffe4c6'],H:['#f6cc8d','#22282c']};
 let layers=[],undo=[],redo=[],stroke=null,blocks=[],detached=new Map(),picks=[];
 const blank=()=>Array.from({length:46},()=>Array(15).fill('.'.repeat(15)));
 const copy=()=>({layers:layers.map(layer=>[...layer]),name:state.name,y:state.layer});
@@ -209,10 +219,11 @@ function readDesign(plan){
     if(layers.length)historyPush(copy());
     layers=grid;state.layer=Math.min(plan.layers.length,3);
     state.name=typeof plan.name==='string'?plan.name.slice(0,48):'Rancangan';
-    $('payload').value=0;state.mode='all';words('message','');refresh();
+    $('payload').value=0;$('loadPoint').value='';state.mode='all';words('message','');refresh();
 }
 $('blank').onclick=()=>{tool('rocket_engine',0);readDesign({name:'Rancangan baru',version:1,layers:[blank()[0]]})};
 $('sample').onclick=()=>readDesign(data.sample);
+$('tandem').onclick=()=>{readDesign(data.tandem);layer(22)};
 $('load').onchange=async e=>{
     try{const file=e.target.files[0];if(!file)return;if(file.size>150000)throw Error('File terlalu besar.');
         readDesign(JSON.parse(await file.text()));}catch(e){words('message','Gagal membaca file. '+e.message)}finally{e.target.value=''}
@@ -359,7 +370,8 @@ for(const mode of ['all','cut','slice','stage'])$(mode).onclick=()=>{
     else if(state.pitch>1.)state.pitch=.22;
     state.zoom=1;buildModel();requestRender();
 };
-$('payload').oninput=()=>{assess()};
+$('payload').oninput=()=>assess();
+$('loadPoint').onchange=()=>assess();
 function inventory(){
     blocks=[];
     layers.forEach((l,y)=>l.forEach((row,z)=>[...row].forEach((s,x)=>{
@@ -373,14 +385,17 @@ function inventory(){
         n.className='num';n.textContent=fmt(bill[key])+'×';
         entry.className='line';entry.append(btn,n);return entry;
     }));
-    $('payload').max=(bill.cargo_module||0)*27*64;
-    $('payload').disabled=!bill.cargo_module;
-    if(!bill.cargo_module)$('payload').value=0;
+    const bays=blocks.filter(p=>'LQ'.includes(p.s)),select=$('loadPoint'),previous=select.value;
+    select.replaceChildren(new Option(bays.length?'Bagi rata ke semua ruang':'Belum ada ruang kargo',''),
+        ...bays.map(p=>new Option(label(p.id)+' · '+xyz(p),String(pos(p)))));
+    if(bays.some(p=>String(pos(p))===previous))select.value=previous;
+    select.disabled=$('payload').disabled=!bays.length;
 }
-const kg={P:12,B:18,F:22,G:28,A:45,C:240,K:35,'^':12,'>':12,'<':12,'v':12};
+const kg={I:60,R:32,P:12,B:18,F:22,G:28,A:45,C:240,K:35,'^':12,'>':12,'<':12,'v':12};
 const kgOf=p=>(kg[p.s]||80)+(p.load||0);
 function shape(cells){
-    const jets=cells.filter(p=>p.s==='E'),ymin=Math.min(...cells.map(p=>p.y)),ymax=Math.max(...cells.map(p=>p.y));
+    const ymin=Math.min(...cells.map(p=>p.y)),ymax=Math.max(...cells.map(p=>p.y));
+    const jets=cells.filter(p=>p.s==='E'&&p.y===ymin);
     const delta=k=>Math.max(...cells.map(p=>p[k]))-Math.min(...cells.map(p=>p[k]))+1;
     const sum=(arr,f)=>arr.reduce((n,p)=>n+f(p),0);
     const mass=sum(cells,kgOf),n=jets.length,offset=k=>sum(cells,p=>p[k]*kgOf(p))/mass-sum(jets,p=>p[k])/n;
@@ -389,6 +404,7 @@ function shape(cells){
 }
 const addr=(x,y,z)=>x+15*z+225*y;
 const pos=p=>addr(p.x,p.y,p.z);
+const xyz=p=>'X '+p.x+' Y '+p.y+' Z '+p.z;
 const near=k=>[k-1,k+1,k-15,k+15,k-225,k+225];
 function search(set,k){
     const stack=[k],found=[];
@@ -396,19 +412,24 @@ function search(set,k){
         const n=stack.pop();if(!set.has(n))continue;
         const p=set.get(n);found.push(p);set.delete(n);
         for(const j of near(n)){
-            const a=set.get(j);if(a&&Math.abs(a.x-p.x)+Math.abs(a.y-p.y)+Math.abs(a.z-p.z)===1)stack.push(j);
+            const a=set.get(j);
+            if(a&&(a.s==='Q'||p.s==='Q')&&!(a.s==='R'&&n===j+225||p.s==='R'&&j===n+225))continue;
+            if(a&&Math.abs(a.x-p.x)+Math.abs(a.y-p.y)+Math.abs(a.z-p.z)===1)stack.push(j);
         }
     }
     return found;
 }
 function assess(){
-    const cargo=blocks.filter(p=>p.s==='L'),payload=+$('payload').value;
-    for(const p of cargo)p.load=payload/cargo.length;
+    const cargo=blocks.filter(p=>'LQ'.includes(p.s)),selected=$('loadPoint').value;
+    $('payload').max=(selected?1:cargo.length)*27*64;
+    const payload=+$('payload').value;
+    for(const p of cargo)p.load=!selected?payload/cargo.length:String(pos(p))===selected?payload:0;
     words('payloadText',fmt(payload)+' kg');
-    const {mass,n,lean,limit,span,h}=shape(blocks),tanks=blocks.filter(p=>p.s==='T').length;
-    const cost=Math.max(1,Math.ceil(mass/6000))*4000;
+    const {mass,n,lean,limit,span,h}=shape(blocks);
     const grid=new Map(blocks.map(p=>[pos(p),p]));
     const part=(...s)=>blocks.filter(p=>s.includes(p.s)),seat=part('K')[0],joints=part('A');
+    const cut=part('I')[0]?.y||0;
+    const lower=p=>!cut||p.y<cut;
     function badProfile(list){
         const body=shape(list);
         const counts=new Map();
@@ -425,7 +446,7 @@ function assess(){
     for(let i=0;mains.size&&i<5;i++){
         const side=search(mains,mains.keys().next().value);
         const joint=joints.filter(p=>side.some(q=>Math.abs(q.x-p.x)+Math.abs(q.y-p.y)+Math.abs(q.z-p.z)===1));
-        if(!joint.length||joint.some(j=>assigned.has(j))||side.some(p=>'KHTDL'.includes(p.s)))problem='Hubungkan setiap booster ke inti hanya melalui klem. Pasang tangki dan kabin di inti.';
+        if(!joint.length||joint.some(j=>assigned.has(j))||side.some(p=>'KHTDLIRQ'.includes(p.s)||!lower(p)))problem='Hubungkan setiap booster ke inti hanya melalui klem. Pertahankan kargo dan tangki di inti.';
         joint.forEach(j=>assigned.add(j));boosters.push([...side,...joint]);
     }
     if(assigned.size!==joints.length||boosters.length>4)problem='Klem harus memisahkan satu booster dari inti. Maksimum empat booster.';
@@ -435,41 +456,70 @@ function assess(){
         if([...area].some(k=>columns.has(k)))problem='Jalur turun booster tumpang tindih. Sisakan celah vertikal.';
         area.forEach(k=>columns.add(k));
     }
+    const low=core.filter(p=>p.y<=cut),high=core.filter(p=>p.y>cut);
     detached=new Map();
     for(const stage of boosters){
         const x=stage.reduce((a,p)=>a+p.x,0),z=stage.reduce((a,p)=>a+p.z,0);
         const radius=Math.max(1,Math.hypot(x,z));
-        for(const p of stage)detached.set(p,[2.5*x/radius,2.5*z/radius]);
+        for(const p of stage)detached.set(p,[2.8*x/radius,-4,2.8*z/radius]);
     }
-    const net=new Map(part('C','T','F','A').map(p=>[pos(p),p]));
-    const tank=core.find(p=>p.s==='T');
-    if(tank)search(net,pos(tank));
-    const trunk=new Map(core.filter(p=>'CTF'.includes(p.s)).map(p=>[pos(p),p]));
-    if(tank)search(trunk,pos(tank));
-    const broken=[...net.values(),...trunk.values()].find(p=>'CT'.includes(p.s));
+    if(cut)for(const p of high)detached.set(p,[0,5,0]);
+    const tanks=list=>list.filter(p=>p.s==='T').length;
+    const fare=m=>Math.max(1,Math.ceil(m/6000))*4000;
+    const top=shape(high),cost=heavy?fare(cut?top.mass:mass):4000;
+    const lift=cut?fare(mass-top.mass):0;
+    const reserve=tanks(low)*4000,upper=tanks(high)*4000;
+    function flow(list,tank){
+        const net=new Map(list.filter(p=>'CTFA'.includes(p.s)).map(p=>[pos(p),p]));
+        if(tank)search(net,pos(tank));
+        return [...net.values()].find(p=>'CT'.includes(p.s));
+    }
+    function loose(list,seed){
+        const rest=new Map(list.map(p=>[pos(p),p]));
+        if(seed)search(rest,pos(seed));
+        return rest.values().next().value;
+    }
+    const tank=core.find(p=>p.s==='T'&&lower(p)),transfer=high.find(p=>p.s==='T');
+    const broken=flow(blocks.filter(lower),tank)||flow(core.filter(lower),tank);
+    const upperFeed=cut&&flow(high,transfer);
     const orphan=part('C').find(p=>grid.get(pos(p)-225)?.s!=='E');
-    const disconnected=new Map(grid);
-    if(seat)search(disconnected,pos(seat));
-    const xyz=p=>'X '+p.x+' Y '+p.y+' Z '+p.z;
-    const missing=part('E').find(p=>p.y!==1||heavy&&grid.get(pos(p)+225)?.s!=='C');
-    const unstable=[core,...boosters].map(shape).find(v=>!v.n||v.mass>v.n*4800||v.lean>v.limit);
+    const disconnected=loose(blocks,seat);
+    const missing=part('E').find(p=>p.y!==(lower(p)?1:cut+1)||heavy&&grid.get(pos(p)+225)?.s!=='C');
+    const coupling=grid.get(addr(0,cut,0));
+    const seam=part('I').find(p=>p.y!==cut)||blocks.find(p=>p.y===cut&&p.s!=='I');
+    const unsupported=high.find(p=>p.s==='E'&&grid.get(pos(p)-225)?.s!=='I');
+    const unracked=part('Q').find(p=>grid.get(pos(p)-225)?.s!=='R');
+    const checks=[['Inti',core],...boosters.map((list,i)=>['Booster '+(i+1),list])];
+    if(cut)checks.push(['Tingkat bawah',low],['Tingkat atas',high]);
+    const unstable=checks.find(([,list])=>{
+        const v=shape(list);return !v.n||v.mass>v.n*4800||v.lean>v.limit;
+    });
     let reason='';
-    if(!n)reason='Mulai dengan mesin di Y 1. Pasang ruang tekanan tepat di atasnya.';
+    if(!n||!part('E').some(p=>p.y===1))reason='Mulai dengan mesin di Y 1. Pasang ruang tekanan tepat di atasnya.';
     else if(blocks.length>2048)reason='Kurangi jumlah blok hingga 2.048 atau kurang.';
-    else if(missing)reason='Periksa mesin di '+xyz(missing)+'. Semua mesin di Y 1 dengan ruang tekanan tepat di atasnya.';
-    else if(orphan)reason='Pasang mesin tepat di bawah ruang tekanan di '+xyz(orphan)+'.';
     else if(part('K').length!==1||seat.x||seat.z||seat.y<3)reason='Pasang satu kokpit pada sumbu X 0 dan Z 0 di atas mesin.';
-    else if(grid.has(pos(seat)+225)||grid.has(pos(seat)+450))reason='Kosongkan dua blok tepat di atas kokpit agar pilot bisa melihat ke luar.';
-    else if(disconnected.size)reason='Bagian terlepas di '+xyz(disconnected.values().next().value)+'. Hubungkan melalui sisi blok.';
-    else if(!tank)reason='Tambahkan tangki di inti utama.';
+    else if(grid.has(pos(seat)+225)||grid.has(pos(seat)+450))reason='Kosongkan dua blok tepat di atas kokpit untuk pilot.';
+    else if(cut&&(cut<4||cut>seat.y-3))reason='Sisakan setidaknya tiga lapisan di bawah kopling dan tiga lapisan hingga kokpit.';
+    else if(cut&&(coupling?.s!=='I'||seam))reason='Gunakan satu lapisan kopling di Y '+cut+' dengan titik tengah terisi. Kosongkan celah di sekitarnya.';
+    else if(cut&&blocks.some(p=>p.y<cut&&'LRQ'.includes(p.s)||p.y>cut&&p.s==='A'))reason='Pasang klem di tingkat bawah dan seluruh muatan di tingkat atas.';
+    else if(unracked)reason='Tambahkan rak tepat di bawah kotak shulker di '+xyz(unracked)+'.';
+    else if(missing)reason='Mesin di '+xyz(missing)+' perlu ruang tekanan di atasnya dan harus berada di Y 1'+(cut?' atau Y '+(cut+1):'')+'.';
+    else if(orphan)reason='Pasang mesin tepat di bawah ruang tekanan di '+xyz(orphan)+'.';
+    else if(cut&&unsupported)reason='Pasang kopling tepat di bawah mesin di '+xyz(unsupported)+'.';
+    else if(disconnected)reason='Bagian terlepas di '+xyz(disconnected)+'. Hubungkan melalui sisi blok.';
+    else if(cut&&(loose(low,coupling)||loose(high,seat)))reason='Pastikan rangka tiap tingkat tetap tersambung setelah pemisahan.';
+    else if(!tank)reason=cut?'Tambahkan tangki di inti tingkat bawah.':'Tambahkan tangki di inti utama.';
+    else if(cut&&!transfer)reason='Tambahkan tangki terpisah untuk mesin tingkat atas.';
     else if(heavy&&broken)reason='Saluran terputus di '+xyz(broken)+'. Periksa rangka dan aliran inti setelah klem lepas.';
-    else if(heavy&&(badProfile(blocks)||badProfile(core)))reason='Tambah tinggi atau kecilkan ujung roket. Tinggi minimal 1,25 kali bentang.';
-    else if(mass>capacity)reason='Dorongan kurang. Tambah mesin atau kurangi beban.';
+    else if(upperFeed)reason='Saluran tingkat atas terputus di '+xyz(upperFeed)+'. Hubungkan tangki dan ruang tekanan dengan rangka.';
+    else if(heavy&&(badProfile(blocks)||badProfile(core)||cut&&badProfile(high)))reason='Tambah tinggi atau kecilkan ujung roket. Tinggi minimal 1,25 kali bentang, juga setelah pemisahan.';
+    else if(mass>capacity)reason='Dorongan kurang. Tambah mesin bawah atau kurangi beban.';
     else if(heavy&&lean>limit)reason='Pusat massa terlalu jauh dari sumbu dorong. Geser mesin atau kargo.';
     else if(!heavy&&!part('E').some(p=>p.x===0&&p.z===0))reason='Roket ringan memerlukan mesin pada sumbu tengah.';
     else if(heavy&&problem)reason=problem;
-    else if(heavy&&unstable)reason='Setelah pemisahan ada bagian yang tidak seimbang, terlalu berat, atau tanpa mesin.';
-    else if(tanks*4000<cost)reason='Kapasitas tangki belum cukup untuk Bulan.';
+    else if(heavy&&unstable)reason=unstable[0]+' tidak seimbang, terlalu berat, atau tanpa mesin setelah pemisahan.';
+    else if(reserve<lift)reason='Tambah tangki tingkat bawah untuk mencapai '+fmt(lift)+' QE.';
+    else if(upper<cost)reason='Tambah tangki '+(cut?'tingkat atas ':'')+'agar cukup untuk Bulan.';
     words('count',fmt(blocks.length)+' blok  /  '+boosters.length+' booster');
     words('verdict',reason?'Perlu penyesuaian':'Rancangan layak');
     $('verdict').style.color=reason?'#e8b77a':'var(--white)';
@@ -480,12 +530,26 @@ function assess(){
         el.innerHTML='<span class="small">'+k+'</span><b>'+v+' <span class="unit">'+u+'</span></b>';return el;
     }));
     $('bar').style.width=clamp(mass/Math.max(1,capacity)*100,0,100)+'%';
-    $('limit').style.left='99%';words('used',n+' mesin');words('capacity','Batas '+fmt(capacity)+' kg');
+    $('limit').style.left='99%';words('used',n+' mesin aktif');words('capacity','Batas '+fmt(capacity)+' kg');
     for(const [id,f] of [['moon',1],['belt',2]]){
-        const due=cost*f;words(id,fmt(due)+' QE · '+due/4000+' tangki');
-        $(id).style.color=due>tanks*4000?'var(--gold)':'var(--white)';
+        const due=lift+cost*f;words(id,fmt(due)+' QE · '+due/4000+' tangki');
+        $(id).style.color=reserve<lift||cost*f>upper?'var(--gold)':'var(--white)';
     }
-    words('energy','Kapasitas '+fmt(tanks*4000)+' QE di '+tanks+' tangki. '+(tanks*4000<cost*2?'Tambah tangki untuk sabuk asteroid.':'Kapasitas cukup untuk kedua rute.'));
+    $('segments').replaceChildren();
+    function focus(y,title,stats){
+        const row=document.createElement('button'),value=document.createElement('b');
+        row.append(title,value);value.textContent=stats;
+        row.onclick=()=>{layer(y);$('cut').click()};
+        $('segments').append(row);
+    }
+    if(cut){
+        focus(cut,'Kopling · Y '+cut,fmt(lift)+' QE bawah');
+        focus(Math.min(46,cut+1),'Atas · '+top.n+' mesin',fmt(cost)+' / '+fmt(cost*2)+' QE');
+    }
+    const racks=part('R'),cases=part('Q');
+    if(racks.length)focus(racks[0].y,'Rak · Y '+racks[0].y,cases.length+' / '+racks.length+' terisi');
+    words('energy',(cut?'Tangki bawah '+tanks(low)+' dan atas '+tanks(high)+'. ':'Kapasitas '+fmt(upper)+' QE. ')+
+        (reserve<lift?'Isi cadangan tingkat bawah.':upper<cost*2?'Tambahkan '+Math.ceil((cost*2-upper)/4000)+' tangki '+(cut?'atas ':'')+'untuk asteroid.':'Kapasitas cukup untuk kedua rute.'));
 }
 function refresh(){
     words('name',state.name);$('undo').disabled=!undo.length;$('redo').disabled=!redo.length;
@@ -542,11 +606,10 @@ function buildModel(){
     const stage=state.mode==='stage';
     compactPreview=visible.reduce((n,p)=>n+data.models[p.id].length,0)>13500;
     if(state.mode!=='slice'||!visible.length)visible.unshift({id:'launch_pad',turn:0,x:0,y:0,z:0});
-    const solid=new Set(visible.filter(p=>full.has(p.id)).map(p=>cellKey(p.x,p.y,p.z)));
+    const solid=new Set(visible.filter(p=>full.has(p.id)&&!stage).map(p=>cellKey(p.x,p.y,p.z)));
     for(const p of visible){
-        const released=stage&&detached.has(p);
-        const [dx,dz]=released?detached.get(p):[0,0];
-        addBlock(p,p.x+dx,p.y-(released?4:0),p.z+dz,solid);
+        const [dx,dy,dz]=stage&&detached.has(p)?detached.get(p):[0,0,0];
+        addBlock(p,p.x+dx,p.y+dy,p.z+dz,solid);
     }
 }
 function requestRender(){
@@ -564,8 +627,10 @@ function render(){
     for(const vertex of vertices){
         const [x,y]=rotate(vertex);xmin=Math.min(xmin,x);xmax=Math.max(xmax,x);ymin=Math.min(ymin,y);ymax=Math.max(ymax,y);
     }
-    const scale=state.zoom*Math.min(Math.max(1,w-66*ratio)/(xmax-xmin),Math.max(1,h-154*ratio)/(ymax-ymin));
-    const ox=(w-(xmin+xmax)*scale)*.5,oy=(h-(ymin+ymax)*scale)*.5-14*ratio;
+    const top=(document.querySelector('.overline').offsetHeight+28)*ratio;
+    const bottom=(document.querySelector('.foot').offsetHeight+31)*ratio;
+    const scale=state.zoom*Math.min(Math.max(1,w-54*ratio)/(xmax-xmin),Math.max(1,h-top-bottom)/(ymax-ymin));
+    const ox=(w-(xmin+xmax)*scale)*.5,oy=(h+top-bottom-(ymin+ymax)*scale)*.5;
     function project(v){const [x,y,z]=rotate(v);return [x*scale+ox,y*scale+oy,z]}
     const buf=ctx.createImageData(w,h),rgba=buf.data,depth=new Float32Array(w*h).fill(-999);
     picked=new Uint16Array(w*h);
@@ -687,7 +752,7 @@ cv.onkeydown=ev=>{
     ev.preventDefault();camera(yaw,pitch,zoom);
 };
 new ResizeObserver(requestRender).observe(cv);
-readDesign(data.sample);
+$('tandem').click();
 Promise.all(Object.entries(data.sprites).map(async([key,url])=>{
     const img=new Image();img.src=url;await img.decode();
     const temp=document.createElement('canvas');temp.width=img.width;temp.height=img.height;

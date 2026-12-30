@@ -515,6 +515,7 @@ def main():
     route = parser.add_mutually_exclusive_group()
     route.add_argument("--rockets-only", action="store_true")
     route.add_argument("--large", action="store_true", help="Fly the large block-by-block test drawing")
+    route.add_argument("--modular", action="store_true", help="Fly and re-stack a two-stage vehicle with a new payload")
     for arg in ("exe", "resources", "out", "--jar", "--aero-jar"):
         parser.add_argument(arg, type=Path)
     args = parser.parse_args()
@@ -542,7 +543,7 @@ def main():
     try:
         subprocess.run([str(exe), "--game-dir", str(home), "--resources", str(resources)], cwd=home,
                        env=dict(env, TACHYON_FETCH="create"), check=True, timeout=300)
-        if not args.rockets_only and not args.large:
+        if not (args.rockets_only or args.large or args.modular):
             with world(exe, home, env, out, "depart") as p:
                 base, drive = depart(p)
             with world(exe, home, env, out, "reopen") as p:
@@ -552,12 +553,14 @@ def main():
         for package in ("create", "simulated", "aeronautics", "offroad"):
             if not (home / "horizon-mods" / package / "horizon-mod.toml").is_file():
                 raise RuntimeError(f"Missing imported package {package}")
-        if args.large:
+        if args.large or args.modular:
             import garuda
             import sys
 
-            with world(exe, home, env, out, "heavy", "Garuda") as p:
-                pad = garuda.run(sys.modules[__name__], p, exe.parent / "Garuda-36.json")
+            phase, save, drawing = (("modular", "Cakra", "Cakra-42.json") if args.modular
+                                    else ("heavy", "Garuda", "Garuda-36.json"))
+            with world(exe, home, env, out, phase, save) as p:
+                pad = garuda.run(sys.modules[__name__], p, exe.parent / drawing)
             print("Large vehicle returned with its cargo and both recovery stages", pad)
             return
         with world(exe, home, env, out, "launch", "Rocket") as p:
