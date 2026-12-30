@@ -18,6 +18,18 @@ pub struct Sublevel {
     overflow: bool,
 }
 
+/// Stationary vents report to Create on the same clock as engines and whistles.
+/// Moving vessels use their own local snapshot and must never report here.
+pub fn report_steam_vent(dimension: &str, controller: Pos, vent: Pos, now: i64) {
+    use machines::steam_engine_boiler::{Attached, register};
+    register(dimension, controller, vent, Attached::Vent, now);
+}
+
+/// Fraction of one consumer's full output on a tank with this many live vents.
+pub fn steam_vent_efficiency(controller: &Compound, size: i32, vents: i32) -> f32 {
+    machines::steam_engine_boiler::vent_efficiency(controller, size, vents)
+}
+
 /// Use the same saved instruction as the stationary machine, including its initial RPM.
 pub fn sequenced_output(data: &Compound) -> (i32, Option<create_kinetics::TurnAngle>) {
     let seq = machines::sequenced_gearshift::read_sequence(data);

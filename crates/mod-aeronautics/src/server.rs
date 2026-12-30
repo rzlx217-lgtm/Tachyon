@@ -2,6 +2,7 @@
 
 pub(crate) mod analog;
 pub(crate) mod auger;
+pub(crate) mod aviate;
 pub(crate) mod ballast;
 mod borehead;
 pub(crate) mod burner;
@@ -1408,6 +1409,15 @@ fn value_box_bounds(
     cell: &aeronautics_physics::BlockCell,
 ) -> Option<(i32, i32, i32, i32)> {
     match kind {
+        crate::interact::VALUE_STEAM if cell.id == steam_vent::BLOCK => {
+            let range = crate::interact::ground_range(kind)?;
+            Some((
+                cell.machine.as_ref()?.target.unwrap_or(*range.end()),
+                *range.start(),
+                *range.end(),
+                crate::interact::STEAM_STEP,
+            ))
+        }
         kind if crate::interact::gimbal_face(kind).is_some() && cell.id == gimbal::BLOCK => {
             let face = crate::interact::gimbal_face(kind)?;
             let axis = cell
@@ -1553,9 +1563,11 @@ fn apply_ground_setting(
     let Some(player) = host.player(player_uuid) else {
         return;
     };
+    let held = held_item_id(&*host, player);
+    let steam = kind == crate::interact::VALUE_STEAM;
     if player.may_build(&*host) != Some(true)
         || player.is_secondary_use_active(&*host).unwrap_or(false)
-        || held_item_id(&*host, player) != "create:wrench"
+        || !(held == "create:wrench" || (steam && held.is_empty()))
     {
         return;
     }
@@ -1639,7 +1651,14 @@ fn apply_ground_setting(
                 .unwrap_or(Axis::X);
             gimbal::configure(&mut data, axis, face, value)
         }
-        None if state.name == tires::BLOCK
+        None if steam
+            && state.name == steam_vent::BLOCK
+            && crate::interact::steam_panel(pos, clip.location) =>
+        {
+            steam_vent::configure(&mut data, value)
+        }
+        None if kind == crate::interact::VALUE_WHEEL_STIFFNESS
+            && state.name == tires::BLOCK
             && tires::panel_hit(pos, parse_state_props(&text).1, clip.location) =>
         {
             tires::configure(&mut data, value)
@@ -1677,6 +1696,9 @@ fn apply_block_setting(
     let dim = player_dim(&*host, player);
     if kind == crate::interact::VALUE_WHEEL_STIFFNESS {
         return tires::set_onboard(host, player, &dim, vessel_id, block_index, value);
+    }
+    if kind == crate::interact::VALUE_STEAM {
+        return steam_vent::set_onboard(host, player, &dim, vessel_id, block_index, value);
     }
     let Some(eye) = player
         .entity()
@@ -2521,6 +2543,10 @@ pub(crate) fn right_click_block(
         return Flow::Cancel;
     }
     let sneaking = player.is_secondary_use_active(&*host).unwrap_or(false);
+    if aviate::ground(host, player, level, pos, &block_id, &held_id, sneaking) {
+        *event.cancellation_result = InteractionResult::Consume;
+        return Flow::Cancel;
+    }
     if block_id == tires::BLOCK && tires::ground(host, player, level, pos, event.click.hit.face) {
         *event.cancellation_result = InteractionResult::Consume;
         return Flow::Cancel;
@@ -2582,17 +2608,27 @@ pub(crate) fn right_click_block(
         *event.cancellation_result = InteractionResult::Consume;
         return Flow::Cancel;
     }
-    if (block_id == gimbal::BLOCK
-        || (block_id == tires::BLOCK
-            && tires::panel_hit(pos, parse_state_props(&state_str).1, event.click.hit.point)))
+    let steam = block_id == steam_vent::BLOCK
+        && crate::interact::steam_tool(&held_id)
+        && crate::interact::steam_panel(pos, event.click.hit.point);
+    if (steam
+        || (held_id == "create:wrench"
+            && (block_id == gimbal::BLOCK
+                || (block_id == tires::BLOCK
+                    && tires::panel_hit(
+                        pos,
+                        parse_state_props(&state_str).1,
+                        event.click.hit.point,
+                    )))))
         && !sneaking
-        && held_id == "create:wrench"
         && player.may_build(&*host) == Some(true)
         && let Some(face) = Dir::from_normal(event.click.hit.face)
         && let Some(entity) = host.block_entity(level, pos)
         && let Some(data) = entity.data(&*host)
     {
-        let (kind, current) = if block_id == tires::BLOCK {
+        let (kind, current) = if steam {
+            (crate::interact::VALUE_STEAM, steam_vent::volume(&data))
+        } else if block_id == tires::BLOCK {
             (
                 crate::interact::VALUE_WHEEL_STIFFNESS,
                 tires::setting(&data),
@@ -3041,6 +3077,9 @@ fn try_interact_vessel(
         if let Err(message) = sails::place(host, player, &dim, &hit, held_id, look, sneaking) {
             tell_error(host, player_uuid, message);
         }
+        return true;
+    }
+    if aviate::onboard(host, player, &dim, &hit, held_id, sneaking) {
         return true;
     }
     if tires::onboard(host, player, &dim, &hit) {
@@ -3540,6 +3579,14 @@ fn try_interact_vessel(
             block_index,
             kind,
         } => {
+            if kind == crate::interact::VALUE_STEAM
+                && (player.may_build(host) != Some(true)
+                    || !host
+                        .level(&dim)
+                        .is_some_and(|level| check_vessel_sight(host, player, level, &hit).is_ok()))
+            {
+                return false;
+            }
             let (bounds, world_pt) = {
                 let s = lock();
                 let Some(v) = s.vessels.get(&vessel_id) else {

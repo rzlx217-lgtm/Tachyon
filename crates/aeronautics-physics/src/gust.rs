@@ -11,6 +11,8 @@ pub enum Sample {
     Air,
     Skin,
     Heater(f64),
+    /// A stationary steam vent supplies a target volume rather than a fraction.
+    Steam(f64),
     Solid,
 }
 
@@ -102,7 +104,10 @@ pub fn breach(open: Pos, mut read: impl FnMut(Pos) -> Option<Sample>) -> Option<
                 let q = offset(p, d, 1);
                 match get(q)? {
                     Heater(fill) if d == Facing::Down && fill > 0. => {
-                        source.get_or_insert((q, fill));
+                        source.get_or_insert((q, Heater(fill)));
+                    }
+                    Steam(volume) if d == Facing::Down && volume > 0. => {
+                        source.get_or_insert((q, Steam(volume)));
                     }
                     Air if d == Facing::Down => {
                         // The bottom of a balloon can be open. Descend only
@@ -124,8 +129,13 @@ pub fn breach(open: Pos, mut read: impl FnMut(Pos) -> Option<Sample>) -> Option<
             }
         }
         examined.extend(cells.iter().copied());
-        let Some((heater, fill)) = source.filter(|_| sealed) else {
+        let Some((heater, supply)) = source.filter(|_| sealed) else {
             continue;
+        };
+        let fill = match supply {
+            Steam(volume) => volume / cells.len() as f64,
+            Heater(fill) => fill,
+            _ => continue,
         };
         let height = f64::from(max - min + 1);
         let depth = (f64::from(open[1] - min) + 0.5) / height;
@@ -271,6 +281,28 @@ mod tests {
         assert_eq!(v.balloons[0].gas_fill, 0.25);
         v.refresh_structure();
         assert_eq!(v.gusts.len(), 1);
+    }
+
+    #[test]
+    fn steam_is_measured_in_cubic_metres_before_a_puncture() {
+        let cells = vessel().blocks;
+        let open = [1, 2, 0];
+        let scan = |volume| {
+            breach(open, |p| {
+                Some(if p == [0; 3] {
+                    Sample::Steam(volume)
+                } else if p != open && cells.iter().any(|c| c.local == p) {
+                    Sample::Skin
+                } else {
+                    Sample::Air
+                })
+            })
+        };
+        // The cavity is two cells high. A jet consumes one full cell of gas.
+        assert!(scan(0.).is_none());
+        assert!(scan(0.9).is_none());
+        assert!(scan(1.).is_some());
+        assert!(scan(5000.).is_some());
     }
 
     #[test]

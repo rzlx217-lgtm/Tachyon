@@ -1,5 +1,5 @@
 //! The boiler (`BoilerData`, `BoilerHeaters`, `FluidTankRenderer.renderAsBoiler`): a Fluid Tank
-//! becomes one when a Steam Engine or a Steam Whistle is attached to it. Its numbers (heat, size,
+//! becomes one when a Steam Engine, Steam Whistle or Steam Vent is attached to it. Its numbers (heat, size,
 //! water, the share each engine gets) are `create_kinetics::rules::steam_engine`; this is the glue,
 //! saved under the controller's `Boiler` key as Create saves it (`Supply`, `ActiveHeat`,
 //! `PassiveHeat`, `Engines`, `Whistles`, `Update`).
@@ -55,6 +55,9 @@ const SUPPLY: &str = "Supply";
 const ACTIVE_HEAT: &str = "ActiveHeat";
 const PASSIVE_HEAT: &str = "PassiveHeat";
 const ENGINES: &str = "Engines";
+// Aeronautics' BoilerDataMixin counts vents for efficiency, even when the
+// valve is closed. Keep them separate so Engines still counts actual engines.
+const VENTS: &str = "SteamVents";
 const WHISTLES: &str = "Whistles";
 const UPDATE: &str = "Update";
 // `FluidTankBlockEntity.write`'s keys.
@@ -95,6 +98,7 @@ pub fn is_tank(block: &str) -> bool {
 pub(crate) enum Attached {
     Engine,
     Whistle,
+    Vent,
 }
 
 type Reports = HashMap<(String, Pos), HashMap<Pos, (Attached, i64)>>;
@@ -134,25 +138,27 @@ pub(crate) fn register(dimension: &str, controller: Pos, at: Pos, what: Attached
 }
 
 /// The engines and whistles that reported lately to the controller at `controller`.
-fn counts(dimension: &str, controller: Pos, now: i64) -> (i32, i32) {
+fn counts(dimension: &str, controller: Pos, now: i64) -> (i32, i32, i32) {
     reports(|all| {
         let Some(at) = all.get_mut(&(dimension.to_owned(), controller)) else {
-            return (0, 0);
+            return (0, 0, 0);
         };
         at.retain(|_, (_, seen)| now - *seen < 40);
         let live = at.values().filter(|(_, seen)| now - *seen < REPORT_TICKS);
         let mut engines = 0;
         let mut whistles = 0;
+        let mut vents = 0;
         for (what, _) in live {
             match what {
                 Attached::Engine => engines += 1,
                 Attached::Whistle => whistles += 1,
+                Attached::Vent => vents += 1,
             }
         }
         if at.is_empty() {
             all.remove(&(dimension.to_owned(), controller));
         }
-        (engines, whistles)
+        (engines, whistles, vents)
     })
 }
 
@@ -213,22 +219,42 @@ fn size_of(nbt: &Compound) -> i32 {
 
 // --- the saved boiler -------------------------------------------------------------------------------------
 
-/// `BoilerData.read`.
+/// Read the steam load used by engines, gauges and the boiler fluid handler.
 pub(crate) fn read_boiler(nbt: &Compound) -> Boiler {
-    let Some(Tag::Compound(boiler)) = util::get(nbt, BOILER) else {
-        return Boiler::default();
-    };
-    Boiler {
-        water_supply: util::float(boiler, SUPPLY).unwrap_or(0.0),
-        active_heat: util::int(boiler, ACTIVE_HEAT),
-        passive_heat: util::boolean(boiler, PASSIVE_HEAT),
-        engines: util::int(boiler, ENGINES),
-        whistles: util::int(boiler, WHISTLES),
+    let (mut boiler, vents) = saved_boiler(nbt);
+    boiler.engines = boiler.engines.saturating_add(vents);
+    boiler
+}
+
+/// A moving tank may have lost part of its roof. Its valve count is sampled
+/// from the live structure, never added to a saved count a second time.
+pub(crate) fn vent_efficiency(nbt: &Compound, size: i32, vents: i32) -> f32 {
+    let (mut boiler, _) = saved_boiler(nbt);
+    if vents <= 0 || !boiler.water_supply.is_finite() || boiler.water_supply <= 0. {
+        return 0.;
     }
+    boiler.engines = boiler.engines.max(0).saturating_add(vents);
+    boiler.engine_efficiency(size).clamp(0., 1.)
+}
+
+fn saved_boiler(nbt: &Compound) -> (Boiler, i32) {
+    let Some(Tag::Compound(boiler)) = util::get(nbt, BOILER) else {
+        return (Boiler::default(), 0);
+    };
+    (
+        Boiler {
+            water_supply: util::float(boiler, SUPPLY).unwrap_or(0.0),
+            active_heat: util::int(boiler, ACTIVE_HEAT),
+            passive_heat: util::boolean(boiler, PASSIVE_HEAT),
+            engines: util::int(boiler, ENGINES),
+            whistles: util::int(boiler, WHISTLES),
+        },
+        util::int(boiler, VENTS).clamp(0, 9),
+    )
 }
 
 /// `BoilerData.write`.
-fn boiler_tag(boiler: &Boiler) -> Tag {
+fn boiler_tag(boiler: &Boiler, vents: i32) -> Tag {
     let mut tag = Compound::new();
     tag.insert(SUPPLY.into(), Tag::Float(boiler.water_supply.to_bits()));
     tag.insert(ACTIVE_HEAT.into(), Tag::Int(boiler.active_heat));
@@ -237,14 +263,17 @@ fn boiler_tag(boiler: &Boiler) -> Tag {
         Tag::Byte(i8::from(boiler.passive_heat)),
     );
     tag.insert(ENGINES.into(), Tag::Int(boiler.engines));
+    if vents > 0 {
+        tag.insert(VENTS.into(), Tag::Int(vents));
+    }
     tag.insert(WHISTLES.into(), Tag::Int(boiler.whistles));
     tag.insert(UPDATE.into(), Tag::Byte(0));
     Tag::Compound(tag)
 }
 
 /// Writes the boiler into the controller's saved compound when it differs. True when it did.
-fn save(entity: &mut ModBlockEntity, boiler: &Boiler) -> bool {
-    let tag = boiler_tag(boiler);
+fn save(entity: &mut ModBlockEntity, boiler: &Boiler, vents: i32) -> bool {
+    let tag = boiler_tag(boiler, vents);
     if !util::differs(&entity.nbt, BOILER, &tag) {
         return false;
     }
@@ -355,15 +384,16 @@ fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
     let creative = entity.id == CREATIVE_FLUID_TANK;
     let width = width_of(&entity.nbt);
 
-    let (mut engines, mut whistles) = counts(&dimension, pos, now);
-    let mut boiler = read_boiler(&entity.nbt);
-    let was_active = boiler.is_active();
+    let (mut engines, mut whistles, mut vents) = counts(&dimension, pos, now);
+    let (mut boiler, saved_vents) = saved_boiler(&entity.nbt);
+    let was_active = boiler.is_active() || saved_vents > 0;
     // A boiler just loaded keeps its saved counts until its engines have had their first tick.
-    let waiting = was_active && engines + whistles == 0 && !heard_from(&dimension, pos);
+    let waiting = was_active && engines + whistles + vents == 0 && !heard_from(&dimension, pos);
     if waiting {
         let first = samplers_first(&key, now);
         if now - first < GRACE_TICKS {
             (engines, whistles) = (boiler.engines, boiler.whistles);
+            vents = saved_vents;
         }
     } else {
         FIRST_SEEN
@@ -372,12 +402,12 @@ fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
             .remove(&key);
     }
     // `evaluate`: a new count asks for a look at the heat.
-    let mut changed = boiler.set_attached(engines, whistles);
+    let mut changed = boiler.set_attached(engines, whistles) || vents != saved_vents;
 
-    if !boiler.is_active() {
+    if !boiler.is_active() && vents == 0 {
         // Nothing attached: not a boiler, and no water is counted.
         samplers(|all| all.remove(&key));
-        if changed && save(entity, &boiler) {
+        if changed && save(entity, &boiler, vents) {
             host.block_entity_sync(pos);
         }
         return;
@@ -412,7 +442,7 @@ fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
     });
     changed |= sampled && boiler.water_supply != supply;
 
-    if (changed || !was_active) && save(entity, &boiler) {
+    if (changed || !was_active) && save(entity, &boiler, vents) {
         host.block_entity_sync(pos);
     }
 }
@@ -558,7 +588,7 @@ mod tests {
 
     fn nbt_with(boiler: &Boiler) -> Compound {
         let mut nbt = Compound::new();
-        nbt.insert(BOILER.into(), boiler_tag(boiler));
+        nbt.insert(BOILER.into(), boiler_tag(boiler, 0));
         nbt
     }
 
@@ -586,10 +616,39 @@ mod tests {
         register(dimension, [0, 0, 0], [1, 0, 0], Attached::Engine, 100);
         register(dimension, [0, 0, 0], [2, 0, 0], Attached::Engine, 101);
         register(dimension, [0, 0, 0], [0, 5, 0], Attached::Whistle, 101);
-        assert_eq!(counts(dimension, [0, 0, 0], 101), (2, 1));
-        assert_eq!(counts(dimension, [0, 0, 0], 102), (1, 1));
-        assert_eq!(counts(dimension, [0, 0, 0], 103), (0, 0));
-        assert_eq!(counts(dimension, [9, 9, 9], 103), (0, 0));
+        for now in [100, 101] {
+            register(dimension, [0, 0, 0], [0, 4, 0], Attached::Vent, now);
+        }
+        assert_eq!(counts(dimension, [0, 0, 0], 101), (2, 1, 1));
+        assert_eq!(counts(dimension, [0, 0, 0], 102), (1, 1, 1));
+        assert_eq!(counts(dimension, [0, 0, 0], 103), (0, 0, 0));
+        assert_eq!(counts(dimension, [9, 9, 9], 103), (0, 0, 0));
+    }
+
+    #[test]
+    fn vents_share_boiler_load_without_turning_into_engines_on_reload() {
+        let mut boiler = Boiler {
+            water_supply: 10.,
+            active_heat: 1,
+            ..Boiler::default()
+        };
+        let saved = |b: &Boiler| Compound::from([(BOILER.into(), boiler_tag(b, 2))]);
+        let nbt = saved(&boiler);
+        assert!(read_boiler(&nbt).is_active());
+        assert_eq!(saved_boiler(&nbt), (boiler, 2));
+        assert_eq!(read_boiler(&nbt).engine_efficiency(4), 0.5);
+        assert_eq!(vent_efficiency(&nbt, 4, 1), 1.);
+        assert_eq!(vent_efficiency(&nbt, 4, 2), 0.5);
+        boiler.engines = 2;
+        assert_eq!(vent_efficiency(&saved(&boiler), 4, 2), 0.25);
+        assert_eq!(read_boiler(&saved(&boiler)).engine_efficiency(4), 0.25);
+        boiler.active_heat = 0;
+        boiler.passive_heat = true;
+        assert_eq!(vent_efficiency(&saved(&boiler), 4, 2), 1. / 32.);
+        for supply in [0., -1., f32::NAN, f32::INFINITY] {
+            boiler.water_supply = supply;
+            assert_eq!(vent_efficiency(&saved(&boiler), 4, 2), 0.);
+        }
     }
 
     #[test]

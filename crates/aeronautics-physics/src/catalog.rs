@@ -157,6 +157,9 @@ pub fn is_unmovable(id: &str) -> bool {
 
 /// Returns `true` if `id` is any Create Aeronautics envelope block.
 pub fn is_envelope(id: &str) -> bool {
+    if let Some(name) = id.strip_prefix("create_aviate:") {
+        return crate::aviate::paper(name);
+    }
     let Some(name) = id.strip_prefix("aeronautics:") else {
         return false;
     };
@@ -167,6 +170,9 @@ pub(crate) const SAIL_MASS_KG: f64 = 15.;
 
 /// Returns `true` if `id` is an aerodynamic sail or wing block.
 pub fn is_sail(id: &str) -> bool {
+    if let Some(name) = id.strip_prefix("create_aviate:") {
+        return crate::aviate::wing(name);
+    }
     if let Some(name) = id.strip_prefix("simulated:") {
         return name.ends_with("_symmetric_sail");
     }
@@ -185,6 +191,9 @@ pub fn is_engine(id: &str) -> bool {
 
 /// Returns `true` if `id` is a vehicle/contraption seat block.
 pub fn is_seat(id: &str) -> bool {
+    if id == "create_aviate:pilot_seat" {
+        return true;
+    }
     id.strip_prefix("create:")
         .or_else(|| id.strip_prefix("simulated:"))
         .is_some_and(|name| name.ends_with("_seat"))
@@ -192,6 +201,11 @@ pub fn is_seat(id: &str) -> bool {
 
 /// Computes physical properties for a block ID.
 pub fn classify(id: &str) -> BlockMass {
+    if let Some(name) = id.strip_prefix("create_aviate:")
+        && let Some(properties) = crate::aviate::properties(name)
+    {
+        return properties;
+    }
     if is_envelope(id) {
         return BlockMass {
             mass_kg: 12.0,

@@ -651,6 +651,9 @@ impl Hooks for Mod {
         if cx.mods().get("create_submarine").is_some() {
             server::ballast::register(r);
         }
+        if cx.mods().get("create_aviate").is_some() {
+            server::aviate::register(r);
+        }
         if cx.mods().get("offroad").is_some() {
             server::tires::register(r);
         }

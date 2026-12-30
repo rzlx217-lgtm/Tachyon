@@ -35,7 +35,20 @@ fn node(cell: &BlockCell, signal: u8, machine: &Machine, terminals: (bool, bool)
         turn_angle: machine.turn_angle,
     };
     let role = catalog::classify(id).role;
+    if id == crate::aviate::MOTOR {
+        let rpm = machine.motor_curve.map_or(signal.min(15) * 8, |curve| {
+            curve[usize::from(signal.min(15))].min(128)
+        });
+        return Some(Node {
+            generated: generators::motor_speed(i32::from(rpm), facing),
+            capacity: 256.,
+            ..Node::passive(Kind::Motor(facing))
+        });
+    }
     let actuator = match role {
+        BlockRole::Propeller if crate::aviate::hub_limit(id).is_some() => {
+            Some(machine.rotor.unwrap_or_default().stress)
+        }
         BlockRole::Propeller | BlockRole::GyroPropeller => Some(PROPELLER_LOAD),
         BlockRole::WheelMount => return Some(crate::wheels::mount_node(facing)),
         _ => None,

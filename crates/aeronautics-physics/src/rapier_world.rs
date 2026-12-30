@@ -948,7 +948,13 @@ pub fn step_prepared_with_surfaces<S: AsRef<[[f64; 6]]>>(
                 });
             }
         }
-        buoyancy::step_balloon_gas(&mut body.balloons, effective_burner, input.vertical, dt);
+        buoyancy::step_supplied_gas(
+            &mut body.balloons,
+            effective_burner,
+            input.vertical,
+            dt,
+            &net.steam_volumes,
+        );
         let buoy = buoyancy::solve_buoyancy(
             cm_world[1],
             body.orientation,
@@ -2055,6 +2061,48 @@ mod tests {
             assert_eq!(pocket.gas_fill > 0., power > 0);
             assert_eq!(ship.velocity[2] < 0., power > 0);
         }
+    }
+
+    #[test]
+    fn supplied_steam_uses_actual_pocket_capacity_even_under_full_throttle() {
+        let solve = |volume| {
+            let mut ship = RigidContraption::from_blocks(
+                1,
+                [0., 64., 0.],
+                vec![
+                    BlockCell::new([0; 3], "aeronautics:steam_vent", Facing::North),
+                    BlockCell::new([0, 3, 0], "aeronautics:white_envelope", Facing::Up),
+                ],
+            );
+            let drive = VesselDrive {
+                input: PilotInput {
+                    vertical: 1.,
+                    throttle: 1.,
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            prepare_onboard(&mut ship, None);
+            ship.onboard.steam_signals.insert([0; 3], 15);
+            ship.onboard.steam_volumes.insert([0; 3], volume);
+            step_prepared(
+                &mut [&mut ship],
+                &[drive],
+                &mut Default::default(),
+                &[],
+                &[],
+                0.05,
+                &|_| [],
+            );
+            assert_eq!(ship.balloons[0].volume, 2);
+            (ship.balloons[0].gas_fill, ship.velocity[2])
+        };
+        assert_eq!(solve(0.), (0., 0.));
+        let (half, slow) = solve(1.);
+        let (full, fast) = solve(2.);
+        assert!(half > 0. && full > half);
+        assert!(fast < slow && slow < 0.);
+        assert_eq!(solve(5000.).0, full);
     }
 
     #[test]

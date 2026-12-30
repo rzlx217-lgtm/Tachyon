@@ -226,7 +226,12 @@ pub(crate) fn queue_ground_value_box(dimension: String, pos: [i32; 3], kind: u8,
         return;
     };
     let (min, max) = range.into_inner();
-    let value = current.clamp(min, max);
+    let step = if kind == crate::interact::VALUE_STEAM {
+        crate::interact::STEAM_STEP
+    } else {
+        1
+    };
+    let value = snap_value(current, min, max, step);
     let mut s = lock();
     s.close_active();
     s.active = Some(ActiveUi::ValueBox(ValueBoxUi {
@@ -235,7 +240,7 @@ pub(crate) fn queue_ground_value_box(dimension: String, pos: [i32; 3], kind: u8,
         value,
         min,
         max,
-        step: 1,
+        step,
         dragging: false,
         last_shown: value,
     }));
@@ -493,6 +498,7 @@ fn snap_value(raw: i32, min: i32, max: i32, step: i32) -> i32 {
 
 fn format_value(kind: u8, value: i32) -> (&'static str, String) {
     match kind {
+        crate::interact::VALUE_STEAM => ("tachyon_aeronautics.steam.volume", format!("{value} m³")),
         VALUE_STEERING_LIMIT => ("Steering Wheel Limit", format!("{value}°")),
         VALUE_WHEEL_STIFFNESS => (
             "offroad.scroll_option.suspension_strength",
@@ -568,6 +574,7 @@ fn draw_slider(draw: &mut dyn DrawContext, bar: [f32; 4], vb: &ValueBoxUi) {
     }
     let interval = match vb.kind {
         crate::interact::VALUE_TORSION => 45,
+        crate::interact::VALUE_STEAM => 10 * crate::interact::STEAM_STEP,
         crate::interact::VALUE_RPM => 32,
         crate::interact::VALUE_SIGNAL => 5,
         _ => ((vb.max - vb.min) / 8).max(vb.step),
@@ -1316,6 +1323,12 @@ mod tests {
 
     #[test]
     fn value_box_snaps_and_cargo_slot_grid_hits_accurately() {
+        assert_eq!(snap_value(124, 50, 5000, 50), 100);
+        assert_eq!(snap_value(125, 50, 5000, 50), 150);
+        assert_eq!(
+            format_value(crate::interact::VALUE_STEAM, 150),
+            ("tachyon_aeronautics.steam.volume", "150 m³".to_owned())
+        );
         assert_eq!(snap_value(47, 15, 180, 15), 45);
         assert_eq!(snap_value(200, 15, 180, 15), 180);
         assert_eq!(snap_value(-5, 15, 180, 15), 15);

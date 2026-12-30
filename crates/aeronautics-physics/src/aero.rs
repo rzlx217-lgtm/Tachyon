@@ -235,7 +235,7 @@ impl SailLoads {
         let normal = cell.facing.unit();
         let through = v_dot(flow, normal);
         let pressure = PRESSURE_SCALE * rho * v_len(flow).min(MAX_PRESSURE_SPEED);
-        let load = if cell.id.starts_with("simulated:") {
+        let load = if cell.id.starts_with("simulated:") || crate::aviate::symmetric(&cell.id) {
             // SymmetricSailBlock has zero camber and a drag scalar of 1.75.
             // Its two faces are equivalent. Edge-on flow exerts no force.
             v_scale(normal, -SYMMETRIC_DRAG * pressure * through)
@@ -396,6 +396,43 @@ pub(crate) fn step_driven(
         ];
         match role {
             BlockRole::Propeller | BlockRole::GyroPropeller => {
+                if crate::aviate::hub_limit(&cell.id).is_some() {
+                    // A modular hub has no auxiliary pilot drive. A stopped
+                    // assembly still resists axial flow through installed blades.
+                    let rotor = cell
+                        .machine
+                        .as_deref()
+                        .and_then(|m| m.rotor)
+                        .unwrap_or_default();
+                    let target = net.drives.get(&cell.local).copied().unwrap_or(0.);
+                    let rpm = if let Some((old, _)) = &blades {
+                        let last = old
+                            .iter()
+                            .find(|(pos, _)| *pos == cell.local)
+                            .map_or(0., |(_, rpm)| *rpm);
+                        let change = (10. * dt * 20.) as f32;
+                        let rpm = last + (target - last).clamp(-change, change);
+                        next_blades.push((cell.local, rpm));
+                        rpm
+                    } else {
+                        target
+                    };
+                    let axis = cell.facing.unit();
+                    let flow = v_dot(v_add(vel_local, v_cross(omega_local, r)), axis);
+                    let density = air_density(world_y + v_dot(up_local, r));
+                    // Sable force units follow the same scale as block mass.
+                    let thrust = rotor.thrust_per_rpm
+                        * f64::from(rpm)
+                        * catalog::DEFAULT_BLOCK_MASS_KG
+                        * density;
+                    let drag = rotor.drag * flow * density;
+                    let force = v_scale(axis, thrust - drag);
+                    force_local = v_add(force_local, force);
+                    torque_local = v_add(torque_local, v_cross(r, force));
+                    total_thrust_n += thrust.abs();
+                    propellers += usize::from(thrust != 0.);
+                    continue;
+                }
                 // Calibrate one 64 RPM prop to the original full-throttle thrust.
                 let mut drive = net.drives.get(&cell.local).map_or_else(
                     || {
@@ -474,7 +511,9 @@ pub(crate) fn step_driven(
                 torque_local = v_add(torque_local, v_scale(v_cross(r, f), 0.25));
             }
             BlockRole::SteamVent => {
-                let active = if let Some(&level) = net.steam_signals.get(&cell.local) {
+                let active = if let Some(&volume) = net.steam_volumes.get(&cell.local) {
+                    (volume / crate::buoyancy::STEAM_VENT_CAPACITY as f64).clamp(0., 1.)
+                } else if let Some(&level) = net.steam_signals.get(&cell.local) {
                     f64::from(level) / 15.
                 } else if cell.powered || net.signals.contains_key(&cell.local) {
                     1.0

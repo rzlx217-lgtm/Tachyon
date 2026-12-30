@@ -10,6 +10,7 @@
   "tachyon_aeronautics.inductor.edit": "Use to invert the signal. Hold to set the interval.",
   "tachyon_aeronautics.torsion.limit": "Angle limit",
   "tachyon_aeronautics.gimbal.tilt_limit": "Gimbal Tilt Limit",
+  "tachyon_aeronautics.steam.volume": "Steam Volume",
   "tachyon_aeronautics.torsion.degrees": "°",
   "tachyon_aeronautics.diagram.title": "Vessel diagram",
   "tachyon_aeronautics.diagram.ground_title": "Ground structure",

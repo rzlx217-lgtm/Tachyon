@@ -14,6 +14,8 @@ pub(crate) const MAX_CAVITY_CELLS: usize = 512;
 const HORIZONTAL_RADIUS: i32 = 6;
 pub(crate) const VERTICAL_REACH: i32 = 12;
 const BALLAST_FULL_MASS_UNITS: f64 = 75.0;
+/// Default maximum cubic metres from AeroBlockConfigs.steamVentMaxHotAir.
+pub const STEAM_VENT_CAPACITY: i32 = 5000;
 
 /// Lifting medium contained inside an enclosed/domed envelope pocket.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -211,13 +213,33 @@ pub fn step_balloon_gas(
     vertical_input: f32,
     dt: f64,
 ) {
+    step_supplied_gas(
+        pockets,
+        burner_override,
+        vertical_input,
+        dt,
+        &BTreeMap::new(),
+    );
+}
+
+pub(crate) fn step_supplied_gas(
+    pockets: &mut [BalloonPocket],
+    burner_override: Option<u8>,
+    vertical_input: f32,
+    dt: f64,
+    steam: &BTreeMap<Pos, f64>,
+) {
     if !dt.is_finite() || dt <= 0.0 || !vertical_input.is_finite() {
         return;
     }
     let trim = f64::from(vertical_input.clamp(-1.0, 1.0)) * 6.0;
     for pocket in pockets {
         let target = if pocket.gas_type == LiftingGasType::Steam {
-            f64::from(pocket.burner_heat.min(15)) / 15.0
+            if let Some(&volume) = steam.get(&pocket.burner_pos) {
+                (volume / f64::from(pocket.volume.max(1))).clamp(0., 1.)
+            } else {
+                f64::from(pocket.burner_heat.min(15)) / 15.0
+            }
         } else {
             let heat = burner_override.unwrap_or(pocket.burner_heat);
             ((f64::from(heat.min(15)) + trim) / 15.0).clamp(0.0, 1.0)

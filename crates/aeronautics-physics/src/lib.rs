@@ -3,6 +3,7 @@
 
 pub mod aero;
 pub mod assembly;
+pub mod aviate;
 pub mod body;
 pub mod buoyancy;
 pub mod catalog;

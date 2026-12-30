@@ -3,6 +3,191 @@ use super::*;
 const POS: Pos = [10, 65, 10];
 const BASE: Pos = [10, 64, 10];
 
+fn panel_world() -> World {
+    let player =
+        api::__private::game::player_ref(api::EntityRef::new(api::WorldEpoch::new(1), 7), 7);
+    let mut data = steam_vent::initial();
+    data.insert("RawSignalStrength".into(), Tag::Int(7));
+    data.insert("SignalStrength".into(), Tag::Int(12));
+    let w = World {
+        feet: Some([10.5, 65.3125 - 1.62, 10.140625 - 2.25]),
+        blocks: [(POS, state(162))].into(),
+        contents: [(POS, data)].into(),
+        clip: Some(POS),
+        online: vec![player],
+        ..Default::default()
+    };
+    load(&w);
+    w
+}
+
+#[test]
+fn steam_panel_accepts_side_and_underside_but_leaves_the_top_open() {
+    use crate::interact::steam_panel;
+    for offset in [0., 2.25 / 16., 13.75 / 16., 1.] {
+        assert!(steam_panel(POS, [10. + offset, 65.3125, 10.5]));
+        assert!(steam_panel(POS, [10.5, 65.3125, 10. + offset]));
+    }
+    assert!(steam_panel(POS, [10.5, 65., 10.5]));
+    assert!(!steam_panel(POS, [10.5, 66., 10.5]));
+    assert!(!steam_panel(POS, [10.5, 65.8, 10.]));
+    assert!(!steam_panel(POS, [10.2, 65.3125, 10.]));
+    assert!(!steam_panel(POS, [10.5, 65.3125, f64::NAN]));
+}
+
+#[test]
+fn ground_steam_setting_checks_the_real_ray_and_leaves_redstone_untouched() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut w = panel_world();
+    let click = api::__private::parts_installation::block_click(
+        api::LogicalSide::Server,
+        api::LevelDimension::Overworld,
+        POS,
+        api::BlockHit::new([10.5, 65.3125, 10.140625], [0, 0, -1], false),
+        Hand::Main,
+        None,
+        (7, 7),
+    );
+    let mut result = InteractionResult::Pass;
+    let flow = right_click_block(
+        &mut w,
+        &mut RightClickBlockEvent {
+            click: &click,
+            use_block: &mut api::TriState::Default,
+            use_item: &mut api::TriState::Default,
+            cancellation_result: &mut result,
+            cancelled: false,
+        },
+    );
+    assert_eq!((flow, result), (Flow::Cancel, InteractionResult::Consume));
+    let Some(ServerMsg::OpenGroundValueBox {
+        dimension,
+        kind,
+        current,
+        ..
+    }) = ServerMsg::decode(&w.sent[0].1.0)
+    else {
+        panic!("missing steam panel")
+    };
+    assert_eq!((kind, current), (crate::interact::VALUE_STEAM, 5000));
+    let send = |w: &mut World, value| {
+        on_client_packet(
+            w,
+            7,
+            &ClientMsg::SetGroundSetting {
+                dimension: dimension.clone(),
+                pos: POS,
+                kind,
+                value,
+            }
+            .encode(),
+        )
+    };
+    let mut expected = w.contents[&POS].clone();
+    for v in [0, 49, 51, 5001, 5000] {
+        send(&mut w, v);
+    }
+    w.deny_build = true;
+    send(&mut w, 50);
+    w.deny_build = false;
+    w.sneaking = true;
+    send(&mut w, 50);
+    w.sneaking = false;
+    w.clip = Some(BASE);
+    send(&mut w, 50);
+    w.clip = Some(POS);
+    w.held = Some(ItemStack::of(api::__private::parts_installation::item_key(
+        33,
+    )));
+    send(&mut w, 50);
+    w.held = None;
+    w.feet.as_mut().unwrap()[0] = 10.1;
+    send(&mut w, 50);
+    w.feet.as_mut().unwrap()[0] = 10.5;
+    assert_eq!(w.contents[&POS], expected);
+    assert!(w.synced.is_empty());
+    send(&mut w, 50);
+    send(&mut w, 50);
+    expected.insert("ScrollValue".into(), Tag::Int(50));
+    assert_eq!(w.contents[&POS], expected);
+    assert_eq!(w.synced, [POS]);
+    assert_eq!(w.blocks[&POS], state(162));
+    clear();
+}
+
+#[test]
+fn volume_changes_commit_only_on_an_accessible_vent_and_survive_landing() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut w = panel_world();
+    w.clip = None;
+    let mut expected = w.contents[&POS].clone();
+    let (id, _) = assemble_at(&mut w, DIM, POS, None).unwrap();
+    w.sent.clear();
+    assert!(try_interact_vessel(&mut w, 7, None, ""));
+    let Some(ServerMsg::OpenValueBox {
+        kind,
+        current,
+        min,
+        max,
+        step,
+        ..
+    }) = ServerMsg::decode(&w.sent[0].1.0)
+    else {
+        panic!("missing onboard steam panel")
+    };
+    assert_eq!(
+        (kind, current, min, max, step),
+        (crate::interact::VALUE_STEAM, 5000, 50, 5000, 50)
+    );
+    w.sent.clear();
+    w.sounds.clear();
+    let send = |w: &mut World, value| {
+        on_client_packet(
+            w,
+            7,
+            &ClientMsg::SetBlockSetting {
+                vessel_id: id,
+                block_index: 0,
+                kind,
+                value,
+            }
+            .encode(),
+        )
+    };
+    let before = w.file.borrow().clone();
+    for value in [0, 5010, 77, 5000] {
+        send(&mut w, value);
+    }
+    w.deny_build = true;
+    send(&mut w, 400);
+    w.deny_build = false;
+    w.clip = Some(BASE);
+    send(&mut w, 400);
+    w.clip = None;
+    w.feet.as_mut().unwrap()[0] = 10.1;
+    send(&mut w, 400);
+    w.feet.as_mut().unwrap()[0] = 10.5;
+    w.refuse_save = true;
+    send(&mut w, 400);
+    w.refuse_save = false;
+    assert_eq!(*w.file.borrow(), before);
+    assert!(w.sent.is_empty() && w.sounds.is_empty());
+    send(&mut w, 400);
+    send(&mut w, 400);
+    assert_eq!(w.sounds, ["minecraft:block.lever.click"]);
+    assert!(!w.sent.is_empty());
+    clear();
+    load(&w);
+    assert_eq!(
+        value_box_bounds(kind, &lock().vessels[&id].body.blocks[0]),
+        Some((400, 50, 5000, 50))
+    );
+    disassemble_vessel(&mut w, id, None).unwrap();
+    expected.insert("ScrollValue".into(), Tag::Int(400));
+    assert_eq!(w.contents[&POS], expected);
+    clear();
+}
+
 #[test]
 fn vent_lamp_tracks_raw_power_but_only_a_tank_opens_the_valve() {
     let mut w = World {
@@ -115,8 +300,73 @@ fn steam_valve_data_survives_assembly_reload_and_landing() {
     disassemble_vessel(&mut w, id, None).unwrap();
     assert_eq!(w.blocks[&POS], state(162));
     assert_eq!(w.contents[&POS], saved);
-    assert_eq!(steam_vent::signal(&w, w.level(DIM).unwrap(), POS), Some(11));
+    // The valve is still open, but a detached vent cannot create steam.
+    assert_eq!(
+        steam_vent::world_output(&w, w.level(DIM).unwrap(), POS),
+        Some(0.)
+    );
     clear();
+}
+
+fn boiler_data(supply: f32, engines: i32) -> Tag {
+    Tag::Compound(Compound::from([
+        ("Supply".into(), Tag::Float(supply.to_bits())),
+        ("ActiveHeat".into(), Tag::Int(1)),
+        ("Engines".into(), Tag::Int(engines)),
+        ("SteamVents".into(), Tag::Int(2)),
+    ]))
+}
+
+#[test]
+fn diagonal_closed_vent_consumes_steam_but_does_not_share_a_signal() {
+    let mut w = World::default();
+    let diagonal = [11, 65, 11];
+    let foot = [11, 64, 11];
+    for p in [BASE, foot, [10, 64, 11], [11, 64, 10]] {
+        w.blocks.insert(p, state(164));
+        w.contents.insert(
+            p,
+            Compound::from([("Controller".into(), Tag::IntArray(BASE.to_vec()))]),
+        );
+    }
+    w.contents.insert(
+        BASE,
+        Compound::from([
+            ("Size".into(), Tag::Int(2)),
+            ("Boiler".into(), boiler_data(10., 0)),
+        ]),
+    );
+    for p in [POS, diagonal] {
+        w.blocks.insert(p, state(160));
+        w.contents.insert(p, steam_vent::initial());
+    }
+    w.local_signals.insert(POS, 15);
+    let mut a = steam_vent::initial();
+    assert_eq!(steam_vent::tick_world(&mut w, POS, &mut a), Some(true));
+    w.contents.insert(POS, a);
+    let output = |w: &World, p| steam_vent::world_output(w, w.level(DIM).unwrap(), p).unwrap();
+    assert_eq!(output(&w, POS), 2500.);
+    assert_eq!(output(&w, diagonal), 0.);
+    for (volume, expected) in [(100, 50.), (1, 25.), (9999, 2500.)] {
+        w.contents
+            .get_mut(&POS)
+            .unwrap()
+            .insert("ScrollValue".into(), Tag::Int(volume));
+        assert_eq!(output(&w, POS), expected);
+    }
+    // The other valve is on a separate tank after a split.
+    w.contents.insert(foot, Compound::new());
+    assert_eq!(output(&w, POS), 5000.);
+    w.contents
+        .get_mut(&BASE)
+        .unwrap()
+        .insert("Boiler".into(), boiler_data(10., 1));
+    assert_eq!(output(&w, POS), 2500.);
+    w.contents
+        .get_mut(&BASE)
+        .unwrap()
+        .insert("Boiler".into(), boiler_data(0., 1));
+    assert_eq!(output(&w, POS), 0.);
 }
 
 #[test]
@@ -262,6 +512,8 @@ fn onboard_valves_share_analog_input_across_reload_but_only_the_local_lamp_light
             Compound::from([("Size".into(), Tag::Int(2)), ("Height".into(), Tag::Int(1))]);
         if p != BASE {
             data.insert("Controller".into(), Tag::IntArray(BASE.to_vec()));
+        } else {
+            data.insert("Boiler".into(), boiler_data(10., 0));
         }
         w.contents.insert(p, data);
     }
@@ -287,6 +539,12 @@ fn onboard_valves_share_analog_input_across_reload_but_only_the_local_lamp_light
         [([0; 3], 6), ([1, 0, 0], 6)].into()
     );
     assert_eq!(w.sounds, ["aeronautics:block.steam_vent.open"; 2]);
+    let expected_volume = |power: f32| 77. * 0.5 * f64::from(power / 15.);
+    assert_eq!(v.body.onboard.steam_volumes[&[0; 3]], expected_volume(6.));
+    assert_eq!(
+        v.body.onboard.steam_volumes[&[1, 0, 0]],
+        expected_volume(6.)
+    );
     for x in [14.5, 15.5] {
         assert!(w.sound_params.iter().any(|s| s.0 == [x, 65.5, 10.5]));
     }
@@ -325,6 +583,10 @@ fn onboard_valves_share_analog_input_across_reload_but_only_the_local_lamp_light
         sublevel::project(&mut v.body.blocks[source], &v.cargo[source]).unwrap();
         assert_eq!(tick_vents(&mut w, &mut v), power == 0);
         assert_eq!(v.body.onboard.steam_signals[&[1, 0, 0]], power as u8);
+        assert_eq!(
+            v.body.onboard.steam_volumes[&[1, 0, 0]],
+            expected_volume(power as f32)
+        );
     }
     assert_eq!(&w.sounds[2..], ["aeronautics:block.steam_vent.close"; 2]);
     lock().vessels.insert(id, v);

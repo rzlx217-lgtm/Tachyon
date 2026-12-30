@@ -92,24 +92,23 @@ pub(super) fn tick(host: &mut dyn ServerHost, level: LevelRef, dimension: &str) 
             let id = text.split('[').next()?;
             let cell = match id {
                 "minecraft:air" | "minecraft:cave_air" | "minecraft:void_air" => Sample::Air,
-                "aeronautics:adjustable_burner" | "aeronautics:steam_vent" => {
+                "aeronautics:steam_vent" => {
+                    Sample::Steam(steam_vent::world_output(host, level, p)?)
+                }
+                "aeronautics:adjustable_burner" => {
                     let (_, _, powered, variant) = parse_state_props(&text);
                     // Stationary burners use the same starting heat as assembly.
-                    let heat = if id == "aeronautics:steam_vent" {
-                        steam_vent::signal(host, level, p)?
-                    } else {
-                        lock()
-                            .burner_heat
-                            .get(&(dimension.to_owned(), p))
-                            .copied()
-                            .unwrap_or(if !powered {
-                                0
-                            } else if variant == "soulful" {
-                                14
-                            } else {
-                                8
-                            })
-                    };
+                    let heat = lock()
+                        .burner_heat
+                        .get(&(dimension.to_owned(), p))
+                        .copied()
+                        .unwrap_or(if !powered {
+                            0
+                        } else if variant == "soulful" {
+                            14
+                        } else {
+                            8
+                        });
                     Sample::Heater(f64::from(heat) / 15.)
                 }
                 _ if airtight(id) => Sample::Skin,

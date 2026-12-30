@@ -199,6 +199,7 @@ pub(super) fn project(cell: &mut BlockCell, cargo: &CargoBlock) -> Result<(), Te
         && !cell.id.starts_with("aeronautics:")
         && !cell.id.starts_with("simulated:")
         && !cell.id.starts_with("create_submarine:")
+        && !cell.id.starts_with("create_aviate:")
         && !cell.id.starts_with("offroad:")
     {
         return Ok(());
@@ -231,6 +232,9 @@ pub(super) fn project(cell: &mut BlockCell, cargo: &CargoBlock) -> Result<(), Te
         ..Default::default()
     };
     let int = |key| number(&data, key).unwrap_or_default();
+    if cell.id.starts_with("create_aviate:") {
+        super::aviate::project(cell, &mut m, &data)?;
+    }
     match cell.id.as_str() {
         "create:mechanical_press" | "create:mechanical_mixer" if int("Running") != 0 => {
             m.stroke = Some((
@@ -255,6 +259,7 @@ pub(super) fn project(cell: &mut BlockCell, cargo: &CargoBlock) -> Result<(), Te
         super::steam_vent::BLOCK => {
             cell.powered = powered;
             m.signal = super::steam_vent::strength(&data, super::steam_vent::EFFECTIVE);
+            m.target = Some(super::steam_vent::volume(&data));
         }
         super::magnet::BLOCK | super::analog::BLOCK => cell.powered = powered,
         super::gimbal::BLOCK => super::gimbal::project(&mut m, &data),
@@ -339,6 +344,8 @@ pub(super) fn restore(
             super::dock::restore_cargo(host, cell, saved)?;
         }
         if (crate::placement::auger::is_auger(&cell.id)
+            || aeronautics_physics::aviate::hub_limit(&cell.id).is_some()
+            || cell.id == aeronautics_physics::aviate::MOTOR
             || super::portable_engine::handles(&cell.id)
             || cell.id == super::ballast::TANK)
             && saved.data()?.is_none()

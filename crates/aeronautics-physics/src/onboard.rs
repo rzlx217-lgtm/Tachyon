@@ -62,6 +62,9 @@ pub struct OnboardNetworkState {
     /// Effective valve signals from the vessel's tank groups, including closed valves.
     /// The unmodified lamp inputs remain in `signals`.
     pub steam_signals: std::collections::BTreeMap<Pos, u8>,
+    /// Cubic metres supplied after boiler sharing, valve power and the local
+    /// volume setting. Zero means a dry tank even if the valve is open.
+    pub steam_volumes: std::collections::BTreeMap<Pos, f64>,
     pub powered_steam_vents: Vec<usize>,
     /// Directional gearshift terminals after wire and diode propagation.
     pub gearshift_inputs: std::collections::BTreeMap<Pos, (bool, bool)>,
@@ -177,6 +180,8 @@ fn is_potential_redstone_source(id: &str) -> bool {
 
 fn mechanical(id: &str) -> bool {
     id.starts_with("create:")
+        || id == crate::aviate::MOTOR
+        || crate::aviate::hub_limit(id).is_some()
         || crate::aero::propeller_bearing(id)
         || catalog::is_engine(id)
         || id.ends_with("_encased_shaft")

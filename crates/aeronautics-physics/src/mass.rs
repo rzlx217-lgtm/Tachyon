@@ -9,6 +9,9 @@ use crate::math::{Facing, Pos, Vec3};
 /// Runtime projection of a vessel's saved state. Cargo owns the original properties and NBT.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Machine {
+    /// Aviate equipment projected from block entity data, rebuilt on load.
+    pub rotor: Option<crate::aviate::Rotor>,
+    pub motor_curve: Option<[u8; 16]>,
     /// Contact normal and strength available to a comparator, never a direct power source.
     pub torsion_reading: Option<([i32; 3], u8)>,
     pub properties: Vec<(String, String)>,
@@ -214,11 +217,9 @@ pub fn compute_mass_properties(blocks: &[BlockCell]) -> MassProperties {
     }
 
     let safe_mass = total_mass.max(10.0);
-    let com = [
-        weighted_pos[0] / safe_mass,
-        weighted_pos[1] / safe_mass,
-        weighted_pos[2] / safe_mass,
-    ];
+    // The integrator's minimum mass must not shift lightweight parts toward
+    // the origin. Nonempty assemblies contain only positive block masses.
+    let com = weighted_pos.map(|moment| moment / total_mass);
 
     // Unit cube box inertia around its own center is m / 6, plus m * d^2 parallel axis term.
     let mut inertia = [0.0_f64; 3];
