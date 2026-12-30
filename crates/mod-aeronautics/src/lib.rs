@@ -975,7 +975,8 @@ impl Hooks for Mod {
         let mission = solid::local_pilot_vessel_id().filter(|id| solid::flight(*id).is_some());
         let action = match event.key {
             "key.keyboard.g" => mission.map(|id| (id, net::ACTION_ASSIST)),
-            "key.keyboard.j" => mission.map(|id| (id, net::ACTION_STAGE)),
+            // Horizon Quests opens its quest book on J even when piloting.
+            "key.keyboard.y" => mission.map(|id| (id, net::ACTION_STAGE)),
             "key.keyboard.r" => mission.map(|id| (id, net::ACTION_WARP)),
             "key.keyboard.z" => mission.map(|id| (id, net::ACTION_CUTOFF)),
             "key.keyboard.space" => mission.map(|id| (id, net::ACTION_LAUNCH)),
@@ -1125,6 +1126,16 @@ impl Hooks for Mod {
             solid::enclosed_remote(host, event.player.id)
         };
         if inside { Flow::Cancel } else { Flow::Continue }
+    }
+
+    fn camera_pose(&self, host: &dyn ClientHost, event: &mut mod_api::CameraPoseEvent<'_>) {
+        if solid::local_pilot_vessel_id().is_some()
+            && host.camera_type() != mod_api::CameraType::FirstPerson
+            && let Some(pitch) =
+                solid::rocket_pitch(host.dimension(), *event.position, f64::from(event.partial))
+        {
+            event.pitch = pitch;
+        }
     }
 
     fn camera_distance(&self, host: &dyn ClientHost, event: &mut mod_api::CameraDistanceEvent<'_>) {

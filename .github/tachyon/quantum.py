@@ -358,20 +358,26 @@ def tower(p):
     launch = (x+0.5, y+1, z+3.5)
     p.send("chat /tp @s " + coords(launch))
     p.dimension(HOME, launch)
+    # A software renderer can deliver just one or two frames per second.
+    # Slow server time in the disposable level to measure the real climb
+    # before the handoff completes. Keep the normal physics step and costs.
+    p.send("chat /tick rate 5")
     p.click(cockpit, COCKPIT)
     until(lambda: p.block(cockpit), lambda b: b == "minecraft:air", "liftoff", 15, 0.25)
     if p.block(pad) != PAD or p.block(bay) != "minecraft:air":
         raise AssertionError("the pad moved or the cargo was left behind")
     p.send("key f5 tap")
     p.send("look -24 23")
-    p.photo("instruments")
     # The client follows the actual Aeronautics pilot seat, well above the tower.
     until(p.status, lambda s: s["dimension"] == HOME and s["player"]["position"][1] > y+9,
           "physical ascent with pilot", 70, 0.15)
+    p.photo("instruments")
     p.landscape("ascent")
     p.send("key f5 tap")
     p.send("key f5 tap")
-    p.dimension(MOON, (8.5, 65, 10.5))
+    # The four fins put the apron one block beyond the narrow capsule's.
+    p.dimension(MOON, (8.5, 65, 11.5))
+    p.send("chat /tick rate 20")
     p.send("look 180 -26")
     p.photo("descent")
     rocket_at(p, (8, 64, 8))
@@ -426,7 +432,7 @@ def fly_home(p, pad):
     p.hand(CHART)
     p.click(cockpit, COCKPIT)
     x, y, z = pad
-    p.dimension(HOME, (x+0.5, y+1, z+2.5))
+    p.dimension(HOME, (x+0.5, y+1, z+3.5))
     rocket_at(p, pad)
     cargo(p, (x+1, y+3, z), 19)
     p.gravity(0.08)
@@ -440,7 +446,7 @@ def manual_and_belt(p, pad):
     cockpit = x, y+4, z
     lower, upper = (x, y+2, z), (x, y+3, z)
     bay = x+1, y+3, z
-    exit_point = x+0.5, y+1, z+2.5
+    exit_point = x+0.5, y+1, z+3.5
     p.hand(CHARGED)
     p.click(lower, TANK)
     p.check_hand(EMPTY)
@@ -493,7 +499,7 @@ def manual_and_belt(p, pad):
     p.photo("refuel")
     p.hand("create_quantum:belt_chart")
     p.click(cockpit, COCKPIT)
-    p.dimension(BELT, (8.5, 65, 10.5))
+    p.dimension(BELT, (8.5, 65, 11.5))
     seat = rocket_at(p, (8, 64, 8))
     cargo(p, (9, 67, 8), 19)
     p.gravity(0.08 / 10)

@@ -137,8 +137,15 @@ pub(super) fn panel(
         return;
     }
     let x = ((width - w) * 0.5).min(room - w - 4.);
-    let y = 4.;
-    let h = if f.orbit.is_some() { 65. } else { 54. };
+    // The two touch banks start at 28.2% of the viewport height. Keep
+    // guidance above the fingers even at the largest Android GUI scale.
+    let detailed = if f.orbit.is_some() { 65. } else { 54. };
+    let compact = mobile && height * 0.282 <= detailed + 4.;
+    let (y, h, pitch, inset) = if compact {
+        (1., 34., 9., 2.)
+    } else {
+        (4., detailed, 11., 4.)
+    };
     let span = w - 12.;
     let ink = if f.mode == FlightMode::Abort {
         0xff_f49469
@@ -156,7 +163,7 @@ pub(super) fn panel(
     let assist = tr(if f.assist { "assisted" } else { "manual" });
     let write = |draw: &mut dyn DrawContext, i: usize, values: &[&str], color| {
         let line = row(draw, span, values);
-        draw.text(&line, [x + 6., y + 4. + i as f32 * 11.], color, false);
+        draw.text(&line, [x + 6., y + inset + i as f32 * pitch], color, false);
     };
     crate::ui::draw_box(draw, [x, y, w, h], DARK, LINE);
     let control = if mobile {
@@ -164,12 +171,12 @@ pub(super) fn panel(
     } else {
         format!("{} {}", tr("assist_key"), assist)
     };
-    write(
-        draw,
-        0,
-        &[&mode, &control, &format!("{} QE", r.remaining)],
-        TEXT,
-    );
+    let energy = if let Some(o) = f.orbit.filter(|_| compact) {
+        format!("×{}  Δv {:.0}", if o.warp { 8 } else { 1 }, o.remaining)
+    } else {
+        format!("{} QE", r.remaining)
+    };
+    write(draw, 0, &[&mode, &control, &energy], TEXT);
     if let Some(o) = f.orbit {
         let state = o.track();
         let apsis = |alt: f64| {
@@ -189,20 +196,29 @@ pub(super) fn panel(
             ],
             MUTED,
         );
-        write(
-            draw,
-            2,
-            &[
-                &format!("{} {:.0} m", tr("alt"), state.radius - RADIUS),
-                &format!("{:.1} m/s", state.speed),
-                &format!("{:.1}°", state.inclination),
-                &format!("Δv {:.0}", o.remaining),
-            ],
-            TEXT,
-        );
-        let steer = cue("orbit_keys");
-        write(draw, 3, &[if o.warp { "×8" } else { "×1" }, &steer], MUTED);
-        write(draw, 4, &[&cue(guidance(f))], ink);
+        if compact {
+            write(
+                draw,
+                2,
+                &[&cue(guidance(f)), &format!("{:.1}°", state.inclination)],
+                ink,
+            );
+        } else {
+            write(
+                draw,
+                2,
+                &[
+                    &format!("{} {:.0} m", tr("alt"), state.radius - RADIUS),
+                    &format!("{:.1} m/s", state.speed),
+                    &format!("{:.1}°", state.inclination),
+                    &format!("Δv {:.0}", o.remaining),
+                ],
+                TEXT,
+            );
+            let steer = cue("orbit_keys");
+            write(draw, 3, &[if o.warp { "×8" } else { "×1" }, &steer], MUTED);
+            write(draw, 4, &[&cue(guidance(f))], ink);
+        }
         let size = (height - h - 44.).min((width * 0.26).min(128.));
         let left = if mobile { (width - size) * 0.5 } else { 4. };
         if size >= 54. {
@@ -220,19 +236,21 @@ pub(super) fn panel(
             ],
             if fast { ink } else { MUTED },
         );
+        if !compact {
+            write(
+                draw,
+                2,
+                &[
+                    &format!("{} {}%", tr("hover"), f.hover),
+                    &format!("X {:+.1}  Z {:+.1}", f.offset[0], f.offset[1]),
+                    &format!("{} {:.0}%", tr("lift"), t.lift_ratio * 100.),
+                ],
+                MUTED,
+            );
+        }
         write(
             draw,
-            2,
-            &[
-                &format!("{} {}%", tr("hover"), f.hover),
-                &format!("X {:+.1}  Z {:+.1}", f.offset[0], f.offset[1]),
-                &format!("{} {:.0}%", tr("lift"), t.lift_ratio * 100.),
-            ],
-            MUTED,
-        );
-        write(
-            draw,
-            3,
+            if compact { 2 } else { 3 },
             &[&cue(if fast && !f.assist {
                 "brake_now"
             } else {

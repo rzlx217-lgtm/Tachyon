@@ -203,7 +203,7 @@ def run(q, p, path):
     altitude(q.HOME, seat[1]+12.1)
     status(r"SEPARATE.*Manual")
     p.landscape("liftoff")
-    tap("j")
+    tap("y")
     status(fr"{after_sides} blocks.*0 boosters")
     p.photo("separation")
     p.send("key space down")
@@ -214,7 +214,7 @@ def run(q, p, path):
     if tandem:
         status(r"STAGE II.*Manual.*890 blocks")
         p.photo("interstage")
-        tap("j")
+        tap("y")
         status(r"RECOVERY.*349 blocks.*8000 QE")
         p.photo("lower-release")
     altitude(ORBIT, 124)

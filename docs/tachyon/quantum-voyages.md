@@ -91,10 +91,10 @@ Klik pintu atau kokpit dengan **Peta Bulan** atau **Peta Asteroid**. Anda kini d
 | --- | --- |
 | Landasan | Tekan **Spasi** sekali untuk hitung mundur delapan detik. **B** membatalkan peluncuran. |
 | Menanjak | **Spasi** menaikkan gas, **C** menurunkannya, **Z** mematikan dorongan. Garis putih menunjukkan gas untuk melayang. |
-| Booster samping | Jika ada booster, tekan **J** mulai 12 m. Roket menunggu di sekitar 21 m hingga dipisah. Booster kembali sendiri. Tambah gas bila perlu. |
-| Tingkat bawah | Jika ada Cincin Antartahap, tekan **J** mulai 26 m. Di sekitar 34 m roket menunggu pemisahan. Tingkat atas melayang di sekitar 36 m sampai tingkat bawah kembali. Pada 44 m mesin kuantum membawa kapal ke orbit parkir. |
+| Booster samping | Jika ada booster, tekan **Y** mulai 12 m. Roket menunggu di sekitar 21 m hingga dipisah. Booster kembali sendiri. Tambah gas bila perlu. |
+| Tingkat bawah | Jika ada Cincin Antartahap, tekan **Y** mulai 26 m. Di sekitar 34 m roket menunggu pemisahan. Tingkat atas melayang di sekitar 36 m sampai tingkat bawah kembali. Pada 44 m mesin kuantum membawa kapal ke orbit parkir. |
 | Orbit | **W** menambah laju, **S** melawan laju. **Spasi / C** memberi dorongan radial keluar / masuk. **A / D** mengubah bidang orbit. **R** mempercepat gerak orbit 8× saat meluncur bebas. Dorongan mengembalikan laju waktu ke 1×. |
-| Transfer | Tekan **J** saat panel mengizinkan transfer. **B** mengalihkan roket kembali ke tempat keberangkatan. Jalur yang tidak aman atau cadangan Δv yang habis juga memicu pengalihan. |
+| Transfer | Tekan **Y** saat panel mengizinkan transfer. **B** mengalihkan roket kembali ke tempat keberangkatan. Jalur yang tidak aman atau cadangan Δv yang habis juga memicu pengalihan. |
 | Pendekatan | Tunggu roket melayang 28 m di atas landasan tujuan. Tekan **C** sebentar untuk mulai turun. **WASD** mengoreksi posisi hingga satu blok. |
 | Menyentuh tanah | Ketuk **Spasi** untuk mengerem sebelum menyentuh tanah. Usahakan laju turun maksimal 3 m/dtk. **B** mengaktifkan bantuan pendaratan. Saat berhenti, roket kembali menjadi blok dan Anda turun ke lantai di sampingnya. |
 

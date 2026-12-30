@@ -108,7 +108,7 @@
   "create_quantum.tip.thrust_frame": "Rangka 22 kg. Sambungkan tangki ke setiap ruang tekanan melalui rangka.",
   "create_quantum.tip.pressure_chamber": "Pasang tepat di atas tiap mesin. Sambungkan ke tangki atau rangka.",
   "create_quantum.tip.booster_clamp": "Beri celah satu blok. Hanya klem yang boleh menyambung booster ke inti.",
-  "create_quantum.tip.jettison": "Gunakan hingga empat booster. Tekan J setelah naik 12 m untuk memisahkan.",
+  "create_quantum.tip.jettison": "Gunakan hingga empat booster. Tekan Y setelah naik 12 m untuk memisahkan.",
   "create_quantum.tip.boarding_hatch": "Klik dengan peta untuk masuk kokpit dan menyiapkan misi manual.",
   "create_quantum.tip.hatch_keys": "Spasi hitung mundur  •  G bantuan  •  B batal  •  F5 kamera",
   "create_quantum.tip.flight_computer": "Tangan kosong untuk memeriksa rancangan. Kunci pas untuk mengisi satu tangki.",
@@ -149,6 +149,6 @@
   "create_quantum.rocket.stage_fuel": "Tangki terpisah. Bawah %s / %s QE, atas %s / %s QE. Isi tiap tingkat.",
   "create_quantum.rocket.stack_info": "Cincin Y %s  •  Bawah %s / %s QE  •  Atas %s QE  •  Butuh %s QE ke Bulan atau %s QE ke sabuk",
   "create_quantum.tip.interstage": "Susun satu lapisan sambungan antar tingkat. Gunakan tangki terpisah.",
-  "create_quantum.tip.stage_keys": "Lepas booster di 12 m, lalu tingkat bawah di 26 m dengan J.",
+  "create_quantum.tip.stage_keys": "Lepas booster di 12 m, lalu tingkat bawah di 26 m dengan Y.",
   "create_quantum.tip.payload_rack": "Taruh kotak shulker di atasnya. Ganti kotak saat mendarat."
 }

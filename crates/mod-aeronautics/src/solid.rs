@@ -1136,6 +1136,36 @@ pub(crate) fn rocket_camera(dimension: &str) -> Option<f32> {
     Some((6. + height as f32 * if height > 8 { 1.28 } else { 1. }).clamp(7., 64.))
 }
 
+/// Keep both ends of a tall stage in frame after the collision-tested
+/// camera has been placed. Bisect their actual sight angles, so a pilot
+/// in the nose or near the base gets the same framing. Never move the eye
+/// through a wall or change the pilot's aim.
+pub(crate) fn rocket_pitch(dim: &str, eye: Vec3, partial: f64) -> Option<f32> {
+    let id = local_pilot_vessel_id()?;
+    let map = vessels();
+    let v = map.get(&id)?;
+    enclosed(v, dim)?;
+    let (bottom, top) = v.blocks.iter().fold((0, 1), |(min, max), b| {
+        (min.min(b.local[1]), max.max(b.local[1].saturating_add(1)))
+    });
+    if top.saturating_sub(bottom) < 9 {
+        return None;
+    }
+    let (position, rotation) = interpolated_pose(v, partial);
+    let elevation = |y| {
+        let p = to_world(
+            position,
+            rotation,
+            v.snapshot.center_of_mass,
+            [0.5, f64::from(y), 0.5],
+        );
+        let [x, h, z] = v_sub(eye, p);
+        h.atan2(x.hypot(z))
+    };
+    let angle = (elevation(top) + elevation(bottom)) * 0.5;
+    angle.is_finite().then_some(angle.to_degrees() as f32)
+}
+
 pub(crate) fn enclosed_remote(host: &dyn mod_api::ClientHost, entity: u32) -> bool {
     let dim = host.dimension();
     let pilots: Vec<_> = vessels()
@@ -1401,6 +1431,7 @@ mod tests {
         };
         set_rocket(12, reading);
         assert_eq!(rocket_camera(dim), Some(9.));
+        assert_eq!(rocket_pitch(dim, [0.5, 66., -8.5], 1.), None);
         assert_eq!(rocket_camera("create_quantum:moon"), None);
         let mut tall = s.clone();
         let mut nose = tall.blocks[0].clone();
@@ -1409,6 +1440,13 @@ mod tests {
         tall.blocks.push(nose);
         apply_snapshot(tall);
         assert!(rocket_camera(dim).unwrap() > 55.);
+        let aim = rocket_pitch(dim, [0.5, 66., -59.5], 1.).unwrap();
+        // With the cockpit near the base the outside view should look up.
+        assert!((-16.0..-14.0).contains(&aim), "{aim}");
+        assert_eq!(
+            rocket_pitch("create_quantum:moon", [0.5, 66., -59.5], 1.),
+            None
+        );
         assert!(guided_rocket(12));
         apply_snapshot(s.clone());
         assert_eq!(instruments(12, dim).unwrap().rocket, Some(reading));

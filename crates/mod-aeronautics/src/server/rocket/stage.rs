@@ -84,7 +84,10 @@ pub(super) fn separate(host: &mut dyn ServerHost, id: u64) -> Result<(), Text> {
     flight.boosters = 0;
     flight.stage_request = false;
     let core_report = airframe::inspect(&core.body.blocks)?;
-    flight.thrust = core_report.thrust;
+    flight.change_deck(
+        core_report.thrust,
+        core.body.mass.total_mass / source.body.mass.total_mass,
+    );
     if vertical {
         flight.lift_fee = 0;
         flight.recovering = Some(next.next_id.checked_add(1).ok_or_else(|| error("limit"))?);

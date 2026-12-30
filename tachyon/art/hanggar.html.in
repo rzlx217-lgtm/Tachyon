@@ -170,9 +170,9 @@ dialog h2{font-size:13px}
 <p class="tip">Buat satu lapisan Cincin Antartahap (I) dengan pusat tepat di sumbu. Sambungkan ke rangka bawah dan topang setiap mesin tingkat atas. Sisakan udara pada sisa lapisan ini. Pasang tangki dan saluran rangka terpisah di kedua tingkat.</p>
 <p class="tip">Pasang klem dan booster di bawah kopling. Simpan muatan di tingkat atas. Pada Cakra-42, klik Rak · Y 26 untuk melihat rak, lalu pasang kotak shulker di Y 27. Kosongkan ruang di atasnya untuk membuka tutup. Tukar kotak saat mendarat.</p>
 <h3>Peluncuran</h3>
-<div class="keys"><b>Spasi</b><span>Mulai hitung mundur 8 detik</span><b>Spasi / C</b><span>Tambah atau kurangi dorongan</span><b>J</b><span>Lepas booster mulai 12 m. Tekan lagi mulai 26 m untuk melepas tingkat bawah. Tunggu hingga tingkat bawah kembali ke landasan.</span><b>Z</b><span>Matikan mesin</span><b>G</b><span>Aktifkan atau matikan bantuan</span><b>B</b><span>Batalkan atau pulihkan penerbangan</span></div>
+<div class="keys"><b>Spasi</b><span>Mulai hitung mundur 8 detik</span><b>Spasi / C</b><span>Tambah atau kurangi dorongan</span><b>Y</b><span>Lepas booster mulai 12 m. Tekan lagi mulai 26 m untuk melepas tingkat bawah. Tunggu hingga tingkat bawah kembali ke landasan.</span><b>Z</b><span>Matikan mesin</span><b>G</b><span>Aktifkan atau matikan bantuan</span><b>B</b><span>Batalkan atau pulihkan penerbangan</span></div>
 <h3>Orbit</h3>
-<div class="keys"><b>W / S</b><span>Dorong maju atau lawan laju</span><b>Spasi / C</b><span>Dorong radial ke luar atau ke dalam</span><b>A / D</b><span>Ubah bidang orbit</span><b>R</b><span>Percepat waktu 8× saat mesin mati</span><b>J</b><span>Transfer ketika orbit sesuai target</span></div>
+<div class="keys"><b>W / S</b><span>Dorong maju atau lawan laju</span><b>Spasi / C</b><span>Dorong radial ke luar atau ke dalam</span><b>A / D</b><span>Ubah bidang orbit</span><b>R</b><span>Percepat waktu 8× saat mesin mati</span><b>Y</b><span>Transfer ketika orbit sesuai target</span></div>
 <p class="tip">Naikkan Ap ke 600 m untuk Bulan atau 1.100 m untuk asteroid. Dekati titik tertinggi lintasan, lalu dorong maju lagi agar Pe ikut naik. Jaga kemiringan di bawah 8°.</p>
 <h3>Pendaratan</h3>
 <p class="tip">Tekan C untuk turun. Gunakan Spasi untuk mengerem hingga laju turun di bawah 3 m/dtk. Geser posisi dengan WASD. Gunakan peta yang sama untuk pulang.</p>

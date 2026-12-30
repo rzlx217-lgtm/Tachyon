@@ -22,12 +22,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Find the latest Quantum Voyages build on this branch
+      - name: Find the most recent completed Quantum Voyages build on this branch
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $runs = gh run list --repo $env:GITHUB_REPOSITORY --branch $env:GITHUB_REF_NAME --workflow create-quantum-voyages.yml --limit 1 --json databaseId,headSha | ConvertFrom-Json
+          $runs = gh run list --repo $env:GITHUB_REPOSITORY --branch $env:GITHUB_REF_NAME --workflow create-quantum-voyages.yml --status completed --limit 1 --json databaseId,headSha | ConvertFrom-Json
           if (-not $runs) { throw 'No previous run' }
           $source = $runs[0]
           gh run download $source.databaseId --repo $env:GITHUB_REPOSITORY --name Tachyon-Quantum-Voyages-Windows-x64 --dir dist

@@ -303,6 +303,11 @@ mod tests {
             assert!(y >= 0. && y + 8. <= self.size[1]);
             self.text.push((text.into(), color));
         }
+        fn quad(&mut self, points: [[f32; 2]; 4], _: u32) {
+            for [x, y] in points {
+                assert!((0.0..=self.size[0]).contains(&x) && (0.0..=self.size[1]).contains(&y));
+            }
+        }
         fn fill(&mut self, rect: [f32; 4], color: u32) {
             self.boxes.push((rect, color));
         }
@@ -338,6 +343,65 @@ mod tests {
             "../../../../tachyon/content/tachyon_aeronautics/assets/tachyon_aeronautics/lang/id_id.json"
         ),
     ];
+    #[test]
+    fn touch_missions_keep_localised_staging_and_navigation_cues_above_both_control_banks() {
+        use crate::net::{FlightMode::*, FlightPanel, RocketReadout};
+        use aeronautics_physics::rocket::orbit::Orbit as Path;
+        for data in LANG {
+            let lang: serde_json::Value = serde_json::from_str(data).unwrap();
+            let tr = |key: &str| {
+                lang[format!("tachyon_aeronautics.pilot.{key}")]
+                    .as_str()
+                    .unwrap_or_else(|| panic!("untranslated {key}"))
+                    .to_owned()
+            };
+            for size in [[280., 128.], [320., 180.], [400., 220.], [560., 280.]] {
+                for (mode, cue) in [
+                    (Separate, "mt_release_keys"),
+                    (Interstage, "mt_interstage_keys"),
+                    (Recovering, "mt_settle_keys"),
+                    (Orbit, "mt_raise_keys"),
+                    (Approach, "mt_approach_keys"),
+                    (Landing, "mt_landing_keys"),
+                ] {
+                    let mut hud = Hud {
+                        size,
+                        ..Default::default()
+                    };
+                    let mut s = instruments();
+                    s.rocket = Some(RocketReadout {
+                        remaining: 20000,
+                        capacity: 28000,
+                        guided: true,
+                        flight: Some(FlightPanel {
+                            mode,
+                            assist: false,
+                            seconds: 0,
+                            boosters: 2,
+                            throttle: 62,
+                            hover: 41,
+                            height: 28.,
+                            offset: [0., 0.],
+                            orbit: (mode == Orbit).then(|| Path::new(false)),
+                        }),
+                    });
+                    panel(&mut hud, &s, true, false, 0, tr);
+                    let [x, y, w, h] = hud.boxes[0].0;
+                    assert!(x + w < size[0] - crate::touch::FlightHud.map_limit(size[1]) - 8.);
+                    assert!(y + h < size[1] * 0.282, "{mode:?} {size:?}");
+                    assert!(
+                        hud.text.iter().any(|(line, _)| line.contains(&tr(cue))),
+                        "{mode:?} {size:?} {:?}",
+                        hud.text
+                    );
+                    assert!(hud.text[0].0.contains(&tr(mode.label())));
+                    if mode == Orbit {
+                        assert!(hud.text[1].0.contains("Ap") && hud.text[1].0.contains("Pe"));
+                    }
+                }
+            }
+        }
+    }
     #[test]
     fn rocket_cabin_has_a_bounded_fuel_strip_and_only_rocket_instruments() {
         for data in LANG {

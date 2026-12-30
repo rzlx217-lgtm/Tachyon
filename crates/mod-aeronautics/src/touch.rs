@@ -357,6 +357,7 @@ mod tests {
         for (phase, key, action) in [
             (net::FlightMode::Pad, Key::Launch, net::ACTION_LAUNCH),
             (net::FlightMode::Separate, Key::Stage, net::ACTION_STAGE),
+            (net::FlightMode::Interstage, Key::Stage, net::ACTION_STAGE),
             (net::FlightMode::Orbit, Key::Warp, net::ACTION_WARP),
             (net::FlightMode::Orbit, Key::Stage, net::ACTION_STAGE),
             (net::FlightMode::Landing, Key::Assist, net::ACTION_ASSIST),

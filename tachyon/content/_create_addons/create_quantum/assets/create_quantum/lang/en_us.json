@@ -108,7 +108,7 @@
   "create_quantum.tip.thrust_frame": "22 kg frame. Use a continuous run to feed every chamber from the tanks.",
   "create_quantum.tip.pressure_chamber": "Install directly above each nozzle. Connect to a tank or thrust frame.",
   "create_quantum.tip.booster_clamp": "Leave a one-block gap. Only clamps may bridge a booster to the core.",
-  "create_quantum.tip.jettison": "Up to four boosters. Press J above 12 m to separate them.",
+  "create_quantum.tip.jettison": "Up to four boosters. Press Y above 12 m to separate them.",
   "create_quantum.tip.boarding_hatch": "Use a chart to board the cockpit and arm a manual mission.",
   "create_quantum.tip.hatch_keys": "Space countdown  •  G assist  •  B abort  •  F5 camera",
   "create_quantum.tip.flight_computer": "Empty hand checks the design. A wrench fills one connected tank.",
@@ -149,6 +149,6 @@
   "create_quantum.rocket.stage_fuel": "Independent feeds. Lower %s / %s QE, upper %s / %s QE. Fill both stages.",
   "create_quantum.rocket.stack_info": "Coupler Y %s  •  Lower %s / %s QE  •  Upper %s QE  •  Needs %s QE for Moon or %s QE for belt",
   "create_quantum.tip.interstage": "Build a single separation deck between stages. Use independent tanks.",
-  "create_quantum.tip.stage_keys": "Release boosters at 12 m, then the lower stage at 26 m with J.",
+  "create_quantum.tip.stage_keys": "Release boosters at 12 m, then the lower stage at 26 m with Y.",
   "create_quantum.tip.payload_rack": "Attach a shulker box on top. Exchange it on the ground."
 }

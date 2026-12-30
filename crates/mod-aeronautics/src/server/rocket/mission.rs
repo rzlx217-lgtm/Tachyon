@@ -39,6 +39,14 @@ pub(super) struct Flight {
 }
 
 impl Flight {
+    /// Each deck has a different thrust-to-mass ratio. Preserve commanded
+    /// acceleration across a staging impulse, including zero at cutoff.
+    pub(super) fn change_deck(&mut self, thrust: usize, mass_fraction: f64) {
+        self.power =
+            (self.power * mass_fraction * self.thrust as f64 / thrust as f64).clamp(0., 1.);
+        self.thrust = thrust;
+    }
+
     fn separation(&self) -> Option<(f64, f64)> {
         if self.boosters > 0 {
             Some((SEPARATION, STAGING_HOLD))
