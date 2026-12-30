@@ -570,7 +570,6 @@ def main():
                 raise RuntimeError(f"Missing imported package {package}")
         if args.large or args.modular:
             import garuda
-            import sys
 
             phase, save, drawing = (("modular", "Cakra", "Cakra-42.json") if args.modular
                                     else ("heavy", "Garuda", "Garuda-36.json"))

@@ -77,6 +77,8 @@ impl SwivelDrive {
 pub struct VesselDrive {
     pub input: PilotInput,
     pub rocket: Option<crate::rocket::Burn>,
+    /// Guided decks need lateral clearance to slide past recovered clamps.
+    pub pad_guidance: bool,
     pub environment: crate::rocket::Environment,
     pub swivel: Option<SwivelDrive>,
     pub grab: Option<GrabTarget>,
@@ -1117,13 +1119,24 @@ pub fn step_prepared_with_surfaces<S: AsRef<[[f64; 6]]>>(
             0.5
         };
         let mut insert_box = |offset: Vec3, half: Vec3, rotation| {
-            let col = ColliderBuilder::new(SharedShape::cuboid(half[0], half[1], half[2]))
-                .position(DPose3::from_parts(to_dvec(offset), to_drot(rotation)))
-                .density(0.0)
-                .friction(friction)
-                .restitution(0.0)
-                .contact_skin(0.0)
-                .build();
+            // Flush voxel faces can produce upward contacts at a shared edge
+            // with a parked booster. Leave a narrow horizontal joint while
+            // preserving full vertical contact with the pad and interstage.
+            let side = |h: f64| {
+                if drive.pad_guidance {
+                    (h - 1. / 32.).max(h * 0.9)
+                } else {
+                    h
+                }
+            };
+            let col =
+                ColliderBuilder::new(SharedShape::cuboid(side(half[0]), half[1], side(half[2])))
+                    .position(DPose3::from_parts(to_dvec(offset), to_drot(rotation)))
+                    .density(0.0)
+                    .friction(friction)
+                    .restitution(0.0)
+                    .contact_skin(0.0)
+                    .build();
             colliders.push(col_set.insert_with_parent(col, rb_handle, &mut rb_set));
         };
         for &(offset, half) in &body.cached_colliders {

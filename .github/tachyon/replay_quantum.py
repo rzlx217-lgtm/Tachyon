@@ -48,26 +48,7 @@ def world(exe, home, env, out, phase, save):
                 return result
 
             pilot.send = trace
-            try:
-                yield pilot
-            except AssertionError:
-                if phase in ("heavy", "modular"):
-                    pilot.send("chat-log 6")
-                    dim = pilot.status()["dimension"]
-                    if dim == quantum.MOON:
-                        pilot.hand(quantum.CHART)
-                        pilot.send("chat /execute in minecraft:overworld run tp @s 0 100 0")
-                        quantum.until(pilot.status, lambda s: s["dimension"] == quantum.HOME, "inspect pad", 45)
-                    pad = next(cmd.split()[1:4] for cmd, _ in pilot.log if cmd.startswith("setblock ")
-                               and cmd.endswith(" " + quantum.PAD))
-                    x, y, z = map(int, pad)
-                    for dx in (-6, 0, 6):
-                        for dy in range(0, 76, 5):
-                            point = (x+dx, y+dy, z)
-                            print("Pad sample", point, pilot.block(point))
-                    for dy in range(8, 76, 10):
-                        pilot.send(f"simulation blocks {x-7} {y+dy-7} {z-7} {x+7} {y+dy+2} {z+7}")
-                raise
+            yield pilot
     except RuntimeError:
         diagnose(home)
         if phase == "launch":

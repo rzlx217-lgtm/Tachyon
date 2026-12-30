@@ -63,18 +63,22 @@ fn launch_site() -> World {
     w
 }
 
+// Include the recovered side hardware. An infinite floor alone misses
+// edge contacts between a descending deck and a parked booster's clamps.
+fn terrain(w: &World, p: Pos) -> &'static [[f64; 6]] {
+    if p[1] <= 64 || w.blocks.get(&p).is_some_and(|&id| id != state(0)) {
+        &[[0., 0., 0., 1., 1., 1.]]
+    } else {
+        &[]
+    }
+}
+
 fn step(w: &mut World, id: u64, tick: u64) {
     {
         let mut s = lock();
         let v = s.vessels.get_mut(&id).unwrap();
         let drive = v.take_drive(None);
-        let floor = |p: Pos| -> &[[f64; 6]] {
-            if p[1] <= 64 || w.blocks.get(&p) == Some(&state(187)) {
-                &[[0., 0., 0., 1., 1., 1.]]
-            } else {
-                &[]
-            }
-        };
+        let floor = |p| terrain(w, p);
         v.telemetry = aeronautics_physics::step_vessels_with_drives(
             &mut [&mut v.body],
             &[drive],
@@ -293,6 +297,39 @@ fn manual_burn_uses_the_pilots_tank_and_releases_on_braking_at_the_pad() {
     assert!((1..4000).contains(&fuel(&w.contents[&TANK])));
     assert_eq!(w.contents[&BAY], stack());
     assert_eq!(w.transit, None);
+    clear();
+}
+
+#[test]
+fn a_new_obstacle_cannot_turn_an_early_contact_into_a_successful_landing() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut w = launch_site();
+    let (id, _) = assemble_at(&mut w, DIM, SEAT, Some(7)).unwrap();
+    for t in 0..55 {
+        step(&mut w, id, t);
+    }
+    let obstacle = b::at(BASE, [0, 4, 0]);
+    w.blocks.insert(obstacle, state(1));
+    lock().controls(
+        7,
+        DIM,
+        id,
+        PilotInput {
+            brake: true,
+            ..Default::default()
+        },
+    );
+    for t in 55..205 {
+        step(&mut w, id, t);
+    }
+    assert!(lock().vessels[&id].body.grounded);
+    assert_eq!(w.blocks[&obstacle], state(1));
+    assert_eq!(w.blocks[&SEAT], state(0));
+    w.blocks.insert(obstacle, state(0));
+    land(&mut w, id);
+    assert_eq!(w.blocks[&SEAT], state(170));
+    assert_eq!(w.contents[&BAY], stack());
+    assert_eq!(w.contents[&TANK], full());
     clear();
 }
 
@@ -1227,13 +1264,7 @@ fn scene_step(w: &mut World, tick: u64) {
         let ids: Vec<_> = vessels.iter().map(|v| v.body.id).collect();
         let drives: Vec<_> = vessels.iter_mut().map(|v| v.take_drive(None)).collect();
         let mut bodies: Vec<_> = vessels.iter_mut().map(|v| &mut v.body).collect();
-        let floor = |p: Pos| -> &[[f64; 6]] {
-            if p[1] <= 64 || w.blocks.get(&p) == Some(&state(187)) {
-                &[[0., 0., 0., 1., 1., 1.]]
-            } else {
-                &[]
-            }
-        };
+        let floor = |p| terrain(w, p);
         let values =
             aeronautics_physics::step_vessels_with_drives(&mut bodies, &drives, 0.05, &floor);
         for (v, t) in vessels.iter_mut().zip(values) {

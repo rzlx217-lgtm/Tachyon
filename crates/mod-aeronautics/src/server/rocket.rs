@@ -846,6 +846,18 @@ pub(super) fn disembark(
     }
 }
 
+fn recovery_owner(s: &State, id: u64, g: &Guidance) -> u128 {
+    s.vessels
+        .values()
+        .filter_map(|v| v.guidance.as_ref())
+        .find(|plan| {
+            plan.flight
+                .as_ref()
+                .is_some_and(|f| f.recovering == Some(id))
+        })
+        .map_or(g.owner, |plan| plan.owner)
+}
+
 fn touchdown(host: &mut dyn ServerHost, level: LevelRef, id: u64, g: &Guidance) -> bool {
     {
         let mut s = lock();
@@ -856,6 +868,19 @@ fn touchdown(host: &mut dyn ServerHost, level: LevelRef, id: u64, g: &Guidance) 
             && plan.retry > 0
         {
             plan.retry -= 1;
+            return false;
+        }
+        // Contact on a neighbouring clamp or a newly placed obstacle is not
+        // a landing. Keep the ship, pilot and cargo together until the deck
+        // can actually snap to its assigned pad. Report the obstruction only
+        // at the normal recovery retry cadence.
+        if v.body.landing_anchor(0) != g.anchor {
+            if let Some(plan) = &mut v.guidance {
+                plan.retry = 39;
+            }
+            let owner = recovery_owner(&s, id, g);
+            drop(s);
+            tell_error(host, owner, message("blocked"));
             return false;
         }
         v.guidance = None;
@@ -899,15 +924,7 @@ fn touchdown(host: &mut dyn ServerHost, level: LevelRef, id: u64, g: &Guidance) 
                     retry: 39,
                     ..g.clone()
                 });
-                s.vessels
-                    .values()
-                    .filter_map(|v| v.guidance.as_ref())
-                    .find(|plan| {
-                        plan.flight
-                            .as_ref()
-                            .is_some_and(|f| f.recovering == Some(id))
-                    })
-                    .map_or(g.owner, |plan| plan.owner)
+                recovery_owner(&s, id, g)
             };
             tell_error(host, owner, reason);
             false

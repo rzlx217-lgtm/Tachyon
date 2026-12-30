@@ -3,11 +3,6 @@ name: Quantum Voyages flight replay
 # Reproduce a flight issue using the Windows artifacts from this branch.
 # This run has a separate identity and never publishes a replacement build.
 on:
-  push:
-    branches: [feature/create-quantum-voyages]
-    paths:
-      - '.github/workflows/quantum-flight-replay.yml'
-      - '.github/tachyon/replay_quantum.py'
   workflow_dispatch:
 
 permissions:
@@ -49,13 +44,6 @@ jobs:
           restore-keys: xos-resources-26.3-
           enableCrossOsArchive: true
           fail-on-cache-miss: true
-      # Exercise the checked-out menu definition on the earlier executable.
-      # Only the main workflow validates the complete, unmodified new build.
-      - name: Stage the current cargo definition for this diagnostic replay
-        shell: bash
-        run: |
-          file=_create_addons/create_quantum/data/create_quantum/horizon/block/cargo_module.json
-          cp "tachyon/content/$file" "dist/resources/tachyon-mods/$file"
       - name: Replay the rocket launch
         run: python -u -B .github/tachyon/replay_quantum.py dist/Tachyon.exe .tachyon/resources/horizon-client/26.3 voyage-report --${{ matrix.mode }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
