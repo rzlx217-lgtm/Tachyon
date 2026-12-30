@@ -27,13 +27,21 @@ impl Game<'_> {
         }
         self.craft_size = 2;
         self.container = None;
-        let mut station = Station::new_kind(kind, pos);
-        if kind == Kind::Enchanting && self.integrated.is_some() {
-            station.magic = self.local_magic_rules();
-        }
-        self.station = Some(station);
+        // The host will advertise its own reroll price for this window.
+        self.station = Some(Station::new_kind(kind, pos));
         self.set_screen(Screen::Inventory);
         self.capture(false);
+    }
+
+    pub(super) fn remote_reroll_price(&mut self, bytes: &[u8]) {
+        use tachyon_mod_support::easy_magic::Rules;
+        if let Some((window, rules)) = Rules::read_reroll_payload(bytes)
+            && self.remote_station_open(window)
+            && let Some(station) = self.station.as_mut()
+            && station.kind == Kind::Enchanting
+        {
+            station.magic = Some(rules);
+        }
     }
 
     /// Window `container` is the server's workstation menu, open here.

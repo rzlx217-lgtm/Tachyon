@@ -25,7 +25,7 @@ pub(super) struct GuestStation {
     pub(super) kind: StationKind,
     pub(super) pos: [i32; 3],
     pub(super) menu: Box<Menu>,
-    // A snapshot of the integrated owner's table settings for this window.
+    // Server settings captured when this player's table was opened.
     magic: Option<tachyon_mod_support::easy_magic::Rules>,
     /// Owns this guest's table snapshot lifecycle, including recovery-only mode.
     table_session: Option<easy_magic::TableSession>,
@@ -127,12 +127,7 @@ impl Game<'_> {
             return true;
         };
         let g = &host.hub.guests[gi];
-        let magic = station
-            .magic
-            .filter(|_| host.hub.singleplayer_owner == Some(g.uuid));
         let mut restored = false;
-        // The host enables persistence for each player. Only its integrated
-        // owner gets the reroll controls carried in `magic` above.
         let table_session = if kind == Kind::Enchanting && !g.spectator() {
             let (session, saved) = easy_magic::TableSession::open(
                 g.saved.as_ref(),
@@ -150,6 +145,8 @@ impl Game<'_> {
         } else {
             None
         };
+        // Recovery-only and unreadable tables must not offer paid changes.
+        let magic = station.magic.filter(|_| table_session.is_some());
         let mut gs = GuestStation {
             magic,
             table_session,
@@ -169,6 +166,17 @@ impl Game<'_> {
             *host.menus.entry(conn).or_default().station = Some(gs);
         }
         self.lan_send_station(conn);
+        if let Some(data) = magic.and_then(|rules| rules.reroll_payload(window))
+            && let Some(host) = self.lan.as_mut()
+        {
+            host.hub.send_to(
+                conn,
+                &C::CustomPayload(horizon_protocol::packets::configuration::CustomPayload {
+                    channel: tachyon_mod_support::easy_magic::REROLL_CHANNEL.into(),
+                    data,
+                }),
+            );
+        }
         self.player_menu_opening(conn);
         true
     }
@@ -660,10 +668,11 @@ impl Game<'_> {
         let Some(gs) = host.menus.get(&conn).and_then(|m| m.station.as_ref()) else {
             return;
         };
-        let Some(rules) = gs.magic else { return };
+        let (Some(rules), Some(session)) = (gs.magic, gs.table_session.clone()) else {
+            return;
+        };
         if gs.window != window
             || gs.kind != StationKind::Enchanting
-            || host.hub.singleplayer_owner != Some(guest.uuid)
             || !host.hub.here(guest)
             || guest.spectator()
             || !self.lan_station_valid(guest, gs)
@@ -688,11 +697,19 @@ impl Game<'_> {
             return;
         };
         let paid = self.as_guest(conn, |game| {
-            let old_level = game.experience.level;
-            if !easy_magic::charge_reroll(&rules, creative, &mut slot, valid, &mut game.experience)
-            {
+            let mut xp = game.experience;
+            if !easy_magic::charge_reroll(&rules, creative, &mut slot, valid, &mut xp) {
                 return false;
             }
+            // as_guest has installed this guest's player_extra. Validate and
+            // save the two new slots before spending XP or changing the seed.
+            let inputs = [gs.menu.slot(0).cloned(), slot.clone()];
+            if let Err(error) = session.save(&mut game.level.player_extra, &inputs) {
+                log::warn!("Horizon: rejected Easy Magic reroll for guest {conn}: {error}");
+                return false;
+            }
+            let old_level = game.experience.level;
+            game.experience = xp;
             game.native_player_level_changed(old_level);
             true
         });
@@ -710,7 +727,6 @@ impl Game<'_> {
             self.audio
                 .play("minecraft:block.enchantment_table.use", Some(at), 1.0, 1.0);
         }
-        self.persist_guest_enchanting(conn, &gs);
         if let Some(host) = self.lan.as_mut() {
             *host.menus.entry(conn).or_default().station = Some(gs);
         }
@@ -1443,6 +1459,81 @@ mod tests {
 
     #[test]
     #[ignore = "daily"]
+    fn easy_magic_guest_pays_own_xp_once_and_a_failed_save_refuses_the_reroll() {
+        use horizon_client::chunk::Chunk;
+        use horizon_core::nbt::Tag;
+        use std::sync::Arc;
+        crate::game::native_guest_turn_tests::with_guests(|game| {
+            game.world
+                .chunks
+                .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+            let table = game
+                .pack
+                .assets
+                .registry
+                .default_state("minecraft:enchanting_table")
+                .unwrap();
+            game.world.set(3, 64, 5, table).unwrap();
+            let mut station = Station::new_kind(StationKind::Enchanting, [3, 64, 5]);
+            // No modded tags are required by this vanilla world fixture.
+            station.magic = Some(
+                tachyon_mod_support::easy_magic::Rules::from_toml(
+                    "reroll_catalyst_cost=0\nreroll_experience_points_cost=5",
+                )
+                .unwrap(),
+            );
+            let host = game.lan.as_mut().unwrap();
+            host.hub.singleplayer_owner = Some(13);
+            host.hub
+                .update_guest(12, |g| {
+                    g.xp_level = 0;
+                    g.xp_total = 5;
+                    g.xp_progress = 5.0 / 7.0;
+                    g.xp_seed = 37;
+                })
+                .unwrap();
+            let owner_xp = host.hub.guest(13).unwrap().xp_total;
+            assert!(game.lan_open_station(12, &station));
+            let host = game.lan.as_mut().unwrap();
+            let gs = host.menus.get_mut(&12).unwrap().station.as_mut().unwrap();
+            let window = gs.window;
+            let book = ItemStack::new("minecraft:book", 1);
+            gs.menu.load_slot(0, Some(book.clone()));
+            gs.menu.data[0] = 1;
+            let damaged = Some(Tag::compound([(easy_magic::TABLES_KEY, Tag::Int(5))]));
+            let original = host
+                .hub
+                .update_guest(12, |g| std::mem::replace(&mut g.saved, damaged.clone()))
+                .unwrap();
+            game.lan_station_button(12, window, easy_magic::REROLL_BUTTON);
+            let host = game.lan.as_mut().unwrap();
+            let guest = host.hub.guest(12).unwrap();
+            assert_eq!((guest.xp_total, guest.xp_seed), (5, 37));
+            assert_eq!(guest.saved, damaged);
+            host.hub.update_guest(12, |g| g.saved = original).unwrap();
+            game.lan_station_button(12, window + 1, easy_magic::REROLL_BUTTON);
+            game.lan_station_button(13, window, easy_magic::REROLL_BUTTON);
+            assert_eq!(
+                game.lan.as_ref().unwrap().hub.guest(12).unwrap().xp_total,
+                5
+            );
+            game.lan_station_button(12, window, easy_magic::REROLL_BUTTON);
+            let guest = game.lan.as_ref().unwrap().hub.guest(12).unwrap();
+            assert_eq!((guest.xp_total, guest.xp_progress), (0, 0.0));
+            assert_eq!(
+                easy_magic::load_table(guest.saved.as_ref(), game.dim.id(), station.pos),
+                Some([Some(book), None])
+            );
+            let next = guest.xp_seed;
+            game.lan_station_button(12, window, easy_magic::REROLL_BUTTON);
+            let host = game.lan.as_ref().unwrap();
+            assert_eq!(host.hub.guest(12).unwrap().xp_seed, next);
+            assert_eq!(host.hub.guest(13).unwrap().xp_total, owner_xp);
+        });
+    }
+
+    #[test]
+    #[ignore = "daily"]
     fn easy_magic_guest_reopens_own_table_only_and_preserves_xp() {
         crate::game::native_guest_turn_tests::with_guests(|game| {
             let mut station = Station::new_kind(StationKind::Enchanting, [3, 64, 5]);
@@ -1461,7 +1552,7 @@ mod tests {
                 let gs = host.menus.get(&conn).unwrap().station.as_ref().unwrap();
                 assert_eq!(gs.menu.slot(1), (conn == 12).then_some(&lapis));
                 assert!(gs.table_session.is_some());
-                assert_eq!(gs.magic.is_some(), conn == 13);
+                assert!(gs.magic.is_some());
                 assert!(
                     host.hub
                         .guest(conn)

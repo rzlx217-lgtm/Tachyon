@@ -6,6 +6,9 @@ use crate::machines::Recipes;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+mod depot;
+pub use depot::{DepotData, DepotGap};
+
 const BELT: i32 = 1;
 
 /// A single tool in the player hand or the slicer mount. The same serialized
@@ -56,7 +59,7 @@ impl SlicerTool {
 
 /// Fields of the block entity, including unrelated data to preserve on save.
 /// Validate against the live registry on each tick, before mutating any stack.
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Default, Deserialize, Serialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct SlicerData {
     running: bool,
@@ -77,6 +80,28 @@ pub struct SlicerRegistry<'a> {
 }
 
 impl SlicerData {
+    /// Native hosts keep their full ItemStack in NBT and apply enchantments
+    /// themselves. Only the matching tool ID and stroke are needed here.
+    pub fn for_native_depot(ticks: Option<u16>, tool: Option<&str>) -> Result<Self, String> {
+        SlicerBlock::restore(ticks)?;
+        Ok(Self {
+            running: ticks.is_some(),
+            ticks: i32::from(ticks.unwrap_or_default()),
+            mode: BELT,
+            held_item: tool.map(|id| SlicerTool {
+                id: id.to_owned(),
+                count: 1,
+                components: Map::new(),
+                extra: Map::new(),
+            }),
+            ..Self::default()
+        })
+    }
+
+    pub fn progress(&self) -> Option<u16> {
+        self.running.then_some(self.ticks as u16)
+    }
+
     /// Server-side useItemOn and useWithoutItem. Pass an empty hand to take
     /// the mounted tool. A wrench or disallowed item skips the default action
     /// (false) so that it cannot accidentally retrieve the mounted tool.

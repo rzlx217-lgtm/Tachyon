@@ -150,7 +150,7 @@ impl SlicerBlock {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::slicer::{SlicerData, SlicerRegistry};
+    use crate::slicer::{DepotData, DepotGap, SlicerData, SlicerRegistry};
     use serde_json::json;
 
     fn recipes(createfood: bool) -> Recipes {
@@ -190,6 +190,44 @@ mod tests {
             ignore_rotation: false,
             consume_tool_durability: true,
         }
+    }
+
+    #[test]
+    fn native_depot_restores_tool_at_contact_and_never_repeats_a_committed_cut() {
+        let recipes = recipes(true);
+        let mut slots = std::array::from_fn(|_| None);
+        slots[0] = Some(Product {
+            id: "test:dough".into(),
+            count: 2,
+        });
+        let registry = SlicerRegistry {
+            max_damage: &|_| Some(15),
+            item_tag: &tags,
+            stack_limit: &|_| 64,
+        };
+        let mut advance = |progress, tool| {
+            let mut head = SlicerData::for_native_depot(progress, tool).unwrap();
+            let mut settings = drive(-256.0);
+            settings.consume_tool_durability = false;
+            let result = head
+                .tick_depot(&recipes, settings, &mut slots, &registry, || 0.0)
+                .unwrap();
+            (head.progress(), result)
+        };
+        assert_eq!(advance(Some(120), None), (None, SlicerTick::Idle));
+        let (progress, result) = advance(Some(120), Some("test:knife"));
+        assert_eq!(result, SlicerTick::Cut);
+        assert!(progress.unwrap() > 120);
+        assert_eq!(advance(progress, None).1, SlicerTick::Moving);
+        assert_eq!(slots[0].as_ref().unwrap().count, 1);
+        assert_eq!(
+            slots[1],
+            Some(Product {
+                id: "createfood:slice".into(),
+                count: 2
+            })
+        );
+        assert!(SlicerData::for_native_depot(Some(301), None).is_err());
     }
 
     #[test]
@@ -510,6 +548,122 @@ mod tests {
             id: id.into(),
             count,
         })
+    }
+
+    fn located_pair() -> (serde_json::Value, serde_json::Value) {
+        let slicer = json!({
+            "id":"sliceanddice:slicer", "x":-4, "y":72, "z":8,
+            "Running":false, "Mode":1, "Finished":false, "Ticks":0,
+            "HeldItem":{"id":"test:knife", "count":1}, "Speed":-256
+        });
+        let depot = json!({
+            "id":"create:depot", "x":-4, "y":70, "z":8,
+            "HeldItem":{"Item":{"id":"test:dough","count":2},"Pos":0.5,"Angle":35},
+            "OutputBuffer":{"Size":8,"Items":[{"Slot":7,"id":"createfood:slice","count":62}]},
+            "Incoming":[{"Item":{"id":"test:later","count":1},"Pos":0.125}], "Owner":9
+        });
+        (slicer, depot)
+    }
+
+    #[test]
+    fn depot_checks_clearance_on_entry_and_preserves_its_lock_across_reload() {
+        let recipes = recipes(true);
+        let (mut head, mut saved) = located_pair();
+        let mut draws = 0;
+        for tick in 0..13 {
+            let mut slicer: SlicerData = serde_json::from_value(head).unwrap();
+            // Exactly one sixteenth from centre is still arriving.
+            saved["HeldItem"]["Pos"] = json!(if tick == 0 { 0.4375 } else { 0.5 });
+            let mut depot: DepotData = serde_json::from_value(saved).unwrap();
+            assert_eq!(depot.slicer_position(), Some([-4, 72, 8]));
+            let gap = match tick {
+                0 => DepotGap::EmptyCollision,
+                2 => DepotGap::Funnel { exported: true },
+                3 => DepotGap::Funnel { exported: false },
+                _ => DepotGap::Obstructed,
+            };
+            let result = slicer
+                .tick_above_depot(
+                    &recipes,
+                    drive(-256.0),
+                    &mut depot,
+                    gap,
+                    &registry(),
+                    || {
+                        draws += 1;
+                        0.25
+                    },
+                )
+                .unwrap();
+            assert_eq!(
+                result,
+                match tick {
+                    0..=2 => SlicerTick::Idle,
+                    7 => SlicerTick::Cut,
+                    12 => SlicerTick::Finished,
+                    _ => SlicerTick::Moving,
+                }
+            );
+            head = serde_json::to_value(slicer).unwrap();
+            saved = serde_json::to_value(depot).unwrap();
+            assert_eq!(
+                saved["HeldItem"]["Locked"].as_bool().unwrap_or(false),
+                (3..12).contains(&tick)
+            );
+            assert_eq!(
+                saved["HeldItem"]["Item"]["count"],
+                if tick < 7 { 2 } else { 1 }
+            );
+        }
+        assert_eq!(draws, 2);
+        assert_eq!(head["HeldItem"]["components"]["minecraft:damage"], 1);
+        assert_eq!(head["Running"], false);
+        let (_, mut expected) = located_pair();
+        expected["HeldItem"]["Item"]["count"] = json!(1);
+        expected["OutputBuffer"]["Items"][0]["count"] = json!(64);
+        assert_eq!(saved, expected);
+    }
+
+    #[test]
+    fn mismatched_positions_and_ambiguous_depot_slots_fail_before_contact() {
+        let recipes = recipes(true);
+        let (mut head, saved) = located_pair();
+        head["Running"] = json!(true);
+        head["Ticks"] = json!(120);
+        for (key, value) in [
+            ("id", json!("create:weighted_ejector")),
+            ("x", json!(-3)),
+            ("y", json!(71)),
+            ("y", json!(i32::MAX)),
+            ("z", json!(7)),
+            (
+                "OutputBuffer",
+                json!({"Size":8,"Items":[{"Slot":8,"id":"test:other","count":1}]}),
+            ),
+            (
+                "OutputBuffer",
+                json!({"Size":8,"Items":[{"Slot":0,"id":"test:other","count":1},{"Slot":0,"id":"test:dough","count":1}]}),
+            ),
+        ] {
+            let mut invalid = saved.clone();
+            invalid[key] = value;
+            let mut depot: DepotData = serde_json::from_value(invalid.clone()).unwrap();
+            let mut slicer: SlicerData = serde_json::from_value(head.clone()).unwrap();
+            assert!(
+                slicer
+                    .tick_above_depot(
+                        &recipes,
+                        drive(-256.0),
+                        &mut depot,
+                        DepotGap::EmptyCollision,
+                        &registry(),
+                        || panic!("invalid depot drew a result")
+                    )
+                    .is_err()
+            );
+            assert_eq!(serde_json::to_value(depot).unwrap(), invalid);
+            assert_eq!(serde_json::to_value(slicer).unwrap(), head);
+        }
     }
 
     #[test]

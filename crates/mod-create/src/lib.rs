@@ -115,6 +115,14 @@ pub fn report_kinetic_node(dimension: &'static str, pos: [i32; 3], node: Node) -
     }
 }
 
+/// Slice & Dice 4.3.4: SlicerBlock is an ICogWheel with a vertical axis,
+/// hasShaftTowards always returns false, and SDBlocks registers impact 4.
+pub fn report_slicer(dimension: &'static str, pos: [i32; 3]) -> (f32, bool) {
+    let mut node = Node::passive(Kind::encased_cog(Axis::Y, false, false, false));
+    node.impact = 4.0;
+    report_kinetic_node(dimension, pos, node)
+}
+
 /// Report a world transmission and return whether its side gear disconnected
 /// on the most recent solve for this axis and signal.
 pub fn report_analog_transmission(

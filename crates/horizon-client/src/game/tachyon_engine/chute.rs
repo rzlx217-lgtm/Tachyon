@@ -226,12 +226,12 @@ pub(super) fn read(value: &serde_json::Value) -> HashMap<[i32; 3], Chute> {
 
 /// Stacks have no serde form. The world's item codec preserves damage,
 /// names and other components in the owner's JSON file as NBT bytes.
-mod stack_nbt {
+pub(super) mod stack_nbt {
     use horizon_core::nbt::{self, Limits};
     use horizon_items::{item_nbt, items::ItemStack};
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-    pub(super) fn serialize<S: Serializer>(
+    pub(in super::super) fn serialize<S: Serializer>(
         item: &Option<ItemStack>,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
@@ -242,7 +242,7 @@ mod stack_nbt {
             .map_err(serde::ser::Error::custom)?;
         bytes.serialize(serializer)
     }
-    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
+    pub(in super::super) fn deserialize<'de, D: Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Option<ItemStack>, D::Error> {
         let Some(bytes) = Option::<Vec<u8>>::deserialize(deserializer)? else {

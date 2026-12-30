@@ -1,5 +1,5 @@
-//! Optional local Easy Magic table. The visible book is also the reroll target.
-//! An integrated client sends a button press. Only its server can spend XP.
+//! Optional Easy Magic table. The visible book is also the reroll target.
+//! The client sends a button press. Only the server can spend XP.
 use super::{Game, ItemStack, Station, Text, rgba};
 use horizon_client::entities::Experience as PlayerXp;
 use horizon_core::nbt::{JavaString, Tag};
@@ -247,7 +247,7 @@ impl Game<'_> {
     }
 
     pub(super) fn reroll_book(&self) {
-        if self.integrated.is_some() && self.station.as_ref().is_some_and(Station::can_reroll) {
+        if self.remote.is_some() && self.station.as_ref().is_some_and(Station::can_reroll) {
             self.remote_station_button(REROLL_BUTTON);
         }
     }

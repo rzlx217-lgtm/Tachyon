@@ -6,7 +6,7 @@ use serde::Deserialize;
 mod block;
 mod storage;
 pub use block::{SlicerBlock, SlicerDrive, SlicerInventory, SlicerTick};
-pub use storage::{SlicerData, SlicerRegistry, SlicerTool};
+pub use storage::{DepotData, DepotGap, SlicerData, SlicerRegistry, SlicerTool};
 
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]

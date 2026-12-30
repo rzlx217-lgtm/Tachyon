@@ -272,6 +272,8 @@ pub enum Part {
     /// A mechanical press, turned by a shaft along its axis (not from below:
     /// its head comes down there, on the depot under it).
     Press(Axis),
+    /// Slice & Dice: a small cog about Y with neither shaft exposed.
+    Slicer,
     /// A depot: a tray for one stack, which doesn't turn.
     Depot,
     /// A mechanical mixer, turned by a shaft from above; its whisk mixes in
@@ -358,6 +360,7 @@ impl Part {
             Part::Belt(a) => d.axis() != a && d.axis() != Axis::Y,
             Part::EncasedCog(_)
             | Part::EncasedLargeCog(_)
+            | Part::Slicer
             | Part::Depot
             | Part::Basin
             | Part::Funnel(_)
@@ -392,7 +395,7 @@ impl Part {
             // AllBlocks: CStress.setImpact(4.0) for the hose pulley.
             Part::HosePulley(_) => 4.0,
             Part::Press(_) => 8.0,
-            Part::Mixer => 4.0,
+            Part::Mixer | Part::Slicer => 4.0,
             Part::Arm => 2.0,
             Part::Fan(_) => 2.0,
             Part::CrushingWheel(_) => 8.0,
@@ -425,7 +428,7 @@ impl Part {
             Part::Cog(a) | Part::EncasedCog(a) => Some((a, false)),
             Part::LargeCog(a) | Part::EncasedLargeCog(a) => Some((a, true)),
             // A mixer meshes as one too (Create's).
-            Part::Millstone | Part::Mixer | Part::Arm => Some((Axis::Y, false)),
+            Part::Millstone | Part::Mixer | Part::Arm | Part::Slicer => Some((Axis::Y, false)),
             // PumpBlock is an ICogWheel along its facing.
             Part::Pump(facing) => Some((facing.axis(), false)),
             _ => None,
@@ -1223,6 +1226,21 @@ mod tests {
         let reversed = solve(&shift, &sources, &on, &HashMap::new());
         assert_eq!(reversed.speeds[&[2, 0, 0]][0], -32.0);
         assert_eq!(reversed.speeds[&[1, 0, 0]], [32.0, -32.0]);
+    }
+
+    #[test]
+    fn slicer_takes_four_stress_per_rpm_from_a_side_cog_and_has_no_shaft() {
+        let p = parts(&[
+            ([0, 0, 0], Part::Crank(Dir::Up)),
+            ([0, 1, 0], Part::Cog(Axis::Y)),
+            ([1, 1, 0], Part::Slicer),
+            ([1, 2, 0], Part::Shaft(Axis::Y)),
+        ]);
+        let s = solve1(&p, &[([0, 0, 0], 32.0)]);
+        assert_eq!(s.speeds[&[1, 1, 0]][0], -32.0);
+        assert_eq!(Part::Slicer.impact(), 4.0);
+        assert!(Dir::ALL.into_iter().all(|d| !Part::Slicer.shaft_toward(d)));
+        assert_eq!(s.speeds.get(&[1, 2, 0]).map_or(0.0, |s| s[0]), 0.0);
     }
 
     #[test]

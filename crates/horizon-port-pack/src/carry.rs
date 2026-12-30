@@ -5,6 +5,7 @@
 //! properties until the oracle's facts replace the guess.
 mod idas;
 mod masonry;
+mod supplementaries;
 
 use crate::{jar::JarInfo, oracle::Facts};
 use serde::Serialize;
@@ -1401,6 +1402,7 @@ pub fn carry(
     let mut biome_conventions = BTreeSet::new();
     let submarine = facts.is_none() && id == "create_submarine" && info.version == "3.4.8";
     let masonry = masonry::Masonry::read(jar, info);
+    let accessories = supplementaries::Accessories::read(jar, info);
     let idas = (id == "idas" && info.version == "1.14.0+1.21.1-neoforge")
         .then(|| idas::Starts::read(&mut zip, &present, loaded));
     let set_tags = crate::worldgen::structure_set_tags(&mut zip);
@@ -1496,6 +1498,9 @@ pub fn carry(
             outside.join(&name)
         };
         if keep {
+            if let Some(flags) = &accessories {
+                flags.resolve(&name, &mut bytes);
+            }
             // The path in one of the mod's own namespaces; "" for tag additions.
             let (ns, rel) = match split(&name) {
                 Some((_, ns, rest)) if owned.contains(&ns) => (ns, rest),
