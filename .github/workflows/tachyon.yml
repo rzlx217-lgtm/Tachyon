@@ -30,6 +30,10 @@ on:
         description: "Save a branch build to Releases (draft while the repository is public)"
         type: boolean
         default: false
+      quantum_draft_id:
+        description: "Quantum Voyages branch only. Existing unpublished draft release ID"
+        type: string
+        required: false
       playtest:
         description: "Build Tachyon Playtest beside the main app (private artifact only)"
         type: boolean
@@ -68,6 +72,15 @@ jobs:
         run: echo 'Playtests require a private repository and release_apk disabled.' >&2 && exit 1
 
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Validate the existing Quantum Voyages draft before building
+        if: github.ref == 'refs/heads/feature/create-quantum-voyages' && inputs.release_apk
+        env:
+          DRAFT_ID: ${{ inputs.quantum_draft_id }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I .github/tachyon/quantum_draft.py "$DRAFT_ID" "$GITHUB_SHA"
 
       - name: Free disk space
         run: bash .github/tachyon/free-disk.sh
@@ -92,6 +105,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.14.3"
+          cache-disabled: ${{ github.ref == 'refs/heads/feature/create-quantum-voyages' }}
 
       - name: Cached resources
         id: resources
@@ -100,13 +114,18 @@ jobs:
           path: .tachyon/resources
           key: resources-26.3-${{ hashFiles('research-lock.json', 'crates/horizon-prepare/**', 'mods/horizon/src/test/java/dev/horizonlab/parity/**') }}
 
+      - name: Select only the prepared game data and effects for Quantum Voyages
+        if: github.ref == 'refs/heads/feature/create-quantum-voyages'
+        run: |
+          python3 -I .github/tachyon/quantum_package.py prepare "$PWD/.tachyon/resources" "$RUNNER_TEMP/quantum-resources"
+
       - name: Prepare the resources from Minecraft 26.3
-        if: steps.resources.outputs.cache-hit != 'true'
+        if: github.ref != 'refs/heads/feature/create-quantum-voyages' && steps.resources.outputs.cache-hit != 'true'
         run: bash .github/tachyon/prepare.sh "$PWD/.tachyon/resources"
 
       # Saved at once, so a failed or cancelled build later keeps them.
       - name: Save the resources
-        if: steps.resources.outputs.cache-hit != 'true'
+        if: github.ref != 'refs/heads/feature/create-quantum-voyages' && steps.resources.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: .tachyon/resources
@@ -131,7 +150,7 @@ jobs:
 
       - name: Build the APK
         env:
-          TACHYON_RESOURCES: ${{ github.workspace }}/.tachyon/resources
+          TACHYON_RESOURCES: ${{ github.ref == 'refs/heads/feature/create-quantum-voyages' && format('{0}/quantum-resources', runner.temp) || format('{0}/.tachyon/resources', github.workspace) }}
           TACHYON_PROFILE: ${{ env.PROFILE }}
           TACHYON_KEYSTORE_PASSWORD: ${{ secrets.TACHYON_KEYSTORE_PASSWORD }}
         # The version code is the minute of the build: it grows in this
@@ -166,8 +185,22 @@ jobs:
           PY
           sha256sum Tachyon.apk | tee Tachyon.apk.sha256
 
+      - name: Inspect the complete Quantum Voyages APK
+        if: github.ref == 'refs/heads/feature/create-quantum-voyages'
+        run: python3 -I .github/tachyon/quantum_package.py verify android/build/Tachyon.apk
+
+      - name: Attach only to the verified Quantum Voyages draft
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/feature/create-quantum-voyages' && inputs.release_apk && !inputs.playtest
+        env:
+          DRAFT_ID: ${{ inputs.quantum_draft_id }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          name=Tachyon-Quantum-Voyages-Android-arm64.apk
+          cp android/build/Tachyon.apk "$RUNNER_TEMP/$name"
+          python3 -I .github/tachyon/quantum_draft.py "$DRAFT_ID" "$GITHUB_SHA" --upload "$RUNNER_TEMP/$name"
+
       - name: Keep a private branch APK for testing
-        if: github.event_name == 'workflow_dispatch' && (inputs.playtest || github.ref != 'refs/heads/main') && !inputs.release_apk && github.event.repository.private
+        if: github.ref != 'refs/heads/feature/create-quantum-voyages' && github.event_name == 'workflow_dispatch' && (inputs.playtest || github.ref != 'refs/heads/main') && !inputs.release_apk && github.event.repository.private
         uses: actions/upload-artifact@v4
         with:
           name: Tachyon-${{ inputs.playtest && 'Playtest-' || '' }}arm64-${{ github.run_number }}
@@ -179,7 +212,7 @@ jobs:
           retention-days: 7
 
       - name: Save the APK to Releases
-        if: ${{ !inputs.playtest && (github.ref == 'refs/heads/main' || inputs.release_apk) }}
+        if: ${{ github.ref != 'refs/heads/feature/create-quantum-voyages' && !inputs.playtest && (github.ref == 'refs/heads/main' || inputs.release_apk) }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
