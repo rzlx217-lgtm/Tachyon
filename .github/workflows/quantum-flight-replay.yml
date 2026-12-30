@@ -45,6 +45,18 @@ jobs:
           restore-keys: xos-resources-26.3-
           enableCrossOsArchive: true
           fail-on-cache-miss: true
+      - name: Probe the stock menu interaction on the temporary cargo definition
+        shell: bash
+        run: |
+          python -I - <<'PY'
+          from pathlib import Path
+          import json
+          path = Path("dist/resources/tachyon-mods/_create_addons/create_quantum/data/create_quantum/horizon/block/cargo_module.json")
+          definition = json.loads(path.read_bytes())
+          if definition["template"] == "minecraft:iron_block":
+              definition["template"] = "minecraft:crafting_table"
+              path.write_text(json.dumps(definition), encoding="utf-8")
+          PY
       - name: Replay the rocket launch
         run: python -u -B .github/tachyon/replay_quantum.py dist/Tachyon.exe .tachyon/resources/horizon-client/26.3 voyage-report --rockets-only
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
