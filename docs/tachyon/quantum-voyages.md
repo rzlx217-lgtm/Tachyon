@@ -85,6 +85,14 @@ Sambungan lem ikut bersama bagian yang dilepas dan kembali setelah mendarat. Gun
 
 Pada roket besar satu tingkat, untuk **setiap 6.000 kg atau bagiannya**, siapkan satu tangki penuh (4.000 QE) untuk Bulan atau dua untuk sabuk asteroid. Biaya mencakup perjalanan pulang. Garuda tanpa muatan memerlukan 16.000 QE ke Bulan dan 32.000 QE ke sabuk asteroid. Biaya dihitung sebelum lepas landas dan dipotong sekali setelah tujuan menerima roket. Di Hanggar, pilih pembagian merata atau satu posisi kargo untuk menguji ketidakseimbangan. Angka komputer di dunia memakai posisi barang yang sebenarnya.
 
+### Naik bersama kru
+
+Di Cakra-42 dan Garuda-36, pilot masuk dulu lewat pintu dengan peta tujuan. Tunggu di landasan sebelum menyalakan mesin atau mengaktifkan bantuan. Dua teman bisa mendekati pintu yang sama dan menggunakan **Masuk** atau mengetik `/aero pilot` satu per satu. Perintah itu juga bisa dipakai untuk turun sebelum hitung mundur. Pilot di tengah memegang kendali. Penumpang ikut di tingkat atas saat booster dan tingkat bawah lepas.
+
+Jika merancang kabin sendiri, gunakan kokpit sebagai acuan. Letakkan tiga rangka dorong berjajar sepanjang X pada Y -9 dan Z 0. Kosongkan tiga blok di atas setiap kursi dan pasang kaca kabin di X 0, Y -7, Z -2 dan 2. Sediakan pintu masuk yang bisa dijangkau dari tanah.
+
+Minimap kanan atas membesar saat masuk orbit. Jika pendaratan ditolak, periksa ruang keluar, landasan dan cincin antartahap. Jangan membangun ulang roket di tempat pendaratan selama misi. Setelah jalur aman, tekan **G** untuk mencoba lagi atau **B** untuk kembali ke titik keberangkatan.
+
 ### Penerbangan manual melalui orbit
 
 Klik pintu atau kokpit dengan **Peta Bulan** atau **Peta Asteroid**. Anda kini duduk di kabin. Gunakan **F5** untuk melihat roket dari luar. **G** menyalakan atau mematikan bantuan kapan saja. Mode awal manual. Perintah `/aero status` menyalin bacaan penerbangan ke obrolan.
@@ -94,7 +102,7 @@ Klik pintu atau kokpit dengan **Peta Bulan** atau **Peta Asteroid**. Anda kini d
 | Landasan | Tekan **Spasi** sekali untuk hitung mundur delapan detik. **B** membatalkan peluncuran. |
 | Menanjak | **Spasi** menaikkan gas, **C** menurunkannya, **Z** mematikan dorongan. Garis putih menunjukkan gas untuk melayang. |
 | Booster samping | Jika ada booster, tekan **Y** mulai 12 m. Roket menunggu di sekitar 21 m hingga dipisah. Booster kembali sendiri. Tambah gas bila perlu. |
-| Tingkat bawah | Jika ada Cincin Antartahap, tekan **Y** mulai 26 m. Di sekitar 34 m roket menunggu pemisahan. Tingkat atas melayang di sekitar 36 m sampai tingkat bawah kembali. Pada 44 m mesin kuantum membawa kapal ke orbit parkir. |
+| Tingkat bawah | Jika ada Cincin Antartahap, tekan **Y** mulai 26 m. Di sekitar 34 m roket menunggu pemisahan. Tingkat atas melayang di sekitar 36 m sampai tingkat bawah kembali. Terus naik sampai 144 m dari Bumi atau 64 m dari Bulan dan sabuk asteroid untuk memasuki orbit parkir. |
 | Orbit | **W** menambah laju, **S** melawan laju. **Spasi / C** memberi dorongan radial keluar / masuk. **A / D** mengubah bidang orbit. **R** mempercepat gerak orbit 8× saat meluncur bebas. Dorongan mengembalikan laju waktu ke 1×. |
 | Transfer | Tekan **Y** saat panel mengizinkan transfer. **B** mengalihkan roket kembali ke tempat keberangkatan. Jalur yang tidak aman atau cadangan Δv yang habis juga memicu pengalihan. |
 | Pendekatan | Tunggu roket melayang 28 m di atas landasan tujuan. Tekan **C** sebentar untuk mulai turun. **WASD** mengoreksi posisi hingga satu blok. |
@@ -106,7 +114,7 @@ Perhatikan nyala di tiap nosel aktif saat menambah gas. Suara mesin mengikuti do
 
 **Di tujuan**, landasan besar berada di X 8, Y 64, Z −24. Ikuti jalan terang menuju relai dan area penjelajahan. Untuk pulang bersama kargo, gunakan peta yang sama pada pintu lagi. Pertahankan kokpit, lantai dan ruang kosong di lokasi asal. Inti bisa kembali tanpa booster. Booster yang sudah mendarat tersambung lagi saat inti kembali ke susunan semula.
 
-Pada layar sentuh, **Mulai**, **Bantu**, **Pisah** dan **Loncat** mengikuti fase misi. Tombol **Pro / Retro**, **R + / R −** dan **N + / N −** mengatur arah dorongan selama di orbit.
+Pada layar sentuh, **Mulai**, **Bantu**, **Pisah** dan **Loncat** mengikuti fase misi. Seret stik kiri maju atau mundur untuk Pro / Retro dan ke samping untuk mengubah bidang orbit. Geser jari kanan pada pengatur dorongan untuk manuver radial. Lepaskan kedua jari untuk meluncur bebas.
 
 ## Roket ringan untuk latihan
 

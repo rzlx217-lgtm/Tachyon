@@ -51,6 +51,10 @@ fn globe() -> Vec<WorldQuad> {
     mesh
 }
 
+fn facing(q: &WorldQuad, s: f64, c: f64, ratio: f64) -> bool {
+    q.corners.iter().any(|[a, _, d]| d * c - a * s >= ratio)
+}
+
 pub fn orbital_sky(event: &mut RenderLevelStageEvent<'_>, position: Point, radius: f64) {
     if event.stage != RenderLevelStage::AfterSky {
         return;
@@ -68,11 +72,41 @@ pub fn orbital_sky(event: &mut RenderLevelStageEvent<'_>, position: Point, radiu
     let planet = PLANET.get_or_init(globe);
     let stars = SKY.get_or_init(starfield);
     paint(event, stars, |p| p);
-    paint(event, planet, |[a, b, d]| {
+    // World primitives have no depth writes. Cull the far side explicitly,
+    // keeping a one-cell margin along the limb of the sphere.
+    let visible = |q: &WorldQuad| facing(q, s, c, radius / distance);
+    let usage = event.draw.usage();
+    let remaining = usage.quad_capacity.saturating_sub(usage.quads);
+    let eye = event.view.camera;
+    let mut batch = [planet[0]; 64];
+    let mut n = 0;
+    let transform = |[a, b, d]: Point| {
         let u = scale * (a * c + d * s);
         let depth = 14. - scale * (d * c - a * s);
-        [u, depth * v + b * scale * h, b * scale * v - depth * h]
-    });
+        [
+            eye[0] + u,
+            eye[1] + depth * v + b * scale * h,
+            eye[2] + b * scale * v - depth * h,
+        ]
+    };
+    for q in planet
+        .iter()
+        .filter(|q| visible(q))
+        .take(remaining as usize)
+    {
+        batch[n] = *q;
+        batch[n].corners = q.corners.map(transform);
+        n += 1;
+        if n == batch.len() {
+            if event.draw.quads(&batch).is_err() {
+                return;
+            }
+            n = 0;
+        }
+    }
+    if n > 0 {
+        let _ = event.draw.quads(&batch[..n]);
+    }
 }
 
 fn paint(
@@ -292,6 +326,25 @@ fn planet(route: Route, out: &mut Vec<WorldQuad>) {
 mod tests {
     use super::*;
 
+    #[test]
+    fn orbit_exposes_the_near_cap_and_reveals_more_surface_as_the_rocket_recedes() {
+        let earth = globe();
+        let near = earth
+            .iter()
+            .filter(|q| facing(q, 0., 1., 1000. / 1200.))
+            .count();
+        let far = earth
+            .iter()
+            .filter(|q| facing(q, 0., 1., 1000. / 2100.))
+            .count();
+        assert!(near > 0 && near < far && far < earth.len() / 2);
+        assert!(
+            earth
+                .iter()
+                .all(|q| !facing(q, 0., 1., 0.8) || !facing(q, 0., -1., 0.8))
+        );
+        assert!(starfield().len() + far < 2048);
+    }
     #[test]
     fn both_skies_fit_half_a_view_and_the_planet_has_a_lit_and_dark_side() {
         for route in [Route::Moon, Route::Belt] {

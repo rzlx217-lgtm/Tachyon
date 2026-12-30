@@ -357,7 +357,7 @@ pub fn flight_hud() -> Option<FlightHud> {
 }
 
 pub fn orbit_size(width: f32, height: f32) -> f32 {
-    (height * 0.46).min(width * 0.32).min(212.).floor()
+    (height * 0.45).min(width * 0.32).min(212.).floor()
 }
 
 pub fn orbit_active() -> bool {
@@ -589,6 +589,17 @@ mod tests {
         assert_eq!(p.read(Some(43)), Default::default());
     }
 
+    #[test]
+    fn orbit_map_grows_beyond_terrain_and_leaves_room_for_right_thumb() {
+        for [width, height] in [[280., 128.], [320., 180.], [400., 300.], [640., 360.]] {
+            let size = orbit_size(width, height);
+            assert!(size > FlightHud.map_limit(height));
+            for button in ORBIT {
+                let [x, y, w, _] = button.rect;
+                assert!((x + w) * width < width - size - 8. || y * height > size + 8.);
+            }
+        }
+    }
     #[test]
     fn flight_stick_tracks_two_axes_while_another_finger_reverses_the_burn() {
         let mut p = Pad {

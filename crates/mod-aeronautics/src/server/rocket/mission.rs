@@ -32,6 +32,8 @@ pub(super) struct Flight {
     transfer: bool,
     #[serde(default)]
     hold_orbit: bool,
+    #[serde(default)]
+    brake_latched: bool,
     divert: bool,
     descent: bool,
     contact_speed: f64,
@@ -85,6 +87,7 @@ pub(super) fn arm(g: &mut Guidance, r: airframe::Report, origin: &str, outer: bo
         power: 0.,
         transfer: false,
         hold_orbit: false,
+        brake_latched: false,
         divert: false,
         descent: false,
         contact_speed: 0.,
@@ -251,7 +254,8 @@ pub(super) fn drive(v: &mut ActiveVessel, drive: &mut VesselDrive) {
         g.ticks = g.ticks.saturating_add(1);
         // A denied handoff cannot retry until the pilot explicitly resumes.
         if f.hold_orbit {
-            if !input.brake && input.throttle == 0. && input.yaw == 0. && input.vertical == 0. {
+            if !input.brake || f.brake_latched {
+                f.brake_latched = input.brake;
                 f.power = 0.;
                 return;
             }
@@ -444,6 +448,11 @@ pub(super) fn cancel(g: &mut Guidance, in_orbit: bool) {
     if let Some(f) = g.flight.as_mut() {
         f.transfer = false;
         f.hold_orbit = in_orbit;
+        f.brake_latched = in_orbit;
+        if let Some(o) = f.orbit.as_mut() {
+            o.thrust = [0.; 3];
+            o.warp = false;
+        }
         f.assisted = !in_orbit;
         f.divert = !in_orbit;
         if in_orbit {

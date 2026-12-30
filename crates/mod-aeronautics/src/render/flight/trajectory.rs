@@ -52,9 +52,9 @@ fn flight_text(f: FlightPanel, tr: &impl Fn(&str) -> String) -> String {
     use FlightMode::*;
     let mode = tr(f.mode.label());
     if f.mode == Countdown {
-        format!("{mode} Tâˆ’{:02}", f.seconds)
+        format!("{mode} T−{:02}", f.seconds)
     } else if f.mode == Separate {
-        format!("{mode} Ã—{}", f.boosters)
+        format!("{mode} ×{}", f.boosters)
     } else {
         mode
     }
@@ -116,7 +116,7 @@ pub(super) fn panel(
         format!("{} {}", tr("assist_key"), assist)
     };
     let energy = if let Some(o) = f.orbit.filter(|_| compact) {
-        format!("Ã—{}  Î”v {:.0}", if o.warp { 8 } else { 1 }, o.remaining)
+        format!("×{}  Δv {:.0}", if o.warp { 8 } else { 1 }, o.remaining)
     } else {
         format!("{} QE", r.remaining)
     };
@@ -144,7 +144,7 @@ pub(super) fn panel(
             write(
                 draw,
                 2,
-                &[&cue(guidance(f)), &format!("{:.1}Â°", state.inclination)],
+                &[&cue(guidance(f)), &format!("{:.1}°", state.inclination)],
                 ink,
             );
         } else {
@@ -154,8 +154,8 @@ pub(super) fn panel(
                 &[
                     &format!("{} {:.0} m", tr("alt"), state.radius - RADIUS),
                     &format!("{:.1} m/s", state.speed),
-                    &format!("{:.1}Â°", state.inclination),
-                    &format!("Î”v {:.0}", o.remaining),
+                    &format!("{:.1}°", state.inclination),
+                    &format!("Δv {:.0}", o.remaining),
                 ],
                 TEXT,
             );
@@ -163,7 +163,7 @@ pub(super) fn panel(
             write(
                 draw,
                 3,
-                &[if o.warp { "Ã—8" } else { "Ã—1" }, &steer],
+                &[if o.warp { "×8" } else { "×1" }, &steer],
                 MUTED,
             );
             write(draw, 4, &[&cue(guidance(f))], ink);

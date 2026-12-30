@@ -121,7 +121,8 @@ def main():
     args = parser.parse_args()
     if os.environ.get("GITHUB_ACTIONS") == "true":
         require(os.environ["GITHUB_REPOSITORY"] == REPO and os.environ["GITHUB_SHA"] == args.sha
-                and os.environ["GITHUB_REF"] == "refs/heads/feature/create-quantum-voyages"
+                and os.environ["GITHUB_REF"] in {"refs/heads/feature/create-quantum-voyages",
+                                                "refs/heads/feature/quantum-crew-flight"}
                 and os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch", "Wrong runner context")
         token = os.environ["GH_TOKEN"]
     else:

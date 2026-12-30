@@ -245,6 +245,7 @@ struct JournalSnapshot {
 struct World {
     active: Option<&'static str>,
     transit: Option<(String, Vec3)>,
+    crew: HashMap<u32, (String, Vec3)>,
     fuel_maps: HashMap<(&'static str, &'static str), Tag>,
     fuel_remainder: Option<(api::ItemKey, api::ItemKey)>,
     blocks: HashMap<Pos, BlockState>,
@@ -806,8 +807,8 @@ impl EntitiesBackend for World {
     fn entity_velocity(&self, entity: api::EntityRef) -> Option<Vec3> {
         (entity.id() == 1001).then_some([0., 0., 2.5])
     }
-    fn entity_position(&self, _: api::EntityRef) -> Option<Vec3> {
-        self.feet
+    fn entity_position(&self, entity: api::EntityRef) -> Option<Vec3> {
+        self.crew.get(&entity.id()).map(|p| p.1).or(self.feet)
     }
 }
 impl PlayersClientBackend for World {}
@@ -843,7 +844,10 @@ impl PlayersBackend for World {
     fn player_game_mode(&self, _: PlayerRef) -> Option<api::GameMode> {
         None
     }
-    fn player_dimension(&self, _: PlayerRef) -> Option<api::Identifier> {
+    fn player_dimension(&self, p: PlayerRef) -> Option<api::Identifier> {
+        if let Some((dim, _)) = self.crew.get(&p.entity().id()) {
+            return api::Identifier::parse(dim).ok();
+        }
         api::Identifier::parse(self.active.unwrap_or(DIM)).ok()
     }
     fn player_selected_slot(&self, _: PlayerRef) -> Option<usize> {
@@ -1080,15 +1084,28 @@ impl EntitiesBackendMut for World {
     }
     fn entity_teleport_to_level(
         &mut self,
-        _: api::EntityRef,
+        entity: api::EntityRef,
         dim: &str,
         pos: Vec3,
         _: Option<[f32; 2]>,
     ) -> bool {
+        if let Some(p) = self.crew.get_mut(&entity.id()) {
+            *p = (dim.into(), pos);
+            return true;
+        }
         self.transit = Some((dim.into(), pos));
         true
     }
-    fn entity_teleport_to(&mut self, _: api::EntityRef, pos: Vec3, _: Option<[f32; 2]>) -> bool {
+    fn entity_teleport_to(
+        &mut self,
+        entity: api::EntityRef,
+        pos: Vec3,
+        _: Option<[f32; 2]>,
+    ) -> bool {
+        if let Some(p) = self.crew.get_mut(&entity.id()) {
+            p.1 = pos;
+            return true;
+        }
         self.feet = Some(pos);
         true
     }

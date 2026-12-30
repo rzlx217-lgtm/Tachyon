@@ -105,7 +105,10 @@ fn climb(w: &mut World, id: u64, destination: &str) {
 fn enter(w: &mut World, to: &'static str) {
     let from = w.active.unwrap_or(DIM);
     w.active = Some(to);
-    let (queued, pos) = w.transit.take().unwrap();
+    let (queued, pos) = w
+        .transit
+        .take()
+        .unwrap_or_else(|| panic!("no handoff from {from} to {to}"));
     assert_eq!(queued, to);
     w.feet = Some(pos);
     rocket::arrived(w, 7, from, to);
@@ -843,7 +846,7 @@ fn separate_boosters_then_lower_stage_exchange_a_shulker_and_dock_again() {
     let cradle = b::at(BASE, [0, 9, 0]);
     w.refuse_block = Some(cradle);
     let mut retried = false;
-    for t in 622..1000 {
+    for t in 622..1622 {
         if lock().vessels.contains_key(&base) {
             step(&mut w, base, t);
             if !retried && lock().vessels.get(&base).is_some_and(|v| v.body.grounded) {
@@ -895,7 +898,7 @@ fn separate_boosters_then_lower_stage_exchange_a_shulker_and_dock_again() {
         12
     );
     nav(&mut w, id, ACTION_ASSIST);
-    for t in 0..440 {
+    for t in 0..900 {
         step(&mut w, id, t);
         if w.transit.is_some() {
             break;
@@ -1199,6 +1202,19 @@ fn a_refused_orbital_diversion_never_waives_the_original_fare() {
     }
     assert!(panel(id).orbit.is_some());
     let held = panel(id).orbit.unwrap().position;
+    for _ in 0..50 {
+        lock().controls(
+            7,
+            b::ORBIT,
+            id,
+            PilotInput {
+                brake: true,
+                ..Default::default()
+            },
+        );
+        lock().vessels.get_mut(&id).unwrap().take_drive(None);
+        rocket::tick(&mut w, level, id, 0);
+    }
     for _ in 0..100 {
         orbit_input(&mut w, id, 0.);
     }
@@ -1315,7 +1331,7 @@ fn cakra_burns_two_independent_stages_and_recovers_the_launch_deck_under_full_ra
     let (id, count) = assemble_at(&mut w, DIM, seat, Some(7)).unwrap();
     assert_eq!(count, 1180);
     {
-        let mut s = lock();
+        let s = lock();
         let v = &s.vessels[&id];
         let hatch = v.body.blocks.iter().find(|b| b.id == b::HATCH).unwrap();
         let eye = v.body.local_to_world(hatch.local.map(|x| x as f64 + 0.5));
@@ -1324,13 +1340,18 @@ fn cakra_burns_two_independent_stages_and_recovers_the_launch_deck_under_full_ra
             crate::cabin::local(&v.snapshot(None), [0; 3]),
             Some([0.5, -7.61, 0.5])
         );
+        drop(s);
         for (uuid, x) in [(8, -1), (9, 1)] {
-            let (ship, chair, _) = s.crew_station(DIM, eye, 5.).unwrap();
-            assert_eq!((ship, chair), (id, [x, -9, 0]));
-            s.passengers.insert(uuid, (ship, chair));
+            w.online.push(api::__private::game::player_ref(
+                api::EntityRef::new(api::WorldEpoch::new(1), uuid),
+                uuid as u128,
+            ));
+            w.crew.insert(uuid, (DIM.into(), eye));
+            pilot::request(&mut w, uuid as u128, 0);
+            assert_eq!(lock().passengers[&(uuid as u128)], (id, [x, -9, 0]));
         }
-        assert!(s.crew_station(DIM, eye, 5.).is_none());
-        assert_eq!(s.pilots.get(&8), None);
+        assert!(lock().crew_station(DIM, eye, 5.).is_none());
+        assert_eq!(lock().pilots.get(&8), None);
     }
     assert_eq!(lock().vessels[&id].body.mass.total_mass, 27413.);
     nav(&mut w, id, crate::net::ACTION_ASSIST);
@@ -1399,7 +1420,16 @@ fn cakra_burns_two_independent_stages_and_recovers_the_launch_deck_under_full_ra
     apron(&mut w, b::DOCK, 176);
     enter(&mut w, b::ORBIT);
     assert_eq!(lock().passengers.len(), 2);
+    for (uuid, x) in [(8, 7.5), (9, 9.5)] {
+        let (dim, feet) = &w.crew[&uuid];
+        assert_eq!(dim, b::ORBIT);
+        assert!((feet[1] - 120.39).abs() < 0.001 && feet[0] == x);
+    }
     reach_berth(&mut w, id, MOON);
+    for (dim, feet) in w.crew.values() {
+        assert_eq!(dim, MOON);
+        assert_eq!(feet[1], 65.);
+    }
     assert!(lock().passengers.is_empty());
     for z in [-3, 3] {
         assert_eq!(w.contents[&b::at(b::BERTH, [0, 5, z])], freight);

@@ -1011,7 +1011,7 @@ pub fn rider_on_create_seat(dimension: &str, player: u128) -> bool {
                     .find_map(|&(id, p)| (id == player).then_some(p))
             };
             seat.is_some_and(|p| {
-                crate::cabin::local(&v.snapshot, p).is_some()
+                v.cabin
                     || v.snapshot.blocks.iter().any(|b| {
                         b.local == p
                             && b.block_id.starts_with("create:")
@@ -1033,7 +1033,7 @@ pub fn rider_render_pose(dimension: &str, partial: f64, player: u128) -> Option<
             } else {
                 v.passengers.iter().find(|(uuid, _)| *uuid == player)?.1
             };
-            let point = rider_feet(&v.snapshot, seat)?;
+            let point = rider_feet(v, seat)?;
             let (position, orientation) = interpolated_pose(v, partial);
             let feet = to_world(
                 render_origin(v.snapshot.id, position),
@@ -1054,10 +1054,11 @@ fn local_seat(v: &ClientVessel) -> Option<[i32; 3]> {
     }
 }
 
-fn rider_feet(snap: &VesselSnapshot, seat: [i32; 3]) -> Option<Vec3> {
-    if let Some(feet) = crate::cabin::local(snap, seat) {
-        return Some(feet);
+fn rider_feet(v: &ClientVessel, seat: [i32; 3]) -> Option<Vec3> {
+    if v.cabin {
+        return Some([seat[0] as f64 + 0.5, -7.61, 0.5]);
     }
+    let snap = &v.snapshot;
     let block = snap.blocks.iter().find(|b| b.local == seat)?;
     crate::interact::rider_feet(seat, &block.block_id)
 }
@@ -1070,7 +1071,7 @@ pub(crate) fn local_rider_eye(frame: &[RenderVessel], height: f64) -> Option<Vec
     let v = map
         .get(&id)
         .filter(|v| Arc::ptr_eq(&pose.blocks, &v.blocks))?;
-    let mut local = rider_feet(&v.snapshot, local_seat(v)?)?;
+    let mut local = rider_feet(v, local_seat(v)?)?;
     local[1] += height;
     let eye = to_world(
         render_origin(id, pose.position),
@@ -1087,7 +1088,7 @@ pub fn pilot_render_position(dimension: &str, partial: f64) -> Option<Vec3> {
     let id = local_pilot_vessel_id().or_else(local_passenger_vessel_id)?;
     let map = vessels();
     let v = map.get(&id).filter(|v| v.snapshot.dimension == dimension)?;
-    let local = rider_feet(&v.snapshot, local_seat(v)?)?;
+    let local = rider_feet(v, local_seat(v)?)?;
     let (position, orientation) = interpolated_pose(v, partial);
     let seat = to_world(
         render_origin(id, position),
@@ -1105,9 +1106,10 @@ pub(crate) fn near_station(dimension: &str, eye: Vec3, reach: f64) -> bool {
             && s.blocks.iter().any(|b| {
                 (crate::pilot_station(&b.block_id)
                     || (b.block_id == mod_quantum_voyages::rocket::blueprint::HATCH
-                        && v.rocket
-                            .and_then(|r| r.flight)
-                            .is_some_and(|f| f.mode == crate::net::FlightMode::Pad)))
+                        && v.cabin
+                        && v.passengers.len() < 2
+                        && s.pilot_uuid.is_some()
+                        && s.velocity[1].abs() < 0.1))
                     && s.pilot_seat != Some(b.local)
                     && !v.passengers.iter().any(|(_, seat)| *seat == b.local)
                     && v_len(v_sub(
@@ -1133,8 +1135,7 @@ fn enclosed(v: &ClientVessel, dimension: &str) -> Option<u128> {
     .flatten()
 }
 
-/// A pilot sits behind the tinted canopy. The normal seated avatar extends
-/// through its roof, so leave the avatar out of the third-person pass.
+/// Render the fittings at the same interpolated pose as the surrounding shell.
 pub(crate) fn draw_deck(dim: &str, event: &mut mod_api::RenderLevelStageEvent<'_>) {
     let Some(id) = local_pilot_vessel_id().or_else(local_passenger_vessel_id) else {
         return;
@@ -1299,7 +1300,11 @@ fn player_pass(
         && let Some(v) = map.get(&pilot_id)
         && dimension.is_none_or(|dim| dim == v.snapshot.dimension)
         && let Some(seat) = local_seat(v)
-        && let Some(local) = seat_point(&v.snapshot, seat)
+        && let Some(local) = if v.cabin {
+            rider_feet(v, seat)
+        } else {
+            seat_point(&v.snapshot, seat)
+        }
     {
         let seat = to_world(
             v.snapshot.position,
