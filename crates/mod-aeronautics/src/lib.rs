@@ -387,6 +387,9 @@ impl IPayloadHandler for NetHandler {
             _ => {
                 if let Some(msg) = net::ServerMsg::decode(&payload.0) {
                     match msg {
+                        net::ServerMsg::Rocket { vessel_id, readout } => {
+                            solid::set_rocket(vessel_id, readout);
+                        }
                         net::ServerMsg::DockFeet { dimension, feet } => {
                             render::dock::receive_feet(dimension, feet);
                         }
@@ -1071,10 +1074,37 @@ impl Hooks for Mod {
         }
         BRAKING.store(packets[0].is_some_and(|p| p.input.brake), Ordering::Relaxed);
         for pkt in packets.into_iter().flatten() {
+            // Guidance owns thrust. Avoid queuing an unneeded controls packet
+            // every frame while the server is preparing a different dimension.
+            if pkt.action == net::ACTION_CONTROL
+                && !pkt.input.brake
+                && solid::guided_rocket(pkt.vessel_id)
+            {
+                continue;
+            }
             let _ = host.send_payload_to_server(
                 &PayloadId(net::PAYLOAD_ID.to_owned()),
                 PayloadBytes(pkt.encode()),
             );
+        }
+    }
+
+    fn render_player_pre(
+        &self,
+        host: &dyn ClientHost,
+        event: &mut mod_api::RenderPlayerPreEvent<'_>,
+    ) -> Flow {
+        let inside = if event.who.local {
+            solid::rocket_camera(host.dimension()).is_some()
+        } else {
+            solid::enclosed_remote(host, event.player.id)
+        };
+        if inside { Flow::Cancel } else { Flow::Continue }
+    }
+
+    fn camera_distance(&self, host: &dyn ClientHost, event: &mut mod_api::CameraDistanceEvent<'_>) {
+        if let Some(distance) = solid::rocket_camera(host.dimension()) {
+            event.distance = event.distance.max(distance);
         }
     }
 

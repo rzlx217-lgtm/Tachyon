@@ -18,7 +18,7 @@ Gunakan [Horizon Quests](crates/horizon-quests) untuk melihat tugas dan mengambi
 
 ## Create: Quantum Voyages
 
-Rakit roket dari mesin, tangki, kokpit, sirip, dan modul kargo. Isi sel kuantum dari putaran poros Create, lalu terbang dengan kendali Aeronautics atau pasang rute ke Bulan dan sabuk asteroid. [Panduan pemasangan, resep, dan penerbangan](docs/tachyon/quantum-voyages.md) memuat susunan roket serta cara membawa pulang hasil tambang.
+Rakit roket dari mesin, tangki, kokpit, sirip, dan modul kargo. Isi sel kuantum dari putaran poros Create, lalu terbang dengan kendali Aeronautics atau pasang rute ke Bulan dan sabuk asteroid. Lihat [susunan roket](docs/tachyon/Panduan-cepat.png), [resep bergambar](docs/tachyon/Resep-roket.png), atau [panduan pemasangan dan penerbangan](docs/tachyon/quantum-voyages.md).
 
 ## Progres port
 

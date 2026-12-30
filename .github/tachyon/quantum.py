@@ -58,20 +58,25 @@ class Pilot(Control):
             reply = {k: reply.get(k) for k in keep}
         if line.startswith("simulation blocks"):
             reply = reply["counts"]
+        if line == "screen":
+            reply = {"slots": reply.get("slots", [])}
         self.log.append([line, reply])
         if line not in ("status", "chat-log 1") and not line.startswith("getblock"):
             print(line, str(reply)[:200], flush=True)
         return reply
 
     def status(self):
-        return self.send("status")
+        status = self.send("status")
+        if status["screen"] == "title" and any(line == "resume" for line, _ in self.log):
+            raise RuntimeError("The game closed the connection during the expedition")
+        return status
 
     def wait_ticks(self, ticks):
         target = self.send("simulation")["game_time"] + ticks
         until(lambda: self.send("simulation")["game_time"], lambda t: t >= target,
               f"server tick {target}", 40, 0.4)
 
-    def dimension(self, dim, expected=None, seconds=100):
+    def dimension(self, dim, expected=None, seconds=160):
         def landed(s):
             player = s.get("player") or {}
             return (s["dimension"] == dim and player.get("on_ground")
@@ -111,8 +116,8 @@ class Pilot(Control):
     def click(self, target, block):
         x, y, z = self.status()["player"]["position"]
         look_at(self, (x, y + 1.62, z), target)
-        until(self.status, lambda s: (s["target"] or {}).get("block") == block,
-              f"target {block}", 20)
+        until(self.status, lambda s: (s["target"] or {}).get("block") == block
+              and s["target"].get("pos") == list(target), f"target {block} at {target}", 20)
         self.send("mouse right click")
         time.sleep(0.6)
 
@@ -358,11 +363,12 @@ def tower(p):
     if p.block(pad) != PAD or p.block(bay) != "minecraft:air":
         raise AssertionError("the pad moved or the cargo was left behind")
     p.send("key f5 tap")
-    p.send("look -24 32")
-    p.photo("ascent")
+    p.send("look -24 23")
+    p.photo("instruments")
     # The client follows the actual Aeronautics pilot seat, well above the tower.
     until(p.status, lambda s: s["dimension"] == HOME and s["player"]["position"][1] > y+9,
-          "physical ascent with pilot", 35, 0.15)
+          "physical ascent with pilot", 70, 0.15)
+    p.landscape("ascent")
     p.send("key f5 tap")
     p.send("key f5 tap")
     p.dimension(MOON, (8.5, 65, 10.5))
@@ -380,12 +386,42 @@ def tower(p):
     return pad
 
 
+def add_cargo(p, bay):
+    """Load seven more ingots through the same 27-slot GUI the player uses."""
+    gold = "minecraft:gold_ingot"
+    p.send(f"chat /item replace entity @s weapon.mainhand with {gold} 7")
+    p.check_hand(gold)
+    p.click(bay, BAY)
+    until(p.status, lambda s: s["screen"] == "inventory", "opening the cargo module", 15)
+
+    def menu():
+        return {v["slot"]: v for v in p.send("screen").get("slots", [])}
+
+    def amount(slots, slot, count):
+        stack = slots.get(slot) or {}
+        return stack.get("item") == gold and stack.get("count") == count
+
+    loaded = until(menu, lambda slots: amount(slots, 326, 12), "saved cargo in slot 26", 15)
+    if {slot for slot in loaded if slot >= 300} != set(range(300, 327)):
+        raise AssertionError("the landed module must expose all 27 cargo slots")
+    source = next(slot for slot in range(9) if amount(loaded, slot, 7))
+    p.send(f"click-slot {source}")
+    p.send("click-slot 326")
+    until(menu, lambda slots: amount(slots, 326, 19) and not slots[source]["item"],
+          "combining cargo at the lunar landing site", 15)
+    p.photo("cargo")
+    p.send("key esc tap")
+    until(p.status, lambda s: s["screen"] == "playing", "closing cargo", 15)
+
+
 def fly_home(p, pad):
     p.dimension(MOON, (8.5, 65, 10.5))
     cockpit = rocket_at(p, (8, 64, 8))
     cargo(p, (9, 67, 8), 12)
     # Change the manifest on the Moon. A reconstructed template would lose it.
-    p.send("chat /item replace block 9 67 8 container.26 with minecraft:gold_ingot 19")
+    p.send("chat /gamemode survival")
+    until(p.status, lambda s: s["creative"] is False, "survival after reopening", 15)
+    add_cargo(p, (9, 67, 8))
     cargo(p, (9, 67, 8), 19)
     p.hand(CHART)
     p.click(cockpit, COCKPIT)
@@ -396,6 +432,82 @@ def fly_home(p, pad):
     p.gravity(0.08)
     p.send("look 180 -10")
     p.photo("rocket-home")
+
+
+def manual_and_belt(p, pad):
+    """Fly by hand, recharge through a real shaft, then use both tanks."""
+    x, y, z = pad
+    cockpit = x, y+4, z
+    lower, upper = (x, y+2, z), (x, y+3, z)
+    bay = x+1, y+3, z
+    exit_point = x+0.5, y+1, z+2.5
+    p.hand(CHARGED)
+    p.click(lower, TANK)
+    p.check_hand(EMPTY)
+    p.hand(None)
+    p.click(cockpit, COCKPIT)
+    until(lambda: p.block(cockpit), lambda b: b == "minecraft:air", "manual pilot seat", 15)
+    p.send("key space down")
+    try:
+        until(p.status, lambda s: s["player"]["position"][1] > y+10,
+              "manual thrust", 60, 0.15)
+    finally:
+        p.send("key space up")
+    p.send("key f5 tap")
+    p.send("look 150 22")
+    p.landscape("manual")
+    p.send("key f5 tap")
+    p.send("key f5 tap")
+    p.send("key c down")
+    try:
+        until(p.status, lambda s: s["player"]["position"][1] <= y+4.7,
+              "manual descent", 90, 0.2)
+        p.wait_ticks(12)
+    finally:
+        p.send("key c up")
+    # Exercise the same native InputKeyEvent as a normal window press.
+    p.send("key x tap")
+    p.dimension(HOME, exit_point, 20)
+    until(lambda: p.block(lower), lambda b: b == TANK + "[fuel=partial]",
+          "manual flight should spend some but not all of a cell", 15)
+    cargo(p, bay, 19)
+
+    # The drive is under the pad. The shaft and motor are below the floor.
+    drive, motor = (x, y-1, z), (x-2, y-1, z)
+    p.send(f"setblock {coords(drive)} {DRIVE}[axis=x,charge=empty]")
+    p.hand("create:wrench")
+    p.click(lower, TANK)
+    if p.block(lower) != TANK + "[fuel=partial]":
+        raise AssertionError("empty drive changed a partial tank")
+    p.send(f"setblock {coords(motor)} create:creative_motor[facing=east]")
+    p.send(f"setblock {x-1} {y-1} {z} create:shaft[axis=x]")
+    p.send(f"chat /data merge block {coords(motor)} {{ScrollValue:256}}")
+    p.charge(drive, "full")
+    p.send(f"setblock {coords(motor)} minecraft:air")
+    p.wait_ticks(5)
+    for at, gauge in [(lower, "three"), (upper, "one")]:
+        p.click(at, TANK)
+        until(lambda: p.block(at), lambda b: b == TANK + "[fuel=full]", "pad refuel", 15)
+        until(lambda: p.block(drive), lambda b: "charge=" + gauge in b, "refuel debit", 15)
+        p.check_hand("create:wrench")
+    p.photo("refuel")
+    p.hand("create_quantum:belt_chart")
+    p.click(cockpit, COCKPIT)
+    p.dimension(BELT, (8.5, 65, 10.5))
+    seat = rocket_at(p, (8, 64, 8))
+    cargo(p, (9, 67, 8), 19)
+    p.gravity(0.08 / 10)
+    p.send("chat /tp @s 10.5 65 4.5")
+    p.dimension(BELT, (10.5, 65, 4.5))
+    look_at(p, (10.5, 66.62, 4.5), (8, 66, 8))
+    p.landscape("rocket-belt")
+    p.send("chat /tp @s 8.5 65 10.5")
+    p.dimension(BELT, (8.5, 65, 10.5))
+    p.click(seat, COCKPIT)
+    p.dimension(HOME, exit_point)
+    rocket_at(p, pad)
+    cargo(p, bay, 19)
+    p.gravity(0.08)
 
 
 def main():
@@ -415,6 +527,8 @@ def main():
         env[name] = str(home / name)
     for key in ("TACHYON_GAME", "TACHYON_FETCH", "TACHYON_IMPORT", "TACHYON_SNAPSHOTS"):
         env.pop(key, None)
+    # Keep the first-run movement tutorial clear of the flight instruments.
+    (home / "options.txt").write_text("tutorialStep:none\n", encoding="utf-8")
     resources = home / "resources"
     shutil.copytree(args.resources, resources, ignore=shutil.ignore_patterns("tachyon-mods"))
     shutil.copytree(exe.parent / "resources/tachyon-mods", resources / "tachyon-mods")
@@ -440,13 +554,24 @@ def main():
             pad = tower(p)
         with world(exe, home, env, out, "touchdown", "Rocket") as p:
             fly_home(p, pad)
+            manual_and_belt(p, pad)
     except Exception:
         for path in ("tachyon-import.txt", "tachyon-last-error.txt", "logs/latest.log"):
             log = home / path
             if log.exists():
-                print(log.read_text(encoding="utf-8", errors="replace")[-4500:])
+                lines = log.read_text(encoding="utf-8", errors="replace").splitlines()
+                for line in lines:
+                    if any(needle in line for needle in ("Aeronautics:", "Integrated connection ended",
+                                                        "panic", "disconnected:", "vessel save")):
+                        print(line[:350])
+                print("\n".join(lines[-22:]))
+        for path in home.glob("saves/**/vessels-v1.json"):
+            state = json.loads(path.read_text(encoding="utf-8"))
+            for ship in state.get("vessels", {}).values():
+                print("Saved rocket", ship.get("dimension"), ship["body"].get("position"),
+                      (ship.get("guidance") or {}).get("phase"))
         raise
-    print("Quantum flight checks passed, including a saved-world cargo round trip.")
+    print("Quantum checks passed: saved lunar cargo, manual flight, pad charging and asteroid cargo.")
 
 
 if __name__ == "__main__":

@@ -84,6 +84,8 @@
   "tachyon_aeronautics.pilot.burner": "Api",
   "tachyon_aeronautics.pilot.lift": "Angkat",
   "tachyon_aeronautics.pilot.manual": "Manual",
+  "tachyon_aeronautics.pilot.guided": "Otomatis",
+  "tachyon_aeronautics.pilot.rocket_keys": "Spasi/C naik/turun  X darat",
   "tachyon_aeronautics.pilot.stalled": "Macet",
   "tachyon_aeronautics.pilot.hold_less": "Gas -",
   "tachyon_aeronautics.pilot.hold_more": "Gas +",

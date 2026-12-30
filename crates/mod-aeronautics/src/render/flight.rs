@@ -18,6 +18,91 @@ fn row(draw: &dyn DrawContext, available: f32, groups: &[&str]) -> String {
     line
 }
 
+/// The sealed rocket cabin has no propeller drive or burner. Keep the pilot's
+/// sightline clear, with a fixed-width energy strip that does not jump as the
+/// fuel and speed cross a power of ten.
+fn rocket_panel(
+    draw: &mut dyn DrawContext,
+    t: &aeronautics_physics::StepTelemetry,
+    r: crate::net::RocketReadout,
+    mobile: bool,
+    braking: bool,
+    tr: impl Fn(&str) -> String,
+) {
+    let [width, height] = draw.size();
+    let map = if mobile {
+        crate::touch::FlightHud.map_limit(height) + 10.
+    } else {
+        0.
+    };
+    let room = width - map;
+    if room < 64. || (mobile && height < 128.) {
+        return;
+    }
+    let w = (room - 8.).min(184.);
+    let x = ((width - w) / 2.).min(room - w - 4.);
+    let hints = !mobile && !r.guided && height >= 164.;
+    let h = if hints { 42. } else { 31. };
+    let y = if mobile { 2. } else { 4. };
+    let mode = tr(if braking {
+        "brake"
+    } else if r.guided {
+        "guided"
+    } else {
+        "manual"
+    });
+    let low = r.remaining <= r.capacity / 10 && !r.guided;
+    let sinking = !t.grounded && t.vertical_speed <= -6.;
+    let vy = if t.vertical_speed.abs() < 0.05 {
+        0.
+    } else {
+        t.vertical_speed
+    };
+    let rate = format!(
+        "{} {vy:+.1} m/s",
+        tr(if sinking { "sink" } else { "vertical" })
+    );
+    let alt = format!("{} {:.0} m", tr("alt"), t.altitude);
+    let fuel = format!("{} QE", r.remaining);
+    let lift = format!("{} {:.0}%", tr("lift"), t.lift_ratio * 100.);
+    let accent = if low || sinking {
+        0xFF_F4A55A
+    } else {
+        0xFF_C4985C
+    };
+    crate::ui::draw_box(draw, [x, y, w, h], 0xE5_14191D, 0xFF_57616A);
+    let left = x + 7.;
+    let span = w - 14.;
+    let text = row(draw, span, &[&fuel, &mode, &lift]);
+    draw.text(
+        &text,
+        [left, y + 4.],
+        if low { accent } else { 0xFF_E8E9E6 },
+        false,
+    );
+    let status = row(draw, span, &[&rate, &alt]);
+    draw.text(
+        &status,
+        [left, y + 15.],
+        if sinking { accent } else { 0xFF_C4CDD1 },
+        false,
+    );
+    if hints {
+        let keys = tr("rocket_keys");
+        let help = row(draw, span, &keys.split("  ").collect::<Vec<_>>());
+        draw.text(&help, [left, y + 26.], 0xFF_BFC3C2, false);
+    }
+    let fraction = (r.remaining as f32 / r.capacity.max(1) as f32).clamp(0., 1.);
+    draw.fill([left, y + h - 5., span, 2.], 0xFF_41484E);
+    draw.fill([left, y + h - 5., span * fraction, 2.], accent);
+    for i in 1..4 {
+        draw.fill(
+            [left + span * i as f32 / 4., y + h - 5., 1., 2.],
+            0xFF_171C20,
+        );
+    }
+}
+
 pub(super) fn panel(
     draw: &mut dyn DrawContext,
     s: &Instruments,
@@ -28,6 +113,10 @@ pub(super) fn panel(
 ) {
     let [width, height] = draw.size();
     if width < 64. || height < 40. {
+        return;
+    }
+    if let Some(readout) = s.rocket {
+        rocket_panel(draw, &s.telemetry, readout, mobile, braking, tr);
         return;
     }
     // The minimap uses the same size limit and is pinned to the top right while piloting.
@@ -218,6 +307,7 @@ mod tests {
     }
     fn instruments() -> Instruments {
         Instruments {
+            rocket: None,
             telemetry: StepTelemetry {
                 vertical_speed: -6.,
                 speed_mps: 19.,
@@ -243,6 +333,59 @@ mod tests {
             "../../../../tachyon/content/tachyon_aeronautics/assets/tachyon_aeronautics/lang/id_id.json"
         ),
     ];
+    #[test]
+    fn rocket_cabin_has_a_bounded_fuel_strip_and_only_rocket_instruments() {
+        for data in LANG {
+            let lang: serde_json::Value = serde_json::from_str(data).unwrap();
+            let tr = |key: &str| {
+                lang[format!("tachyon_aeronautics.pilot.{key}")]
+                    .as_str()
+                    .unwrap()
+                    .to_owned()
+            };
+            for (size, mobile) in [
+                ([480., 270.], false),
+                ([320., 180.], true),
+                ([280., 150.], true),
+            ] {
+                for guided in [true, false] {
+                    let mut hud = Hud {
+                        size,
+                        ..Default::default()
+                    };
+                    let mut s = instruments();
+                    s.rocket = Some(crate::net::RocketReadout {
+                        remaining: 4000,
+                        capacity: 8000,
+                        guided,
+                    });
+                    panel(&mut hud, &s, mobile, false, 0, tr);
+                    let [x, y, w, h] = hud.boxes[0].0;
+                    if mobile {
+                        assert!(x + w <= size[0] - crate::touch::FlightHud.map_limit(size[1]) - 8.);
+                        assert!(y + h < size[1] * 0.282);
+                    }
+                    let title = &hud.text[0].0;
+                    assert!(
+                        title.contains("4000 QE")
+                            && title.contains(&tr(if guided { "guided" } else { "manual" }))
+                    );
+                    assert!(hud.text[1].0.contains("-6.0 m/s"));
+                    assert!(
+                        hud.text
+                            .iter()
+                            .all(|(s, _)| !s.contains("RPM") && !s.contains("SU"))
+                    );
+                    assert_eq!(hud.text.len(), if !mobile && !guided { 3 } else { 2 });
+                    assert!(
+                        hud.boxes
+                            .iter()
+                            .any(|(r, c)| *c == 0xFF_F4A55A && r[2] == (w - 14.) * 0.5)
+                    );
+                }
+            }
+        }
+    }
     #[test]
     fn flight_instruments_keep_both_warnings_and_held_thrust_clear_of_the_map_and_pad() {
         for data in LANG {

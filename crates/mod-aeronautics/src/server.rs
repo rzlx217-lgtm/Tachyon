@@ -1279,8 +1279,12 @@ pub(crate) fn disassemble_vessel(
     };
     tanks::relocate(&vessel.body.blocks, &mut vessel.cargo, &transform)?;
     let mut landed_seats = Vec::new();
+    let mut cockpit = None;
     for (cell, cargo) in vessel.body.blocks.iter().zip(&vessel.cargo) {
         let pos = transform.apply(cell.local);
+        if cell.id == rocket::COCKPIT && vessel.pilot_seat == Some(cell.local) {
+            cockpit = Some(pos);
+        }
         if let Some(&uuid) = riders.get(&cell.local)
             && create_kinetics::rules::seat::colour_of_block(&cell.id).is_some()
         {
@@ -1366,6 +1370,9 @@ pub(crate) fn disassemble_vessel(
     }
     if let Some(pilot) = vessel.pilot {
         send_to_player(host, pilot, &ServerMsg::SetLocalPilot(0));
+        if let Some(pos) = cockpit {
+            rocket::disembark(host, level, pilot, pos, &vessel.body);
+        }
     }
     for u in grabbers {
         send_to_player(host, u, &ServerMsg::SetLocalGrab(0));

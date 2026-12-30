@@ -2,7 +2,7 @@
 //! same tank data from its moving cargo and handles piloting and transfer.
 use crate::{
     Failure,
-    machines::{CHARGED, EMPTY, exchange_cell},
+    machines::{CHARGED, EMPTY, exchange_cell, refuel},
     number,
     travel::{self, Route},
 };
@@ -20,6 +20,7 @@ pub const PAD: &str = "create_quantum:launch_pad";
 pub const HUB: &str = "create_quantum:landing_tile";
 pub const HOME: &str = travel::HOME;
 pub const CELL_QE: i32 = 4_000;
+pub const MAX_HEIGHT: i32 = 10;
 pub const LANDING_PAD: [i32; 3] = [
     travel::LANDING[0],
     travel::LANDING[1] - 1,
@@ -109,9 +110,12 @@ fn tank(
     let entity = host.block_entity(level, pos).ok_or(Failure::Unavailable)?;
     let current = fuel(&entity.data(host).ok_or(Failure::Unavailable)?);
     let (next, replacement) = match held {
-        CHARGED if current == 0 => (CELL_QE, EMPTY),
-        EMPTY if current == CELL_QE => (0, CHARGED),
-        CHARGED => return Err(Failure::Message("create_quantum.tank_busy")),
+        CHARGED if current == 0 => (CELL_QE, Some(EMPTY)),
+        EMPTY if current == CELL_QE => (0, Some(CHARGED)),
+        CHARGED if current < CELL_QE => return Err(Failure::Message("create_quantum.tank_busy")),
+        "create:wrench" if current < CELL_QE && player.may_build(host) == Some(true) => {
+            (CELL_QE, None)
+        }
         _ => {
             let _ = player.action_bar(
                 host,
@@ -120,12 +124,17 @@ fn tank(
             return Ok(());
         }
     };
-    host.transaction(|host, _| {
-        exchange_cell(host, player, held, replacement)?;
+    let remaining = host.transaction(|host, _| {
+        let remaining = if let Some(item) = replacement {
+            exchange_cell(host, player, held, item)?;
+            None
+        } else {
+            Some(refuel::debit(host, level, pos, next - current)?)
+        };
         let mut change = Compound::new();
         set_fuel(&mut change, next);
         (entity.merge_data(host, change) == Ok(true))
-            .then_some(())
+            .then_some(remaining)
             .ok_or(Failure::Unavailable)
     })?;
     host.set_block_property(pos, "fuel", gauge(next));
@@ -137,10 +146,14 @@ fn tank(
         0.65,
         1.35,
     );
-    let _ = player.action_bar(
-        host,
-        Text::translate("create_quantum.tank", vec![number(next)]),
-    );
+    let notice = match remaining {
+        Some(left) => Text::translate(
+            "create_quantum.refueled",
+            vec![number(next - current), number(left)],
+        ),
+        None => Text::translate("create_quantum.tank", vec![number(next)]),
+    };
+    let _ = player.action_bar(host, notice);
     Ok(())
 }
 

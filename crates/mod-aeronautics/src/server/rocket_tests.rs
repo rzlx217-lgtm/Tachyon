@@ -155,6 +155,57 @@ fn moon_round_trip_moves_one_ship_spends_once_and_preserves_the_last_cargo_slot_
 }
 
 #[test]
+fn a_slow_world_load_can_release_the_helm_without_aborting_or_rebilling_the_trip() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut w = launch_site();
+    let (id, _) = assemble_at(&mut w, DIM, SEAT, Some(7)).unwrap();
+    climb(&mut w, id, MOON);
+    // The server has swapped the player to a new level. Its arrival hook
+    // won't run until all destination chunks surrounding the pad are lit.
+    assert_eq!(lock().expire_controls(DIM, |_| false).len(), 1);
+    assert!(lock().sit(8, DIM, id, [0; 3]).is_err());
+    assert!(lock().board(8, DIM, id, [0; 3]).is_err());
+    for tick in 0..300 {
+        step(&mut w, id, tick);
+    }
+    let y = lock().vessels[&id].body.position[1];
+    assert!(
+        (y - 91.).abs() < 0.25,
+        "expected a stationary hold at 91, got {y}"
+    );
+    assert!(lock().pilots.is_empty());
+    assert_eq!(w.blocks[&SEAT], state(0));
+    save(&w);
+    clear();
+    load(&w);
+    floor(&mut w, [8, 64, 8], 176);
+    enter(&mut w, MOON);
+    rocket::arrived(&mut w, 7, DIM, MOON);
+    assert_eq!(lock().vessels.len(), 1);
+    assert_eq!(lock().vessels[&id].dimension, MOON);
+    land(&mut w, id);
+    assert_eq!(w.contents[&[9, 66, 8]], stack());
+    assert_eq!(fuel(&w.contents[&[8, 66, 8]]), 0);
+    assert_eq!(w.blocks[&SEAT], state(0));
+    clear();
+}
+
+#[test]
+fn an_accepted_request_vetoed_later_brings_the_pilot_and_original_payload_down() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut w = launch_site();
+    let (id, _) = assemble_at(&mut w, DIM, SEAT, Some(7)).unwrap();
+    climb(&mut w, id, MOON);
+    w.transit = None;
+    land(&mut w, id);
+    assert_eq!(w.feet, Some([21.5, 65., 14.5]));
+    assert_eq!(w.contents[&TANK], full());
+    assert_eq!(w.contents[&BAY], stack());
+    assert!(lock().pilots.is_empty());
+    clear();
+}
+
+#[test]
 fn missing_engine_overhead_block_and_insufficient_fuel_fail_before_lifting_anything() {
     let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
     let mut w = launch_site();
@@ -235,10 +286,42 @@ fn manual_burn_uses_the_pilots_tank_and_releases_on_braking_at_the_pad() {
         }
     }
     assert!(lock().vessels[&id].body.grounded);
+    w.feet = Some([21.5, 67.56, 12.5]);
     disassemble_vessel(&mut w, id, None).unwrap();
+    assert_eq!(w.feet, Some([21.5, 65., 14.5]));
     assert_eq!(w.blocks[&TANK], state(172));
     assert!((1..4000).contains(&fuel(&w.contents[&TANK])));
     assert_eq!(w.contents[&BAY], stack());
     assert_eq!(w.transit, None);
+    clear();
+}
+
+#[test]
+fn braking_a_guided_climb_lands_the_hull_and_lets_the_pilot_out_with_a_full_tank() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut w = launch_site();
+    let (id, _) = assemble_at(&mut w, DIM, SEAT, Some(7)).unwrap();
+    for tick in 0..55 {
+        step(&mut w, id, tick);
+    }
+    let altitude = lock().vessels[&id].body.position[1];
+    assert!(altitude > 72.);
+    w.feet = Some([21.5, altitude + 0.56, 12.5]);
+    lock().controls(
+        7,
+        DIM,
+        id,
+        PilotInput {
+            brake: true,
+            ..Default::default()
+        },
+    );
+    land(&mut w, id);
+    assert_eq!(w.feet, Some([21.5, 65., 14.5]));
+    assert!(w.transit.is_none());
+    assert_eq!(w.contents[&TANK], full());
+    assert_eq!(w.contents[&BAY], stack());
+    assert_eq!(w.blocks[&SEAT], state(170));
+    assert!(lock().pilots.is_empty());
     clear();
 }

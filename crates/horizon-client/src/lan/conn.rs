@@ -2351,6 +2351,11 @@ impl io_pool::Session for PlayConn {
         Some(body)
     }
     fn left(&mut self, reason: String) {
+        // Dedicated servers log the guest's reason. Preserve it for a failed
+        // local session too, where the window may see only "End of stream".
+        if self.is_owner() && !matches!(reason.as_str(), "Disconnected" | "server closed") {
+            log::info!("Integrated connection ended: {reason}");
+        }
         let _ = self.shared.events.send(NetEvent::Left(self.conn, reason));
         self.shared.closing.fetch_add(1, Ordering::AcqRel);
     }

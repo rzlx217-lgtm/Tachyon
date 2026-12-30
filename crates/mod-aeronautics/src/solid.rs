@@ -20,6 +20,7 @@ pub use mod_create::solid::client::LocalPlayer;
 
 #[derive(Clone, Debug)]
 pub(crate) struct ClientVessel {
+    rocket: Option<crate::net::RocketReadout>,
     passengers: Vec<(u128, [i32; 3])>,
     local_passenger: Option<[i32; 3]>,
     has_inductor: bool,
@@ -639,9 +640,18 @@ pub(crate) fn apply_snapshot(mut snap: VesselSnapshot) {
     if local_passenger.is_none() && local_passenger_vessel_id() == Some(snap.id) {
         LOCAL_PASSENGER_VESSEL.store(0, Ordering::Relaxed);
     }
+    let rocket = map
+        .get(&snap.id)
+        .filter(|old| {
+            old.snapshot.pilot_uuid == snap.pilot_uuid
+                && old.snapshot.pilot_seat == snap.pilot_seat
+                && old.snapshot.dimension == snap.dimension
+        })
+        .and_then(|v| v.rocket);
     map.insert(
         snap.id,
         ClientVessel {
+            rocket,
             passengers,
             local_passenger,
             has_inductor,
@@ -1056,7 +1066,64 @@ pub(crate) fn near_station(dimension: &str, eye: Vec3, reach: f64) -> bool {
     })
 }
 
+fn enclosed(v: &ClientVessel, dimension: &str) -> Option<u128> {
+    let seat = v.snapshot.pilot_seat?;
+    (v.snapshot.dimension == dimension
+        && v.blocks
+            .iter()
+            .any(|b| b.local == seat && b.block_id == mod_quantum_voyages::rocket::COCKPIT))
+    .then_some(v.snapshot.pilot_uuid)
+    .flatten()
+}
+
+/// A pilot sits behind the tinted canopy. The normal seated avatar extends
+/// through its roof, so leave the avatar out of the third-person pass.
+pub(crate) fn rocket_camera(dimension: &str) -> Option<f32> {
+    let id = local_pilot_vessel_id()?;
+    let map = vessels();
+    let v = map.get(&id)?;
+    enclosed(v, dimension)?;
+    let height = v
+        .blocks
+        .iter()
+        .map(|b| -i64::from(b.local[1]))
+        .max()
+        .unwrap_or(0);
+    Some((6. + height as f32).clamp(7., 16.))
+}
+
+pub(crate) fn enclosed_remote(host: &dyn mod_api::ClientHost, entity: u32) -> bool {
+    let dim = host.dimension();
+    let pilots: Vec<_> = vessels()
+        .values()
+        .filter_map(|v| enclosed(v, dim))
+        .collect();
+    pilots
+        .into_iter()
+        .any(|id| host.player(id).is_some_and(|p| p.entity().id() == entity))
+}
+
+pub(crate) fn set_rocket(id: u64, reading: crate::net::RocketReadout) {
+    if let Some(v) = vessels().get_mut(&id)
+        && v.snapshot.pilot_seat.is_some_and(|seat| {
+            v.blocks
+                .iter()
+                .any(|b| b.local == seat && b.block_id == mod_quantum_voyages::rocket::COCKPIT)
+        })
+    {
+        v.rocket = Some(reading);
+    }
+}
+
+pub(crate) fn guided_rocket(id: u64) -> bool {
+    vessels()
+        .get(&id)
+        .and_then(|v| v.rocket)
+        .is_some_and(|r| r.guided)
+}
+
 pub(crate) struct Instruments {
+    pub rocket: Option<crate::net::RocketReadout>,
     pub telemetry: StepTelemetry,
     pub heat: u8,
     pub engine_rpm: f32,
@@ -1084,6 +1151,7 @@ pub(crate) fn instruments(id: u64, dimension: &str) -> Option<Instruments> {
         })
         .copied();
     Some(Instruments {
+        rocket: v.rocket,
         telemetry: s.telemetry,
         heat: s.burner_heat,
         engine_rpm: s.engine_rpm,
@@ -1248,6 +1316,52 @@ mod tests {
         assert!(!hits(-0.4) && hits(3.9));
         apply_dock_motion(dim, &[((11, [0; 3]), 1, 0)]);
         assert!(!hits(-0.1) && hits(0.1));
+        clear();
+    }
+
+    #[test]
+    fn only_an_occupied_rocket_cockpit_changes_the_camera_and_controls() {
+        use aeronautics_physics::{BlockCell, RigidContraption};
+        let _guard = SOLID_TEST_LOCK
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        clear();
+        let dim = "minecraft:overworld";
+        let body = RigidContraption::from_blocks(
+            12,
+            [0., 64., 0.],
+            vec![
+                BlockCell::new([0; 3], mod_quantum_voyages::rocket::COCKPIT, Facing::North),
+                BlockCell::new(
+                    [0, -3, 0],
+                    mod_quantum_voyages::rocket::ENGINE,
+                    Facing::North,
+                ),
+                BlockCell::new([1, 0, 0], "create:red_seat", Facing::North),
+            ],
+        );
+        let mut s = crate::net::snapshot_from(&body, dim, Some(6), StepTelemetry::default());
+        s.pilot_seat = Some([0; 3]);
+        apply_snapshot(s.clone());
+        assert_eq!(rocket_camera(dim), None);
+        set_local_pilot_vessel(12, Some(6));
+        let reading = crate::net::RocketReadout {
+            remaining: 4000,
+            capacity: 8000,
+            guided: true,
+        };
+        set_rocket(12, reading);
+        assert_eq!(rocket_camera(dim), Some(9.));
+        assert_eq!(rocket_camera("create_quantum:moon"), None);
+        assert!(guided_rocket(12));
+        apply_snapshot(s.clone());
+        assert_eq!(instruments(12, dim).unwrap().rocket, Some(reading));
+        s.pilot_seat = Some([1, 0, 0]);
+        apply_snapshot(s);
+        set_rocket(12, reading);
+        assert_eq!(instruments(12, dim).unwrap().rocket, None);
+        assert_eq!(rocket_camera(dim), None);
+        assert!(!guided_rocket(12));
         clear();
     }
 

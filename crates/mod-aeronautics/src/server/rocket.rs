@@ -14,6 +14,8 @@ const CLIMB: i32 = 24;
 const DESCENT: i32 = 14;
 const IGNITION: u16 = 30;
 const TIMEOUT: u16 = 280;
+// World generation and the changed-dimension hook can span many origin ticks.
+const HANDOFF_TIMEOUT: u16 = 1_200;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 enum Phase {
@@ -281,7 +283,7 @@ pub(super) fn prepare(
     let (route, cost) = q::chart(&held).ok_or_else(|| message("chart"))?;
     // Only integrally latched parts can cross a dimension boundary. Never
     // move a stationary tether, bearing or an additional rider between levels.
-    if height > 10
+    if height > q::MAX_HEIGHT
         || v.body.blocks.iter().any(|b| {
             let [x, y, z] = b.local;
             !module(&b.id) || x.abs() > 1 || z.abs() > 1 || y > 0
@@ -344,8 +346,15 @@ pub(super) fn prepare(
 pub(super) fn drive(v: &mut ActiveVessel, drive: &mut VesselDrive) {
     v.firing = false;
     if let Some(g) = &mut v.guidance {
-        let pilot = v.pilot == Some(g.owner);
-        if (drive.input.brake || !pilot || g.ticks > TIMEOUT) && g.phase != Phase::Descent {
+        // Expiring the helm is normal after change_level. The level transfer
+        // remains in flight until the 5x5 destination region is lit and the
+        // server reports the move. A late input packet cannot cancel that move.
+        let cancel = match g.phase {
+            Phase::Ascent => drive.input.brake || v.pilot != Some(g.owner) || g.ticks > TIMEOUT,
+            Phase::Pending => g.ticks >= HANDOFF_TIMEOUT,
+            Phase::Descent => false,
+        };
+        if cancel {
             g.phase = Phase::Descent;
             g.ticks = 0;
         }
@@ -355,12 +364,13 @@ pub(super) fn drive(v: &mut ActiveVessel, drive: &mut VesselDrive) {
             return;
         }
         let engines = v.body.blocks.iter().filter(|b| b.id == ENGINE).count();
-        drive.rocket = Burn::guided(
-            &v.body,
-            engines,
-            g.anchor.map(f64::from),
-            g.phase == Phase::Ascent,
-        );
+        let mut anchor = g.anchor.map(f64::from);
+        drive.rocket = if g.phase == Phase::Pending {
+            anchor[1] += f64::from(CLIMB);
+            Burn::hold(&v.body, engines, anchor)
+        } else {
+            Burn::guided(&v.body, engines, anchor, g.phase == Phase::Ascent)
+        };
     } else if v.pilot_seat.is_some_and(|seat| {
         v.body
             .blocks
@@ -417,12 +427,20 @@ fn travel(host: &mut dyn ServerHost, id: u64, g: &Guidance) -> Result<(), Text> 
         plan.phase = Phase::Pending;
         plan.ticks = 0;
     }
-    // Do not publish or charge the destination hull until the server confirms
-    // the exact move. Other mods can veto a queued level transfer.
+    // Stop helm traffic before the connection switches its player to another
+    // level. A mod can veto the request, so keep the server seat until the
+    // actual move and give control back if the request is rejected.
+    send_to_player(host, g.owner, &ServerMsg::SetLocalPilot(0));
+    log::info!(
+        "Aeronautics: rocket {id} requesting a transfer to {}",
+        g.destination
+    );
+    player.entity().reset_fall_distance(host);
     if !player
         .entity()
         .teleport_to_level(host, &g.destination, center(g.target_exit), None)
     {
+        send_to_player(host, g.owner, &ServerMsg::SetLocalPilot(id));
         return Err(message("blocked"));
     }
     Ok(())
@@ -449,9 +467,14 @@ fn transfer(
     {
         return Err(message("blocked"));
     }
-    next.leave(g.owner);
+    if next.pilots.get(&g.owner) == Some(&id) {
+        next.leave(g.owner);
+    }
     next.viewers.retain(|_, (ship, _)| *ship != id);
     let v = next.vessels.get_mut(&id).ok_or_else(|| error("missing"))?;
+    if v.pilot.is_some() || next.passengers.values().any(|&(ship, _)| ship == id) {
+        return Err(message("pilot"));
+    }
     let height = validate(&v.body)?;
     clear(host, level, g.target_pad, &v.body, height, false)?;
     spend(&mut v.cargo, g.fare)?;
@@ -525,12 +548,14 @@ pub(crate) fn arrived(host: &mut dyn ServerHost, uuid: u128, from: &str, to: &st
             send_to_player(host, g.owner, &ServerMsg::SetLocalPilot(0));
             broadcast_msg(host, &ServerMsg::Remove(id));
             broadcast_msg(host, &ServerMsg::Snapshot(snap));
+            log::info!("Aeronautics: rocket {id} descending in {to}");
             q::remember_home(host, player, (g.destination != HOME).then_some(g.exit));
             player.entity().reset_fall_distance(host);
             let _ = player.action_bar(host, message("descent"));
         }
         Err(reason) => {
             abort(id);
+            log::warn!("Aeronautics: rocket {id} could not land in {to}, returning to {from}");
             let _ = player.tell(host, reason);
             let _ = player
                 .entity()
@@ -539,26 +564,44 @@ pub(crate) fn arrived(host: &mut dyn ServerHost, uuid: u128, from: &str, to: &st
     }
 }
 
+// The Aeronautics seat is inside the canopy. Once it is a solid block again,
+// move the pilot onto the apron, or onto the cockpit if there is no apron.
+pub(super) fn disembark(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    pilot: u128,
+    cockpit: Pos,
+    body: &RigidContraption,
+) {
+    let Some(player) = host
+        .player(pilot)
+        .filter(|p| player_dim(host, *p) == host.dimension())
+    else {
+        return;
+    };
+    let [x, y, z] = cockpit;
+    let top = [x, y + 1, z];
+    let destination = foot(&body.blocks)
+        .ok()
+        .and_then(|height| exit(host, level, pad_at(cockpit, height)).ok())
+        .or_else(|| q::safe_exit(host, level, top).then_some(top));
+    if let Some(pos) = destination {
+        let _ = player.entity().teleport_to(host, center(pos), None);
+        player.entity().reset_fall_distance(host);
+    }
+}
+
 fn touchdown(host: &mut dyn ServerHost, level: LevelRef, id: u64, g: &Guidance) {
-    let seated = {
+    {
         let mut s = lock();
         let Some(v) = s.vessels.get_mut(&id) else {
             return;
         };
         v.guidance = None;
-        v.pilot
-    };
-    if let Some(uuid) = seated
-        && let Some(p) = host.player(uuid)
-        && player_dim(host, p) == host.dimension()
-    {
-        if q::safe_exit(host, level, g.exit) {
-            let _ = p.entity().teleport_to(host, center(g.exit), None);
-        }
-        p.entity().reset_fall_distance(host);
     }
     match disassemble_vessel(host, id, None) {
         Ok(_) => {
+            log::info!("Aeronautics: rocket {id} landed in {}", host.dimension());
             let _ = level.play_sound(
                 host,
                 "minecraft:block.iron_door.close",
@@ -619,22 +662,41 @@ fn exhaust(host: &mut dyn ServerHost, level: LevelRef, jets: Vec<Vec3>, tick: u6
     }
 }
 
+fn readout(v: &ActiveVessel) -> Option<ServerMsg> {
+    let capacity = v.body.blocks.iter().filter(|b| b.id == TANK).count() as i32 * q::CELL_QE;
+    if capacity == 0 {
+        return None;
+    }
+    Some(ServerMsg::Rocket {
+        vessel_id: v.body.id,
+        readout: crate::net::RocketReadout {
+            remaining: fuel(&v.cargo).ok()?,
+            capacity,
+            guided: v.guidance.is_some(),
+        },
+    })
+}
+
 /// Called after publishing the final pose for this tick. No packet or world
 /// mutation can re-enter the vessel mutex.
 pub(super) fn tick(host: &mut dyn ServerHost, level: LevelRef, id: u64, tick: u64) {
-    let (plan, pilot, pos, grounded, remaining, jets) = {
+    let (plan, pilot, pos, grounded, panel, jets) = {
         let s = lock();
         let Some(v) = s.vessels.get(&id) else { return };
-        if v.guidance.is_none()
-            && !v.firing
-            && !(tick.is_multiple_of(20)
-                && v.pilot_seat.is_some_and(|seat| {
-                    v.body
-                        .blocks
-                        .iter()
-                        .any(|b| b.id == COCKPIT && b.local == seat)
-                }))
-        {
+        let update = v.pilot.is_some()
+            && match &v.guidance {
+                Some(g) => g.phase == Phase::Ascent && (g.ticks == 1 || g.ticks.is_multiple_of(20)),
+                None => {
+                    tick.is_multiple_of(5)
+                        && v.pilot_seat.is_some_and(|seat| {
+                            v.body
+                                .blocks
+                                .iter()
+                                .any(|b| b.id == COCKPIT && b.local == seat)
+                        })
+                }
+            };
+        if v.guidance.is_none() && !v.firing && !update {
             return;
         }
         let mut jets = Vec::new();
@@ -644,27 +706,21 @@ pub(super) fn tick(host: &mut dyn ServerHost, level: LevelRef, id: u64, tick: u6
                 jets.push(v.body.local_to_world([x + 0.5, y - 0.1, z + 0.5]));
             }
         }
-        let remaining = if v.guidance.is_none() && tick.is_multiple_of(20) {
-            fuel(&v.cargo).ok()
-        } else {
-            None
-        };
+        let panel = if update { readout(v) } else { None };
         (
             v.guidance.clone(),
             v.pilot,
             v.body.position,
             v.body.grounded,
-            remaining,
+            panel,
             jets,
         )
     };
     exhaust(host, level, jets, tick);
-    let Some(g) = plan else {
-        if let (Some(player), Some(qe)) = (pilot.and_then(|id| host.player(id)), remaining) {
-            let _ = player.action_bar(host, reading("manual", &[qe]));
-        }
-        return;
-    };
+    if let (Some(uuid), Some(msg)) = (pilot, panel) {
+        send_to_player(host, uuid, &msg);
+    }
+    let Some(g) = plan else { return };
     let altitude = pos[1] - f64::from(g.anchor[1]);
     match g.phase {
         Phase::Ascent if altitude >= f64::from(CLIMB) => {
@@ -682,6 +738,19 @@ pub(super) fn tick(host: &mut dyn ServerHost, level: LevelRef, id: u64, tick: u6
                 };
                 let _ = player.action_bar(host, line);
             }
+        }
+        // A mod veto may leave the owner in the original world even though
+        // the teleport request itself was accepted. Keep the rider safe.
+        Phase::Pending
+            if g.ticks == 5
+                && pilot == Some(g.owner)
+                && host
+                    .player(g.owner)
+                    .is_some_and(|p| player_dim(host, p) == host.dimension()) =>
+        {
+            abort(id);
+            send_to_player(host, g.owner, &ServerMsg::SetLocalPilot(id));
+            tell_error(host, g.owner, message("blocked"));
         }
         Phase::Descent if grounded || g.ticks > TIMEOUT => {
             touchdown(host, level, id, &g);

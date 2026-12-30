@@ -14,7 +14,7 @@ use crate::{
 const AMBER: u32 = 0xffdec59b;
 const SILVER: u32 = 0xffb8c6d6;
 
-struct Hint(&'static str, Option<&'static str>);
+struct Hint(&'static [&'static str]);
 
 pub(super) fn register(r: &mut dyn Registrar) {
     for (id, route) in Route::CHARTS {
@@ -24,51 +24,47 @@ pub(super) fn register(r: &mut dyn Registrar) {
     for (id, hint) in [
         (
             DRIVE,
-            Hint(
-                "create_quantum.tip.drive",
-                Some("create_quantum.tip.socket"),
-            ),
+            Hint(&["create_quantum.tip.drive", "create_quantum.tip.socket"]),
         ),
         (
             MOTOR,
-            Hint("create_quantum.tip.motor", Some("create_quantum.tip.start")),
+            Hint(&["create_quantum.tip.motor", "create_quantum.tip.start"]),
         ),
-        (EMPTY, Hint("create_quantum.tip.empty", None)),
-        (
-            crate::rocket::ENGINE,
-            Hint("create_quantum.tip.engine", None),
-        ),
+        (EMPTY, Hint(&["create_quantum.tip.empty"])),
+        (crate::rocket::ENGINE, Hint(&["create_quantum.tip.engine"])),
         (
             crate::rocket::TANK,
-            Hint("create_quantum.tip.tank", Some("create_quantum.tip.unload")),
+            Hint(&[
+                "create_quantum.tip.tank",
+                "create_quantum.tip.unload",
+                "create_quantum.tip.refuel",
+            ]),
         ),
         (
             crate::rocket::COCKPIT,
-            Hint(
-                "create_quantum.tip.cockpit",
-                Some("create_quantum.tip.flight"),
-            ),
+            Hint(&["create_quantum.tip.cockpit", "create_quantum.tip.flight"]),
         ),
-        (crate::rocket::CARGO, Hint("create_quantum.tip.cargo", None)),
-        (crate::rocket::FIN, Hint("create_quantum.tip.fin", None)),
+        (crate::rocket::CARGO, Hint(&["create_quantum.tip.cargo"])),
+        (crate::rocket::FIN, Hint(&["create_quantum.tip.fin"])),
         (
             crate::rocket::PAD,
-            Hint(
+            Hint(&[
                 "create_quantum.tip.pad",
-                Some("create_quantum.tip.clearance"),
-            ),
+                "create_quantum.tip.clearance",
+                "create_quantum.tip.refuel",
+            ]),
         ),
         (
             "create_quantum:lunar_prism",
-            Hint("create_quantum.tip.prism", None),
+            Hint(&["create_quantum.tip.prism"]),
         ),
         (
             "create_quantum:stellar_ore",
-            Hint("create_quantum.tip.ore", None),
+            Hint(&["create_quantum.tip.ore"]),
         ),
         (
             "create_quantum:stellar_ingot",
-            Hint("create_quantum.tip.ingot", None),
+            Hint(&["create_quantum.tip.ingot"]),
         ),
     ] {
         let key = r.item_key(id);
@@ -118,9 +114,10 @@ impl ItemPart for JumpCell {
 #[mod_api::horizon_part]
 impl ItemPart for Hint {
     fn tooltip(&self, _: &dyn ClientHost, event: &mut TooltipEvent<'_>) {
-        event.lines.push((text(self.0), AMBER));
-        if let Some(key) = self.1 {
-            event.lines.push((text(key), SILVER));
+        for (i, key) in self.0.iter().enumerate() {
+            event
+                .lines
+                .push((text(key), if i == 0 { AMBER } else { SILVER }));
         }
     }
 }

@@ -1,7 +1,7 @@
 id = "create_quantum"
 name = "Create: Quantum Voyages"
 version = "0.1.0"
-description = "Turn Create shaft power into quantum energy, chart the Moon and explore the asteroid belt."
+description = "Charge quantum drives with Create shafts, build Aeronautics rockets and fly cargo to the Moon and asteroid belt."
 authors = ["Tachyon"]
 api = "0.2"
 side = "both"

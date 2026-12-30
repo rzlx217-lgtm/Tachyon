@@ -37,6 +37,12 @@ impl Burn {
         Self::toward(body, engines, target)
     }
 
+    /// Wait for a dimension handoff without descending into the launch site.
+    pub fn hold(body: &RigidContraption, engines: usize, target: Vec3) -> Option<Self> {
+        let drift = v_sub(target, body.position);
+        Self::toward(body, engines, drift.map(|d| d.clamp(-2., 2.)))
+    }
+
     /// Hold the pad centreline. Slow the final few metres for touchdown.
     pub fn guided(
         body: &RigidContraption,

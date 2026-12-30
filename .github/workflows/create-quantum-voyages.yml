@@ -7,6 +7,8 @@ on:
       - 'crates/mod-quantum-voyages/**'
       - 'crates/aeronautics-physics/**'
       - 'crates/mod-aeronautics/**'
+      - 'crates/horizon-client/src/lan/conn.rs'
+      - 'tachyon/content/tachyon_aeronautics/assets/tachyon_aeronautics/lang/**'
       - 'crates/horizon-client/src/tachyon_native_mods.rs'
       - 'crates/horizon-client/Cargo.toml'
       - 'crates/mod-create/**'
@@ -14,6 +16,8 @@ on:
       - 'tachyon/content/_create_addons/**'
       - 'tachyon/art/quantum_voyages.py'
       - 'docs/tachyon/quantum-voyages.md'
+      - 'docs/tachyon/Panduan-cepat.png'
+      - 'docs/tachyon/Resep-roket.png'
       - '.github/tachyon/quantum.py'
       - '.github/workflows/create-quantum-voyages.yml'
   pull_request:
@@ -21,6 +25,8 @@ on:
       - 'crates/mod-quantum-voyages/**'
       - 'crates/aeronautics-physics/**'
       - 'crates/mod-aeronautics/**'
+      - 'crates/horizon-client/src/lan/conn.rs'
+      - 'tachyon/content/tachyon_aeronautics/assets/tachyon_aeronautics/lang/**'
       - 'tachyon/art/quantum_voyages.py'
       - 'crates/horizon-client/src/tachyon_native_mods.rs'
       - 'crates/horizon-client/Cargo.toml'
@@ -117,6 +123,7 @@ jobs:
           cp target/fast/tachyon-desktop.exe dist/Tachyon.exe
           cp -r tachyon/content dist/resources/tachyon-mods
           cp docs/tachyon/quantum-voyages.md dist/BACA-DULU.md
+          cp docs/tachyon/{Panduan-cepat,Resep-roket}.png dist/
           cp LICENSE THIRD_PARTY_NOTICES.md dist/
           cp -r LICENSES dist/
           test -s dist/resources/tachyon-mods/_create_addons/create_quantum/horizon-mod.toml

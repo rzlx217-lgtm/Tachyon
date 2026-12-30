@@ -206,6 +206,11 @@ fn translated_tooltips_show_both_fares_and_only_attach_to_the_addon() {
                 "create_quantum:quantum_drive" | "create_quantum:quantum_motor" => {
                     assert_eq!(lines.len(), 2)
                 }
+                "create_quantum:rocket_tank" | "create_quantum:launch_pad" => {
+                    assert!(lines.iter().any(|(line, _)| {
+                        *line == Text::translate("create_quantum.tip.refuel", vec![])
+                    }));
+                }
                 _ => {}
             }
         }

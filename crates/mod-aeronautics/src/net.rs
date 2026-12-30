@@ -709,8 +709,20 @@ pub(crate) fn advance_foot(value: f32, locked: bool) -> f32 {
     (value + if locked { 0.15 } else { -0.15 }).clamp(0., 1.)
 }
 
+/// Separate from the pose so existing clients can ignore the cockpit panel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RocketReadout {
+    pub remaining: i32,
+    pub capacity: i32,
+    pub guided: bool,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum ServerMsg {
+    Rocket {
+        vessel_id: u64,
+        readout: RocketReadout,
+    },
     DockFeet {
         dimension: String,
         feet: Vec<DockFoot>,
@@ -1387,6 +1399,13 @@ impl ServerMsg {
     pub fn encode(&self) -> Vec<u8> {
         let mut out = Vec::new();
         match self {
+            ServerMsg::Rocket { vessel_id, readout } => {
+                out.push(36);
+                out.extend_from_slice(&vessel_id.to_le_bytes());
+                out.extend_from_slice(&readout.remaining.to_le_bytes());
+                out.extend_from_slice(&readout.capacity.to_le_bytes());
+                out.push(u8::from(readout.guided));
+            }
             ServerMsg::DockFeet { dimension, feet } => {
                 out.push(34);
                 push_identifier(&mut out, dimension);
@@ -1810,6 +1829,29 @@ impl ServerMsg {
     pub fn decode(data: &[u8]) -> Option<Self> {
         let mut r = Reader(data);
         match r.u8()? {
+            36 if r.0.len() == 17 => {
+                let vessel_id = r.u64()?;
+                let remaining = r.i32()?;
+                let capacity = r.i32()?;
+                let mode = r.u8()?;
+                let unit = mod_quantum_voyages::rocket::CELL_QE;
+                if vessel_id == 0
+                    || !(unit..=crate::server::MAX_BLOCKS as i32 * unit).contains(&capacity)
+                    || capacity % unit != 0
+                    || !(0..=capacity).contains(&remaining)
+                    || mode > 1
+                {
+                    return None;
+                }
+                Some(Self::Rocket {
+                    vessel_id,
+                    readout: RocketReadout {
+                        remaining,
+                        capacity,
+                        guided: mode != 0,
+                    },
+                })
+            }
             35 if r.0.len() == 12 => Some(Self::CloseTypewriter {
                 vessel_id: r.u64()?,
                 block_index: r.u32()?,
@@ -2393,6 +2435,29 @@ fn valid_altitude_thresholds(min_y: i32, max_y: i32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rocket_instruments_reject_invalid_gauges_and_truncated_frames() {
+        let msg = |remaining, capacity| ServerMsg::Rocket {
+            vessel_id: 41,
+            readout: RocketReadout {
+                remaining,
+                capacity,
+                guided: true,
+            },
+        };
+        let valid = msg(3674, 8000);
+        let mut bytes = valid.encode();
+        assert_eq!(ServerMsg::decode(&bytes), Some(valid));
+        for n in 0..bytes.len() {
+            assert!(ServerMsg::decode(&bytes[..n]).is_none());
+        }
+        *bytes.last_mut().unwrap() = 2;
+        assert!(ServerMsg::decode(&bytes).is_none());
+        for bad in [msg(-1, 4000), msg(4001, 4000), msg(0, 0), msg(1, 3999)] {
+            assert!(ServerMsg::decode(&bad.encode()).is_none());
+        }
+    }
 
     #[test]
     fn dock_feet_require_bounded_ordered_positions_and_a_boolean_target() {

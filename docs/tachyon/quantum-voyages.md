@@ -13,6 +13,8 @@ Add-on ini terhubung langsung ke runtime Rust Tachyon 26.3. Satu paket berisi pr
 
 ## Merakit roket
 
+![Susunan dua tangki, cara mengisi energi dan kendali roket](Panduan-cepat.png)
+
 Roket dapat diterbangkan dengan tangan kosong untuk menjelajahi satu dimensi. Untuk membawa hasil tambang antardimensi, gunakan peta pada kokpit. Peta tidak habis dipakai.
 
 | Tujuan | Biaya roket pulang pergi | Tangki penuh | Biaya penggerak untuk pemain saja |
@@ -38,9 +40,15 @@ Contoh susunan untuk dua tujuan, dilihat dari samping. Dua sirip lain dapat dipa
 ───────────────── [Landasan] ────────────────
 ```
 
+### Mengisi langsung dari poros Create
+
+Pasang satu Penggerak Kuantum di sisi landasan pada ketinggian yang sama atau tepat di bawahnya. Hubungkan ujung poros yang berputar ke soket penggerak. Klik kanan **tangki** dengan **Wrench** (kunci pas Create) untuk mengisi sampai penuh. Anda bisa menjangkau tangki meski sirip menutupi penggerak. Ulangi untuk setiap tangki pada kolom tengah di atas mesin.
+
+Penggerak hanya menyuplai kekurangan energi. Jika masih tersisa 3.200 QE setelah latihan terbang, penggerak akan menyalurkan 800 QE. Jika energi kurang, muatan keduanya tetap utuh. Pengisian hanya terjadi saat Anda memakai kunci pas. Untuk mengecek muatan tanpa mengisinya, gunakan tangan kosong.
+
 ### Kendali manual Aeronautics
 
-Klik kanan kokpit dengan tangan kosong. Sediakan bahan bakar di tangki. Tekan **F5** untuk melihat roket dari luar. Di udara, pengendali mempertahankan ketinggian selama ada energi. Biaya per tick mengikuti gaya dorong. Penggunaan manual mengurangi muatan yang tersedia untuk penerbangan terpandu.
+Klik kanan kokpit dengan tangan kosong. Sediakan bahan bakar di tangki. Tekan **F5** untuk melihat roket dari luar. Jarak kamera mengikuti panjang badan roket. Panel kokpit menampilkan mode terbang, sisa QE, daya angkat, kecepatan vertikal, dan ketinggian. Garis kuning di bawah panel menunjukkan proporsi bahan bakar semua tangki. Di udara, pengendali mempertahankan ketinggian selama ada energi. Biaya per tick mengikuti gaya dorong. Penggunaan manual mengurangi muatan yang tersedia untuk penerbangan terpandu.
 
 | Tombol bawaan | Fungsi |
 | --- | --- |
@@ -49,7 +57,7 @@ Klik kanan kokpit dengan tangan kosong. Sediakan bahan bakar di tangki. Tekan **
 | A / D | Putar arah |
 | I / K dan U / O | Atur kemiringan depan dan samping |
 | B | Rem saat terbang manual. Batalkan lepas landas saat terbang dengan peta |
-| X | Kembalikan roket menjadi blok saat sudah mendarat |
+| X | Kembalikan roket menjadi blok saat sudah mendarat. Pilot turun di sisi landasan |
 | V atau Shift | Tinggalkan kemudi. Hindari turun saat masih di udara |
 
 Untuk perjalanan antardimensi, gunakan satu kokpit paling atas dan modul roket saja dalam ruang 3 × 3 × 10 dengan satu pilot. Semua mesin harus sejajar di lapisan terbawah. Setiap mesin mengangkat sampai 1.200 kg massa struktur menurut Aeronautics. Saat kelebihan beban, kurangi modul atau tambahkan mesin. Bangunan yang ditempel dengan Super Glue dapat digunakan untuk eksperimen penerbangan lokal. Pisahkan bagian tambahan sebelum memakai peta.
@@ -83,21 +91,21 @@ Lihat ke selatan sedikit di atas cakrawala. Planet biru terlihat dari Bulan, sed
 
 ## Resep meja kerja
 
-Setiap kotak pada pola mewakili satu slot. Tanda titik berarti slot kosong.
+[Lihat pola resep bergambar](Resep-roket.png). Setiap huruf pada pola mewakili satu bahan. Titik berarti slot kosong. Nama komponen Create mengikuti inventaris berbahasa Inggris. Buat dua Penggerak Kuantum agar satu bisa dipakai untuk merakit mesin roket dan satu lagi untuk memasok energi.
 
 | Hasil | Pola tiga baris | Bahan |
 | --- | --- | --- |
-| Penggerak Kuantum | `CAC / SDS / CRC` | C lembaran tembaga Create, A pecahan ametis, S poros Create, D casing andesit Create, R blok redstone |
-| Peta Bulan | `.P. / ACA / .P.` | P kertas, A pecahan ametis, C kompas |
+| Penggerak Kuantum | `CAC / SDS / CRC` | C Copper Sheet, A Serpihan Batu Kecubung, S Shaft, D Andesite Casing, R Balok Redstone |
+| Peta Bulan | `.P. / ACA / .P.` | P kertas, A Serpihan Batu Kecubung, C kompas |
 | Peta Asteroid | `.P. / LCL / .P.` | P kertas, L Prisma Bulan, C kompas |
-| Sel Kuantum Kosong | `.G. / CAC / .G.` | G kaca, C lembaran tembaga Create, A pecahan ametis |
-| Motor Kuantum | `ILI / SDS / IRI` | I Batangan Bintang, L Prisma Bulan, S poros Create, D casing andesit Create, R blok redstone |
-| Landasan Peluncuran | `III / RAR / SSS` | I lembaran besi Create, R redstone, A casing andesit, S batu halus |
-| Mesin Roket Kuantum | `IPI / MDM / O.O` | I lembaran besi, P mekanisme presisi, M blok magma, D Penggerak Kuantum, O obsidian |
-| Tangki Bahan Bakar Kuantum | `.I. / TCT / .I.` | I lembaran besi, T tangki cairan Create, C Sel Kuantum Kosong |
-| Kokpit Roket | `GGG / EPE / IAI` | G kaca berwarna gelap (tinted glass), E tabung elektron, P mekanisme presisi, I lembaran besi, A casing andesit |
-| Modul Kargo | `.I. / IBI / .I.` | I lembaran besi, B tong |
-| 4 Sirip Pendaratan | `..I / .IF / III` | I lembaran besi, F poros Create |
+| Sel Kuantum Kosong | `.G. / CAC / .G.` | G kaca, C Copper Sheet, A Serpihan Batu Kecubung |
+| Motor Kuantum | `ILI / SDS / IRI` | I Batangan Bintang, L Prisma Bulan, S Shaft, D Andesite Casing, R Balok Redstone |
+| Landasan Peluncuran | `III / RAR / SSS` | I Iron Sheet, R Serbuk Redstone, A Andesite Casing, S batu halus |
+| Mesin Roket Kuantum | `IPI / MDM / O.O` | I Iron Sheet, P Precision Mechanism, M Balok Magma, D Penggerak Kuantum, O obsidian |
+| Tangki Bahan Bakar Kuantum | `.I. / TCT / .I.` | I Iron Sheet, T Fluid Tank, C Sel Kuantum Kosong |
+| Kokpit Roket | `GGG / EPE / IAI` | G Kaca Film (Tinted Glass), E Electron Tube, P Precision Mechanism, I Iron Sheet, A Andesite Casing |
+| Modul Kargo | `.I. / IBI / .I.` | I Iron Sheet, B tong |
+| 4 Sirip Pendaratan | `..I / .IF / III` | I Iron Sheet, F Shaft |
 
 ## Batas dan pemecahan masalah
 
@@ -128,6 +136,6 @@ cargo test --locked -p horizon-client --lib -- tachyon_native_mods::tests
 
 Workflow `.github/workflows/create-quantum-voyages.yml` menjalankan tes di Linux, memeriksa kompilasi klien Tachyon beserta add-on untuk Android ARM64, dan membangun artefak Windows pada push di branch fitur atau main. Paket Windows di Actions disimpan 14 hari.
 
-Jika cache resource Tachyon 26.3 tersedia di GitHub, job `expedition` menjalankan program dari artefak di dunia sementara. Tes mengisi mesin dari poros Create, menguji sel dan motor, menyimpan dunia di Bulan, memuatnya kembali, memakai relai pulang, mengunjungi sabuk asteroid, menguji lompatan dengan sel, lalu pulang dengan peta. Tes memeriksa posisi, gravitasi, endapan dan sisa muatan. Di dunia kedua, tes merakit roket dalam mode kreatif, mengisi bahan bakar dan meluncur dalam Survival, memeriksa slot kargo terakhir di Bulan, membuka ulang dunia, menambah muatan, lalu membawa roket beserta kargo pulang. Laporan serta tangkapan layar tersimpan selama 7 hari dalam `Quantum-Voyages-flight-test`. Saat cache tidak tersedia, job menampilkan peringatan dan melewati pengujian di game.
+Jika cache resource Tachyon 26.3 tersedia di GitHub, job `expedition` menjalankan program dari artefak di dunia sementara. Tes mengisi mesin dari poros Create, menguji sel dan motor, menyimpan dunia di Bulan, memuatnya kembali, memakai relai pulang, mengunjungi sabuk asteroid, menguji lompatan dengan sel, lalu pulang dengan peta. Tes memeriksa posisi, gravitasi, endapan dan sisa muatan. Di dunia kedua, tes merakit roket dalam mode kreatif, mengisi bahan bakar dan meluncur dalam Survival, memeriksa slot kargo terakhir di Bulan, membuka ulang dunia, menambah muatan, lalu membawa roket beserta kargo pulang. Tes berikutnya menerbangkan roket secara manual, mengisi kedua tangki dari poros Create di bawah landasan, lalu menguji perjalanan pulang pergi ke sabuk asteroid dengan kargo. Laporan serta tangkapan layar tersimpan selama 7 hari dalam `Quantum-Voyages-flight-test`. Saat cache tidak tersedia, job menampilkan peringatan dan melewati pengujian di game.
 
 Untuk mengulang pengujian dari repositori di Windows, jalankan `python -B .github/tachyon/quantum.py dist/Tachyon.exe PATH_RESOURCES hasil-uji --jar PATH_JAR_CREATE --aero-jar PATH_JAR_AERONAUTICS`. Sesuaikan jalur ke artefak, resource, dan kedua JAR milik Anda. Gunakan `--rockets-only` untuk fokus pada perjalanan roket. Folder sementara tempat dunia uji disimpan ditampilkan saat mulai. Untuk LAN, uji pula dua pemain dengan lokasi pulang yang berbeda.

@@ -100,6 +100,9 @@ impl State {
         if v.dimension != dim || !v.seat_at(seat) {
             return Err(error("seat"));
         }
+        if v.guidance.is_some() && v.pilot != Some(uuid) {
+            return Err(rocket::message("in_flight"));
+        }
         if self.passengers.contains_key(&uuid)
             || self.passengers.values().any(|&r| r == (id, seat))
             || v.pilot.is_some_and(|p| p != uuid)
@@ -150,6 +153,9 @@ impl State {
         let v = self.vessels.get(&id).ok_or_else(|| error("missing"))?;
         if v.dimension != dim || !v.seat_at(seat) {
             return Err(error("seat"));
+        }
+        if v.guidance.is_some() && v.pilot != Some(uuid) {
+            return Err(rocket::message("in_flight"));
         }
         if self.passengers.get(&uuid) == Some(&(id, seat)) {
             return Ok(vec![self.riders(id)]);

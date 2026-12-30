@@ -12,6 +12,8 @@ use crate::{
     travel::{self, Route},
 };
 
+pub(super) mod refuel;
+
 pub(super) const DRIVE: &str = "create_quantum:quantum_drive";
 pub(super) const MOTOR: &str = "create_quantum:quantum_motor";
 pub(super) const EMPTY: &str = "create_quantum:quantum_cell";

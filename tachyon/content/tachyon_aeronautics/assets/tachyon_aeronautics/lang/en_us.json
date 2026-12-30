@@ -82,6 +82,8 @@
   "tachyon_aeronautics.pilot.burner": "Heat",
   "tachyon_aeronautics.pilot.lift": "Lift",
   "tachyon_aeronautics.pilot.manual": "Manual",
+  "tachyon_aeronautics.pilot.guided": "Auto",
+  "tachyon_aeronautics.pilot.rocket_keys": "Space/C up/down  X land",
   "tachyon_aeronautics.pilot.stalled": "Stalled",
   "tachyon_aeronautics.pilot.hold_less": "Set -",
   "tachyon_aeronautics.pilot.hold_more": "Set +",
