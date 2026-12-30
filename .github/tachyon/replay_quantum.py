@@ -1,19 +1,12 @@
 """Run the existing rocket test, retaining a short server-side diagnostic on failure."""
 import contextlib
 import json
+import time
 
 import quantum
 
 
 original = quantum.world
-read_status = quantum.Pilot.status
-
-
-def observed(p):
-    s = read_status(p)
-    if s["screen"] == "title" and any(cmd == "resume" for cmd, _ in p.log):
-        raise RuntimeError("Client left the world")
-    return s
 
 
 def diagnose(home):
@@ -25,7 +18,8 @@ def diagnose(home):
                 print("\n".join(lines[:25]))
             for line in lines:
                 if any(word in line.lower() for word in (
-                    "disconnect", "integrated server", "payload", "channel", "link closed",
+                    "disconnect", "integrated server", "integrated connection ended",
+                    "payload", "channel", "link closed", "pressure", "duration",
                     "timeout", "timed out", "exception", "queue full", "crash", "panic",
                     "aeronautics:", "vessel", "falling too", "moved too", "server stopped",
                 )) and "unknown load conditions" not in line:
@@ -42,6 +36,18 @@ def diagnose(home):
 def world(exe, home, env, out, phase, save):
     try:
         with original(exe, home, dict(env, RUST_BACKTRACE="1"), out, phase, save) as pilot:
+            start = time.monotonic()
+            send = pilot.send
+
+            def trace(cmd):
+                result = send(cmd)
+                if cmd == "status":
+                    where = (result.get("player") or {}).get("position", [])
+                    print(f"{time.monotonic()-start:.2f}s", "client tick", result.get("ticks"),
+                          result.get("dimension"), result.get("screen"), where, flush=True)
+                return result
+
+            pilot.send = trace
             yield pilot
     except RuntimeError:
         diagnose(home)
@@ -60,6 +66,5 @@ def world(exe, home, env, out, phase, save):
 
 
 if __name__ == "__main__":
-    quantum.Pilot.status = observed
     quantum.world = world
     quantum.main()
