@@ -196,7 +196,8 @@ pub(super) fn tick_world(host: &mut dyn ServerHost, pos: Pos, data: &mut Compoun
         }
     } else {
         let signal = level.best_neighbor_signal(host, pos)?.clamp(0, 15) as u8;
-        changed = advance(&id, data, signal, false).ok()?;
+        let overloaded = mod_create::kinetic_overstressed(dim, pos);
+        changed = advance(&id, data, signal, overloaded).ok()?;
         aircraft::engine_node(face, output(data), cylinders(&id, data).ok()?)
     };
     mod_create::report_kinetic_node(dim, pos, node);

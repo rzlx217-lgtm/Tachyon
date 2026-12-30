@@ -116,6 +116,15 @@ pub fn report_kinetic_node(dimension: &'static str, pos: [i32; 3], node: Node) -
     }
 }
 
+/// Whether the last solved Create network at a block is overstressed.
+/// World block entities use the same one-tick-late network result as moving
+/// sublevels, so stationary machines do not consume fuel while stopped.
+pub fn kinetic_overstressed(dimension: &str, pos: [i32; 3]) -> bool {
+    networks()
+        .network_at(dimension, pos)
+        .is_some_and(|network| network.overstressed)
+}
+
 /// Slice & Dice 4.3.4: SlicerBlock is an ICogWheel with a vertical axis,
 /// hasShaftTowards always returns false, and SDBlocks registers impact 4.
 pub fn report_slicer(dimension: &'static str, pos: [i32; 3]) -> (f32, bool) {
