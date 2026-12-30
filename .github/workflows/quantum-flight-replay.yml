@@ -1,0 +1,59 @@
+name: Quantum Voyages flight replay
+
+# Reproduce a flight issue using the Windows artifacts from this branch.
+# This run has a separate identity and never publishes a replacement build.
+on:
+  push:
+    branches: [feature/create-quantum-voyages]
+    paths:
+      - '.github/workflows/quantum-flight-replay.yml'
+      - '.github/tachyon/replay_quantum.py'
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  replay:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Find the latest Quantum Voyages build on this branch
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $runs = gh run list --repo $env:GITHUB_REPOSITORY --branch $env:GITHUB_REF_NAME --workflow create-quantum-voyages.yml --limit 1 --json databaseId,headSha | ConvertFrom-Json
+          if (-not $runs) { throw 'No previous run' }
+          $source = $runs[0]
+          gh run download $source.databaseId --repo $env:GITHUB_REPOSITORY --name Tachyon-Quantum-Voyages-Windows-x64 --dir dist
+          if ($LASTEXITCODE -ne 0) { throw 'No Windows artifact' }
+          if ((Get-Content dist/revision.txt -Raw).Trim() -ne $source.headSha) { throw 'Wrong revision' }
+          Write-Output "Replaying $($source.headSha) from run $($source.databaseId)"
+      - name: Verify the build
+        shell: bash
+        run: cd dist && sha256sum --quiet --check SHA256SUMS
+      - name: Restore the Tachyon test fixture
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: .tachyon/resources
+          key: xos-resources-26.3-${{ hashFiles('research-lock.json', 'crates/horizon-prepare/**', 'mods/horizon/src/test/java/dev/horizonlab/parity/**') }}
+          restore-keys: xos-resources-26.3-
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
+      - name: Replay the rocket launch
+        run: python -u -B .github/tachyon/replay_quantum.py dist/Tachyon.exe .tachyon/resources/horizon-client/26.3 voyage-report --rockets-only
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: Quantum-flight-replay
+          path: |
+            voyage-report/*.png
+            voyage-report/launch.json
+            voyage-report/touchdown.json
+          if-no-files-found: warn
+          retention-days: 3
