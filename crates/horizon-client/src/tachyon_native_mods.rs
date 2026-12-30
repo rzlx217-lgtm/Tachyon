@@ -189,6 +189,15 @@ fn quantum_ready(
 /// Must be called after `brand::set_content(...)` (and on Android, after `content.zip` has
 /// been unpacked into the content directory). Safe to call at most once per process.
 pub fn install() -> Runtime {
+    install_for(false)
+}
+
+/// The standalone host reports mod loading through its server log.
+pub fn install_server() -> Runtime {
+    install_for(true)
+}
+
+fn install_for(dedicated: bool) -> Runtime {
     static INIT: Once = Once::new();
     let staged_create = create_ready();
     let has_create = staged_create.is_some();
@@ -223,7 +232,7 @@ pub fn install() -> Runtime {
         }) {
             log::warn!("Tachyon: engine mod platform already installed: {error}");
         }
-        crate::game::startup_progress::install(false);
+        crate::game::startup_progress::install(dedicated);
         crate::entry::install_noop_code_runtime();
         let mut mods = vec![
             mod_api::ModEntry::new(horizon_quests::hq_meta::ID, horizon_quests::hooks()),

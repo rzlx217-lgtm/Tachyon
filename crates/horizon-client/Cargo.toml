@@ -207,6 +207,10 @@ path = "tests/it/main.rs"
 name = "tachyon-desktop"
 path = "src/tachyon_main.rs"
 
+[[bin]]
+name = "tachyon-server"
+path = "src/tachyon_server.rs"
+
 [lints]
 workspace = true
 

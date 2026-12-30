@@ -1,0 +1,58 @@
+name: Tachyon Termux server
+
+on:
+  push:
+    branches: [feature/tachyon-termux-server]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  arm64:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_BUILD_JOBS: '3'
+      RUSTFLAGS: '-C debuginfo=0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
+          targets: aarch64-linux-android
+          components: rustfmt
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: tachyon-termux-arm64
+          cache-on-failure: true
+      - name: Build the dedicated Android executable
+        run: |
+          set -euo pipefail
+          python3 tools/check_public_tree.py
+          rustfmt --edition 2024 --check crates/horizon-client/src/tachyon_{server,native_mods}.rs
+          llvm="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CC_aarch64_linux_android="$llvm/aarch64-linux-android29-clang"
+          export CXX_aarch64_linux_android="$llvm/aarch64-linux-android29-clang++"
+          export AR_aarch64_linux_android="$llvm/llvm-ar"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$CC_aarch64_linux_android"
+          cargo build --locked --profile android -p horizon-client --no-default-features \
+            --features android --target aarch64-linux-android --bin tachyon-server
+          mkdir dist
+          "$llvm/llvm-strip" --strip-unneeded -o dist/tachyon-server target/aarch64-linux-android/android/tachyon-server
+          cd dist
+          "$llvm/llvm-readelf" -h -l -d tachyon-server > "$RUNNER_TEMP/server-elf.txt"
+          grep -F AArch64 "$RUNNER_TEMP/server-elf.txt"
+          grep -F /system/bin/linker64 "$RUNNER_TEMP/server-elf.txt"
+          grep NEEDED "$RUNNER_TEMP/server-elf.txt"
+          echo "$GITHUB_SHA" > revision.txt
+          sha256sum tachyon-server revision.txt > SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Tachyon-Termux-arm64
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
