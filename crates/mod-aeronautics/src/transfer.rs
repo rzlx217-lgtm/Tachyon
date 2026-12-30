@@ -22,6 +22,7 @@ pub(crate) fn is_container_block(block_id: &str) -> bool {
             | "minecraft:chest"
             | "minecraft:trapped_chest"
             | "minecraft:barrel"
+            | mod_quantum_voyages::rocket::CARGO
             | "minecraft:shulker_box"
             | "create:millstone"
             | "create:basin"

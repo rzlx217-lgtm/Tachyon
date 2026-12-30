@@ -1,9 +1,15 @@
 {
   "title": "itemGroup.create_quantum.voyages",
-  "icon": "create_quantum:lunar_chart",
+  "icon": "create_quantum:rocket_engine",
   "items": [
     "create_quantum:quantum_drive",
     "create_quantum:quantum_motor",
+    "create_quantum:launch_pad",
+    "create_quantum:rocket_engine",
+    "create_quantum:rocket_tank",
+    "create_quantum:cargo_module",
+    "create_quantum:rocket_cockpit",
+    "create_quantum:rocket_fin",
     "create_quantum:lunar_chart",
     "create_quantum:belt_chart",
     "create_quantum:quantum_cell",

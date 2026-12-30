@@ -1,0 +1,13 @@
+{
+  "variants": {
+    "fuel=empty": {
+      "model": "create_quantum:block/rocket_tank_empty"
+    },
+    "fuel=partial": {
+      "model": "create_quantum:block/rocket_tank_partial"
+    },
+    "fuel=full": {
+      "model": "create_quantum:block/rocket_tank_full"
+    }
+  }
+}

@@ -39,14 +39,41 @@ fn sprite(path: &Path, reference: &str) {
     let bytes = fs::read(path.join(format!("textures/{name}.png")))
         .unwrap_or_else(|_| panic!("no {name} texture"));
     assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n");
-    assert_eq!(&bytes[16..24], &[0, 0, 0, 16, 0, 0, 0, 16]);
+    let width = u32::from_be_bytes(bytes[16..20].try_into().unwrap());
+    let height = u32::from_be_bytes(bytes[20..24].try_into().unwrap());
+    assert!(
+        matches!(width, 32 | 64 | 128) && width == height,
+        "{name}: {width}x{height}"
+    );
 }
 
 fn model(assets: &Path, reference: &str) {
     let name = reference.strip_prefix("create_quantum:").unwrap();
     let data = read(assets.join(format!("models/{name}.json")));
-    for texture in data["textures"].as_object().unwrap().values() {
+    let textures = data["textures"].as_object().unwrap();
+    for texture in textures.values() {
         sprite(assets, texture.as_str().unwrap());
+    }
+    if let Some(parts) = data["elements"].as_array() {
+        assert!(!parts.is_empty() && parts.len() <= 96, "{name}");
+        for part in parts {
+            for axis in 0..3 {
+                let lo = part["from"][axis].as_f64().unwrap();
+                let hi = part["to"][axis].as_f64().unwrap();
+                assert!(lo >= 0. && lo < hi && hi <= 16., "{name}: {part}");
+            }
+            for face in part["faces"].as_object().unwrap().values() {
+                let key = face["texture"].as_str().unwrap().strip_prefix('#').unwrap();
+                assert!(textures.contains_key(key), "missing {key} in {name}");
+                if let Some(uv) = face["uv"].as_array() {
+                    assert_eq!(uv.len(), 4);
+                    assert!(
+                        uv.iter()
+                            .all(|n| (0.0..=16.0).contains(&n.as_f64().unwrap()))
+                    );
+                }
+            }
+        }
     }
 }
 
@@ -70,6 +97,16 @@ fn all_block_states_and_inventory_entries_have_models_textures_and_names() {
         assert!(en[format!("block.create_quantum.{path}")].is_string());
         let states = read(assets.join(format!("blockstates/{path}.json")));
         let variants = states["variants"].as_object().unwrap();
+        if path == "rocket_tank" {
+            for state in ["empty", "partial", "full"] {
+                assert!(variants.contains_key(&format!("fuel={state}")));
+            }
+        }
+        if path == "rocket_fin" {
+            for facing in ["north", "east", "south", "west"] {
+                assert!(variants.contains_key(&format!("facing={facing}")));
+            }
+        }
         if matches!(path, "quantum_drive" | "quantum_motor") {
             for axis in ["x", "y", "z"] {
                 for level in ["empty", "one", "two", "three", "full"] {
@@ -155,7 +192,16 @@ fn translated_tooltips_show_both_fares_and_only_attach_to_the_addon() {
                         lines[0].0,
                         Text::translate("create_quantum.tip.fare", vec![Text::literal(cost)])
                     );
-                    assert_eq!(lines.len(), 3);
+                    assert_eq!(lines.len(), 4);
+                    let rocket = if id.ends_with("lunar_chart") {
+                        "4000"
+                    } else {
+                        "8000"
+                    };
+                    assert_eq!(
+                        lines[1].0,
+                        Text::translate("create_quantum.tip.launch", vec![Text::literal(rocket)])
+                    );
                 }
                 "create_quantum:quantum_drive" | "create_quantum:quantum_motor" => {
                     assert_eq!(lines.len(), 2)
@@ -208,7 +254,17 @@ fn survival_progression_has_no_missing_or_circular_ingredients() {
         }
     };
     craft(&mut available);
-    for item in ["quantum_drive", "quantum_cell", "lunar_chart"] {
+    for item in [
+        "quantum_drive",
+        "quantum_cell",
+        "lunar_chart",
+        "rocket_cockpit",
+        "rocket_engine",
+        "rocket_fin",
+        "rocket_tank",
+        "cargo_module",
+        "launch_pad",
+    ] {
         assert!(available.contains(&format!("create_quantum:{item}")));
     }
     assert!(!available.contains("create_quantum:belt_chart"));

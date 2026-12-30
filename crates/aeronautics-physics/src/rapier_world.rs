@@ -76,6 +76,7 @@ impl SwivelDrive {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct VesselDrive {
     pub input: PilotInput,
+    pub rocket: Option<crate::rocket::Burn>,
     pub swivel: Option<SwivelDrive>,
     pub grab: Option<GrabTarget>,
     pub spring: crate::spring::Impulse,
@@ -175,6 +176,7 @@ fn body_world_bounds(body: &RigidContraption, pistons: &[(Vec3, Vec3)]) -> (Vec3
 fn drive_is_neutral(drive: &VesselDrive) -> bool {
     let i = drive.input.clamped();
     drive.swivel.is_none()
+        && drive.rocket.is_none()
         && drive.grab.is_none()
         && v_len(drive.spring.linear()) < 1e-6
         && v_len(drive.spring.angular()) < 1e-6
@@ -997,6 +999,8 @@ pub fn step_prepared_with_surfaces<S: AsRef<[[f64; 6]]>>(
             buoy.torque_local,
             v_add(aero.torque_local, wheel_res.torque_local),
         );
+        let thrust = drive.rocket.map(|burn| burn.force()).unwrap_or_default();
+        total_force = v_add(total_force, thrust);
 
         // A spring acts over the entire step like gravity. Applying its whole
         // impulse before the first substep leaves a settled load with a false
@@ -1194,6 +1198,7 @@ pub fn step_prepared_with_surfaces<S: AsRef<[[f64; 6]]>>(
                 + buoy.levitite_lift_n
                 + buoy.ballast_force_n
                 + aero.wing_lift_n
+                + thrust[1]
                 + aero.vertical_thrust_n,
             grounded_wheels: wheel_res.grounded_wheels,
             throttle: input.throttle,

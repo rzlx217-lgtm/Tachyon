@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    " I ",
+    "TCT",
+    " I "
+  ],
+  "key": {
+    "I": "create:iron_sheet",
+    "T": "create:fluid_tank",
+    "C": "create_quantum:quantum_cell"
+  },
+  "result": {
+    "id": "create_quantum:rocket_tank",
+    "count": 1
+  }
+}

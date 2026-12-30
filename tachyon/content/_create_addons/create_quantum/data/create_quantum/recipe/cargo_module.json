@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    " I ",
+    "IBI",
+    " I "
+  ],
+  "key": {
+    "I": "create:iron_sheet",
+    "B": "minecraft:barrel"
+  },
+  "result": {
+    "id": "create_quantum:cargo_module",
+    "count": 1
+  }
+}

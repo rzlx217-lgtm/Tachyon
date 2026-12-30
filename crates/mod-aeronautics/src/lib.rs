@@ -747,6 +747,14 @@ impl Hooks for Mod {
         server::player_logged_out(host, event.player);
     }
 
+    fn player_changed_dimension(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut mod_api::PlayerChangedDimensionEvent<'_>,
+    ) {
+        server::rocket::arrived(host, event.player, event.from, event.to);
+    }
+
     fn server_tick(&self, _host: &mut dyn ServerHost, event: &mut mod_api::ServerTickEvent<'_>) {
         if let mod_api::ServerTickPhase::ServerTickStart { world_running } = event.phase {
             server::set_world_running(world_running);

@@ -18,7 +18,7 @@ Gunakan [Horizon Quests](crates/horizon-quests) untuk melihat tugas dan mengambi
 
 ## Create: Quantum Voyages
 
-Di cabang ini kamu bisa mengisi sel kuantum dari putaran poros Create, menjelajahi Bulan dan melompat antarasteroid. Bawa pulang Prisma Bulan dan Bijih Bintang untuk merakit motor portabel. [Panduan pemasangan, resep dan perjalanan pertama](docs/tachyon/quantum-voyages.md) menjelaskan cara menyiapkan dunia uji.
+Rakit roket dari mesin, tangki, kokpit, sirip, dan modul kargo. Isi sel kuantum dari putaran poros Create, lalu terbang dengan kendali Aeronautics atau pasang rute ke Bulan dan sabuk asteroid. [Panduan pemasangan, resep, dan penerbangan](docs/tachyon/quantum-voyages.md) memuat susunan roket serta cara membawa pulang hasil tambang.
 
 ## Progres port
 

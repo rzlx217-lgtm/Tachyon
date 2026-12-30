@@ -3736,6 +3736,7 @@ dependencies = [
  "horizon-mod-api",
  "log",
  "mod-create",
+ "mod-quantum-voyages",
  "serde",
  "serde_json",
  "toml",

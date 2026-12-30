@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "  I",
+    " IF",
+    "III"
+  ],
+  "key": {
+    "I": "create:iron_sheet",
+    "F": "create:shaft"
+  },
+  "result": {
+    "id": "create_quantum:rocket_fin",
+    "count": 4
+  }
+}

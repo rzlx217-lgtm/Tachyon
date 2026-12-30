@@ -1,0 +1,3 @@
+{"parent":"minecraft:block/block","textures":{"apron_light":"create_quantum:block/apron_light","graphite":"create_quantum:block/graphite","particle":"create_quantum:block/apron_light"},
+"elements":[
+  {"from":[0,0,0],"to":[16,16,16],"faces":{"north":{"texture":"#apron_light","uv":[0,0,16,16]},"south":{"texture":"#apron_light","uv":[0,0,16,16]},"east":{"texture":"#apron_light","uv":[0,0,16,16]},"west":{"texture":"#apron_light","uv":[0,0,16,16]},"up":{"texture":"#apron_light","uv":[0,0,16,16]},"down":{"texture":"#graphite","uv":[0,0,16,16]}}}]}

@@ -1,0 +1,207 @@
+//! Rocket blocks are owned by Quantum Voyages. The Aeronautics runtime reads the
+//! same tank data from its moving cargo and handles piloting and transfer.
+use crate::{
+    Failure,
+    machines::{CHARGED, EMPTY, exchange_cell},
+    number,
+    travel::{self, Route},
+};
+use mod_api::{
+    BlockEntityPart, BlockPart, Compound, Hand, HostTransaction, InteractionResult, LevelHost,
+    LevelRef, ModContainer, PlayerRef, Registrar, ServerHost, SoundSource, Tag, Text,
+};
+
+pub const COCKPIT: &str = "create_quantum:rocket_cockpit";
+pub const TANK: &str = "create_quantum:rocket_tank";
+pub const ENGINE: &str = "create_quantum:rocket_engine";
+pub const FIN: &str = "create_quantum:rocket_fin";
+pub const CARGO: &str = "create_quantum:cargo_module";
+pub const PAD: &str = "create_quantum:launch_pad";
+pub const HUB: &str = "create_quantum:landing_tile";
+pub const HOME: &str = travel::HOME;
+pub const CELL_QE: i32 = 4_000;
+pub const LANDING_PAD: [i32; 3] = [
+    travel::LANDING[0],
+    travel::LANDING[1] - 1,
+    travel::LANDING[2],
+];
+
+pub fn chart(id: &str) -> Option<(&'static str, i32)> {
+    Route::chart(id).map(|r| (r.id(), 2 * r.cost()))
+}
+
+pub fn safe_exit(host: &dyn ServerHost, level: LevelRef, pos: [i32; 3]) -> bool {
+    travel::safe(host, level, pos)
+}
+
+pub fn remember_home(host: &mut dyn ServerHost, player: PlayerRef, home: Option<[i32; 3]>) {
+    travel::rocket_anchor(host, player, home);
+}
+
+pub fn fuel(nbt: &Compound) -> i32 {
+    match nbt.get(&"FuelQE".into()) {
+        Some(Tag::Int(value)) => (*value).clamp(0, CELL_QE),
+        _ => 0,
+    }
+}
+
+pub fn set_fuel(nbt: &mut Compound, value: i32) {
+    nbt.insert("FuelQE".into(), Tag::Int(value.clamp(0, CELL_QE)));
+}
+
+pub fn gauge(value: i32) -> &'static str {
+    match value {
+        CELL_QE.. => "full",
+        1.. => "partial",
+        _ => "empty",
+    }
+}
+
+struct Module(&'static str);
+struct Fin;
+
+pub(super) fn register(r: &mut dyn Registrar) {
+    for id in [TANK, COCKPIT, CARGO] {
+        let kind = r.block_entity_type(id).blocks(&[id]).build();
+        r.block_entity_part(&kind, Module(id))
+            .expect("rocket module");
+    }
+    let key = r.block_key(CARGO);
+    let slots: Vec<_> = (0..27).collect();
+    r.block_container(
+        &key,
+        ModContainer {
+            slots: slots.len(),
+            faces: std::array::from_fn(|_| slots.clone()),
+            inputs: slots.clone(),
+            outputs: slots,
+            menu: Some("minecraft:generic_9x3".into()),
+        },
+    );
+    let key = r.block_key(FIN);
+    r.block_part(key, Fin);
+}
+
+#[mod_api::horizon_part]
+impl BlockPart for Fin {
+    fn state_for_placement(
+        &self,
+        level: &dyn LevelHost,
+        event: &mut mod_api::StateForPlacementEvent<'_>,
+    ) -> Option<Option<mod_api::BlockState>> {
+        let facing = match event.context.face.normal() {
+            [1, 0, 0] => "east",
+            [-1, 0, 0] => "west",
+            [0, 0, 1] => "south",
+            _ => "north",
+        };
+        Some(level.state_with_property(event.state, "facing", facing))
+    }
+}
+
+fn tank(
+    host: &mut dyn ServerHost,
+    player: PlayerRef,
+    pos: [i32; 3],
+    held: &str,
+) -> Result<(), Failure> {
+    let level = player.level(host).ok_or(Failure::Unavailable)?;
+    let entity = host.block_entity(level, pos).ok_or(Failure::Unavailable)?;
+    let current = fuel(&entity.data(host).ok_or(Failure::Unavailable)?);
+    let (next, replacement) = match held {
+        CHARGED if current == 0 => (CELL_QE, EMPTY),
+        EMPTY if current == CELL_QE => (0, CHARGED),
+        CHARGED => return Err(Failure::Message("create_quantum.tank_busy")),
+        _ => {
+            let _ = player.action_bar(
+                host,
+                Text::translate("create_quantum.tank", vec![number(current)]),
+            );
+            return Ok(());
+        }
+    };
+    host.transaction(|host, _| {
+        exchange_cell(host, player, held, replacement)?;
+        let mut change = Compound::new();
+        set_fuel(&mut change, next);
+        (entity.merge_data(host, change) == Ok(true))
+            .then_some(())
+            .ok_or(Failure::Unavailable)
+    })?;
+    host.set_block_property(pos, "fuel", gauge(next));
+    let _ = level.play_sound(
+        host,
+        "minecraft:block.iron_trapdoor.close",
+        pos.map(|c| f64::from(c) + 0.5),
+        SoundSource::Blocks,
+        0.65,
+        1.35,
+    );
+    let _ = player.action_bar(
+        host,
+        Text::translate("create_quantum.tank", vec![number(next)]),
+    );
+    Ok(())
+}
+
+#[mod_api::horizon_part]
+impl BlockPart for Module {
+    fn use_item_on(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut mod_api::UseItemOnEvent<'_>,
+    ) -> Option<InteractionResult> {
+        let click = event.click;
+        if click.hand != Hand::Main || self.0 != TANK {
+            return None;
+        }
+        let held = click.stack.map(|s| s.item().id(host)).unwrap_or_default();
+        if !matches!(held.as_str(), "" | "create:wrench" | CHARGED | EMPTY) {
+            return None;
+        }
+        let player = host.player(click.player)?;
+        if player.is_spectator(host) != Some(false) || player.is_fake(host) != Some(false) {
+            return Some(InteractionResult::Fail);
+        }
+        if let Err(reason) = tank(host, player, click.pos, &held) {
+            let _ = player.action_bar(host, reason.render());
+        }
+        Some(InteractionResult::Success)
+    }
+}
+
+#[mod_api::horizon_part]
+impl BlockEntityPart for Module {
+    fn block_entity(
+        &self,
+        _: mod_api::LevelSide<'_>,
+        _: &mut mod_api::BlockEntityEvent<'_>,
+    ) -> Option<Compound> {
+        let mut data = Compound::new();
+        if self.0 == TANK {
+            set_fuel(&mut data, 0);
+        }
+        Some(data)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn corrupt_or_partial_tanks_never_create_a_second_cell() {
+        let mut data = Compound::new();
+        assert_eq!(fuel(&data), 0);
+        for (input, amount, state) in [
+            (-1, 0, "empty"),
+            (1, 1, "partial"),
+            (3999, 3999, "partial"),
+            (i32::MAX, 4000, "full"),
+        ] {
+            data.insert("FuelQE".into(), Tag::Int(input));
+            assert_eq!(fuel(&data), amount);
+            assert_eq!(gauge(fuel(&data)), state);
+        }
+    }
+}

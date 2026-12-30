@@ -3,6 +3,7 @@
 
 mod guide;
 mod machines;
+pub mod rocket;
 mod sky;
 mod space;
 mod travel;
@@ -71,6 +72,7 @@ impl Hooks for Voyages {
         if let Some(report) = self.report {
             machines::register(r, report);
         }
+        rocket::register(r);
         space::register(r);
         travel::register(r);
         guide::register(r);

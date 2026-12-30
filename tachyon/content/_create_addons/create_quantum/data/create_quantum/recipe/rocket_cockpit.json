@@ -1,0 +1,20 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "GGG",
+    "EPE",
+    "IAI"
+  ],
+  "key": {
+    "I": "create:iron_sheet",
+    "A": "create:andesite_casing",
+    "P": "create:precision_mechanism",
+    "G": "minecraft:tinted_glass",
+    "E": "create:electron_tube"
+  },
+  "result": {
+    "id": "create_quantum:rocket_cockpit",
+    "count": 1
+  }
+}

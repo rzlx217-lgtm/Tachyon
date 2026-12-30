@@ -1,0 +1,117 @@
+{
+  "template": "minecraft:glass",
+  "item": true,
+  "properties": {
+    "hardness": 3,
+    "light": 0,
+    "explosion_resistance": 6,
+    "requires_tool": true,
+    "sounds": "minecraft:copper_block",
+    "push_reaction": "IMMOVEABLE",
+    "occludes": false
+  },
+  "shapes": {
+    "property": "facing",
+    "values": {
+      "north": [
+        [
+          0.3125,
+          0.0,
+          0.0,
+          0.6875,
+          1.0,
+          1.0
+        ]
+      ],
+      "east": [
+        [
+          0.0,
+          0.0,
+          0.3125,
+          1.0,
+          1.0,
+          0.6875
+        ]
+      ],
+      "south": [
+        [
+          0.3125,
+          0.0,
+          0.0,
+          0.6875,
+          1.0,
+          1.0
+        ]
+      ],
+      "west": [
+        [
+          0.0,
+          0.0,
+          0.3125,
+          1.0,
+          1.0,
+          0.6875
+        ]
+      ]
+    }
+  },
+  "collision_shapes": {
+    "property": "facing",
+    "values": {
+      "north": [
+        [
+          0.3125,
+          0.0,
+          0.0,
+          0.6875,
+          1.0,
+          1.0
+        ]
+      ],
+      "east": [
+        [
+          0.0,
+          0.0,
+          0.3125,
+          1.0,
+          1.0,
+          0.6875
+        ]
+      ],
+      "south": [
+        [
+          0.3125,
+          0.0,
+          0.0,
+          0.6875,
+          1.0,
+          1.0
+        ]
+      ],
+      "west": [
+        [
+          0.0,
+          0.0,
+          0.3125,
+          1.0,
+          1.0,
+          0.6875
+        ]
+      ]
+    }
+  },
+  "state_properties": {
+    "facing": {
+      "type": "enum",
+      "values": [
+        "north",
+        "east",
+        "south",
+        "west"
+      ]
+    }
+  },
+  "default_state": {
+    "facing": "north"
+  }
+}

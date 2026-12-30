@@ -6,7 +6,7 @@ use mod_api::{self as api, Compound, ConfigFileError, ConfigFiles, ConfigPath, L
 use std::cell::RefCell;
 
 const DIM: &str = "minecraft:overworld";
-const STATES: [&str; 168] = [
+const STATES: [&str; 177] = [
     "minecraft:air",
     "minecraft:stone",
     "minecraft:oak_planks",
@@ -175,6 +175,15 @@ const STATES: [&str; 168] = [
     "simulated:linked_typewriter[facing=north,powered=false]",
     "simulated:linked_typewriter[facing=north,powered=true]",
     "create:analog_lever[facing=east]",
+    "create_quantum:launch_pad",
+    "create_quantum:rocket_engine",
+    "create_quantum:rocket_cockpit",
+    "create_quantum:rocket_tank[fuel=empty]",
+    "create_quantum:rocket_tank[fuel=partial]",
+    "create_quantum:rocket_tank[fuel=full]",
+    "create_quantum:cargo_module",
+    "create_quantum:rocket_fin[facing=north]",
+    "create_quantum:landing_tile",
 ];
 
 fn state(i: u32) -> BlockState {
@@ -220,6 +229,8 @@ struct JournalSnapshot {
 
 #[derive(Default)]
 struct World {
+    active: Option<&'static str>,
+    transit: Option<(String, Vec3)>,
     fuel_maps: HashMap<(&'static str, &'static str), Tag>,
     fuel_remainder: Option<(api::ItemKey, api::ItemKey)>,
     blocks: HashMap<Pos, BlockState>,
@@ -399,6 +410,8 @@ impl KeysBackend for World {
     }
     fn item_key_id(&self, key: api::ItemKey) -> String {
         for (n, id) in [
+            (100, "create_quantum:lunar_chart"),
+            (101, "create_quantum:belt_chart"),
             (21, "minecraft:fire_charge"),
             (22, "minecraft:soul_torch"),
             (23, "minecraft:flint_and_steel"),
@@ -534,7 +547,7 @@ impl TagsHost for World {
 }
 impl ConfigHost for World {
     fn dimension(&self) -> &'static str {
-        DIM
+        self.active.unwrap_or(DIM)
     }
 }
 impl EntitiesHost for World {
@@ -542,7 +555,8 @@ impl EntitiesHost for World {
         (id >= 1000).then(|| api::EntityRef::new(api::WorldEpoch::new(1), id))
     }
     fn level(&self, id: &str) -> Option<LevelRef> {
-        (id == DIM).then(|| LevelRef::new(api::WorldEpoch::new(1), api::DimensionKey::OVERWORLD))
+        (id == self.active.unwrap_or(DIM))
+            .then(|| LevelRef::new(api::WorldEpoch::new(1), api::DimensionKey::OVERWORLD))
     }
 }
 impl BlockStatesHost for World {
@@ -576,7 +590,9 @@ impl BlockEntitiesHost for World {
         self.block_entity(level, pos)
     }
     fn block_entity(&self, level: LevelRef, pos: Pos) -> Option<api::BlockEntityRef> {
-        if self.level(DIM) != Some(level) || !self.contents.contains_key(&pos) {
+        if self.level(self.active.unwrap_or(DIM)) != Some(level)
+            || !self.contents.contains_key(&pos)
+        {
             return None;
         }
         let generation = self
@@ -732,6 +748,12 @@ impl ItemsBackendMut for World {
     }
 }
 impl EntitiesBackend for World {
+    fn entity_is_passenger(&self, _: api::EntityRef) -> Option<bool> {
+        Some(false)
+    }
+    fn entity_is_vehicle(&self, _: api::EntityRef) -> Option<bool> {
+        Some(false)
+    }
     fn entity_vehicle(&self, _: api::EntityRef) -> Option<api::EntityRef> {
         None
     }
@@ -769,6 +791,12 @@ impl LivingBackend for World {
     }
 }
 impl PlayersBackend for World {
+    fn player_is_fake(&self, _: PlayerRef) -> Option<bool> {
+        Some(false)
+    }
+    fn player_is_spectator(&self, _: PlayerRef) -> Option<bool> {
+        Some(false)
+    }
     fn player_is_secondary_use_active(&self, _: PlayerRef) -> Option<bool> {
         Some(self.sneaking)
     }
@@ -776,7 +804,7 @@ impl PlayersBackend for World {
         None
     }
     fn player_dimension(&self, _: PlayerRef) -> Option<api::Identifier> {
-        api::Identifier::parse(DIM).ok()
+        api::Identifier::parse(self.active.unwrap_or(DIM)).ok()
     }
     fn player_selected_slot(&self, _: PlayerRef) -> Option<usize> {
         Some(3)
@@ -800,6 +828,15 @@ impl PlayersBackend for World {
     }
 }
 impl LevelsBackend for World {
+    fn level_world_border(&self, _: LevelRef) -> Option<[f64; 4]> {
+        Some([-512., -512., 512., 512.])
+    }
+    fn level_block_floor_height(&self, _: LevelRef, [x, y, z]: Pos) -> Option<f64> {
+        self.blocks
+            .get(&[x, y - 1, z])
+            .filter(|s| **s != state(0))
+            .map(|_| 0.)
+    }
     fn level_should_tick_blocks_at(&self, _: LevelRef, pos: Pos) -> Option<bool> {
         Some(pos[0] < 512)
     }
@@ -930,6 +967,7 @@ impl BlockStatesBackend for World {
                 .chain(119..=140)
                 .chain([148, 149])
                 .chain(160..=167)
+                .chain(170..=174)
                 .any(|i| s == state(i)),
         )
     }
@@ -993,6 +1031,23 @@ impl LivingBackendMut for World {
     }
 }
 impl EntitiesBackendMut for World {
+    fn entity_reset_fall_distance(&mut self, _: api::EntityRef) -> bool {
+        true
+    }
+    fn entity_teleport_to_level(
+        &mut self,
+        _: api::EntityRef,
+        dim: &str,
+        pos: Vec3,
+        _: Option<[f32; 2]>,
+    ) -> bool {
+        self.transit = Some((dim.into(), pos));
+        true
+    }
+    fn entity_teleport_to(&mut self, _: api::EntityRef, pos: Vec3, _: Option<[f32; 2]>) -> bool {
+        self.feet = Some(pos);
+        true
+    }
     fn entity_uuid(&mut self, _: api::EntityRef) -> Option<u128> {
         None
     }
@@ -2175,6 +2230,8 @@ fn only_a_seated_owner_drives_and_switching_is_transactional() {
     clear();
 }
 
+#[path = "rocket_tests.rs"]
+mod rocket_tests;
 #[path = "smart_tests.rs"]
 mod smart_tests;
 

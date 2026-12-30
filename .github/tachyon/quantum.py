@@ -1,6 +1,6 @@
 """Play Quantum Voyages in a throwaway Tachyon world via its local control socket.
 
-python .github/tachyon/quantum.py DIST/Tachyon.exe RESOURCES OUT [--jar CREATE_JAR]
+python .github/tachyon/quantum.py DIST/Tachyon.exe RESOURCES OUT [--jar CREATE_JAR] [--aero-jar AERO_JAR]
 Only selected measurements and screenshots are saved in OUT. Never publish HOME.
 """
 
@@ -141,10 +141,10 @@ class Pilot(Control):
 
 
 @contextlib.contextmanager
-def world(exe, home, env, out, phase):
+def world(exe, home, env, out, phase, save="Voyage"):
     endpoint = home / (phase + ".json")
     args = [str(exe), "--game-dir", str(home), "--resources", str(home / "resources"),
-            "--name", "QuantumPilot", "--world", "Voyage", "--creative", "--seed", "5",
+            "--name", "QuantumPilot", "--world", save, "--creative", "--seed", "5",
             "--width", "960", "--height", "540", "--render-distance", "4",
             "--control", "--no-pause", "--offscreen"]
     proc = subprocess.Popen(args, cwd=home, env=dict(env, TACHYON_GAME="1", HORIZON_CONTROL=str(endpoint)))
@@ -275,9 +275,133 @@ def finish(p, base, drive):
     p.photo("return")
 
 
+COCKPIT = "create_quantum:rocket_cockpit"
+TANK = "create_quantum:rocket_tank"
+ENGINE = "create_quantum:rocket_engine"
+PAD = "create_quantum:launch_pad"
+BAY = "create_quantum:cargo_module"
+CHART = "create_quantum:lunar_chart"
+
+
+def cargo(p, at, count):
+    p.send("chat /data get block " + coords(at) + " Items")
+
+    def present(log):
+        data = str(log)
+        return ("gold_ingot" in data and "26" in data
+                and re.search(r"count:\s*" + str(count) + r"\b", data))
+
+    until(lambda: p.send("chat-log 1").get("chat"), present, "checking slot 26 of the cargo module", 15)
+
+
+def rocket_at(p, pad):
+    x, y, z = pad
+    cockpit = x, y + 4, z
+    until(lambda: p.block(cockpit), lambda b: b == COCKPIT, "waiting for powered descent", 90, 1)
+    for pos, block in [((x, y + 1, z), ENGINE), ((x, y + 2, z), TANK + "[fuel=empty]"),
+                       ((x + 1, y + 3, z), BAY), ((x, y + 3, z), TANK + "[fuel=empty]")]:
+        if p.block(pos) != block:
+            raise AssertionError(f"missing {block} at {pos}")
+    return cockpit
+
+
+def tower(p):
+    x, y, z = map(math.floor, p.dimension(HOME))
+    y += 10
+    pad = x, y, z
+    cockpit = x, y + 4, z
+    tank = x, y + 2, z
+    bay = x + 1, y + 3, z
+    p.send(f"fill {x-8} {y} {z-8} {x+8} {y} {z+8} minecraft:polished_andesite")
+    p.send(f"fill {x-8} {y+1} {z-8} {x+8} {y+36} {z+8} minecraft:air")
+    p.send(f"fill {x-3} {y} {z-3} {x+3} {y} {z+3} create_quantum:landing_tile")
+    for sx in (-3, 3):
+        for sz in (-3, 3):
+            p.send(f"setblock {x+sx} {y} {z+sz} create_quantum:apron_light")
+    p.send(f"setblock {coords(pad)} {PAD}")
+    p.send(f"setblock {x} {y+1} {z} {ENGINE}")
+    p.send(f"setblock {coords(tank)} {TANK}[fuel=empty]")
+    p.send(f"setblock {x} {y+3} {z} {TANK}[fuel=empty]")
+    p.send(f"setblock {coords(bay)} {BAY}")
+    p.send(f"setblock {coords(cockpit)} {COCKPIT}")
+    for dx, dz, face in [(0, -1, "north"), (0, 1, "south"), (-1, 0, "west"), (1, 0, "east")]:
+        p.send(f"setblock {x+dx} {y+1} {z+dz} create_quantum:rocket_fin[facing={face}]")
+    p.send(f"chat /item replace block {coords(bay)} container.26 with minecraft:gold_ingot 12")
+    p.send("chat /time set noon")
+    p.send("chat /weather clear")
+    p.send(f"chat /tp @s {x+0.5} {y+1} {z+3.5}")
+    p.dimension(HOME, (x+0.5, y+1, z+3.5))
+    cargo(p, bay, 12)
+    # Use a real cell interaction, then prove a failed launch leaves both
+    # the payload and the fuel intact. All flying happens in survival.
+    p.send("chat /gamemode survival")
+    until(p.status, lambda s: s["creative"] is False, "entering survival", 15)
+    p.hand(CHARGED)
+    p.click(tank, TANK)
+    p.check_hand(EMPTY)
+    p.hand("create_quantum:belt_chart")
+    p.click(cockpit, COCKPIT)
+    if p.block(cockpit) != COCKPIT or "fuel=full" not in p.block(tank):
+        raise AssertionError("underfunded flight moved the rocket")
+    cargo(p, bay, 12)
+    p.hand(CHART)
+    camera = (x+3.65, y+1, z+5.75)
+    p.send("chat /tp @s " + coords(camera))
+    p.dimension(HOME, camera)
+    look_at(p, (camera[0], y+2.62, camera[2]), tank)
+    p.landscape("rocket")
+    launch = (x+0.5, y+1, z+3.5)
+    p.send("chat /tp @s " + coords(launch))
+    p.dimension(HOME, launch)
+    p.click(cockpit, COCKPIT)
+    until(lambda: p.block(cockpit), lambda b: b == "minecraft:air", "liftoff", 15, 0.25)
+    if p.block(pad) != PAD or p.block(bay) != "minecraft:air":
+        raise AssertionError("the pad moved or the cargo was left behind")
+    p.send("key f5 tap")
+    p.send("look -24 32")
+    p.photo("ascent")
+    # The client follows the actual Aeronautics pilot seat, well above the tower.
+    until(p.status, lambda s: s["dimension"] == HOME and s["player"]["position"][1] > y+9,
+          "physical ascent with pilot", 35, 0.15)
+    p.send("key f5 tap")
+    p.send("key f5 tap")
+    p.dimension(MOON, (8.5, 65, 10.5))
+    p.send("look 180 -26")
+    p.photo("descent")
+    rocket_at(p, (8, 64, 8))
+    cargo(p, (9, 67, 8), 12)
+    p.gravity(0.08 / 6)
+    p.send("chat /tp @s 10.5 65 4.5")
+    p.dimension(MOON, (10.5, 65, 4.5))
+    look_at(p, (10.5, 66.62, 4.5), (8, 66, 8))
+    p.landscape("rocket-moon")
+    p.send("chat /tp @s 8.5 65 10.5")
+    p.dimension(MOON, (8.5, 65, 10.5))
+    return pad
+
+
+def fly_home(p, pad):
+    p.dimension(MOON, (8.5, 65, 10.5))
+    cockpit = rocket_at(p, (8, 64, 8))
+    cargo(p, (9, 67, 8), 12)
+    # Change the manifest on the Moon. A reconstructed template would lose it.
+    p.send("chat /item replace block 9 67 8 container.26 with minecraft:gold_ingot 19")
+    cargo(p, (9, 67, 8), 19)
+    p.hand(CHART)
+    p.click(cockpit, COCKPIT)
+    x, y, z = pad
+    p.dimension(HOME, (x+0.5, y+1, z+2.5))
+    rocket_at(p, pad)
+    cargo(p, (x+1, y+3, z), 19)
+    p.gravity(0.08)
+    p.send("look 180 -10")
+    p.photo("rocket-home")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for arg in ("exe", "resources", "out", "--jar"):
+    parser.add_argument("--rockets-only", action="store_true")
+    for arg in ("exe", "resources", "out", "--jar", "--aero-jar"):
         parser.add_argument(arg, type=Path)
     args = parser.parse_args()
     exe, out = args.exe.resolve(), args.out.resolve()
@@ -294,23 +418,35 @@ def main():
     resources = home / "resources"
     shutil.copytree(args.resources, resources, ignore=shutil.ignore_patterns("tachyon-mods"))
     shutil.copytree(exe.parent / "resources/tachyon-mods", resources / "tachyon-mods")
+    (home / "cache").mkdir()
     if args.jar:
-        (home / "cache").mkdir()
         shutil.copyfile(args.jar, home / "cache/create-1.21.1-6.0.10.jar")
+    if args.aero_jar:
+        shutil.copyfile(args.aero_jar, home / "cache/create-aeronautics-bundled-1.21.1-1.3.3.jar")
     try:
-        subprocess.run([str(exe), "--resources", str(resources)], cwd=home,
+        subprocess.run([str(exe), "--game-dir", str(home), "--resources", str(resources)], cwd=home,
                        env=dict(env, TACHYON_FETCH="create"), check=True, timeout=300)
-        with world(exe, home, env, out, "depart") as p:
-            base, drive = depart(p)
-        with world(exe, home, env, out, "reopen") as p:
-            finish(p, base, drive)
+        if not args.rockets_only:
+            with world(exe, home, env, out, "depart") as p:
+                base, drive = depart(p)
+            with world(exe, home, env, out, "reopen") as p:
+                finish(p, base, drive)
+        subprocess.run([str(exe), "--game-dir", str(home), "--resources", str(resources)], cwd=home,
+                       env=dict(env, TACHYON_FETCH="aeronautics"), check=True, timeout=300)
+        for package in ("create", "simulated", "aeronautics", "offroad"):
+            if not (home / "horizon-mods" / package / "horizon-mod.toml").is_file():
+                raise RuntimeError(f"Missing imported package {package}")
+        with world(exe, home, env, out, "launch", "Rocket") as p:
+            pad = tower(p)
+        with world(exe, home, env, out, "touchdown", "Rocket") as p:
+            fly_home(p, pad)
     except Exception:
         for path in ("tachyon-import.txt", "tachyon-last-error.txt", "logs/latest.log"):
             log = home / path
             if log.exists():
                 print(log.read_text(encoding="utf-8", errors="replace")[-4500:])
         raise
-    print("Both journeys and a saved-world round trip passed.")
+    print("Quantum flight checks passed, including a saved-world cargo round trip.")
 
 
 if __name__ == "__main__":

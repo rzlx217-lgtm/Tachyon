@@ -19,7 +19,7 @@ pub(super) const CHARGED: &str = "create_quantum:charged_cell";
 
 // Keep fractions from slow wheels and reduction gears without accumulating float error.
 const SCALE: i32 = 256;
-const CELL: i32 = 4_000 * SCALE;
+const CELL: i32 = crate::rocket::CELL_QE * SCALE;
 const DRAIN: i32 = 10 * SCALE;
 const CHARGE: &str = "QuantumCharge";
 

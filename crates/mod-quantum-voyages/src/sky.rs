@@ -48,11 +48,7 @@ fn tile(corners: [Point; 4], color: u32) -> WorldQuad {
 
 fn build(route: Route) -> Vec<WorldQuad> {
     let mut out = Vec::new();
-    let background = if route == Route::Moon {
-        0xff05091b
-    } else {
-        0xff100820
-    };
+    let background = 0xff020407;
     for side in [-32., 32.] {
         for axis in 0..3 {
             let corners = [[-32., 32.], [-32., -32.], [32., -32.], [32., 32.]].map(|[a, b]| {
@@ -63,13 +59,13 @@ fn build(route: Route) -> Vec<WorldQuad> {
             out.push(tile(corners, background));
         }
     }
-    // Spread stars around a sphere including the void under floating asteroids.
+    // Sparse, neutral pinpoints. A few are bright enough to have a faint halo.
     let mut s = 0x9280_6147_u32;
     let mut unit = || {
         s = s.wrapping_mul(1664525).wrapping_add(1013904223);
         f64::from(s) / f64::from(u32::MAX)
     };
-    for _ in 0..840 {
+    for _ in 0..570 {
         let y = unit() * 2. - 1.;
         let (sin, cos) = (unit() * std::f64::consts::TAU).sin_cos();
         let r = (1. - y * y).sqrt();
@@ -77,102 +73,150 @@ fn build(route: Route) -> Vec<WorldQuad> {
             let ring = 28. * r - y * b;
             [ring * cos - a * sin, 28. * y + b * r, ring * sin + a * cos]
         };
-        let size = 0.026 + unit().powi(4) * 0.064;
-        let mut star = |w: f64, h: f64, color| {
+        let bright = unit().powi(3);
+        let mut star = |w: f64, color| {
             out.push(tile(
-                [point(-w, h), point(-w, -h), point(w, -h), point(w, h)],
+                [point(-w, w), point(-w, -w), point(w, -w), point(w, w)],
                 color,
             ));
         };
-        let tint = [0xff95bcff, 0xffe4f7ff, 0xffffd9bf, 0xff808cc4];
-        star(size, size, tint[(unit() * 3.99) as usize]);
-        if size > 0.081 {
-            star(size * 0.35, size * 3., 0x88bdefff);
-            star(size * 3., size * 0.35, 0x88bdefff);
+        if bright > 0.88 {
+            star(0.115, 0x24667b8c);
         }
+        star(
+            0.022 + bright * 0.034,
+            rgb([207., 218., 225.], 0.32 + 0.68 * bright),
+        );
     }
-    // The disc hangs 23 degrees above the southern horizon. Coalesce runs of
-    // matching pixels so terrain effects still have most of the view's budget.
-    let (sin, cos) = 23_f64.to_radians().sin_cos();
-    let point = |x: i32, y: i32| {
-        let v = f64::from(y) * 0.21;
-        [
-            -f64::from(x) * 0.21,
-            24. * sin + v * cos,
-            24. * cos - v * sin,
-        ]
-    };
-    for y in -22..22 {
-        let mut x = -36;
-        while x < 36 {
-            let color = pixel(route, x, y);
-            let start = x;
-            x += 1;
-            while x < 36 && pixel(route, x, y) == color {
-                x += 1;
-            }
-            if let Some(color) = color {
-                out.push(tile(
-                    [
-                        point(start, y + 1),
-                        point(start, y),
-                        point(x, y),
-                        point(x, y + 1),
-                    ],
-                    color,
-                ));
-            }
-        }
-    }
+    planet(route, &mut out);
     out
 }
 
-fn pixel(route: Route, x: i32, y: i32) -> Option<u32> {
-    let (x, y) = (f64::from(x) + 0.5, f64::from(y) + 0.5);
-    let radius = x.hypot(y);
-    let latitude = y - 0.26 * x;
-    let moon = route == Route::Moon;
-    if !moon && (latitude < 0. || radius > 16.) {
-        // Two broken bands in front of the lower hemisphere and behind the upper one.
-        let ring = x.hypot(latitude * 4.) as i32;
-        match ring {
-            21..=23 => return Some(0xffb56cad),
-            25..=28 => return Some(0xffffd698),
-            29..=30 => return Some(0xffdd888c),
-            33 => return Some(0xff834d97),
-            _ => {}
-        }
-    }
-    let size = if moon { 19. } else { 16. };
-    if radius > size + 2. {
-        return None;
-    }
-    if radius > size {
-        return Some(if moon { 0x5657c6ff } else { 0x60a95ae8 });
-    }
-    let depth = (size * size - radius * radius).sqrt();
-    let light = 0.48 * depth + 0.36 * y - 0.8 * x;
-    let shade = usize::from(light > -2.) + usize::from(light > 6.) + usize::from(light > 14.);
-    let palette = if moon {
-        let land = (x * 0.38 + (y * 0.45).cos()).sin() + (y * 0.3 + x * 0.2).cos();
-        let clouds = (y * 1.6 + 1.3 * (x * 0.45).sin()).cos() + (x * 0.35).sin();
-        if radius > size - 1. || y.abs() > 16. || clouds > 1.41 {
-            [0x353c78, 0x85b9ea, 0xc6eeff, 0xf1ffff]
-        } else if land > 0.6 {
-            [0x0c274a, 0x167178, 0x41b894, 0xa6dfa0]
-        } else {
-            [0x101a40, 0x154185, 0x1271c9, 0x24bded]
-        }
+fn rgb(base: [f64; 3], light: f64) -> u32 {
+    let [r, g, b] = base.map(|c| (c * light).round().clamp(0., 255.) as u32);
+    0xff000000 | (r << 16) | (g << 8) | b
+}
+
+fn mix(a: [f64; 3], b: [f64; 3], factor: f64) -> [f64; 3] {
+    std::array::from_fn(|i| a[i] + (b[i] - a[i]) * factor.clamp(0., 1.))
+}
+
+/// Sample a hemisphere, using the surface normal for both illumination and
+/// the thinner atmosphere at the limb. All of this runs once per destination.
+fn surface(route: Route, x: f64, y: f64) -> u32 {
+    let z = (1. - x * x - y * y).max(0.).sqrt();
+    let light = (-0.84 * x + 0.41 * y + 0.33 * z).max(0.).sqrt();
+    let earth = route == Route::Moon;
+    let base = if earth {
+        let lon = x.atan2(z);
+        let lat = y.asin();
+        let continents = (lon * 5. + lat.sin()).sin()
+            + (lat * 8. - lon * 2.).cos()
+            + 0.45 * (lat * 16. + lon * 13.).cos()
+            + 0.21 * (lon * 32. - lat * 24.).sin();
+        let sea = [32., 73., 106.];
+        let land = [108., 116., 100.];
+        let world = mix(sea, land, (continents - 0.39) * 2.2);
+        let jet = lat * 30. + (lon * 5. + lat * 2.).sin() * 2.;
+        let cloud =
+            jet.sin() + 0.65 * (jet * 2. + lon * 14.).cos() + 0.41 * (lat * 49. - lon * 20.).sin();
+        let ice = (y.abs() - 0.82) * 8.;
+        let water = mix(world, [222., 226., 223.], ice.max((cloud - 0.12) * 0.64));
+        mix(water, [143., 183., 213.], (1. - z).powi(3) * 1.4)
     } else {
-        let band = latitude + 0.8 * (x * 0.4).cos() - (depth * 0.4).cos();
-        match (band + 35.) as i32 % 10 {
-            0..=1 => [0x38264c, 0x8554a3, 0xd578ac, 0xffba9e],
-            2..=5 => [0x4a274f, 0xb04f7a, 0xff956b, 0xffcd81],
-            6..=7 => [0x452f60, 0xbb7598, 0xffcf98, 0xffecbd],
-            _ => [0x271e48, 0x583973, 0xb55576, 0xf48a80],
+        let latitude = y * 38. + (x * 4.).sin() * 0.55 + z * 1.6;
+        let bands =
+            latitude.sin() * 0.17 + (latitude * 0.48).cos() * 0.30 + (latitude * 2.3).sin() * 0.06;
+        let cloud = mix([132., 117., 99.], [222., 213., 193.], 0.57 + bands);
+        let ring_shadow = (y + 0.29 * z).abs() < 0.064;
+        if ring_shadow {
+            cloud.map(|v| v * 0.63)
+        } else {
+            cloud
         }
     };
-    Some(0xff000000 | palette[shade])
+    let night = if earth {
+        [6., 11., 17.]
+    } else {
+        [12., 12., 14.]
+    };
+    rgb(mix(night, base, light), 1.)
+}
+
+fn planet(route: Route, out: &mut Vec<WorldQuad>) {
+    use std::f64::consts::PI;
+    let earth = route == Route::Moon;
+    let (sin, cos) = 26_f64.to_radians().sin_cos();
+    let (tilt, level) = (if earth { -12_f64 } else { 16_f64 })
+        .to_radians()
+        .sin_cos();
+    let scale = if earth { 4.45 } else { 3.65 };
+    let point = |[x, y]: [f64; 2]| {
+        let u = scale * (x * level - y * tilt);
+        let v = scale * (x * tilt + y * level);
+        [-u, 24. * sin + v * cos, 24. * cos - v * sin]
+    };
+    let ring = |out: &mut Vec<WorldQuad>, front: bool| {
+        let radial = |angle: f64, d: f64| point([d * angle.cos(), d * angle.sin() * 0.225]);
+        for i in 0..24 {
+            let a = PI * ((i as f64) / 24. + f64::from(u8::from(front)));
+            let b = a + PI / 24.;
+            // The far half disappears behind the disc. The dark side of
+            // the planet casts a second shadow on the dust.
+            let intensity = if a.cos() > 0.54 { 0.34 } else { 0.88 };
+            for (lo, hi, k) in [
+                (1.2, 1.35, 0.32),
+                (1.35, 1.48, 0.68),
+                (1.48, 1.57, 0.86),
+                (1.57, 1.67, 0.64),
+                (1.71, 1.85, 0.78),
+                (1.86, 1.9, 0.51),
+                (1.94, 1.95, 0.63),
+            ] {
+                out.push(tile(
+                    [radial(a, lo), radial(a, hi), radial(b, hi), radial(b, lo)],
+                    rgb([212., 201., 182.], intensity * k),
+                ));
+            }
+        }
+    };
+    if earth {
+        for i in 0..80 {
+            let angle = PI * i as f64 / 40.;
+            let next = angle + PI / 40.;
+            let rim = |a: f64, r: f64| point([r * a.cos(), r * a.sin()]);
+            let intensity = (0.24 - 0.80 * angle.cos() + 0.38 * angle.sin()).clamp(0.03, 1.);
+            for (lo, hi, k) in [(0.995, 1.013, 1.0), (1.013, 1.03, 0.33), (1.03, 1.06, 0.10)] {
+                out.push(tile(
+                    [rim(angle, lo), rim(angle, hi), rim(next, hi), rim(next, lo)],
+                    rgb([126., 179., 221.], intensity * k),
+                ));
+            }
+        }
+    } else {
+        ring(out, false);
+    }
+    // Curved strips meet exactly, including across the terminator and poles.
+    let (rows, cols) = if earth { (42, 27) } else { (46, 22) };
+    let p = |i: f64, j: f64| {
+        let lat = (j / rows as f64 - 0.5) * PI;
+        let lon = (i / cols as f64 - 0.5) * PI;
+        [lon.sin() * lat.cos(), lat.sin()]
+    };
+    for j in 0..rows {
+        let j = j as f64;
+        for i in 0..cols {
+            let i = i as f64;
+            let [x, y] = p(i + 0.5, j + 0.5);
+            out.push(tile(
+                [p(i, j + 1.), p(i, j), p(i + 1., j), p(i + 1., j + 1.)].map(point),
+                surface(route, x, y),
+            ));
+        }
+    }
+    if !earth {
+        ring(out, true)
+    }
 }
 
 #[cfg(test)]
@@ -188,10 +232,19 @@ mod tests {
                 sky.iter()
                     .all(|q| q.corners.iter().flatten().all(|p| p.is_finite()))
             );
-            assert_ne!(pixel(route, -12, 6), pixel(route, 12, 6));
-            assert!(pixel(route, 35, 20).is_none());
+            let light = surface(route, -0.8, 0.4);
+            let dark = surface(route, 0.8, 0.4);
+            for channel in [0, 8, 16] {
+                assert!(((light >> channel) & 255) > 3 * ((dark >> channel) & 255));
+            }
         }
-        assert!(pixel(Route::Belt, 26, 6).is_some());
-        assert!(pixel(Route::Moon, 26, 6).is_none());
+        let mut rings = vec![];
+        planet(Route::Belt, &mut rings);
+        assert!(
+            rings
+                .iter()
+                .flat_map(|q| q.corners)
+                .any(|p| p[0].abs() > 6.5)
+        );
     }
 }

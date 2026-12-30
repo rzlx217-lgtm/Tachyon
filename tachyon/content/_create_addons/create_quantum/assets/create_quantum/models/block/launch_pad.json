@@ -1,0 +1,3 @@
+{"parent":"minecraft:block/block","textures":{"engine_mount":"create_quantum:block/engine_mount","launch_pad":"create_quantum:block/launch_pad","graphite":"create_quantum:block/graphite","particle":"create_quantum:block/engine_mount"},
+"elements":[
+  {"from":[0,0,0],"to":[16,16,16],"faces":{"north":{"texture":"#engine_mount","uv":[0,0,16,16]},"south":{"texture":"#engine_mount","uv":[0,0,16,16]},"east":{"texture":"#engine_mount","uv":[0,0,16,16]},"west":{"texture":"#engine_mount","uv":[0,0,16,16]},"up":{"texture":"#launch_pad","uv":[0,0,16,16]},"down":{"texture":"#graphite","uv":[0,0,16,16]}}}]}

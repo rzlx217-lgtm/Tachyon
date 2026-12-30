@@ -5,6 +5,8 @@ on:
     branches: [feature/create-quantum-voyages, main]
     paths:
       - 'crates/mod-quantum-voyages/**'
+      - 'crates/aeronautics-physics/**'
+      - 'crates/mod-aeronautics/**'
       - 'crates/horizon-client/src/tachyon_native_mods.rs'
       - 'crates/horizon-client/Cargo.toml'
       - 'crates/mod-create/**'
@@ -17,6 +19,9 @@ on:
   pull_request:
     paths:
       - 'crates/mod-quantum-voyages/**'
+      - 'crates/aeronautics-physics/**'
+      - 'crates/mod-aeronautics/**'
+      - 'tachyon/art/quantum_voyages.py'
       - 'crates/horizon-client/src/tachyon_native_mods.rs'
       - 'crates/horizon-client/Cargo.toml'
       - 'crates/mod-create/**'
@@ -61,6 +66,7 @@ jobs:
           python3 tools/check_public_tree.py
           python3 -B .github/tachyon/quantum.py --help
           cargo fmt -p mod-quantum-voyages --check
+          rustfmt --edition 2024 --check crates/aeronautics-physics/src/rocket.rs crates/mod-aeronautics/src/server/rocket{,_tests}.rs
           rustfmt --edition 2024 --check crates/horizon-client/src/tachyon_native_mods.rs
       - name: Exercise native registration, kinetics, travel, terrain and content
         run: |
@@ -68,6 +74,7 @@ jobs:
           cargo clippy --locked -p mod-quantum-voyages --all-targets --no-deps -- -D warnings
           cargo test --locked -p create-kinetics --lib -- --test-threads=1
           cargo test --locked -p mod-create --features quantum-voyages -- --test-threads=1
+          cargo test --locked -p aeronautics-physics -p mod-aeronautics --lib -- --test-threads=1
           cargo test --locked -p horizon-mod-package --features runtime-process --test tachyon_create_decl
       - name: Check the Android ARM64 client with Create and Quantum Voyages
         run: |
@@ -113,6 +120,8 @@ jobs:
           cp LICENSE THIRD_PARTY_NOTICES.md dist/
           cp -r LICENSES dist/
           test -s dist/resources/tachyon-mods/_create_addons/create_quantum/horizon-mod.toml
+          test -s dist/resources/tachyon-mods/_create_addons/create_quantum/assets/create_quantum/models/block/rocket_cockpit.json
+          test -s dist/resources/tachyon-mods/tachyon_aeronautics/horizon-mod.toml
           test -s dist/resources/tachyon-mods/_create_decl/manifest.toml.template
           test -z "$(find dist -iname '*.jar' -o -iname '*.class' -o -iname 'horizon-resources.json')"
           cd dist
@@ -129,7 +138,7 @@ jobs:
   expedition:
     needs: windows
     runs-on: windows-2022
-    timeout-minutes: 45
+    timeout-minutes: 65
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -156,7 +165,7 @@ jobs:
       - name: Report unavailable optional game resources
         if: steps.resources.outputs.cache-matched-key == ''
         run: Write-Output "::warning::No prepared Tachyon 26.3 game cache. Real-world flight test skipped."
-      - name: Charge a drive, save on the Moon, leap across a gap and return from the belt
+      - name: Fly with a quantum drive, cross an asteroid gap and bring an Aeronautics rocket home with cargo
         if: steps.resources.outputs.cache-matched-key != ''
         run: python -B -u .github/tachyon/quantum.py dist/Tachyon.exe .tachyon/resources/horizon-client/26.3 voyage-report
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -167,5 +176,7 @@ jobs:
             voyage-report/*.png
             voyage-report/depart.json
             voyage-report/reopen.json
+            voyage-report/launch.json
+            voyage-report/touchdown.json
           if-no-files-found: warn
           retention-days: 7

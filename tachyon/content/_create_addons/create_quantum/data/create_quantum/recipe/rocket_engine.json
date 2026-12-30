@@ -1,0 +1,20 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "IPI",
+    "MDM",
+    "O O"
+  ],
+  "key": {
+    "I": "create:iron_sheet",
+    "P": "create:precision_mechanism",
+    "D": "create_quantum:quantum_drive",
+    "M": "minecraft:magma_block",
+    "O": "minecraft:obsidian"
+  },
+  "result": {
+    "id": "create_quantum:rocket_engine",
+    "count": 1
+  }
+}

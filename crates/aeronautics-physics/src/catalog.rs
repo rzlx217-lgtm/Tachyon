@@ -185,9 +185,11 @@ pub fn is_engine(id: &str) -> bool {
 
 /// Returns `true` if `id` is a vehicle/contraption seat block.
 pub fn is_seat(id: &str) -> bool {
-    id.strip_prefix("create:")
-        .or_else(|| id.strip_prefix("simulated:"))
-        .is_some_and(|name| name.ends_with("_seat"))
+    id == "create_quantum:rocket_cockpit"
+        || id
+            .strip_prefix("create:")
+            .or_else(|| id.strip_prefix("simulated:"))
+            .is_some_and(|name| name.ends_with("_seat"))
 }
 
 /// Computes physical properties for a block ID.

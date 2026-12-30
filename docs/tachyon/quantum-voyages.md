@@ -8,18 +8,61 @@ Add-on ini terhubung langsung ke runtime Rust Tachyon 26.3. Satu paket berisi pr
 
 1. Buka proses yang berhasil di [GitHub Actions untuk Quantum Voyages](https://github.com/rzlx217-lgtm/Tachyon/actions/workflows/create-quantum-voyages.yml?query=branch%3Afeature%2Fcreate-quantum-voyages). Unduh artefak **Tachyon-Quantum-Voyages-Windows-x64**.
 2. Buat folder uji baru dan salin folder `resources` dari instalasi Tachyon 26.3 Anda. Ekstrak artefak ke folder uji tersebut dan gabungkan kedua folder `resources`. Pastikan `Tachyon.exe`, `resources/horizon-resources.json` dan `resources/tachyon-mods/_create_addons/create_quantum/horizon-mod.toml` ada pada jalur tersebut. `revision.txt` menyebut commit pembuat program dan `SHA256SUMS` memuat checksum setiap file paket.
-3. Jalankan `Tachyon.exe`. Gunakan instalasi uji terpisah. Di peluncur, pasang atau impor **Create 6.0.10** dan aktifkan. Saat paket Create siap, Tachyon mengaktifkan Quantum Voyages bersama Create. Mulai dunia baru. Untuk LAN, gunakan build dan paket yang sama pada semua perangkat.
+3. Jalankan `Tachyon.exe`. Gunakan instalasi uji terpisah. Di peluncur, pasang atau impor **Create 6.0.10** dan **Create Aeronautics 1.3.3**. Aktifkan Create, Simulated, Aeronautics, dan Offroad. Saat paket Create siap, Tachyon mengaktifkan Quantum Voyages bersama Create. Mulai dunia baru. Untuk LAN, gunakan build dan paket yang sama pada semua perangkat.
 4. Simpan cadangan dunia sebelum mencoba mod. Pulang ke Dunia Utama dahulu sebelum menonaktifkan add-on atau Create. Untuk menonaktifkan add-on saja, tutup game dan gunakan `mod.create_quantum:false` di `horizon-mods.txt` pada instalasi itu.
 
-## Perjalanan pertama
+## Merakit roket
+
+Roket dapat diterbangkan dengan tangan kosong untuk menjelajahi satu dimensi. Untuk membawa hasil tambang antardimensi, gunakan peta pada kokpit. Peta tidak habis dipakai.
+
+| Tujuan | Biaya roket pulang pergi | Tangki penuh | Biaya penggerak untuk pemain saja |
+| --- | ---: | ---: | ---: |
+| Bulan | 4.000 QE | 1 | 2.000 QE |
+| Sabuk asteroid | 8.000 QE | 2 | 4.000 QE |
+
+1. Pilih lapangan terbuka. Pasang satu **Landasan Peluncuran** di tengah lantai datar minimal 5 × 5. Sediakan jalan turun dua blok dari pusat dan ruang terbuka sampai 31 blok di atas kokpit.
+2. Tumpuk **Mesin Roket Kuantum**, satu atau dua **Tangki Bahan Bakar Kuantum**, lalu **Kokpit Roket** di atas landasan. Mesin harus tepat di tengah. Tidak perlu lem untuk menyambung modul roket yang sisinya bersentuhan.
+3. Untuk menambah ruang penyimpanan, pasang **Modul Kargo** di sisi tangki. Buka modul untuk mengisi 27 slot. Pasang **Sirip Pendaratan** pada sisi mesin agar kakinya lebih lebar. Tahan tombol mengendap saat memasang blok pada wadah.
+4. Isi sel kosong pada Penggerak Kuantum. Klik setiap tangki kosong dengan satu sel terisi. Sel kosong kembali ke tangan. Klik dengan tangan kosong untuk membaca muatan, atau pakai sel kosong pada tangki penuh untuk mengambil kembali 4.000 QE.
+5. Untuk rute terpandu, berdiri di sisi roket dan klik kanan kokpit dengan **Peta Bulan** atau **Peta Asteroid** di tangan utama. Mesin menyala selama 1,5 detik sebelum roket naik. Tekan **B** saat menanjak untuk membatalkan. Mesin fisika Aeronautics mengangkat roket dan pilot sejauh 24 blok sebelum perpindahan dimensi.
+6. Setelah berpindah, pilot berdiri di sisi landasan. Roket turun 14 blok dengan kendali otomatis dan kembali menjadi blok yang bisa dibuka. Tunggu sampai pendaratan selesai. Simpan barang di kargo, kemudian gunakan peta tujuan yang sama pada kokpit untuk pulang. Biaya pulang sudah tercakup. Pertahankan kokpit dan landasan asal sampai roket kembali.
+7. Dalam keadaan darurat, gunakan relai atau mengendap sambil memakai peta ke udara untuk pulang sendiri. **Roket dan kargo tetap di tempatnya.** Gunakan penggerak di Dunia Utama untuk kembali mengambilnya.
+
+Contoh susunan untuk dua tujuan, dilihat dari samping. Dua sirip lain dapat dipasang di depan dan belakang mesin.
+
+```text
+                  [ Kokpit ]
+                  [ Tangki ] [ Kargo ]
+                  [ Tangki ]
+        [ Sirip ] [ Mesin  ] [ Sirip ]
+───────────────── [Landasan] ────────────────
+```
+
+### Kendali manual Aeronautics
+
+Klik kanan kokpit dengan tangan kosong. Sediakan bahan bakar di tangki. Tekan **F5** untuk melihat roket dari luar. Di udara, pengendali mempertahankan ketinggian selama ada energi. Biaya per tick mengikuti gaya dorong. Penggunaan manual mengurangi muatan yang tersedia untuk penerbangan terpandu.
+
+| Tombol bawaan | Fungsi |
+| --- | --- |
+| Spasi / C | Naik / turun |
+| W / S | Maju mengikuti arah roket / mundur |
+| A / D | Putar arah |
+| I / K dan U / O | Atur kemiringan depan dan samping |
+| B | Rem saat terbang manual. Batalkan lepas landas saat terbang dengan peta |
+| X | Kembalikan roket menjadi blok saat sudah mendarat |
+| V atau Shift | Tinggalkan kemudi. Hindari turun saat masih di udara |
+
+Untuk perjalanan antardimensi, gunakan satu kokpit paling atas dan modul roket saja dalam ruang 3 × 3 × 10 dengan satu pilot. Semua mesin harus sejajar di lapisan terbawah. Setiap mesin mengangkat sampai 1.200 kg massa struktur menurut Aeronautics. Saat kelebihan beban, kurangi modul atau tambahkan mesin. Bangunan yang ditempel dengan Super Glue dapat digunakan untuk eksperimen penerbangan lokal. Pisahkan bagian tambahan sebelum memakai peta.
+
+## Perjalanan dengan Penggerak Kuantum
 
 1. Buat **Penggerak Kuantum** dan **Peta Bulan**. Di mode kreatif, keduanya ada di tab **Create: Penjelajahan Kuantum**. Arahkan kursor ke peta, mesin atau sel di inventaris untuk melihat petunjuk.
-2. Klik ujung poros Create yang berputar untuk memasang penggerak. Kedua soket kuningan mengikuti sumbu muka penempatan. Sambungkan kincir air, engkol, atau motor kreatif. Penggerak memerlukan 16 SU per RPM. Saat jaringan kelebihan beban, pengisian berhenti.
+2. Klik ujung poros Create yang berputar untuk memasang penggerak. Kedua soket baja mengikuti sumbu muka penempatan. Sambungkan kincir air, engkol, atau motor kreatif. Penggerak memerlukan 16 SU per RPM. Saat jaringan kelebihan beban, pengisian berhenti.
 3. Klik penggerak dengan tangan kosong untuk membaca energi. Satu segmen menyala tiap 2.000 QE, hingga 8.000 QE. Komparator mengeluarkan sinyal 0, 4, 8, 12 atau 15. Setiap 8 RPM menghasilkan 1 QE per tick, jadi pada 32 RPM, pengisian 2.000 QE perlu sekitar 25 detik pada 20 TPS.
 4. Berdirilah di lantai padat di Dunia Utama. Bawa beliung batu atau lebih baik, makanan, dan blok jembatan. Gunakan Peta Bulan pada penggerak untuk berangkat. Biaya 2.000 QE mencakup perjalanan pulang. Peta bisa dipakai kembali.
-5. Di Bulan, gunakan peta ke udara untuk memindai koordinat X dan Z gugus **Prisma Bulan** terdekat. Cari dua pilar batu dan kristal biru. Tambang setidaknya dua prisma untuk peta berikutnya dan satu lagi untuk motor.
-6. **Untuk pulang**, mengendap sambil menggunakan peta ke udara. Jika peta hilang, klik **Relai Pulang** bergambar rumah dengan tangan kosong di X 8, Y 65, Z 5. Kedua tujuan punya relai. Titik pulang tersimpan pada pemain dan tidak memerlukan penggerak kedua.
-7. Buat **Peta Asteroid** dan isi penggerak hingga 4.000 QE. Gunakan peta itu pada penggerak di Dunia Utama. Pindai koordinat bijih, bangun jembatan di antara asteroid dan tambang **Bijih Bintang** berwarna ungu. Hindari jatuh ke kehampaan. Air menguap dan tempat tidur tidak menetapkan titik muncul di kedua tujuan.
+5. Di Bulan, gunakan peta ke udara untuk memindai koordinat X dan Z gugus **Prisma Bulan** terdekat. Cari dua pilar batu dan kristal perak. Tambang setidaknya dua prisma untuk peta berikutnya dan satu lagi untuk motor.
+6. **Untuk pulang**, mengendap sambil menggunakan peta ke udara. Jika peta hilang, klik **Relai Pulang** bertanda panah dengan tangan kosong di X 8, Y 65, Z 5. Kedua tujuan punya relai. Titik pulang tersimpan pada pemain dan tidak memerlukan penggerak kedua.
+7. Buat **Peta Asteroid** dan isi penggerak hingga 4.000 QE. Gunakan peta itu pada penggerak di Dunia Utama. Pindai koordinat bijih, bangun jembatan di antara asteroid dan tambang **Bijih Bintang** dengan urat logam pucat. Hindari jatuh ke kehampaan. Air menguap dan tempat tidur tidak menetapkan titik muncul di kedua tujuan.
 8. Lebur empat bijih menjadi **Batangan Bintang** dan buat **Motor Kuantum**. Isi **Sel Kuantum Kosong** pada penggerak dengan 4.000 QE. Gunakan sel terisi pada motor kosong untuk memperoleh 64 RPM dan kapasitas 1.024 SU selama 20 detik pada 20 TPS. Sel kosong kembali ke tangan. Motor tetap menghabiskan energi ketika porosnya macet atau tidak terhubung.
 
 ## Menjelajahi kedua tujuan
@@ -49,10 +92,17 @@ Setiap kotak pada pola mewakili satu slot. Tanda titik berarti slot kosong.
 | Peta Asteroid | `.P. / LCL / .P.` | P kertas, L Prisma Bulan, C kompas |
 | Sel Kuantum Kosong | `.G. / CAC / .G.` | G kaca, C lembaran tembaga Create, A pecahan ametis |
 | Motor Kuantum | `ILI / SDS / IRI` | I Batangan Bintang, L Prisma Bulan, S poros Create, D casing andesit Create, R blok redstone |
+| Landasan Peluncuran | `III / RAR / SSS` | I lembaran besi Create, R redstone, A casing andesit, S batu halus |
+| Mesin Roket Kuantum | `IPI / MDM / O.O` | I lembaran besi, P mekanisme presisi, M blok magma, D Penggerak Kuantum, O obsidian |
+| Tangki Bahan Bakar Kuantum | `.I. / TCT / .I.` | I lembaran besi, T tangki cairan Create, C Sel Kuantum Kosong |
+| Kokpit Roket | `GGG / EPE / IAI` | G kaca berwarna gelap (tinted glass), E tabung elektron, P mekanisme presisi, I lembaran besi, A casing andesit |
+| Modul Kargo | `.I. / IBI / .I.` | I lembaran besi, B tong |
+| 4 Sirip Pendaratan | `..I / .IF / III` | I lembaran besi, F poros Create |
 
 ## Batas dan pemecahan masalah
 
-- Perjalanan memindahkan pemain antardimensi melalui penggerak. Turun dari kendaraan sebelum berangkat. Kapal, penerbangan bebas antaraplanet dan sistem oksigen berada di luar cakupan versi ini.
+- Penerbangan manual berlangsung dalam satu dimensi. Antardimensi memakai perpindahan terpandu antara landasan. Versi ini belum menyimulasikan orbit kontinu, oksigen, atau pakaian astronaut.
+- Jika roket ditolak, periksa jalur di atas setiap modul dan akses ke landasan. Kosongkan area pusat di X 8, Y 65, Z 8 di tujuan. Roket lain yang sudah mendarat dapat menghalangi jalur. Pendaratan tidak mengganti blok yang menghalangi. Jangan tinggalkan kemudi sewaktu meluncur.
 - Koordinat pemindai menunjuk lokasi endapan yang dibentuk generator. Setelah lokasi ditambang, pindah sekurangnya 64 blok untuk mencari gugus lain.
 - Lokasi pendaratan awal di kedua tujuan berada di X 8, Y 65, Z 8. Sisakan ruang dua blok di atas lantai. Server memeriksa ulang lokasi saat tiba, termasuk jika chunk sempat ditutup. Jika landasan terhalang, server mencari lantai aman di sekitarnya. Jika seluruh landasan hilang, server mencoba membawa pemain kembali ke titik asal.
 - Bila sebuah mod membatalkan perpindahan setelah biaya dipotong, biaya itu tersimpan pada pemain untuk percobaan berikutnya. Tunggu 1,5 detik lalu gunakan peta lagi. Jika beralih ke tujuan yang lebih mahal, cukup bayar selisihnya. Saat pulang ke pangkalan udara yang sudah dibongkar, sistem mencari permukaan aman di bawahnya atau memeriksa titik muncul dunia.
@@ -63,12 +113,13 @@ Setiap kotak pada pola mewakili satu slot. Tanda titik berarti slot kosong.
 
 Tachyon memakai runtime Rust Horizon dan port native Create 6.0.10. Fitur Cargo `quantum-voyages` pada `mod-create` menghubungkan `crates/mod-quantum-voyages` ke jaringan kinetika Create lewat `mod_create::report_kinetic_node`. Muatan tersimpan dalam block entity mesin. Titik asal dan biaya perjalanan tersimpan pada masing-masing pemain. Server memutuskan perpindahan dan mengatur gravitasi. Klien menggambar bintang dan planet hanya ketika pemain berada di luar angkasa.
 
-`crates/horizon-client/src/tachyon_native_mods.rs` memeriksa paket sebelum memasang hook. Konten berada di `tachyon/content/_create_addons/create_quantum` agar pemindai konten biasa melewatinya ketika Create tidak aktif. Dua tujuan memakai generator deterministik dengan aturan medan terpisah. Tekstur dan ikon dibuat dari awal dengan `python tachyon/art/quantum_voyages.py` dan Pillow.
+`crates/horizon-client/src/tachyon_native_mods.rs` memeriksa paket sebelum memasang hook. Konten berada di `tachyon/content/_create_addons/create_quantum` agar pemindai konten biasa melewatinya ketika Create tidak aktif. Dua tujuan memakai generator deterministik dengan aturan medan terpisah. Kode di `crates/mod-aeronautics/src/server/rocket.rs` menggunakan sistem perakitan, penyimpanan kargo dan pendaratan Aeronautics. `crates/aeronautics-physics/src/rocket.rs` memasok gaya dorong ke Rapier. Tekstur 64 × 64, model dan ikon dibuat dari awal dengan `python tachyon/art/quantum_voyages.py` dan Pillow.
 
 ```sh
 cargo fmt -p mod-quantum-voyages --check
 cargo test --locked -p mod-quantum-voyages
 cargo clippy --locked -p mod-quantum-voyages --all-targets --no-deps -- -D warnings
+cargo test --locked -p aeronautics-physics -p mod-aeronautics --lib -- --test-threads=1
 cargo test --locked -p create-kinetics --lib -- --test-threads=1
 cargo test --locked -p mod-create --features quantum-voyages -- --test-threads=1
 cargo test --locked -p horizon-mod-package --features runtime-process --test tachyon_create_decl
@@ -77,6 +128,6 @@ cargo test --locked -p horizon-client --lib -- tachyon_native_mods::tests
 
 Workflow `.github/workflows/create-quantum-voyages.yml` menjalankan tes di Linux, memeriksa kompilasi klien Tachyon beserta add-on untuk Android ARM64, dan membangun artefak Windows pada push di branch fitur atau main. Paket Windows di Actions disimpan 14 hari.
 
-Jika cache resource Tachyon 26.3 tersedia di GitHub, job `expedition` menjalankan program dari artefak di dunia sementara. Tes mengisi mesin dari poros Create, menguji sel dan motor, menyimpan dunia di Bulan, memuatnya kembali, memakai relai pulang, mengunjungi sabuk asteroid, menguji lompatan dengan sel, lalu pulang dengan peta. Tes memeriksa posisi, gravitasi, endapan dan sisa muatan. Laporan serta tangkapan layar tersimpan selama 7 hari dalam `Quantum-Voyages-flight-test`. Saat cache tidak tersedia, job menampilkan peringatan dan melewati pengujian di game.
+Jika cache resource Tachyon 26.3 tersedia di GitHub, job `expedition` menjalankan program dari artefak di dunia sementara. Tes mengisi mesin dari poros Create, menguji sel dan motor, menyimpan dunia di Bulan, memuatnya kembali, memakai relai pulang, mengunjungi sabuk asteroid, menguji lompatan dengan sel, lalu pulang dengan peta. Tes memeriksa posisi, gravitasi, endapan dan sisa muatan. Di dunia kedua, tes merakit roket dalam mode kreatif, mengisi bahan bakar dan meluncur dalam Survival, memeriksa slot kargo terakhir di Bulan, membuka ulang dunia, menambah muatan, lalu membawa roket beserta kargo pulang. Laporan serta tangkapan layar tersimpan selama 7 hari dalam `Quantum-Voyages-flight-test`. Saat cache tidak tersedia, job menampilkan peringatan dan melewati pengujian di game.
 
-Untuk mengulang pengujian dari repositori di Windows, jalankan `python -B .github/tachyon/quantum.py dist/Tachyon.exe PATH_RESOURCES hasil-uji --jar PATH_JAR_CREATE`. Sesuaikan jalur ke artefak, resource Anda dan JAR Create 6.0.10. Folder sementara tempat dunia uji disimpan ditampilkan saat mulai. Untuk LAN, uji pula dua pemain dengan lokasi pulang yang berbeda.
+Untuk mengulang pengujian dari repositori di Windows, jalankan `python -B .github/tachyon/quantum.py dist/Tachyon.exe PATH_RESOURCES hasil-uji --jar PATH_JAR_CREATE --aero-jar PATH_JAR_AERONAUTICS`. Sesuaikan jalur ke artefak, resource, dan kedua JAR milik Anda. Gunakan `--rockets-only` untuk fokus pada perjalanan roket. Folder sementara tempat dunia uji disimpan ditampilkan saat mulai. Untuk LAN, uji pula dua pemain dengan lokasi pulang yang berbeda.

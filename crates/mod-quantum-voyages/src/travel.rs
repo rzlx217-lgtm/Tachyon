@@ -157,7 +157,7 @@ fn within_border([x, _, z]: Pos, [x0, z0, x1, z1]: [f64; 4]) -> bool {
 }
 
 // Only choose existing surfaces. Do not carve an exit in somebody's base.
-fn safe(host: &dyn ServerHost, level: LevelRef, pos: Pos) -> bool {
+pub(super) fn safe(host: &dyn ServerHost, level: LevelRef, pos: Pos) -> bool {
     // The server's broad collision query only works in the active
     // dimension. Floor heights and block states also read parked levels.
     let [x, y, z] = pos;
@@ -255,6 +255,24 @@ fn jump(host: &mut dyn ServerHost, player: PlayerRef, dest: &str, pos: Pos) -> R
     }
     player.set_item_cooldown(host, COOLDOWN, 30);
     Ok(())
+}
+
+// The cockpit keeps the ship's ticket. The pilot can also recall on foot
+// using a chart or relay, even after saving and reopening the destination.
+pub(super) fn rocket_anchor(host: &mut dyn ServerHost, player: PlayerRef, home: Option<Pos>) {
+    let holder = Holder::Player(player.uuid());
+    let mut flight = ANCHOR
+        .get_existing(host, holder)
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+    flight.pending = None;
+    flight.home = home;
+    if flight == Flight::default() {
+        let _ = ANCHOR.remove(host, holder);
+    } else {
+        let _ = ANCHOR.set(host, holder, flight);
+    }
 }
 
 pub(super) fn launch(

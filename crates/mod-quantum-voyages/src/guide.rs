@@ -11,7 +11,7 @@ use crate::{
     travel::{self, Route},
 };
 
-const CYAN: u32 = 0xff76e5ef;
+const AMBER: u32 = 0xffdec59b;
 const SILVER: u32 = 0xffb8c6d6;
 
 struct Hint(&'static str, Option<&'static str>);
@@ -34,6 +34,30 @@ pub(super) fn register(r: &mut dyn Registrar) {
             Hint("create_quantum.tip.motor", Some("create_quantum.tip.start")),
         ),
         (EMPTY, Hint("create_quantum.tip.empty", None)),
+        (
+            crate::rocket::ENGINE,
+            Hint("create_quantum.tip.engine", None),
+        ),
+        (
+            crate::rocket::TANK,
+            Hint("create_quantum.tip.tank", Some("create_quantum.tip.unload")),
+        ),
+        (
+            crate::rocket::COCKPIT,
+            Hint(
+                "create_quantum.tip.cockpit",
+                Some("create_quantum.tip.flight"),
+            ),
+        ),
+        (crate::rocket::CARGO, Hint("create_quantum.tip.cargo", None)),
+        (crate::rocket::FIN, Hint("create_quantum.tip.fin", None)),
+        (
+            crate::rocket::PAD,
+            Hint(
+                "create_quantum.tip.pad",
+                Some("create_quantum.tip.clearance"),
+            ),
+        ),
         (
             "create_quantum:lunar_prism",
             Hint("create_quantum.tip.prism", None),
@@ -59,7 +83,9 @@ struct JumpCell;
 #[mod_api::horizon_part]
 impl ItemPart for JumpCell {
     fn tooltip(&self, _: &dyn ClientHost, event: &mut TooltipEvent<'_>) {
-        event.lines.push((text("create_quantum.tip.charged"), CYAN));
+        event
+            .lines
+            .push((text("create_quantum.tip.charged"), AMBER));
         event.lines.push((text("create_quantum.tip.leap"), SILVER));
         event.lines.push((text("create_quantum.tip.aim"), SILVER));
     }
@@ -92,7 +118,7 @@ impl ItemPart for JumpCell {
 #[mod_api::horizon_part]
 impl ItemPart for Hint {
     fn tooltip(&self, _: &dyn ClientHost, event: &mut TooltipEvent<'_>) {
-        event.lines.push((text(self.0), CYAN));
+        event.lines.push((text(self.0), AMBER));
         if let Some(key) = self.1 {
             event.lines.push((text(key), SILVER));
         }
@@ -103,7 +129,11 @@ impl ItemPart for Hint {
 impl ItemPart for Route {
     fn tooltip(&self, _: &dyn ClientHost, event: &mut TooltipEvent<'_>) {
         let fare = Text::translate("create_quantum.tip.fare", vec![number(self.cost())]);
-        event.lines.push((fare, CYAN));
+        event.lines.push((fare, AMBER));
+        event.lines.push((
+            Text::translate("create_quantum.tip.launch", vec![number(self.cost() * 2)]),
+            SILVER,
+        ));
         event.lines.push((text("create_quantum.tip.scan"), SILVER));
         event
             .lines
@@ -116,12 +146,16 @@ impl ItemPart for Route {
         let HostSide::Client(host) = host else {
             return None;
         };
-        if event.hand != Hand::Main || host.dimension() != travel::HOME {
+        if event.hand != Hand::Main {
             return None;
         }
-        let state = host.level(travel::HOME)?.block_state(host, event.pos)?;
+        let state = host.level(host.dimension())?.block_state(host, event.pos)?;
         let block = host.block_state_string(state)?;
-        (block.split('[').next() == Some(DRIVE)).then_some(InteractionResult::Success)
+        matches!(
+            block.split('[').next(),
+            Some(DRIVE | crate::rocket::COCKPIT)
+        )
+        .then_some(InteractionResult::Success)
     }
 
     fn use_item(

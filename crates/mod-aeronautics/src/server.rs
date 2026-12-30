@@ -23,6 +23,7 @@ mod pilot;
 mod plunger;
 pub(crate) mod portable_engine;
 pub(crate) mod receiver;
+pub(crate) mod rocket;
 mod rope;
 mod sails;
 pub(crate) mod sensors;
@@ -125,6 +126,10 @@ struct ActiveVessel {
     pending_ang_impulse: Vec3,
     #[serde(skip)]
     recoil: cannon::Recoil,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    guidance: Option<rocket::Guidance>,
+    #[serde(skip)]
+    firing: bool,
     #[serde(skip)]
     last_broadcast_pos: Vec3,
     #[serde(skip)]
@@ -141,6 +146,7 @@ impl ActiveVessel {
     // Collision resolves the walking entity. Only explicit controls drive a vessel.
     fn take_drive(&mut self, grab: Option<GrabTarget>) -> VesselDrive {
         let mut drive = VesselDrive {
+            rocket: None,
             swivel: self.bearing_drive,
             input: if self.seated() {
                 self.last_input
@@ -153,6 +159,7 @@ impl ActiveVessel {
             impulse_angular: std::mem::take(&mut self.pending_ang_impulse),
         };
         self.recoil.apply(&self.body, &mut drive);
+        rocket::drive(self, &mut drive);
         drive
     }
 
@@ -878,7 +885,13 @@ fn scan_structure(
         chassis::is_chassis(id) && chassis::is_sticky(&CreateState::parse(&text), face)
     };
     let attachments = spring::attachments(host, level, &state.springs, dimension);
+    let from_cockpit = rocket::block(host, level, origin).as_deref() == Some(rocket::COCKPIT);
     let connected = |a: Pos, b: Pos| {
+        // Only purpose-built rocket modules have integral latches. Ordinary
+        // payloads still use Create glue and the pad always stays behind.
+        if from_cockpit && let Some(linked) = rocket::coupling(host, level, a, b) {
+            return linked;
+        }
         if attachments.contains(&(a, b)) {
             return true;
         }
@@ -1130,12 +1143,15 @@ fn assemble(
         pending_impulse: [0.0; 3],
         pending_ang_impulse: [0.0; 3],
         recoil: Default::default(),
+        guidance: None,
+        firing: false,
         last_broadcast_pos: init_pos,
         last_broadcast_ori: init_ori,
         last_broadcast_prop: 0.0,
         last_broadcast_tick: 0,
         last_broadcast_grab: None,
     };
+    rocket::prepare(host, level, &mut vessel, origin)?;
     borehead::restore(&mut vessel);
     let snap = vessel.snapshot(None);
     vessel.hull = Some(Arc::new(crate::entity_collision::Hull::new(&snap)));
@@ -1208,6 +1224,9 @@ pub(crate) fn disassemble_vessel(
         .vessels
         .remove(&vessel_id)
         .ok_or_else(|| error("missing"))?;
+    if vessel.guidance.is_some() {
+        return Err(rocket::message("in_flight"));
+    }
     let merge_updates = merging::detach(&mut next, vessel_id);
     next.viewers.retain(|_, (id, _)| *id != vessel_id);
     let mut riders: HashMap<Pos, u128> = next
@@ -2279,6 +2298,10 @@ pub(crate) fn left_click_block_staff(host: &mut dyn ServerHost) -> Flow {
 }
 
 fn board_station(block: &str, held: &str, sneaking: bool, simulated: bool) -> bool {
+    if block == rocket::COCKPIT {
+        return !sneaking
+            && (held.is_empty() || mod_quantum_voyages::rocket::chart(held).is_some());
+    }
     !sneaking
         && simulated
         && !block.starts_with("create:")
@@ -4154,6 +4177,7 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
         if let Some(upd) = to_broadcast {
             broadcast_msg(host, &ServerMsg::PoseUpdate(upd));
         }
+        rocket::tick(host, level, id, tick);
     }
     dock::sync_motion(host, dimension, &mut dock_steps);
     if tick % 5 == 0 {
@@ -4593,6 +4617,8 @@ mod tests {
                 pending_impulse: [0.0; 3],
                 pending_ang_impulse: [0.0; 3],
                 recoil: Default::default(),
+                guidance: None,
+                firing: false,
                 last_broadcast_pos: [10.0, 70.0, -5.0],
                 last_broadcast_ori: [1.0, 0.0, 0.0, 0.0],
                 last_broadcast_prop: 0.0,

@@ -17,6 +17,7 @@ pub mod onboard;
 pub mod redstone_magnet;
 pub use onboard::torsion_reading;
 pub mod rapier_world;
+pub mod rocket;
 pub mod rope;
 pub mod sensors;
 pub mod spring;

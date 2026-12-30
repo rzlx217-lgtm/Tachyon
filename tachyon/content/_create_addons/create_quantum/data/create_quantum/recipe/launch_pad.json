@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "III",
+    "RAR",
+    "SSS"
+  ],
+  "key": {
+    "I": "create:iron_sheet",
+    "A": "create:andesite_casing",
+    "R": "minecraft:redstone",
+    "S": "minecraft:smooth_stone"
+  },
+  "result": {
+    "id": "create_quantum:launch_pad",
+    "count": 1
+  }
+}
