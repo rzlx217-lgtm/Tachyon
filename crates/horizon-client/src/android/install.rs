@@ -172,6 +172,29 @@ pub fn install(app: &AndroidApp, paths: &Paths, report: &Report) -> Result<(), S
             ),
         );
     }
+    // The dedicated emulator test exercises the same hash-pinned import as
+    // the launcher's Mods page. The ARM64 build never downloads on launch.
+    #[cfg(target_arch = "x86_64")]
+    if super::quantum_smoke() {
+        use crate::tachyon::fetch;
+        let cache = paths.root.join("cache");
+        if let Err(error) = fetch::get(&fetch::AERONAUTICS, &paths.home, &cache, &|line| {
+            report.line(line);
+        }) {
+            log::error!("Tachyon emulator test: mod import failed: {error}");
+            return Err(error);
+        }
+        for id in ["create", "simulated", "aeronautics", "offroad"] {
+            let file = paths
+                .home
+                .join(horizon_client::mod_list::DIR)
+                .join(id)
+                .join("horizon-mod.toml");
+            if !file.is_file() {
+                return Err(format!("Missing emulator fixture {id}"));
+            }
+        }
+    }
     report.line("Ready".into());
     Ok(())
 }
@@ -240,6 +263,10 @@ pub fn game_args(paths: &Paths) -> Vec<String> {
         "--resources".to_owned(),
         paths.resources().display().to_string(),
     ];
+    #[cfg(target_arch = "x86_64")]
+    if super::quantum_smoke() {
+        args.extend(["--game-dir".into(), paths.home.display().to_string()]);
+    }
     if let Some(name) = player_name(paths) {
         args.push("--name".into());
         args.push(name);

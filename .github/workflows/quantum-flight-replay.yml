@@ -17,7 +17,11 @@ permissions:
 jobs:
   replay:
     runs-on: windows-2022
-    timeout-minutes: 30
+    timeout-minutes: 65
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [rockets-only, large, modular]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -45,27 +49,24 @@ jobs:
           restore-keys: xos-resources-26.3-
           enableCrossOsArchive: true
           fail-on-cache-miss: true
-      - name: Probe the stock menu interaction on the temporary cargo definition
+      # Exercise the checked-out menu definition on the earlier executable.
+      # Only the main workflow validates the complete, unmodified new build.
+      - name: Stage the current cargo definition for this diagnostic replay
         shell: bash
         run: |
-          python -I - <<'PY'
-          from pathlib import Path
-          import json
-          path = Path("dist/resources/tachyon-mods/_create_addons/create_quantum/data/create_quantum/horizon/block/cargo_module.json")
-          definition = json.loads(path.read_bytes())
-          if definition["template"] == "minecraft:iron_block":
-              definition["template"] = "minecraft:crafting_table"
-              path.write_text(json.dumps(definition), encoding="utf-8")
-          PY
+          file=_create_addons/create_quantum/data/create_quantum/horizon/block/cargo_module.json
+          cp "tachyon/content/$file" "dist/resources/tachyon-mods/$file"
       - name: Replay the rocket launch
-        run: python -u -B .github/tachyon/replay_quantum.py dist/Tachyon.exe .tachyon/resources/horizon-client/26.3 voyage-report --rockets-only
+        run: python -u -B .github/tachyon/replay_quantum.py dist/Tachyon.exe .tachyon/resources/horizon-client/26.3 voyage-report --${{ matrix.mode }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
-          name: Quantum-flight-replay
+          name: Quantum-flight-replay-${{ matrix.mode }}
           path: |
             voyage-report/*.png
             voyage-report/launch.json
             voyage-report/touchdown.json
+            voyage-report/heavy.json
+            voyage-report/modular.json
           if-no-files-found: warn
           retention-days: 3

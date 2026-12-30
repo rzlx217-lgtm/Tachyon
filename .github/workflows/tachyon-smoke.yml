@@ -6,8 +6,11 @@ name: Tachyon emulator test
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
-  group: tachyon-smoke
+  group: tachyon-smoke-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -16,10 +19,13 @@ jobs:
     timeout-minutes: 150
     env:
       CARGO_INCREMENTAL: "0"
+      TACHYON_QUANTUM_SMOKE: ${{ github.ref == 'refs/heads/feature/create-quantum-voyages' && '1' || '0' }}
       # Shadow .cargo/config.toml (-Zthreads=8) so rustc stays within 16 GB RAM on ubuntu-24.04.
       RUSTFLAGS: -C debuginfo=0
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Free disk space
         run: bash .github/tachyon/free-disk.sh
@@ -43,6 +49,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.14.3"
+          cache-disabled: ${{ env.TACHYON_QUANTUM_SMOKE == '1' }}
 
       - name: Cached resources
         id: resources
@@ -51,8 +58,12 @@ jobs:
           path: .tachyon/resources
           key: resources-26.3-${{ hashFiles('research-lock.json', 'crates/horizon-prepare/**', 'mods/horizon/src/test/java/dev/horizonlab/parity/**') }}
 
+      - name: Use the same filtered 26.3 data and sound effects as the ARM64 test
+        if: env.TACHYON_QUANTUM_SMOKE == '1'
+        run: python3 -I .github/tachyon/quantum_package.py prepare "$PWD/.tachyon/resources" "$RUNNER_TEMP/quantum-resources"
+
       - name: Prepare the resources from Minecraft 26.3
-        if: steps.resources.outputs.cache-hit != 'true'
+        if: env.TACHYON_QUANTUM_SMOKE != '1' && steps.resources.outputs.cache-hit != 'true'
         run: bash .github/tachyon/prepare.sh "$PWD/.tachyon/resources"
 
       - name: Android SDK platform
@@ -62,7 +73,7 @@ jobs:
 
       - name: Build the x86_64 APK
         env:
-          TACHYON_RESOURCES: ${{ github.workspace }}/.tachyon/resources
+          TACHYON_RESOURCES: ${{ env.TACHYON_QUANTUM_SMOKE == '1' && format('{0}/quantum-resources', runner.temp) || format('{0}/.tachyon/resources', github.workspace) }}
           TACHYON_TARGET: x86_64-linux-android
           TACHYON_VERSION_CODE: ${{ github.run_number }}
         run: |
@@ -97,8 +108,15 @@ jobs:
           "$RUNNER_TEMP/check-screen/bin/python" -m pip install --quiet Pillow
           "$RUNNER_TEMP/check-screen/bin/python" .github/tachyon/check-loading.py smoke
 
+      - name: Verify native Quantum Voyages registration on the emulator
+        if: env.TACHYON_QUANTUM_SMOKE == '1'
+        run: |
+          for mod in create tachyon_aeronautics create_quantum; do
+            grep -E "Tachyon native mod loaded: $mod$" smoke/tachyon-live.txt
+          done
+
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && env.TACHYON_QUANTUM_SMOKE != '1'
         with:
           name: tachyon-smoke
           path: smoke/

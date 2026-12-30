@@ -35,9 +35,28 @@ button[aria-pressed=true]{background:#32291e;border-color:var(--gold);color:#ffd
 #load{position:absolute;opacity:0;width:1px;height:1px}
 header .actions,.toolbar .actions,.foot .actions{flex-wrap:wrap}
 #loadPoint{width:100%;margin:0 0 5px}
+#freight{width:min(96vw,510px);padding:20px clamp(12px,4vw,24px)}
+#bays{max-height:48vh;overflow:auto;margin:16px 0;border-block:1px solid var(--line)}
+.bay{display:grid;grid-template-columns:1fr 95px;gap:3px 10px;align-items:center;padding:11px 1px}
+.bay+.bay{border-top:1px solid var(--line)}
+.bay label{display:flex;gap:6px;align-items:center;font-size:13px}
+.bay input[type=checkbox]{width:16px;height:16px;margin:0}
+.bay input[type=number]{width:100%;border:1px solid #51595e;border-radius:4px;padding:7px 4px;text-align:right;background:var(--bg);font:16px var(--mono)}
+.bay input:disabled{opacity:.38}
+.bay input:invalid{border-color:var(--gold)}
+.bay .small{display:block;margin-top:3px;letter-spacing:.5px}
+.bay .tip{grid-column:1/-1;color:var(--gold)}
+#freight .row{flex-wrap:wrap}
+#freightTotal{font:15px var(--mono);color:var(--gold)}
+#applyLoad{background:#dfbd8c;color:#181b1d;border-color:#dfbd8c;font-weight:600}
+.manifestBar{margin:14px 0 7px;flex-wrap:wrap}
+.manifestBar h3{margin:0}
+#payload{flex:1;min-width:50px}
 #segments:empty{display:none}
 #segments{margin:10px 0 4px}
 #segments button{display:flex;align-items:center;justify-content:space-between;width:100%;margin-bottom:4px;text-align:left}
+#flightPart{width:100%;margin-bottom:8px}
+#partStats{color:var(--metal);font:12px/1.6 var(--mono);margin-bottom:8px}
 #segments b{color:var(--gold);font:12px var(--mono)}
 .bench{display:grid;grid-template-columns:minmax(314px,28fr) minmax(300px,43fr) minmax(302px,29fr);gap:clamp(20px,2.1vw,36px);padding-top:21px;border-top:1px solid var(--line)}
 .edit{min-width:0}
@@ -148,6 +167,10 @@ dialog h2{font-size:13px}
 <div class="tabs"><button data-tab="physics">Uji desain</button><button data-tab="materials">Bahan</button><button data-tab="flight">Penerbangan</button></div>
 <div id="panel-physics">
 <div class="plate"><p id="verdict"></p><p id="detail"></p></div>
+<div id="stagePanel" class="plate" hidden>
+<select id="flightPart" aria-label="Bagian roket setelah pemisahan"></select>
+<p id="partStats" aria-live="polite"></p>
+</div>
 <div class="metrics" id="metrics"></div>
 <div class="strip"><i id="bar"></i><em id="limit"></em></div>
 <div class="row sub"><span id="used"></span><span id="capacity"></span></div>
@@ -156,10 +179,10 @@ dialog h2{font-size:13px}
 <div class="pair"><span>Bulan</span><span class="value" id="moon"></span></div>
 <div class="pair"><span>Sabuk asteroid</span><span class="value" id="belt"></span></div>
 <div id="segments"></div><p class="tip" id="energy"></p>
-<h3>Uji muatan</h3>
+<div class="row manifestBar"><h3>Uji muatan</h3><button class="link" id="manifest">Atur per wadah ↗</button></div>
 <select id="loadPoint" aria-label="Letak muatan"></select>
 <div class="row"><input id="payload" type="range" min="0" max="3456" value="0" aria-label="Jumlah barang"><span class="value" id="payloadText"></span></div>
-<p class="tip">Setiap barang menambah 1 kg. Uji beban merata atau pilih satu ruang kargo. Untuk muatan lepas, pasang kotak shulker di atas rak.</p>
+<p class="tip">Setiap barang menambah 1 kg. Gunakan manifest untuk mengatur isi setiap wadah atau memasang kotak di rak.</p>
 </div>
 <div id="panel-materials" hidden><p class="tip">Jumlah blok untuk satu roket. Klik nama blok untuk membuka resep meja kerja.</p><div id="materials"></div></div>
 <div id="panel-flight" hidden>
@@ -182,6 +205,15 @@ dialog h2{font-size:13px}
 <footer><span>Perencana lokal untuk merakit blok di Tachyon. File JSON menyimpan denah dan tidak mengubah dunia permainan.</span><a href="Panduan-cepat.png">Panduan roket ringan ↗</a></footer>
 </main>
 <dialog id="modal"><div class="row"><h2>Resep meja kerja</h2><button id="close">Tutup</button></div><select id="recipeSelect" aria-label="Resep"></select><div id="pattern"></div><div id="ingredients"></div></dialog>
+<dialog id="freight" aria-labelledby="freightTitle">
+<div class="row"><h2 id="freightTitle">Manifest muatan</h2><button id="cancelLoad">Batal</button></div>
+<p class="tip">Isi jumlah barang per wadah. Centang rak untuk memasang kotak shulker pada denah. Hilangkan centang untuk melepasnya.</p>
+<div class="row"><span class="small">Posisi wadah</span><span class="small">Barang / kg</span></div>
+<div id="bays"></div>
+<div class="row"><span class="small">Isi muatan</span><output id="freightTotal"></output></div>
+<p class="tip" id="weightNote"></p>
+<div class="row"><button class="link" id="emptyLoad">Kosongkan isi</button><button id="applyLoad">Terapkan ke denah</button></div>
+</dialog>
 <script>
 'use strict';
 const data=/*MODELS*/;
@@ -195,13 +227,15 @@ const label=id=>id==='shulker_box'?'Kotak Shulker':data.titles['create_quantum:'
 const parts=Object.keys(data.models);
 const code=id=>Object.keys(symbols).find(k=>base(symbols[k])===id);
 const colors={I:['#b5986f','#191815'],R:['#7b8892','#111316'],Q:['#2e424f','#e6e9ea'],P:['#d0cfc7','#292c2e'],B:['#393f44','#dde0e3'],F:['#8d969b','#14191b'],T:['#eccd99','#24211c'],E:['#454345','#f4cd9b'],C:['#c3935a','#1a1716'],A:['#866036','#ffeece'],G:['#465a69','#e6ebec'],K:['#d9aa6d','#252425'],L:['#66717a','#f5f5ec'],D:['#65503b','#ffe4c6'],H:['#f6cc8d','#22282c']};
-let layers=[],undo=[],redo=[],stroke=null,blocks=[],detached=new Map(),picks=[];
+let layers=[],undo=[],redo=[],stroke=null,blocks=[],detached=new Map(),picks=[],sections=[];
 const blank=()=>Array.from({length:46},()=>Array(15).fill('.'.repeat(15)));
-const copy=()=>({layers:layers.map(layer=>[...layer]),name:state.name,y:state.layer});
+let manifest=null;
+const freight=()=>({point:$('loadPoint').value,amount:+$('payload').value,loads:manifest});
+const copy=()=>({layers:layers.map(layer=>[...layer]),name:state.name,y:state.layer,freight:freight()});
 function historyPush(snapshot){
     undo.push(snapshot);if(undo.length>70)undo.shift();redo=[];
 }
-function restore(item){layers=item.layers;state.name=item.name;state.layer=item.y;refresh()}
+function restore(item){layers=item.layers;state.name=item.name;state.layer=item.y;refresh(item.freight)}
 function undoStep(source,target){if(!source.length)return;target.push(copy());restore(source.pop())}
 $('undo').onclick=()=>undoStep(undo,redo);
 $('redo').onclick=()=>undoStep(redo,undo);
@@ -216,10 +250,11 @@ function readDesign(plan){
             grid[y][z]=row;
         }
     });
+    const loads=readManifest(plan.payload,grid);
     if(layers.length)historyPush(copy());
     layers=grid;state.layer=Math.min(plan.layers.length,3);
     state.name=typeof plan.name==='string'?plan.name.slice(0,48):'Rancangan';
-    $('payload').value=0;$('loadPoint').value='';state.mode='all';words('message','');refresh();
+    state.mode='all';words('message','');refresh({point:loads?'custom':'',amount:0,loads});
 }
 $('blank').onclick=()=>{tool('rocket_engine',0);readDesign({name:'Rancangan baru',version:1,layers:[blank()[0]]})};
 $('sample').onclick=()=>readDesign(data.sample);
@@ -230,7 +265,10 @@ $('load').onchange=async e=>{
 };
 function exportPlan(){
     const n=layers.findLastIndex(layer=>layer.some(row=>/[^.]/.test(row)))+1;
-    return {version:1,name:state.name,parts:symbols,layers:layers.slice(0,Math.max(1,n))};
+    const plan={version:1,name:state.name,parts:symbols,layers:layers.slice(0,Math.max(1,n))};
+    const payload=blocks.filter(p=>p.load>0).map(p=>[p.x,p.y,p.z,p.load]);
+    if(payload.length)plan.payload=payload;
+    return plan;
 }
 $('save').onclick=()=>{
     const uri=URL.createObjectURL(new Blob([JSON.stringify(exportPlan(),null,2)],{type:'application/json'}));
@@ -359,20 +397,119 @@ grid.onkeydown=e=>{
     }
 };
 window.onkeydown=e=>{
-    if(!e.ctrlKey||$('modal').open)return;
+    if(!e.ctrlKey||$('modal').open||$('freight').open)return;
     if(['y','z'].includes(e.key.toLowerCase())){
         e.preventDefault();$(e.key.toLowerCase()==='z'&&!e.shiftKey?'undo':'redo').click();
     }
 };
 for(const mode of ['all','cut','slice','stage'])$(mode).onclick=()=>{
     state.mode=mode;
+    if(mode==='stage'){
+        $('flightPart').selectedIndex=0;
+        document.querySelector('[data-tab=physics]').click();
+    }
     if(mode==='slice')state.pitch=1.12;
     else if(state.pitch>1.)state.pitch=.22;
     state.zoom=1;buildModel();requestRender();
 };
+$('flightPart').onchange=()=>{state.zoom=1;buildModel();requestRender()};
+function stageView(){
+    const active=state.mode==='stage'&&sections.length>1;
+    $('stagePanel').hidden=!active;
+    const i=active?Math.max(0,$('flightPart').selectedIndex):0;
+    const cells=i?sections[i][1]:blocks;
+    if(active){
+        const {n,mass,lean,limit}=shape(cells);
+        const margin=(limit-lean)*100;
+        const engine=n?n+' mesin · '+(n*96)+' kN · sisa koreksi '+dec(margin)+' cm':'Tanpa mesin aktif';
+        words('partStats',fmt(cells.length)+' blok · '+fmt(mass)+' kg · '+engine);
+    }
+    return cells;
+}
 $('payload').oninput=()=>assess();
 $('loadPoint').onchange=()=>assess();
-function inventory(){
+const maxItems=27*64;
+function readManifest(records,grid){
+    if(records===undefined)return null;
+    if(!Array.isArray(records)||records.length>2048)throw Error('Manifest terlalu besar atau tidak sesuai.');
+    const loads=new Map();
+    for(const line of records){
+        if(!Array.isArray(line)||line.length!==4||!line.every(Number.isInteger))throw Error('Baris muatan tidak sesuai.');
+        const [x,y,z,amount]=line,k=addr(x,y,z);
+        if(Math.abs(x)>7||Math.abs(z)>7||y<1||y>46||!['L','Q'].includes(grid[y-1][z+7][x+7])||
+            loads.has(k)||amount<0||amount>maxItems)throw Error('Periksa letak dan isi setiap wadah.');
+        loads.set(k,amount);
+    }
+    return loads;
+}
+function planFreight(){
+    const cells=new Map(blocks.map(p=>[pos(p),p]));
+    const list=[];
+    $('bays').replaceChildren();
+    for(const p of blocks){
+        const rack=p.s==='R';
+        if(!rack&&p.s!=='L'&&!(p.s==='Q'&&cells.get(pos(p)-225)?.s!=='R'))continue;
+        const site=rack?{x:p.x,y:p.y+1,z:p.z}:p;
+        const cell=cells.get(pos(site));
+        const blocked=rack&&(site.y>46||cell&&cell.s!=='Q');
+        const row=document.createElement('div'),info=document.createElement('div');
+        row.className='bay';
+        const title=document.createElement('label'),location=document.createElement('span');
+        const amount=document.createElement('input');
+        amount.type='number';amount.min=0;amount.max=maxItems;amount.step=1;amount.required=true;
+        amount.value=cell?.load||0;amount.inputMode='numeric';
+        amount.setAttribute('aria-label','Jumlah barang di '+xyz(site));
+        let box=null;
+        if(rack){
+            box=document.createElement('input');box.type='checkbox';box.checked=cell?.s==='Q';
+            box.disabled=!!blocked;amount.disabled=!box.checked;
+            box.setAttribute('aria-label','Kotak pada rak di '+xyz(p));
+            title.append(box);
+            box.onchange=()=>{amount.disabled=!box.checked;total()};
+        }else title.htmlFor=amount.id='bag-'+pos(site);
+        title.append(rack?'Rak · Kotak shulker':label(p.id));
+        location.className='small';location.textContent=xyz(site);
+        info.append(title,location);row.append(info,amount);
+        if(blocked||rack&&cells.has(pos(site)+225)){
+            const note=document.createElement('p');note.className='tip';
+            note.textContent=blocked?'Tidak ada ruang untuk kotak di atas rak.':'Sisakan ruang di atas kotak agar tutup bisa dibuka.';
+            row.append(note);
+        }
+        amount.oninput=total;
+        $('bays').append(row);list.push({site,amount,box,blocked});
+    }
+    function total(){
+        let sum=0,boxes=0,active=0;
+        for(const {amount,box} of list)if(!amount.disabled){
+            active++;if(box)boxes++;
+            if(!amount.validity.valid){words('freightTotal','0–1.728 per wadah');words('weightNote','Jumlah barang harus berupa bilangan bulat.');return}
+            sum+=amount.valueAsNumber;
+        }
+        words('freightTotal',fmt(sum)+' kg');
+        words('weightNote',boxes+' kotak shulker · Kapasitas '+fmt(active*maxItems)+' kg bila tiap tumpukan berisi 64 barang. Massa wadah dihitung terpisah.');
+    }
+    $('emptyLoad').onclick=()=>{for(const {amount} of list)amount.value=0;total()};
+    $('applyLoad').onclick=()=>{
+        for(const {amount} of list)if(!amount.disabled&&!amount.reportValidity())return;
+        historyPush(copy());
+        const loads=new Map();
+        for(const {site,amount,box,blocked} of list){
+            if(blocked)continue;
+            if(box){
+                const {x,y,z}=site,row=layers[y-1][z+7];
+                layers[y-1][z+7]=row.slice(0,x+7)+(box.checked?'Q':'.')+row.slice(x+8);
+            }
+            if(!amount.disabled)loads.set(pos(site),amount.valueAsNumber);
+        }
+        $('freight').close();
+        state.name='Rancangan saya';
+        refresh({point:'custom',amount:0,loads});
+    };
+    total();$('freight').showModal();$('bays').scrollTop=0;
+}
+$('manifest').onclick=planFreight;
+$('cancelLoad').onclick=()=>$('freight').close();
+function inventory(saved){
     blocks=[];
     layers.forEach((l,y)=>l.forEach((row,z)=>[...row].forEach((s,x)=>{
         if(s!=='.')blocks.push({x:x-7,y:y+1,z:z-7,id:base(symbols[s]),s,turn:direction(s)});
@@ -385,11 +522,17 @@ function inventory(){
         n.className='num';n.textContent=fmt(bill[key])+'×';
         entry.className='line';entry.append(btn,n);return entry;
     }));
-    const bays=blocks.filter(p=>'LQ'.includes(p.s)),select=$('loadPoint'),previous=select.value;
+    const bays=blocks.filter(p=>'LQ'.includes(p.s)),select=$('loadPoint');
+    const {point,amount,loads}=saved;
+    manifest=loads&&bays.length?new Map(bays.map(p=>[pos(p),loads.get(pos(p))||0])):null;
     select.replaceChildren(new Option(bays.length?'Bagi rata ke semua ruang':'Belum ada ruang kargo',''),
         ...bays.map(p=>new Option(label(p.id)+' · '+xyz(p),String(pos(p)))));
-    if(bays.some(p=>String(pos(p))===previous))select.value=previous;
-    select.disabled=$('payload').disabled=!bays.length;
+    if(manifest)select.add(new Option('Manifest per wadah','custom'));
+    if([...select.options].some(p=>p.value===point))select.value=point;
+    $('payload').max=bays.length*maxItems;
+    $('payload').value=amount;
+    select.disabled=!bays.length;
+    $('manifest').disabled=!bays.length&&!blocks.some(p=>p.s==='R');
 }
 const kg={I:60,R:32,P:12,B:18,F:22,G:28,A:45,C:240,K:35,'^':12,'>':12,'<':12,'v':12};
 const kgOf=p=>(kg[p.s]||80)+(p.load||0);
@@ -421,10 +564,18 @@ function search(set,k){
 }
 function assess(){
     const cargo=blocks.filter(p=>'LQ'.includes(p.s)),selected=$('loadPoint').value;
-    $('payload').max=(selected?1:cargo.length)*27*64;
+    const custom=selected==='custom';
+    $('payload').disabled=!cargo.length||custom;
+    $('payload').max=(selected&&!custom?1:cargo.length)*maxItems;
     const payload=+$('payload').value;
-    for(const p of cargo)p.load=!selected?payload/cargo.length:String(pos(p))===selected?payload:0;
-    words('payloadText',fmt(payload)+' kg');
+    cargo.forEach((p,i)=>{
+        if(custom)p.load=manifest.get(pos(p))||0;
+        else if(selected)p.load=String(pos(p))===selected?payload:0;
+        else p.load=Math.floor(payload/cargo.length)+(i<payload%cargo.length?1:0);
+    });
+    const total=cargo.reduce((sum,p)=>sum+p.load,0);
+    if(custom)$('payload').value=total;
+    words('payloadText',fmt(total)+' kg');
     const {mass,n,lean,limit,span,h}=shape(blocks);
     const grid=new Map(blocks.map(p=>[pos(p),p]));
     const part=(...s)=>blocks.filter(p=>s.includes(p.s)),seat=part('K')[0],joints=part('A');
@@ -464,6 +615,18 @@ function assess(){
         for(const p of stage)detached.set(p,[2.8*x/radius,-4,2.8*z/radius]);
     }
     if(cut)for(const p of high)detached.set(p,[0,5,0]);
+    const selectedSection=$('flightPart').value;
+    sections=[['Semua bagian',blocks]];
+    if(cut)sections.push(['Tingkat atas',high],['Tingkat bawah',low]);
+    else if(boosters.length)sections.push(['Inti setelah booster lepas',core]);
+    boosters.forEach((side,i)=>{
+        const engine=side.find(p=>p.s==='E');
+        const location=engine?' · X '+engine.x+' Z '+engine.z:'';
+        sections.push(['Booster '+(i+1)+location,side]);
+    });
+    $('flightPart').replaceChildren(...sections.map(([title])=>new Option(title,title)));
+    if(sections.some(([title])=>title===selectedSection))$('flightPart').value=selectedSection;
+    stageView();
     const tanks=list=>list.filter(p=>p.s==='T').length;
     const fare=m=>Math.max(1,Math.ceil(m/6000))*4000;
     const top=shape(high),cost=heavy?fare(cut?top.mass:mass):4000;
@@ -551,9 +714,9 @@ function assess(){
     words('energy',(cut?'Tangki bawah '+tanks(low)+' dan atas '+tanks(high)+'. ':'Kapasitas '+fmt(upper)+' QE. ')+
         (reserve<lift?'Isi cadangan tingkat bawah.':upper<cost*2?'Tambahkan '+Math.ceil((cost*2-upper)/4000)+' tangki '+(cut?'atas ':'')+'untuk asteroid.':'Kapasitas cukup untuk kedua rute.'));
 }
-function refresh(){
+function refresh(saved=freight()){
     words('name',state.name);$('undo').disabled=!undo.length;$('redo').disabled=!redo.length;
-    drawGrid();inventory();assess();buildModel();requestRender();
+    drawGrid();inventory(saved);assess();buildModel();requestRender();
 }
 // The model uses the same cuboids, UV rectangles, block rotations and original
 // 64 px textures as the game. Orthographic software rendering keeps it offline
@@ -602,10 +765,11 @@ const cellKey=(x,y,z)=>x+19*z+361*y;
 function buildModel(){
     polygons=[];vertices=[];picks=[];
     for(const mode of ['all','cut','slice','stage'])press(mode,state.mode===mode);
-    const visible=blocks.filter(p=>state.mode==='cut'?p.y<=state.layer:state.mode!=='slice'||p.y===state.layer);
-    const stage=state.mode==='stage';
+    const group=stageView();
+    const visible=group.filter(p=>state.mode==='cut'?p.y<=state.layer:state.mode!=='slice'||p.y===state.layer);
+    const stage=state.mode==='stage'&&group===blocks;
     compactPreview=visible.reduce((n,p)=>n+data.models[p.id].length,0)>13500;
-    if(state.mode!=='slice'||!visible.length)visible.unshift({id:'launch_pad',turn:0,x:0,y:0,z:0});
+    if(group===blocks&&state.mode!=='slice'||!visible.length)visible.unshift({id:'launch_pad',turn:0,x:0,y:0,z:0});
     const solid=new Set(visible.filter(p=>full.has(p.id)&&!stage).map(p=>cellKey(p.x,p.y,p.z)));
     for(const p of visible){
         const [dx,dy,dz]=stage&&detached.has(p)?detached.get(p):[0,0,0];

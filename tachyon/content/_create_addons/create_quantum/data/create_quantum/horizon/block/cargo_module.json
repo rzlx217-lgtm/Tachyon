@@ -1,5 +1,5 @@
 {
-  "template": "minecraft:iron_block",
+  "template": "minecraft:crafting_table",
   "item": true,
   "properties": {
     "hardness": 3,

@@ -16,6 +16,7 @@ on:
       - 'tachyon/content/_create_addons/**'
       - 'tachyon/art/quantum_voyages.py'
       - 'tachyon/art/hanggar.*'
+      - '.github/tachyon/check_hanggar.py'
       - 'docs/tachyon/Garuda-36.json'
       - 'docs/tachyon/Cakra-42.json'
       - '.github/tachyon/garuda.py'
@@ -33,6 +34,7 @@ on:
       - 'tachyon/content/tachyon_aeronautics/assets/tachyon_aeronautics/lang/**'
       - 'tachyon/art/quantum_voyages.py'
       - 'tachyon/art/hanggar.*'
+      - '.github/tachyon/check_hanggar.py'
       - 'docs/tachyon/Garuda-36.json'
       - 'docs/tachyon/Cakra-42.json'
       - '.github/tachyon/garuda.py'
@@ -80,6 +82,7 @@ jobs:
           python3 tools/check_public_tree.py
           python3 -B .github/tachyon/quantum.py --help
           python3 -B tachyon/art/hanggar.py "$RUNNER_TEMP/Hanggar-3D.html"
+          python3 -I .github/tachyon/check_hanggar.py "$RUNNER_TEMP/Hanggar-3D.html"
           cargo fmt -p mod-quantum-voyages --check
           rustfmt --edition 2024 --check crates/aeronautics-physics/src/rocket.rs crates/mod-aeronautics/src/server/rocket{,_tests}.rs
           rustfmt --edition 2024 --check crates/horizon-client/src/tachyon_native_mods.rs

@@ -123,6 +123,12 @@ const ORBIT: [Button; 11] = [
     button(Key::Down, "in", 3, 1),
 ];
 
+struct Contact {
+    button: Button,
+    inside: bool,
+    sampled: bool,
+}
+
 #[derive(Default)]
 struct Pad {
     deck: Option<net::FlightMode>,
@@ -130,7 +136,10 @@ struct Pad {
     nearby: bool,
     passenger: Option<u64>,
     pilot: Option<u64>,
-    fingers: BTreeMap<u64, (Button, bool)>,
+    fingers: BTreeMap<u64, Contact>,
+    // A brief trim or braking burn can start and end between client ticks.
+    // Keep at most one pulse per axis direction for the next pilot packet.
+    pulses: Vec<Key>,
     action: Option<u8>,
     steps: i8,
     brake_tap: bool,
@@ -158,10 +167,11 @@ impl Pad {
     fn held(&self, key: Key) -> bool {
         self.fingers
             .values()
-            .any(|(b, inside)| *inside && b.key == key)
+            .any(|finger| finger.inside && finger.button.key == key)
     }
     fn clear(&mut self) {
         self.fingers.clear();
+        self.pulses.clear();
         self.action = None;
         self.steps = 0;
         self.brake_tap = false;
@@ -181,17 +191,38 @@ impl Pad {
         };
         self.brake_tap |= b.key == Key::Brake;
         self.manual_tap |= matches!(b.key, Key::Forward | Key::Reverse);
-        self.fingers.insert(finger, (*b, true));
+        self.fingers.insert(
+            finger,
+            Contact {
+                button: *b,
+                inside: true,
+                sampled: false,
+            },
+        );
         true
     }
     fn update(&mut self, finger: u64, point: [f32; 2], end: bool) -> bool {
-        let Some((b, inside)) = self.fingers.get_mut(&finger) else {
+        let Some(contact) = self.fingers.get_mut(&finger) else {
             return false;
         };
-        *inside = b.contains(point);
+        contact.inside = contact.button.contains(point);
         if end {
-            let (b, inside) = self.fingers.remove(&finger).unwrap();
-            if inside && matches!(b.key, Key::HoldMore | Key::HoldLess) {
+            let Contact {
+                button: b,
+                inside,
+                sampled,
+            } = self.fingers.remove(&finger).unwrap();
+            if self.deck.is_some()
+                && inside
+                && !sampled
+                && matches!(
+                    b.key,
+                    Key::Forward | Key::Reverse | Key::Left | Key::Right | Key::Up | Key::Down
+                )
+                && !self.pulses.contains(&b.key)
+            {
+                self.pulses.push(b.key);
+            } else if inside && matches!(b.key, Key::HoldMore | Key::HoldLess) {
                 self.steps = self
                     .steps
                     .saturating_add(if b.key == Key::HoldMore { 1 } else { -1 });
@@ -227,7 +258,11 @@ impl Pad {
         if !self.visible || self.pilot != pilot {
             return Default::default();
         }
-        let axis = |plus, minus| crate::axis(self.held(plus), self.held(minus));
+        for contact in self.fingers.values_mut() {
+            contact.sampled |= contact.inside;
+        }
+        let down = |key| self.held(key) || self.pulses.contains(&key);
+        let axis = |plus, minus| crate::axis(down(plus), down(minus));
         let input = PilotInput {
             throttle: axis(Key::Forward, Key::Reverse),
             yaw: axis(Key::Left, Key::Right),
@@ -237,6 +272,7 @@ impl Pad {
             brake: self.held(Key::Brake) || self.brake_tap,
         };
         self.brake_tap = false;
+        self.pulses.clear();
         (input, self.action.take())
     }
 }
@@ -377,6 +413,35 @@ mod tests {
             assert_eq!(p.read(Some(9)).1, None);
             p.clear();
         }
+    }
+
+    #[test]
+    fn brief_landing_burn_and_orbital_trim_survive_one_poll_without_extending_a_hold() {
+        let pilot = Some(42);
+        let mut p = Pad {
+            visible: true,
+            pilot,
+            deck: Some(net::FlightMode::Landing),
+            ..Default::default()
+        };
+        let up = at(Key::Up);
+        let left = at(Key::Left);
+        assert!(p.start(1, up) && p.update(1, up, true));
+        assert_eq!(p.read(pilot).0.vertical, 1.);
+        assert_eq!(p.read(pilot), Default::default());
+        assert!(p.start(1, up));
+        assert_eq!(p.read(pilot).0.vertical, 1.);
+        assert!(p.update(1, up, true));
+        assert_eq!(p.read(pilot), Default::default());
+        p.deck = Some(net::FlightMode::Orbit);
+        assert!(p.start(1, left) && p.update(1, left, true));
+        assert!(p.start(2, up) && p.update(2, [0.5, 0.5], true));
+        let input = p.read(pilot).0;
+        assert_eq!((input.yaw, input.vertical), (1., 0.));
+        assert_eq!(p.read(pilot), Default::default());
+        assert!(p.start(3, left) && p.update(3, left, true));
+        p.sync(Some(43), false);
+        assert_eq!(p.read(Some(43)), Default::default());
     }
 
     #[test]

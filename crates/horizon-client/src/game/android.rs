@@ -486,6 +486,12 @@ impl AndroidGame {
         let home = std::env::current_dir()?;
         let settings = Settings::load(&home.join("options.txt"));
         super::bootstrap_mods(&mut options, &settings, &vanilla_root, &home)?;
+        #[cfg(target_arch = "x86_64")]
+        if option_env!("TACHYON_QUANTUM_SMOKE") == Some("1") {
+            for m in options.mods.native.built() {
+                log::info!("Tachyon native mod loaded: {}", m.id);
+            }
+        }
         Behaviours::set_cache_dir(home.join(".horizon-cache"));
         let enabled = flag(&home, "touchControls", true);
         let engine = Engine::preference(preference(&home, "touchEngine").as_deref());

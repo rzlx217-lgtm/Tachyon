@@ -67,6 +67,12 @@ fn take_crash(paths: &install::Paths) -> Option<String> {
     Some(text)
 }
 
+#[cfg(target_arch = "x86_64")]
+fn quantum_smoke() -> bool {
+    option_env!("TACHYON_QUANTUM_SMOKE") == Some("1")
+        && jni::platform("intent_extra", "tachyon.smoke_ui").is_some()
+}
+
 #[allow(unsafe_code)]
 pub fn main(app: AndroidApp) {
     logcat::redirect();
@@ -80,6 +86,25 @@ pub fn main(app: AndroidApp) {
     unsafe { std::env::set_var("HORIZON_HOME", &paths.home) };
     // SAFETY: as above.
     unsafe { std::env::set_var("TMPDIR", &paths.cache) };
+    // SAFETY: same startup boundary as HORIZON_HOME above. These paths live
+    // in the new emulator's private app directory and disappear with the AVD.
+    #[cfg(target_arch = "x86_64")]
+    if quantum_smoke() {
+        unsafe {
+            for key in [
+                "HORIZON_LAUNCHER_HOME",
+                "HORIZON_LAUNCHER_TRASH",
+                "HORIZON_LAUNCHER_CLIPBOARD",
+                "HORIZON_LAUNCHER_DESKTOP",
+                "XDG_DATA_HOME",
+                "XDG_CONFIG_HOME",
+            ] {
+                std::env::set_var(key, paths.cache.join(key));
+            }
+            std::env::set_var("HORIZON_LAUNCHER_NO_SELF_UPDATE", "1");
+            std::env::set_var("HORIZON_NO_AUDIO", "1");
+        }
+    }
     // The GPU timer costs a phone frame bandwidth: only for the graph overlay.
     let graphics = horizon_client::graphics::Graphics::load(&paths.home);
     if graphics.overlay == horizon_client::graphics::Overlay::Graph {

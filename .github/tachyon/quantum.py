@@ -13,10 +13,15 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 
 from scene import Control, look_at
+
+# Orbital telemetry includes Δv. Windows runners can pipe stdout through cp1252.
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8")
 
 
 HOME = "minecraft:overworld"
@@ -331,16 +336,16 @@ def tower(p):
     p.send(f"setblock {coords(cockpit)} {COCKPIT}")
     for dx, dz, face in [(0, -1, "north"), (0, 1, "south"), (-1, 0, "west"), (1, 0, "east")]:
         p.send(f"setblock {x+dx} {y+1} {z+dz} create_quantum:rocket_fin[facing={face}]")
-    p.send(f"chat /item replace block {coords(bay)} container.26 with minecraft:gold_ingot 12")
     p.send("chat /time set noon")
     p.send("chat /weather clear")
     p.send(f"chat /tp @s {x+0.5} {y+1} {z+3.5}")
     p.dimension(HOME, (x+0.5, y+1, z+3.5))
-    cargo(p, bay, 12)
     # Use a real cell interaction, then prove a failed launch leaves both
     # the payload and the fuel intact. All flying happens in survival.
     p.send("chat /gamemode survival")
     until(p.status, lambda s: s["creative"] is False, "entering survival", 15)
+    add_cargo(p, bay, before=0, amount=12)
+    cargo(p, bay, 12)
     p.hand(CHARGED)
     p.click(tank, TANK)
     p.check_hand(EMPTY)
@@ -392,10 +397,10 @@ def tower(p):
     return pad
 
 
-def add_cargo(p, bay):
-    """Load seven more ingots through the same 27-slot GUI the player uses."""
+def add_cargo(p, bay, *, before, amount):
+    """Load a new or previously flown module via the 27-slot player menu."""
     gold = "minecraft:gold_ingot"
-    p.send(f"chat /item replace entity @s weapon.mainhand with {gold} 7")
+    p.send(f"chat /item replace entity @s weapon.mainhand with {gold} {amount}")
     p.check_hand(gold)
     p.click(bay, BAY)
     until(p.status, lambda s: s["screen"] == "inventory", "opening the cargo module", 15)
@@ -403,19 +408,23 @@ def add_cargo(p, bay):
     def menu():
         return {v["slot"]: v for v in p.send("screen").get("slots", [])}
 
-    def amount(slots, slot, count):
-        stack = slots.get(slot) or {}
+    def holds(slots, slot, count):
+        if slot not in slots:
+            return False
+        stack = slots[slot]
+        if not count:
+            return stack["item"] is None
         return stack.get("item") == gold and stack.get("count") == count
 
-    loaded = until(menu, lambda slots: amount(slots, 326, 12), "saved cargo in slot 26", 15)
+    loaded = until(menu, lambda slots: holds(slots, 326, before), f"{before} ingots in slot 26", 15)
     if {slot for slot in loaded if slot >= 300} != set(range(300, 327)):
         raise AssertionError("the landed module must expose all 27 cargo slots")
-    source = next(slot for slot in range(9) if amount(loaded, slot, 7))
+    source = next(slot for slot in range(9) if holds(loaded, slot, amount))
     p.send(f"click-slot {source}")
     p.send("click-slot 326")
-    until(menu, lambda slots: amount(slots, 326, 19) and not slots[source]["item"],
-          "combining cargo at the lunar landing site", 15)
-    p.photo("cargo")
+    until(menu, lambda slots: holds(slots, 326, before + amount) and holds(slots, source, 0),
+          "moving gold to the rocket via the cargo menu", 15)
+    p.photo("cargo" if before else "cargo-pad")
     p.send("key esc tap")
     until(p.status, lambda s: s["screen"] == "playing", "closing cargo", 15)
 
@@ -427,7 +436,7 @@ def fly_home(p, pad):
     # Change the manifest on the Moon. A reconstructed template would lose it.
     p.send("chat /gamemode survival")
     until(p.status, lambda s: s["creative"] is False, "survival after reopening", 15)
-    add_cargo(p, (9, 67, 8))
+    add_cargo(p, (9, 67, 8), before=12, amount=7)
     cargo(p, (9, 67, 8), 19)
     p.hand(CHART)
     p.click(cockpit, COCKPIT)
