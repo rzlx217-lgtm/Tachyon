@@ -316,6 +316,7 @@ pub fn step_aero(
 ) -> AeroResult {
     let net = crate::onboard::evaluate_onboard(blocks, world_y, v_len(velocity_world));
     step_driven(
+        None,
         world_y,
         velocity_world,
         orientation,
@@ -330,6 +331,7 @@ pub fn step_aero(
 }
 
 pub(crate) fn step_driven(
+    axial_drag: Option<f64>,
     world_y: f64,
     velocity_world: Vec3,
     orientation: Quat,
@@ -543,7 +545,11 @@ pub(crate) fn step_driven(
 
     // Aerodynamic quadratic + linear drag scaled cleanly by ship frontal area.
     let eff_area = drag_area_total.sqrt() * 2.2;
-    if speed > 1e-4 {
+    // Rocket missions provide the pressure drag of their actual profile.
+    // In a vacuum that drag is zero. Never apply the generic hull term too.
+    if let Some(drag) = axial_drag {
+        force_local = v_add(force_local, v_scale(up_local, drag));
+    } else if speed > 1e-4 {
         let drag_mag = rho * eff_area * (6.5 * speed + 1.8 * speed * speed);
         let drag_local = v_scale(vel_local, -drag_mag / speed);
         force_local = v_add(force_local, drag_local);
@@ -650,6 +656,7 @@ mod tests {
                 net.signals.insert([0; 3], 1);
             }
             step_driven(
+                None,
                 64.,
                 [0.; 3],
                 crate::IDENTITY_QUAT,
@@ -701,6 +708,7 @@ mod tests {
             net.drives.insert([0; 3], 64.);
             let mut speeds = Vec::new();
             let result = step_driven(
+                None,
                 64. + mass.center_of_mass[1] - 0.5,
                 [0.; 3],
                 crate::IDENTITY_QUAT,
@@ -812,6 +820,7 @@ mod tests {
                 net.drives.insert([0; 3], speed);
             }
             step_driven(
+                None,
                 80.,
                 [0.; 3],
                 [1., 0., 0., 0.],

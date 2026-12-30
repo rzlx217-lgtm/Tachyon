@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 fn at(route: Route, seed: u64, x: i32, z: i32) -> BTreeMap<i32, Material> {
     let mut out = BTreeMap::new();
     column(route, seed, x, z, |y, block| {
-        assert!((0..160).contains(&y));
+        assert!((0..SPACE_HEIGHT).contains(&y));
         out.insert(y, block);
     });
     out
@@ -79,12 +79,12 @@ fn world_seed_changes_terrain_and_the_belt_has_open_space() {
 }
 
 #[test]
-fn real_registrar_installs_the_generator_and_both_space_levels() {
+fn registered_dimensions_clear_max_height_vehicles_in_orbit_and_on_departure() {
     use mod_api::__private as api;
     let addon = crate::entry(|_, _, _| unreachable!("registration must not tick machines"));
     mod_api::testing::with_mods(vec![addon].into(), || {
         api::install_parts(api::mods(), &api::part_tests::rule_schema(), |s| {
-            s.min_y == 0 && s.height == 160
+            s.min_y == 0 && s.height % 16 == 0 && s.logical_height == s.height
         })
         .unwrap();
         let dimensions = api::dimension_declarations();
@@ -97,6 +97,16 @@ fn real_registrar_installs_the_generator_and_both_space_levels() {
                     .iter()
                     .any(|(name, _, _)| name == &settings.generator)
             );
+            use crate::rocket::{MAX_HEIGHT, blueprint as b};
+            let highest_required = if id == b::ORBIT {
+                // A cockpit three blocks above the pad, the rest of the nose
+                // above it, and one block of drift at parking altitude.
+                b::PARK[1] + MAX_HEIGHT - 3 + 1
+            } else {
+                // Cockpit at the very tip, including room for the pilot.
+                b::BERTH[1] + MAX_HEIGHT + 2 + b::CLIMB + 6
+            };
+            assert!(highest_required < settings.min_y + settings.height);
             assert!(!settings.has_ender_dragon_fight);
             assert_eq!(settings.bed_can_set_spawn, "never");
         }

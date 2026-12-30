@@ -19,6 +19,7 @@ pub(super) struct Report {
     pub thrust: usize,
     pub main_thrust: usize,
     pub area: usize,
+    pub drag_area: f64,
     pub margin_mm: i32,
     pub cost: i32,
 }
@@ -48,6 +49,7 @@ fn component(start: Pos, rest: &mut BTreeSet<Pos>) -> Vec<Pos> {
 pub(super) fn advanced(cells: &[BlockCell]) -> bool {
     cells.iter().any(|c| {
         b::structural(&c.id)
+            || b::cladding(&c.id)
             || c.local[0].abs() > 1
             || c.local[2].abs() > 1
             || c.local[1] <= -10
@@ -116,23 +118,63 @@ fn balance(cells: &[BlockCell]) -> Result<(usize, i32), Text> {
     Ok((CHAMBER_GAIN * n, ((limit - offset) * 1000.).round() as i32))
 }
 
-fn profile(cells: &[BlockCell]) -> Result<usize, Text> {
+fn profile(cells: &[BlockCell]) -> Result<(usize, f64), Text> {
     let bounds = compute_mass_properties(cells);
     let [dx, dy, dz] = v_sub(bounds.bounds_max, bounds.bounds_min);
     // A tall payload need not be round. A wide flat plate is not a fairing.
     let mut sections = BTreeMap::<i32, usize>::new();
-    let mut footprint = HashSet::new();
+    let mut roof = BTreeMap::<_, &BlockCell>::new();
     for c in cells {
         let [x, y, z] = c.local;
         *sections.entry(y).or_default() += 1;
-        footprint.insert((x, z));
+        let top = roof.entry((x, z)).or_insert(c);
+        if top.local[1] < y {
+            *top = c;
+        }
     }
     let peak = sections.values().max().copied().unwrap_or_default();
     let nose = sections.last_key_value().map_or(0, |(_, n)| *n);
     if dy < dx.max(dz) * 1.25 || (peak > 3 && 2 * nose > peak) {
         return Err(message("profile"));
     }
-    Ok(footprint.len())
+    // Estimate axial Cd·A once per assembly. The highest face of each
+    // projected column is exposed. Slopes and stepped shoulders shed more
+    // air than a flat shelf. An extra antenna cannot streamline a flat deck.
+    let drag_area = roof
+        .iter()
+        .map(|(&(x, z), c)| {
+            if c.id == b::SLOPE {
+                0.26
+            } else if [(x - 1, z), (x + 1, z), (x, z - 1), (x, z + 1)]
+                .iter()
+                .any(|p| roof.get(p).is_some_and(|n| n.local[1] > c.local[1]))
+            {
+                0.52
+            } else {
+                0.96
+            }
+        })
+        .sum();
+    Ok((roof.len(), drag_area))
+}
+
+#[cfg(test)]
+#[test]
+fn only_exposed_fairings_reduce_the_pressure_drag_of_the_same_footprint() {
+    let mut hull: Vec<_> = (0..8)
+        .map(|y| BlockCell::new([0, y, 0], b::PANEL, Facing::North))
+        .collect();
+    hull.push(BlockCell::new([1, 2, 0], b::PANEL, Facing::North));
+    hull.push(BlockCell::new([1, 3, 0], b::PANEL, Facing::North));
+    let flat = profile(&hull).unwrap();
+    hull[8].id = b::SLOPE.into();
+    let buried = profile(&hull).unwrap();
+    hull[8].id = b::PANEL.into();
+    hull[9].id = b::SLOPE.into();
+    let smooth = profile(&hull).unwrap();
+    assert_eq!(flat, buried);
+    assert_eq!(flat.0, smooth.0);
+    assert!(smooth.1 < flat.1);
 }
 
 fn subset(cells: &[BlockCell], indices: &[usize]) -> Vec<BlockCell> {
@@ -151,12 +193,16 @@ pub(super) fn inspect(cells: &[BlockCell]) -> Result<Report, Text> {
     {
         return Err(message("layout"));
     }
+    // The eye of the seated pilot is two blocks above the seat base.
+    if grid.contains_key(&[0, 1, 0]) || grid.contains_key(&[0, 2, 0]) {
+        return Err(message("canopy"));
+    }
     let low = cells.iter().map(|c| c.local[1]).min().unwrap_or(0);
     let high = cells.iter().map(|c| c.local[1]).max().unwrap_or(0);
     if high - low + 1 > q::MAX_HEIGHT
-        || cells
-            .iter()
-            .any(|c| !module(&c.id) || c.local[0].abs() > b::RADIUS || c.local[2].abs() > b::RADIUS)
+        || cells.iter().any(|c| {
+            !flight_block(&c.id) || c.local[0].abs() > b::RADIUS || c.local[2].abs() > b::RADIUS
+        })
     {
         return Err(message("size"));
     }
@@ -195,7 +241,7 @@ pub(super) fn inspect(cells: &[BlockCell]) -> Result<Report, Text> {
     {
         return Err(reading("plumbing", &p));
     }
-    let area = profile(cells)?;
+    let (area, drag_area) = profile(cells)?;
     let (thrust, margin_mm) = balance(cells)?;
     let main_cells = subset(cells, &main);
     let (main_thrust, _) = balance(&main_cells)?;
@@ -275,6 +321,7 @@ pub(super) fn inspect(cells: &[BlockCell]) -> Result<Report, Text> {
         thrust,
         main_thrust,
         area,
+        drag_area,
         margin_mm,
         cost: (mass / 6000.).ceil().max(1.) as i32 * q::CELL_QE,
     })

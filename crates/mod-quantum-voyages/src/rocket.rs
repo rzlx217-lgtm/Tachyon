@@ -29,6 +29,18 @@ pub const LANDING_PAD: [i32; 3] = [
     travel::LANDING[2],
 ];
 
+/// Share local surface gravity between the astronaut and the actual vessel.
+pub fn relative_gravity(dimension: &str) -> Option<f64> {
+    if dimension == blueprint::ORBIT {
+        Some(0.05)
+    } else {
+        Route::level(dimension).map(|route| match route {
+            Route::Moon => 1. / 6.,
+            Route::Belt => 1. / 10.,
+        })
+    }
+}
+
 pub fn chart(id: &str) -> Option<(&'static str, i32)> {
     Route::chart(id).map(|r| (r.id(), 2 * r.cost()))
 }

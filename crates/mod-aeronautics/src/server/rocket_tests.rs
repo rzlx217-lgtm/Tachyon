@@ -566,6 +566,99 @@ fn reach_berth(w: &mut World, id: u64, dest: &'static str) {
     land(w, id);
 }
 
+#[test]
+fn glued_glass_and_iron_follow_the_correct_stage_and_return_from_the_belt() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut w = heavy_site();
+    w.held = Some(pilot(101));
+    let glass = state(
+        STATES
+            .iter()
+            .position(|&id| id == "minecraft:glass")
+            .unwrap() as u32,
+    );
+    let skins = [
+        ([3, 25, 0], glass),
+        ([-7, 10, 0], state(5)),
+        ([7, 10, 0], state(5)),
+    ];
+    let mut glue = GlueSet::default();
+    for (offset, material) in skins {
+        let at = b::at(BASE, offset);
+        assert_eq!(w.blocks.insert(at, material), Some(state(178)));
+        glue.add(GlueBox::span(at, b::at(at, [0, 1, 0])));
+    }
+    // Contact alone never lifts ordinary blocks out of the world.
+    assert!(assemble_at(&mut w, DIM, big_seat(BASE), Some(7)).is_err());
+    mod_create::write_super_glue(&mut w, &glue).unwrap();
+    let (id, count) = assemble_at(&mut w, DIM, big_seat(BASE), Some(7)).unwrap();
+    assert_eq!(count, 1055);
+    assert!(
+        mod_create::read_super_glue(&mut w)
+            .unwrap()
+            .boxes
+            .is_empty()
+    );
+    nav(&mut w, id, crate::net::ACTION_ASSIST);
+    for t in 0..420 {
+        step(&mut w, id, t);
+        if w.transit.is_some() {
+            break;
+        }
+    }
+    let sides: Vec<_> = lock()
+        .vessels
+        .keys()
+        .copied()
+        .filter(|&i| i != id)
+        .collect();
+    assert_eq!(sides.len(), 2);
+    for side in sides {
+        land(&mut w, side);
+    }
+    assert_eq!(mod_create::read_super_glue(&mut w).unwrap().boxes.len(), 2);
+    let ground = w.blocks.clone();
+    w.blocks.clear();
+    apron(&mut w, b::DOCK, 176);
+    enter(&mut w, b::ORBIT);
+    reach_berth(&mut w, id, BELT);
+    let pane = b::at(b::BERTH, [3, 25, 0]);
+    assert_eq!(w.blocks[&pane], glass);
+    assert!(
+        mod_create::read_super_glue(&mut w)
+            .unwrap()
+            .boxes
+            .iter()
+            .any(|g| g.contains(pane))
+    );
+    let (id, core) = assemble_at(&mut w, BELT, big_seat(b::BERTH), Some(7)).unwrap();
+    assert_eq!(core, 765);
+    nav(&mut w, id, crate::net::ACTION_ASSIST);
+    for t in 0..500 {
+        step(&mut w, id, t);
+        if w.transit.is_some() {
+            break;
+        }
+    }
+    w.blocks.clear();
+    apron(&mut w, b::DOCK, 176);
+    enter(&mut w, b::ORBIT);
+    w.blocks = ground;
+    reach_berth(&mut w, id, DIM);
+    let restored = mod_create::read_super_glue(&mut w).unwrap();
+    for (offset, material) in skins {
+        let pos = b::at(BASE, offset);
+        assert_eq!(w.blocks[&pos], material);
+        assert!(
+            restored
+                .boxes
+                .iter()
+                .any(|g| g.contains(pos) && g.contains(b::at(pos, [0, 1, 0])))
+        );
+    }
+    clear();
+}
+
 const CUSTOM_SEAT: Pos = [21, 75, 12];
 
 /// A twin-engine truss with outboard cargo and an empty centreline at the
@@ -677,6 +770,45 @@ fn fly_to_orbit(w: &mut World) -> u64 {
     enter(w, b::ORBIT);
     assert!(!panel(id).assist);
     id
+}
+
+#[test]
+fn a_full_height_nose_above_a_low_cockpit_can_park_and_depart_the_moon() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut w = truss();
+    for y in 11..=46 {
+        w.blocks.insert(b::at(BASE, [1, y, 0]), state(178));
+    }
+    let obstruction = b::at(CUSTOM_SEAT, [0, 2, 0]);
+    w.blocks.insert(obstruction, state(178));
+    assert!(assemble_at(&mut w, DIM, CUSTOM_SEAT, Some(7)).is_err());
+    assert!(lock().vessels.is_empty());
+    w.blocks.remove(&obstruction);
+    let id = fly_to_orbit(&mut w);
+    let tip = b::at(b::PARK, [1, 35, 0]);
+    assert!(tip[1] > 160);
+    assert_eq!(lock().vessels[&id].body.position, b::PARK.map(f64::from));
+    nav(&mut w, id, crate::net::ACTION_ASSIST);
+    reach_berth(&mut w, id, MOON);
+    assert_eq!(w.blocks[&b::at(b::BERTH, [1, 46, 0])], state(178));
+    let seat = b::at(b::BERTH, [0, 11, 0]);
+    let (id, _) = assemble_at(&mut w, MOON, seat, Some(7)).unwrap();
+    nav(&mut w, id, crate::net::ACTION_ASSIST);
+    for tick in 0..420 {
+        step(&mut w, id, tick);
+        if w.transit.is_some() {
+            break;
+        }
+    }
+    w.blocks.clear();
+    apron(&mut w, b::DOCK, 176);
+    enter(&mut w, b::ORBIT);
+    w.blocks.clear();
+    apron(&mut w, BASE, 168);
+    reach_berth(&mut w, id, DIM);
+    assert_eq!(w.blocks[&b::at(BASE, [1, 46, 0])], state(178));
+    assert_eq!(w.contents[&b::at(BASE, [2, 3, 0])], stack());
+    clear();
 }
 
 fn orbit_input(w: &mut World, id: u64, throttle: f32) {

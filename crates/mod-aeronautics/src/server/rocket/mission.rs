@@ -18,6 +18,8 @@ pub(super) struct Flight {
     pub(super) boosters: u8,
     pub(super) thrust: usize,
     pub(super) area: usize,
+    #[serde(default)]
+    pub(super) drag_area: f64,
     assisted: bool,
     started: bool,
     power: f64,
@@ -40,6 +42,7 @@ pub(super) fn arm(g: &mut Guidance, r: airframe::Report, origin: &str, outer: bo
         boosters: r.stages.len() as u8,
         thrust: r.thrust,
         area: r.area,
+        drag_area: r.drag_area,
         assisted: false,
         started: false,
         power: 0.,
@@ -104,8 +107,23 @@ pub(in crate::server) fn action(id: u64, action: u8) {
     }
 }
 
-fn hover(body: &RigidContraption, engines: usize) -> f64 {
-    (body.mass.total_mass * aeronautics_physics::math::GRAVITY / (engines.max(1) as f64 * 24000.))
+pub(super) fn environment(v: &ActiveVessel) -> Environment {
+    if let Some(gravity) = q::relative_gravity(&v.dimension) {
+        return Environment::vacuum(gravity);
+    }
+    let Some(f) = v.guidance.as_ref().and_then(|g| g.flight.as_ref()) else {
+        return Environment::default();
+    };
+    // In-flight ships from older saves only have a projected area.
+    Environment::atmosphere(if f.drag_area > 0. {
+        f.drag_area
+    } else {
+        0.45 * f.area as f64
+    })
+}
+
+fn hover(body: &RigidContraption, engines: usize, surface: Environment) -> f64 {
+    (body.mass.total_mass * surface.gravity() / (engines.max(1) as f64 * ENGINE_NEWTONS))
         .clamp(0., 1.)
 }
 
@@ -136,7 +154,7 @@ pub(super) fn panel(v: &ActiveVessel) -> Option<FlightPanel> {
         seconds: b::START_DELAY.saturating_sub(g.ticks).div_ceil(20) as u8,
         boosters: f.boosters,
         throttle: (f.power * 100.).round() as u8,
-        hover: (hover(&v.body, f.thrust) * 100.).round() as u8,
+        hover: (hover(&v.body, f.thrust, environment(v)) * 100.).round() as u8,
         height: h as f32,
         offset: [x as f32, z as f32],
         orbit: f.orbit,
@@ -164,14 +182,16 @@ pub(super) fn drive(v: &mut ActiveVessel, drive: &mut VesselDrive) {
         } else {
             v_add(anchor, [0., f64::from(b::CLIMB), 0.])
         };
-        drive.rocket = Burn::hold(&v.body, f.thrust, target);
+        drive.rocket = drive.environment.hold(&v.body, f.thrust, target);
         if g.ticks >= HANDOFF_TIMEOUT {
             cancel(g, on_station);
         }
         return;
     }
     if g.phase == Phase::Orbit {
-        drive.rocket = Burn::hold(&v.body, f.thrust, b::PARK.map(f64::from));
+        drive.rocket = drive
+            .environment
+            .hold(&v.body, f.thrust, b::PARK.map(f64::from));
         if !pilot {
             return;
         }
@@ -209,7 +229,7 @@ pub(super) fn drive(v: &mut ActiveVessel, drive: &mut VesselDrive) {
         f.descent = true;
     }
     let automatic = f.assisted || !pilot || f.divert;
-    let neutral = hover(&v.body, f.thrust);
+    let neutral = hover(&v.body, f.thrust, drive.environment);
     let climb = g.phase == Phase::Ascent;
     let vy = v.body.velocity[1];
     if climb {
@@ -224,13 +244,17 @@ pub(super) fn drive(v: &mut ActiveVessel, drive: &mut VesselDrive) {
             return;
         }
         if g.ticks == b::START_DELAY + 1 {
-            f.power = (neutral + 0.17).min(1.);
+            let start = 6. * v.body.mass.total_mass / (ENGINE_NEWTONS * f.thrust.max(1) as f64);
+            f.power = (neutral + start.min(0.17)).min(1.);
         }
         if f.boosters > 0 && altitude >= SEPARATION && automatic {
             f.stage_request = true;
         }
         if f.boosters > 0 && altitude >= STAGING_HOLD - 5. && f.power > 0. {
-            drive.rocket = Burn::hold(&v.body, f.thrust, v_add(anchor, [0., STAGING_HOLD, 0.]));
+            drive.rocket =
+                drive
+                    .environment
+                    .hold(&v.body, f.thrust, v_add(anchor, [0., STAGING_HOLD, 0.]));
             f.power = neutral;
             return;
         }
@@ -251,7 +275,7 @@ pub(super) fn drive(v: &mut ActiveVessel, drive: &mut VesselDrive) {
                 f.power = neutral;
             } else {
                 f.power = neutral;
-                drive.rocket = Burn::hold(
+                drive.rocket = drive.environment.hold(
                     &v.body,
                     f.thrust,
                     v_add(anchor, [0., f64::from(b::DESCENT), 0.]),
@@ -261,15 +285,20 @@ pub(super) fn drive(v: &mut ActiveVessel, drive: &mut VesselDrive) {
         }
     }
     if automatic {
-        drive.rocket = Burn::guided(&v.body, f.thrust, anchor, climb);
-        f.power = drive
-            .rocket
-            .map_or(0., |r| v_len(r.force()) / (24000. * f.thrust as f64));
+        drive.rocket =
+            drive
+                .environment
+                .guided(&v.body, f.thrust, anchor, climb, f64::from(b::CLIMB));
+        f.power = drive.rocket.map_or(0., |r| {
+            v_len(r.force()) / (ENGINE_NEWTONS * f.thrust as f64)
+        });
         return;
     }
     // A low-power vernier range around hover makes a one-tick tap meaningful.
     // The pad corridor bounds lateral drift. It does not control vertical speed.
-    f.power = (f.power + f64::from(input.vertical) * 0.0125).clamp(0., 1.);
+    let step =
+        (0.45 * v.body.mass.total_mass / (ENGINE_NEWTONS * f.thrust.max(1) as f64)).min(0.0125);
+    f.power = (f.power + f64::from(input.vertical) * step).clamp(0., 1.);
     let mut target = anchor;
     if !climb {
         for (i, delta) in [-input.yaw, -input.throttle].into_iter().enumerate() {
@@ -277,10 +306,26 @@ pub(super) fn drive(v: &mut ActiveVessel, drive: &mut VesselDrive) {
             target[i * 2] += f.trim[i] * (altitude / 6.).clamp(0., 1.);
         }
     }
-    drive.rocket = if vy > 12. || (!climb && altitude >= f64::from(b::DESCENT) && vy > 0.) {
-        Burn::station(&v.body, f.thrust, target, if climb { 11. } else { 0. })
+    // When power is cut, only the environment and the colliders can act.
+    // Bound the speed well before the ceiling, especially in low gravity.
+    let ceiling = if climb {
+        if f.boosters > 0 {
+            STAGING_HOLD
+        } else {
+            f64::from(b::CLIMB)
+        }
     } else {
-        Burn::metered(&v.body, f.thrust, f.power, f.area, target)
+        f64::from(b::DESCENT)
+    };
+    let limit = drive
+        .environment
+        .speed_limit(ceiling + if climb { 4. } else { 1. } - altitude);
+    drive.rocket = if f.power > 0. && vy > limit {
+        drive
+            .environment
+            .station(&v.body, f.thrust, target, (limit - 0.5).max(0.))
+    } else {
+        Burn::metered(&v.body, f.thrust, f.power, target)
     };
 }
 
@@ -304,7 +349,7 @@ pub(super) fn arrive(v: &mut ActiveVessel, g: &mut Guidance) {
         g.phase = Phase::Descent;
         f.descent = false;
         f.trim = [0.; 2];
-        f.power = hover(&v.body, f.thrust);
+        f.power = hover(&v.body, f.thrust, environment(v));
     }
     f.transfer = false;
     g.ticks = 0;

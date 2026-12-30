@@ -77,6 +77,7 @@ impl SwivelDrive {
 pub struct VesselDrive {
     pub input: PilotInput,
     pub rocket: Option<crate::rocket::Burn>,
+    pub environment: crate::rocket::Environment,
     pub swivel: Option<SwivelDrive>,
     pub grab: Option<GrabTarget>,
     pub spring: crate::spring::Impulse,
@@ -932,8 +933,8 @@ pub fn step_prepared_with_surfaces<S: AsRef<[[f64; 6]]>>(
         }
 
         let cm_world = v_add(body.position, body.mass.center_of_mass);
-        let weight_n = body.mass.total_mass * GRAVITY;
-        let gravity_force = [0.0, -weight_n, 0.0];
+        let weight_n = body.mass.total_mass * drive.environment.gravity();
+        let gravity_force = [0., -weight_n, 0.];
 
         // Zero is an explicit off setting, even if the burner was lit at assembly.
         let effective_burner = Some(body.burner_heat.max(net.redstone_burner_heat));
@@ -962,6 +963,7 @@ pub fn step_prepared_with_surfaces<S: AsRef<[[f64; 6]]>>(
         );
 
         let aero = aero::step_driven(
+            drive.environment.drag(body.velocity[1]),
             cm_world[1],
             body.velocity,
             body.orientation,

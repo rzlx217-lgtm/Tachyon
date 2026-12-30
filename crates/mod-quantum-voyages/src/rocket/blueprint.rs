@@ -10,6 +10,9 @@ pub const FRAME: &str = "create_quantum:thrust_frame";
 pub const GLASS: &str = "create_quantum:cabin_glass";
 pub const JOINT: &str = "create_quantum:booster_clamp";
 pub const RADIUS: i32 = 7;
+/// The tallest allowed nose can sit 43 blocks above the cockpit in orbit.
+/// Retain two empty sections above the old sky limit, keeping ground at Y=64.
+pub const SPACE_HEIGHT: i32 = 192;
 pub const ORBIT: &str = "create_quantum:orbit";
 pub const DOCK: Pos = [8, 64, 8];
 pub const PARK: Pos = [8, 128, 8];
@@ -23,6 +26,72 @@ pub fn structural(id: &str) -> bool {
         id,
         PANEL | SLOPE | BLACK | FRAME | GLASS | JOINT | CHAMBER | COMPUTER | HATCH
     )
+}
+
+/// Passive building materials travel when the Aeronautics scanner reached
+/// them through glue. They never auto-latch to the rocket or to the pad.
+/// Only inert, full blocks are allowed across dimension boundaries.
+pub fn cladding(id: &str) -> bool {
+    match id.split_once(':') {
+        Some(("create", name)) => matches!(
+            name,
+            "andesite_casing"
+                | "brass_casing"
+                | "copper_casing"
+                | "railway_casing"
+                | "industrial_iron_block"
+                | "brass_block"
+                | "zinc_block"
+                | "framed_glass"
+                | "horizontal_framed_glass"
+                | "vertical_framed_glass"
+        ),
+        Some(("minecraft", name)) => {
+            matches!(
+                name,
+                "stone"
+                    | "smooth_stone"
+                    | "polished_andesite"
+                    | "polished_blackstone"
+                    | "polished_basalt"
+                    | "smooth_basalt"
+                    | "blackstone"
+                    | "stone_bricks"
+                    | "deepslate_tiles"
+                    | "deepslate_bricks"
+                    | "polished_deepslate"
+                    | "glass"
+                    | "tinted_glass"
+                    | "sea_lantern"
+                    | "iron_block"
+                    | "quartz_block"
+                    | "smooth_quartz"
+                    | "quartz_pillar"
+                    | "quartz_bricks"
+                    | "calcite"
+                    | "terracotta"
+                    | "copper_block"
+                    | "waxed_copper_block"
+                    | "exposed_copper"
+                    | "weathered_copper"
+                    | "oxidized_copper"
+                    | "waxed_exposed_copper"
+                    | "waxed_weathered_copper"
+                    | "waxed_oxidized_copper"
+                    | "cut_copper"
+            ) || [
+                "_stained_glass",
+                "_concrete",
+                "_terracotta",
+                "_planks",
+                "_wool",
+                "_cut_copper",
+            ]
+            .iter()
+            .any(|suffix| name.ends_with(suffix))
+        }
+        _ => false,
+    }
 }
 
 pub fn at(pad: Pos, local: Pos) -> Pos {

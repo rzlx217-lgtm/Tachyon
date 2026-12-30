@@ -27,8 +27,22 @@ fn rebuild(original: &ActiveVessel, indices: &[usize], id: u64, offset: Pos) -> 
     body.grounded = false;
     v.body = body;
     v.hull = None;
-    v.glue.clear();
-    v.super_glue.clear();
+    // A clamp divides a real collection of blocks. Carry the portion of
+    // each glue box on this body into its own local coordinates so ordinary
+    // glass and metal can be assembled again after touchdown.
+    let positions: Vec<_> = indices
+        .iter()
+        .map(|&i| original.body.blocks[i].local)
+        .collect();
+    v.glue = honey::lift(&mut v.glue, &positions, offset);
+    v.super_glue = original
+        .super_glue
+        .iter()
+        .filter_map(|&[a, b]| {
+            let zone = minimised(&GlueBox::span(a, b), &positions)?.relative_to(offset);
+            Some([zone.min, zone.max])
+        })
+        .collect();
     v.last_broadcast_tick = 0;
     v.last_broadcast_pos = v.body.position;
     v.last_broadcast_ori = v.body.orientation;
@@ -60,7 +74,9 @@ pub(super) fn separate(host: &mut dyn ServerHost, id: u64) -> Result<(), Text> {
     flight.boosters = 0;
     flight.stage_request = false;
     flight.thrust = report.main_thrust;
-    flight.area = airframe::inspect(&core.body.blocks)?.area;
+    let core_report = airframe::inspect(&core.body.blocks)?;
+    flight.area = core_report.area;
+    flight.drag_area = core_report.drag_area;
     let mut snapshots = vec![core.snapshot(None)];
     let mut count = core.cargo.len();
     next.vessels.insert(id, core);

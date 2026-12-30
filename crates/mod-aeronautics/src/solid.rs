@@ -1086,7 +1086,7 @@ pub(crate) fn rocket_camera(dimension: &str) -> Option<f32> {
     let height = v
         .blocks
         .iter()
-        .map(|b| -i64::from(b.local[1]))
+        .map(|b| i64::from(b.local[1]).abs())
         .max()
         .unwrap_or(0);
     Some((6. + height as f32 * if height > 8 { 1.28 } else { 1. }).clamp(7., 64.))
@@ -1358,6 +1358,13 @@ mod tests {
         set_rocket(12, reading);
         assert_eq!(rocket_camera(dim), Some(9.));
         assert_eq!(rocket_camera("create_quantum:moon"), None);
+        let mut tall = s.clone();
+        let mut nose = tall.blocks[0].clone();
+        nose.local = [1, 43, 0];
+        nose.block_id = mod_quantum_voyages::rocket::blueprint::PANEL.into();
+        tall.blocks.push(nose);
+        apply_snapshot(tall);
+        assert!(rocket_camera(dim).unwrap() > 55.);
         assert!(guided_rocket(12));
         apply_snapshot(s.clone());
         assert_eq!(instruments(12, dim).unwrap().rocket, Some(reading));

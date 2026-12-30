@@ -147,6 +147,7 @@ impl ActiveVessel {
     fn take_drive(&mut self, grab: Option<GrabTarget>) -> VesselDrive {
         let mut drive = VesselDrive {
             rocket: None,
+            environment: Default::default(),
             swivel: self.bearing_drive,
             input: if self.seated() {
                 self.last_input

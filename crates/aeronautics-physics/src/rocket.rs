@@ -5,7 +5,7 @@ use crate::{GRAVITY, PilotInput, RigidContraption, Vec3, quat_rotate};
 
 pub mod orbit;
 
-const ENGINE_NEWTONS: f64 = 24_000.0;
+pub const ENGINE_NEWTONS: f64 = 24_000.0;
 pub const PAYLOAD_KG: f64 = 1_200.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -21,7 +21,91 @@ impl Burn {
         (v_len(self.0) / 1_600.).ceil().max(1.) as i32
     }
 
-    pub fn manual(body: &RigidContraption, engines: usize, input: PilotInput) -> Option<Self> {
+    /// Unassisted vertical thrust. Chamber setting is a fraction of actual
+    /// available thrust, with aerodynamic drag accounted for separately.
+    /// A small lateral gimbal holds the chosen touchdown line.
+    pub fn metered(
+        body: &RigidContraption,
+        engines: usize,
+        throttle: f64,
+        anchor: Vec3,
+    ) -> Option<Self> {
+        if engines == 0 || !throttle.is_finite() || throttle <= 0. {
+            return None;
+        }
+        let power = ENGINE_NEWTONS * engines as f64 * throttle.clamp(0., 1.);
+        let [vx, _, vz] = body.velocity;
+        let [x, _, z] = v_sub(anchor, body.position);
+        let needed = [
+            (x * 2. - vx * 3.) * body.mass.total_mass,
+            (z * 2. - vz * 3.) * body.mass.total_mass,
+        ];
+        let max = (power * 0.16 / needed[0].hypot(needed[1]).max(0.001)).min(1.);
+        let [fx, fz] = needed.map(|v| v * max);
+        let up = (power * power - fx * fx - fz * fz).max(0.).sqrt();
+        Some(Self([fx, up, fz]))
+    }
+}
+
+/// Local weight and the vertical pressure drag of the assembled hull.
+/// The default leaves other Aeronautics vehicles completely unchanged.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Environment {
+    gravity: f64,
+    drag_area: Option<f64>,
+}
+
+impl Default for Environment {
+    fn default() -> Self {
+        Self {
+            gravity: GRAVITY,
+            drag_area: None,
+        }
+    }
+}
+
+impl Environment {
+    pub fn vacuum(relative_gravity: f64) -> Self {
+        if !relative_gravity.is_finite() {
+            return Self::default();
+        }
+        Self {
+            gravity: GRAVITY * relative_gravity.clamp(0.05, 1.),
+            drag_area: Some(0.),
+        }
+    }
+
+    pub fn atmosphere(drag_area: f64) -> Self {
+        Self {
+            gravity: GRAVITY,
+            drag_area: Some(if drag_area.is_finite() {
+                drag_area.clamp(0., 300.)
+            } else {
+                0.
+            }),
+        }
+    }
+
+    pub fn gravity(self) -> f64 {
+        self.gravity
+    }
+
+    /// Signed force opposing ascent or descent. It continues at engine cutoff.
+    pub(crate) fn drag(self, vy: f64) -> Option<f64> {
+        self.drag_area.map(|a| -0.5 * 1.225 * a * vy * vy.abs())
+    }
+
+    /// Leave enough room to coast to a stop under local gravity if the
+    /// transfer pauses. A bottom-mounted nozzle cannot brake an ascent.
+    pub fn speed_limit(self, clearance: f64) -> f64 {
+        (1.6 * self.gravity * clearance.max(0.)).sqrt().min(12.)
+    }
+    pub fn manual(
+        self,
+        body: &RigidContraption,
+        engines: usize,
+        input: PilotInput,
+    ) -> Option<Burn> {
         let input = input.clamped();
         if body.grounded && (input.vertical <= 0. || input.brake) {
             return None;
@@ -36,70 +120,46 @@ impl Burn {
         if input.brake {
             target = [0.; 3];
         }
-        Self::toward(body, engines, target)
+        self.toward(body, engines, target)
     }
 
     /// Wait for a dimension handoff without descending into the launch site.
-    pub fn hold(body: &RigidContraption, engines: usize, target: Vec3) -> Option<Self> {
+    pub fn hold(self, body: &RigidContraption, engines: usize, target: Vec3) -> Option<Burn> {
         let drift = v_sub(target, body.position);
-        Self::toward(body, engines, drift.map(|d| d.clamp(-2., 2.)))
+        self.toward(body, engines, drift.map(|d| d.clamp(-2., 2.)))
     }
 
     /// Hold the pad centreline. Slow the final few metres for touchdown.
     pub fn guided(
+        self,
         body: &RigidContraption,
         engines: usize,
         anchor: Vec3,
         climb: bool,
-    ) -> Option<Self> {
+        ceiling: f64,
+    ) -> Option<Burn> {
         let drift = v_sub(anchor, body.position);
         let vertical = if climb {
-            10.
+            self.speed_limit(ceiling + drift[1] + 3.).min(10.)
         } else {
             (drift[1] * 1.8).clamp(-5., -0.65)
         };
-        Self::toward(
+        self.toward(
             body,
             engines,
             [drift[0].clamp(-2., 2.), vertical, drift[2].clamp(-2., 2.)],
         )
     }
 
-    /// Unassisted vertical thrust. Chamber setting is a fraction of actual
-    /// available thrust, not a velocity target. Drag depends on projected area.
-    /// A small lateral gimbal holds the chosen touchdown line.
-    pub fn metered(
-        body: &RigidContraption,
-        engines: usize,
-        throttle: f64,
-        area: usize,
-        anchor: Vec3,
-    ) -> Option<Self> {
-        if engines == 0 || !throttle.is_finite() || throttle <= 0. {
-            return None;
-        }
-        let power = ENGINE_NEWTONS * engines as f64 * throttle.clamp(0., 1.);
-        let [vx, vy, vz] = body.velocity;
-        let [x, _, z] = v_sub(anchor, body.position);
-        let needed = [
-            (x * 2. - vx * 3.) * body.mass.total_mass,
-            (z * 2. - vz * 3.) * body.mass.total_mass,
-        ];
-        let max = (power * 0.16 / needed[0].hypot(needed[1]).max(0.001)).min(1.);
-        let [fx, fz] = needed.map(|v| v * max);
-        let drag = 0.5 * 1.225 * 0.45 * area as f64 * vy * vy.abs();
-        let up = (power * power - fx * fx - fz * fz).max(0.).sqrt();
-        Some(Self([fx, (up - drag).max(0.), fz]))
-    }
-
     pub fn station(
+        self,
         body: &RigidContraption,
         engines: usize,
         anchor: Vec3,
         rate: f64,
-    ) -> Option<Self> {
+    ) -> Option<Burn> {
         let drift = v_sub(anchor, body.position);
-        Self::toward(
+        self.toward(
             body,
             engines,
             [
@@ -110,12 +170,12 @@ impl Burn {
         )
     }
 
-    fn toward(body: &RigidContraption, engines: usize, target: Vec3) -> Option<Self> {
+    fn toward(self, body: &RigidContraption, engines: usize, target: Vec3) -> Option<Burn> {
         if engines == 0 || !target.iter().chain(&body.velocity).all(|v| v.is_finite()) {
             return None;
         }
         let [x, y, z] = v_sub(target, body.velocity);
-        let up = (GRAVITY + 4.0 * y).clamp(0., 24.);
+        let up = (self.gravity + 4.0 * y).clamp(0., 24.);
         // A gimballed nozzle can deflect ~32 degrees, never fire downwards.
         let lateral = (up * 0.62 / x.hypot(z).max(0.001)).min(3.);
         let desired = v_scale([x * lateral, up, z * lateral], body.mass.total_mass);
@@ -123,7 +183,7 @@ impl Burn {
         if !thrust.is_finite() || thrust < 0.001 {
             return None;
         }
-        Some(Self(v_scale(
+        Some(Burn(v_scale(
             desired,
             (ENGINE_NEWTONS * engines as f64 / thrust).min(1.),
         )))
@@ -173,11 +233,42 @@ mod tests {
     }
 
     #[test]
+    fn coasting_keeps_local_gravity_and_opposes_both_directions_only_in_air() {
+        let coast = |surface: Environment, vy: f64| {
+            let mut body = rocket();
+            body.position[1] = 120.;
+            body.velocity[1] = vy;
+            for _ in 0..10 {
+                step_vessels_with_drives(
+                    &mut [&mut body],
+                    &[VesselDrive {
+                        environment: surface,
+                        ..Default::default()
+                    }],
+                    0.05,
+                    &|_| &[],
+                );
+            }
+            body.velocity[1]
+        };
+        let moon = coast(Environment::vacuum(1. / 6.), 0.);
+        let belt = coast(Environment::vacuum(1. / 10.), 0.);
+        let earth = coast(Environment::vacuum(1.), 0.);
+        assert!(earth < -4. && (earth - 6. * moon).abs() < 0.05);
+        assert!((earth - 10. * belt).abs() < 0.05);
+        for speed in [-10., 10.] {
+            let thin = coast(Environment::atmosphere(2.), speed);
+            let wide = coast(Environment::atmosphere(18.), speed);
+            assert!((thin - wide) * speed > 1.);
+        }
+    }
+
+    #[test]
     fn autopilot_lifts_the_payload_and_touches_down_in_the_original_grid() {
         let mut body = rocket();
         let anchor = body.position;
         for t in 0..80 {
-            let burn = Burn::guided(&body, 1, anchor, true);
+            let burn = Environment::default().guided(&body, 1, anchor, true, 44.);
             let telemetry = step(&mut body, burn, 160);
             if t < 8 {
                 assert!(telemetry.lift_ratio > 1.);
@@ -185,7 +276,7 @@ mod tests {
         }
         assert!(body.position[1] > 92., "{:?}", body.position);
         for _ in 0..260 {
-            let burn = Burn::guided(&body, 1, anchor, false);
+            let burn = Environment::default().guided(&body, 1, anchor, false, 44.);
             if step(&mut body, burn, 160).grounded {
                 break;
             }
@@ -204,16 +295,17 @@ mod tests {
         let mut fuel = 4000;
         let mut highest: f64 = 0.;
         for _ in 0..60 {
-            let burn = Burn::manual(
-                &body,
-                1,
-                PilotInput {
-                    vertical: 1.,
-                    throttle: 1.,
-                    ..Default::default()
-                },
-            )
-            .unwrap();
+            let burn = Environment::default()
+                .manual(
+                    &body,
+                    1,
+                    PilotInput {
+                        vertical: 1.,
+                        throttle: 1.,
+                        ..Default::default()
+                    },
+                )
+                .unwrap();
             fuel -= burn.cost();
             step(&mut body, Some(burn), 78);
             // The local origin can pass Y=77 as the hull tips on contact.
@@ -230,7 +322,11 @@ mod tests {
         }
         assert!(highest > 77.95 && body.position[2] < -4.);
         assert!((0..4000).contains(&fuel));
-        assert!(Burn::manual(&body, 0, PilotInput::default()).is_none());
+        assert!(
+            Environment::default()
+                .manual(&body, 0, PilotInput::default())
+                .is_none()
+        );
         for _ in 0..50 {
             step(&mut body, None, 78);
         }
@@ -246,19 +342,22 @@ mod tests {
             ..Default::default()
         };
         for engines in [1, 2] {
-            let burn = Burn::manual(&body, engines, input).unwrap();
+            let burn = Environment::default()
+                .manual(&body, engines, input)
+                .unwrap();
             assert!((burn.force()[1] - 24000. * engines as f64).abs() < 1e-6);
         }
         assert!(
-            Burn::manual(
-                &body,
-                1,
-                PilotInput {
-                    throttle: f32::NAN,
-                    ..input
-                }
-            )
-            .is_none()
+            Environment::default()
+                .manual(
+                    &body,
+                    1,
+                    PilotInput {
+                        throttle: f32::NAN,
+                        ..input
+                    }
+                )
+                .is_none()
         );
     }
 }

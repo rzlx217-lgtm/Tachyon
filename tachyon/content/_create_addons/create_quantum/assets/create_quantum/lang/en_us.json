@@ -137,5 +137,7 @@
   "create_quantum.rocket.hard": "Hard landing  •  %s cm/s  •  Aim below 300 cm/s",
   "create_quantum.rocket.deck": "%s • %s • %s blocks • %s boosters • %s QE • %s m • %s m/s • %s%%",
   "create_quantum.rocket.orbit_status": "Ap %s m • Pe %s m • i %s° • Δv %s m/s • ×%s",
-  "create_quantum.rocket.nozzle": "Chamber at %s %s %s from the cockpit needs a nozzle directly below."
+  "create_quantum.rocket.nozzle": "Chamber at %s %s %s from the cockpit needs a nozzle directly below.",
+  "create_quantum.rocket.canopy": "Clear the two blocks directly above the cockpit for the pilot.",
+  "create_quantum.rocket.coast": "Local gravity %s%%  •  Estimated drag at 10 m/s %s N"
 }

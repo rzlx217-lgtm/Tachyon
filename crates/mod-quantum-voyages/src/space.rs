@@ -2,6 +2,7 @@
 //! geode or asteroid shared by four chunks never depends on generation order.
 use mod_api::{BlockKey, ChunkAccess, ChunkGenerator, DimensionSettings, Registrar};
 
+use crate::rocket::blueprint::SPACE_HEIGHT;
 use crate::travel::{BELT, LANDING, MOON, RELAY, Route};
 
 const SURFACE: &str = "create_quantum:celestial";
@@ -60,8 +61,8 @@ fn settings(route: Route) -> DimensionSettings {
     let moon = route == Route::Moon;
     DimensionSettings {
         min_y: 0,
-        height: 160,
-        logical_height: 160,
+        height: SPACE_HEIGHT,
+        logical_height: SPACE_HEIGHT,
         sea_level: Some(0),
         generator: SURFACE.into(),
         biome: "minecraft:the_void".into(),

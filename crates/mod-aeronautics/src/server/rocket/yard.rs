@@ -62,7 +62,10 @@ fn visit(
     }
     let mass = aeronautics_physics::compute_mass_properties(&cells);
     let [dx, dy, dz] = v_sub(mass.bounds_max, mass.bounds_min).map(|v| v as i32);
-    let twr = (report.thrust as f64 * 24000. / (mass.total_mass * aeronautics_physics::GRAVITY)
+    let twr = (report.thrust as f64 * ENGINE_NEWTONS
+        / (mass.total_mass
+            * aeronautics_physics::GRAVITY
+            * q::relative_gravity(dimension).unwrap_or(1.))
         * 100.)
         .floor() as i32;
     for line in [
@@ -83,6 +86,17 @@ fn visit(
                 twr,
                 report.margin_mm,
                 report.area as i32,
+            ],
+        ),
+        reading(
+            "coast",
+            &[
+                (100. * q::relative_gravity(dimension).unwrap_or(1.)).round() as i32,
+                if dimension == HOME {
+                    (0.5 * 1.225 * report.drag_area * 100.).round() as i32
+                } else {
+                    0
+                },
             ],
         ),
         reading(

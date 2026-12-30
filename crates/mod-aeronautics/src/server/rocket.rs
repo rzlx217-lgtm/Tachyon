@@ -4,7 +4,7 @@
 use super::*;
 use aeronautics_physics::{
     IDENTITY_QUAT,
-    rocket::{Burn, PAYLOAD_KG},
+    rocket::{Burn, ENGINE_NEWTONS, Environment, PAYLOAD_KG},
 };
 pub(super) use mission::action;
 use mod_api::{Compound, LevelRef, Tag};
@@ -84,6 +84,10 @@ pub(super) fn block(host: &dyn ServerHost, level: LevelRef, pos: Pos) -> Option<
 
 fn module(id: &str) -> bool {
     matches!(id, COCKPIT | ENGINE | TANK | FIN | CARGO) || b::structural(id)
+}
+
+fn flight_block(id: &str) -> bool {
+    module(id) || b::cladding(id)
 }
 
 pub(super) fn coupling(host: &dyn ServerHost, level: LevelRef, a: Pos, b: Pos) -> Option<bool> {
@@ -374,9 +378,9 @@ pub(super) fn prepare(
         };
     }
     let (route, cost) = q::chart(&held).ok_or_else(|| message("chart"))?;
-    // Only integrally latched parts can cross a dimension boundary. Never
+    // Only latched hardware or inert, glued cladding may cross a boundary. Never
     // move a stationary tether, bearing or an additional rider between levels.
-    if height > q::MAX_HEIGHT || v.body.blocks.iter().any(|c| !module(&c.id)) {
+    if height > q::MAX_HEIGHT || v.body.blocks.iter().any(|c| !flight_block(&c.id)) {
         return Err(message("size"));
     }
     let start = pad_at(origin, height);
@@ -442,6 +446,16 @@ pub(super) fn prepare(
 
 pub(super) fn drive(v: &mut ActiveVessel, drive: &mut VesselDrive) {
     v.firing = false;
+    if v.guidance.is_some()
+        || v.pilot_seat.is_some_and(|p| {
+            v.body
+                .blocks
+                .iter()
+                .any(|c| c.local == p && c.id == COCKPIT)
+        })
+    {
+        drive.environment = mission::environment(v);
+    }
     if v.guidance.as_ref().is_some_and(|g| g.flight.is_some()) {
         mission::drive(v, drive);
         v.firing = drive.rocket.is_some()
@@ -472,9 +486,15 @@ pub(super) fn drive(v: &mut ActiveVessel, drive: &mut VesselDrive) {
         let mut anchor = g.anchor.map(f64::from);
         drive.rocket = if g.phase == Phase::Pending {
             anchor[1] += f64::from(CLIMB);
-            Burn::hold(&v.body, engines, anchor)
+            drive.environment.hold(&v.body, engines, anchor)
         } else {
-            Burn::guided(&v.body, engines, anchor, g.phase == Phase::Ascent)
+            drive.environment.guided(
+                &v.body,
+                engines,
+                anchor,
+                g.phase == Phase::Ascent,
+                f64::from(CLIMB),
+            )
         };
     } else if v.pilot_seat.is_some_and(|seat| {
         v.body
@@ -486,7 +506,7 @@ pub(super) fn drive(v: &mut ActiveVessel, drive: &mut VesselDrive) {
         && drive.grab.is_none()
     {
         let engines = airframe::power(&v.body.blocks);
-        if let Some(burn) = Burn::manual(&v.body, engines, drive.input) {
+        if let Some(burn) = drive.environment.manual(&v.body, engines, drive.input) {
             let power = burn.cost();
             if spend(&mut v.cargo, power).is_ok() {
                 drive.rocket = Some(burn);

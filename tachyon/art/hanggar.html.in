@@ -459,6 +459,7 @@ function assess(){
     else if(missing)reason='Periksa mesin di '+xyz(missing)+'. Semua mesin di Y 1 dengan ruang tekanan tepat di atasnya.';
     else if(orphan)reason='Pasang mesin tepat di bawah ruang tekanan di '+xyz(orphan)+'.';
     else if(part('K').length!==1||seat.x||seat.z||seat.y<3)reason='Pasang satu kokpit pada sumbu X 0 dan Z 0 di atas mesin.';
+    else if(grid.has(pos(seat)+225)||grid.has(pos(seat)+450))reason='Kosongkan dua blok tepat di atas kokpit agar pilot bisa melihat ke luar.';
     else if(disconnected.size)reason='Bagian terlepas di '+xyz(disconnected.values().next().value)+'. Hubungkan melalui sisi blok.';
     else if(!tank)reason='Tambahkan tangki di inti utama.';
     else if(heavy&&broken)reason='Saluran terputus di '+xyz(broken)+'. Periksa rangka dan aliran inti setelah klem lepas.';

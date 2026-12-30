@@ -962,6 +962,9 @@ impl LevelsBackend for World {
         Some(self.clock.unwrap_or(10))
     }
     fn level_height(&self, _: LevelRef) -> Option<(i32, i32)> {
+        if self.dimension().starts_with("create_quantum:") {
+            return Some((0, mod_quantum_voyages::rocket::blueprint::SPACE_HEIGHT));
+        }
         Some((-64, 384))
     }
     fn level_is_loaded(&self, _: LevelRef, pos: Pos) -> bool {
