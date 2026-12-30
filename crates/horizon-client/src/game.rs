@@ -2480,6 +2480,58 @@ impl Game<'_> {
                         .binary_search_by_key(&(index as u16), |r| r.index)
                         .ok()
                         .map(|i| vessel.drives[i]);
+                    if matches!(
+                        b.block_id.as_str(),
+                        "create_aviate:propeller_mount" | "create_aviate:large_propeller_hub"
+                    ) && let Some(reading) = drive
+                        && let Some(layout) = reading.layout
+                    {
+                        use glam::{Mat4, Quat, Vec3};
+                        let axis = Vec3::from_array(b.facing.unit().map(|n| n as f32));
+                        let hub = block_mat
+                            * Mat4::from_translation(Vec3::splat(0.5))
+                            * Mat4::from_quat(Quat::from_rotation_arc(Vec3::Z, axis));
+                        let count = layout.sizes.iter().take_while(|&&v| v != 0).count();
+                        let rear = usize::from(layout.rear).min(count);
+                        for (bank, sign, depth) in [
+                            (&layout.sizes[..rear], 1., 0.18),
+                            (&layout.sizes[rear..count], -1., 0.62),
+                        ] {
+                            for (i, &size) in bank.iter().enumerate() {
+                                let angle = sign * reading.rotation(partial as f32)
+                                    + std::f32::consts::TAU * i as f32 / bank.len() as f32;
+                                let blade = hub
+                                    * Mat4::from_rotation_z(angle)
+                                    * Mat4::from_translation(Vec3::new(0., 0.25, depth))
+                                    * Mat4::from_rotation_y(
+                                        sign * f32::from(layout.pitch).to_radians(),
+                                    );
+                                let length = f32::from(size) + 0.5;
+                                for (material, start, span, width) in [
+                                    ("minecraft:spruce_planks", 0., length * 0.85, 0.25),
+                                    (
+                                        "minecraft:yellow_concrete",
+                                        length * 0.85,
+                                        length * 0.15,
+                                        0.18,
+                                    ),
+                                ] {
+                                    if let Some(state) = registry.default_state(material) {
+                                        let pose = blade
+                                            * Mat4::from_translation(Vec3::new(
+                                                -width * 0.5,
+                                                start,
+                                                -0.04,
+                                            ))
+                                            * Mat4::from_scale(Vec3::new(width, span, 0.08));
+                                        self.block_model_vertices(
+                                            state, 42, pose, light, true, out,
+                                        );
+                                    }
+                                }
+                            }
+                        }
+                    }
                     if let Some(animation) = vessel.cannon_animation(index, drive, partial as f32)
                         && let Some(base_name) = mod_aeronautics::cannon_base_model(b)
                         && let Some(base) = catalog.standalone(base_name)

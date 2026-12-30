@@ -495,7 +495,9 @@ fn snap_value(raw: i32, min: i32, max: i32, step: i32) -> i32 {
 fn format_value(kind: u8, value: i32) -> (&'static str, String) {
     match kind {
         crate::interact::VALUE_STEAM => ("tachyon_aeronautics.steam.volume", format!("{value} m³")),
-        crate::interact::VALUE_HOT_AIR => ("tachyon_aeronautics.burner.volume", format!("{value} m³")),
+        crate::interact::VALUE_HOT_AIR => {
+            ("tachyon_aeronautics.burner.volume", format!("{value} m³"))
+        }
         VALUE_STEERING_LIMIT => ("Steering Wheel Limit", format!("{value}°")),
         VALUE_WHEEL_STIFFNESS => (
             "offroad.scroll_option.suspension_strength",

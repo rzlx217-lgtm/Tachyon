@@ -11,6 +11,7 @@
 //! its own. The Ponder viewer is under `ponder/`. `forward.rs` hands each hook to the modules.
 
 mod belt;
+pub use belt::{apply_slicer_cut, register_slicer_filter, slicer_held_input};
 mod compat;
 mod depot;
 mod draw;

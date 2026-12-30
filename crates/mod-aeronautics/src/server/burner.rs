@@ -339,18 +339,83 @@ pub(super) fn onboard(
     player: mod_api::PlayerRef,
     hit: &crate::interact::VesselHit,
     held_id: &str,
+    hand: mod_api::Hand,
 ) -> Option<Result<(), Text>> {
     if !matches!(hit.block_id.as_str(), BLOCK | super::steam_vent::BLOCK) {
         return None;
     }
-    let stack = host
-        .living(player.entity())?
-        .equipment(host, super::EquipmentSlot::MainHand)?;
+    let living = host.living(player.entity())?;
+    let (stack, fallback) = match hand {
+        mod_api::Hand::Main => {
+            // Empty-space interaction arrives through the main-hand packet.
+            // Let an offhand selector claim that click before a heat cycle.
+            if let Some(main) = living.equipment(host, super::EquipmentSlot::MainHand) {
+                (main, false)
+            } else if held_id.is_empty() {
+                (living.equipment(host, super::EquipmentSlot::OffHand)?, true)
+            } else {
+                return None;
+            }
+        }
+        mod_api::Hand::Off => (
+            living.equipment(host, super::EquipmentSlot::OffHand)?,
+            false,
+        ),
+    };
     let (wanted, sound) = variant(host, &hit.block_id, stack.item())?;
-    if stack.item().id(host) != held_id || !may_change_variant(host, player) {
+    if (!fallback && stack.item().id(host) != held_id) || !may_change_variant(host, player) {
         return Some(Err(error("write")));
     }
     Some(change_onboard(host, player, hit, wanted, sound))
+}
+
+/// Offhand hooks only select a finish. They must never invoke a main-hand
+/// machine interaction or consume another item's placement on a miss.
+pub(super) fn offhand(
+    host: &mut dyn ServerHost,
+    uuid: u128,
+    held: mod_api::ItemKey,
+    terrain: Option<[f64; 3]>,
+) -> bool {
+    if variant(host, BLOCK, held).is_none()
+        && variant(host, super::steam_vent::BLOCK, held).is_none()
+    {
+        return false;
+    }
+    let Some(player) = host.player(uuid) else {
+        return false;
+    };
+    let Some((eye, look)) = super::pilot::eye_and_look(host, player) else {
+        return false;
+    };
+    let dim = super::player_dim(host, player);
+    let reach: f64 = if player.game_mode(host).is_some_and(|m| m as i32 == 1) {
+        5.
+    } else {
+        4.5
+    };
+    let reach = terrain.map_or(reach, |point| {
+        reach.min(super::v_len(super::v_sub(point, eye)))
+    });
+    let hit = {
+        let state = lock();
+        let nearby: Vec<_> = state
+            .vessels
+            .values()
+            .filter(|v| v.dimension == dim)
+            .map(|v| (v.body.id, &v.body))
+            .collect();
+        crate::interact::raycast_vessel_blocks(&nearby, eye, look, reach)
+    };
+    let Some(hit) = hit else { return false };
+    let id = held.id(host);
+    let Some(result) = onboard(host, player, &hit, &id, mod_api::Hand::Off) else {
+        return false;
+    };
+    if let Err(message) = result {
+        super::tell_error(host, uuid, message);
+    }
+    true
 }
 
 fn change_onboard(

@@ -7,7 +7,10 @@ use super::{
 use horizon_client::containers::BlockEntity;
 use horizon_core::{nbt::Tag, random::RandomSource};
 use serde::{Deserialize, Serialize};
-use std::{collections::HashMap, io::Read};
+use std::{
+    collections::{HashMap, HashSet},
+    io::Read,
+};
 use tachyon_mod_support::slicer::{Product, SlicerData, SlicerDrive, SlicerRegistry, SlicerTick};
 
 pub(super) const ID: &str = "sliceanddice:slicer";
@@ -19,15 +22,47 @@ pub(super) struct Head {
     #[serde(with = "super::chute::stack_nbt")]
     pub(super) tool: Option<ItemStack>,
     ticks: Option<u16>,
+    #[serde(skip)]
+    accepts: HashSet<String>,
+}
+
+fn filter(dimension: &'static str, pos: Pos, item: &str) -> bool {
+    OWNERS.with(|owners| {
+        let Ok(owners) = owners.try_borrow() else {
+            return false;
+        };
+        owners
+            .get(dimension)
+            .and_then(|owner| owner.slicers.get(&pos))
+            .is_some_and(|head| head.accepts.contains(item))
+    })
 }
 
 impl Head {
+    pub(super) fn stroke(&self) -> Option<[i32; 2]> {
+        Some([3, i32::from(self.ticks?)])
+    }
+
     pub(super) fn has_state(&self) -> bool {
         self.tool.is_some() || self.ticks.is_some()
     }
     pub(super) fn holding(&self) -> bool {
         self.ticks.is_some_and(|progress| progress <= 120)
     }
+}
+
+/// Belt/depot travel and head angle from the server's stroke. Progress
+/// stays at contact while the output slots are full, even if RPM changes.
+pub(super) fn pose(stroke: Option<[i32; 2]>, rpm: f32, time: f64) -> (f32, f32) {
+    let (offset, multiplier) = match stroke {
+        Some([3, ticks @ 0..=300]) => (
+            0.4 + 0.4 * super::press::head(ticks as f32),
+            if ticks <= 20 { 2.0 } else { 1.0 },
+        ),
+        _ => (0.4, 0.5),
+    };
+    let degrees = (time * f64::from(rpm) * multiplier * 0.6) % 360.0;
+    (offset, (degrees as f32).to_radians())
 }
 
 #[derive(Clone, Copy, Deserialize)]
@@ -174,6 +209,7 @@ impl Game<'_> {
             }
             let head = owner.slicers.entry(pos).or_default();
             std::mem::swap(self.held_mut(), &mut head.tool);
+            head.accepts.clear();
             if !head.has_state() {
                 owner.slicers.remove(&pos);
             }
@@ -182,7 +218,7 @@ impl Game<'_> {
         })
     }
 
-    /// A newly inserted hopper stack has no HeldItem record and is centred.
+    /// Create locks the item only after it reaches the centre and passes its gap check.
     fn slicer_native_input(&self, [x, y, z]: Pos) -> Option<Slots> {
         let BlockEntity::Mod(depot) = self.world.block_entities.get(&(x, y, z))? else {
             return None;
@@ -190,7 +226,11 @@ impl Game<'_> {
         if depot.id() != "create:depot" {
             return None;
         }
-        if let Some(held) = depot.nbt.get(&"HeldItem".into()) {
+        if depot.items.first()?.is_some() {
+            let held = depot.nbt.get(&"HeldItem".into())?;
+            if !matches!(held.get("Locked"), Some(Tag::Byte(1))) {
+                return None;
+            }
             let Tag::Float(bits) = held.get("Pos")? else {
                 return None;
             };
@@ -202,12 +242,35 @@ impl Game<'_> {
         native_slots(&depot.items)
     }
 
+    fn slicer_filter(&self, head: &mut Head, rpm: f32, settings: Settings) {
+        use horizon_client::items::TagRegistry;
+        head.accepts.clear();
+        if !rpm.is_finite() || rpm == 0.0 || (rpm > 0.0 && !settings.ignore_rotation) {
+            return;
+        }
+        let Some(tool) = head.tool.as_ref().filter(|t| self.slicer_accepts(t)) else {
+            return;
+        };
+        let items = self.items();
+        for cut in self.machine_recipes().cuts() {
+            if !items.item_in_tag(cut.tool_tag(), &tool.item) {
+                continue;
+            }
+            if cut.matches_input(cut.input(), |_, _| false) {
+                head.accepts.insert(cut.input().to_owned());
+            } else if let Some(members) = items.tag_members(TagRegistry::Item, cut.input()) {
+                head.accepts.extend(members.iter().cloned());
+            }
+        }
+    }
+
     fn slicer_cut(
         &mut self,
         head: &mut Head,
         slots: &mut Slots,
         rpm: f32,
         settings: Settings,
+        belt: Option<(Pos, &str)>,
     ) -> SlicerTick {
         let tools = self.items();
         let mounted = head.tool.as_ref().filter(|t| self.slicer_accepts(t));
@@ -240,6 +303,18 @@ impl Game<'_> {
         }) else {
             return SlicerTick::Idle;
         };
+        if result == SlicerTick::Cut
+            && let Some((target, id)) = belt
+        {
+            let products = slots
+                .iter()
+                .flatten()
+                .map(|p| (p.id.clone(), p.count))
+                .collect::<Vec<_>>();
+            if !mod_create::apply_slicer_cut(self, target, id, &products) {
+                return SlicerTick::Idle;
+            }
+        }
         head.ticks = press.progress();
         if result == SlicerTick::Cut {
             self.world.random = random;
@@ -256,6 +331,9 @@ impl Game<'_> {
     pub(super) fn tachyon_slicers(&mut self) -> bool {
         let dimension = self.dim.id();
         let native = crate::tachyon_native_mods::create_active();
+        if native {
+            mod_create::register_slicer_filter(filter);
+        }
         OWNERS.with_borrow_mut(|owners| {
             let Some(owner) = owners.get_mut(dimension) else {
                 return false;
@@ -277,13 +355,17 @@ impl Game<'_> {
                 let Some(head) = owner.slicers.get_mut(&pos) else {
                     continue;
                 };
+                let settings = *owner.slicer_rules.get_or_insert_with(Settings::load);
+                if native {
+                    self.slicer_filter(head, rpm, settings);
+                }
                 if rpm == 0.0 {
                     continue;
                 }
-                let settings = *owner.slicer_rules.get_or_insert_with(Settings::load);
                 let target = [x, y - 2, z];
                 let gap = [x, y - 1, z];
                 let returning = head.ticks.is_some() && !head.holding();
+                let mut belt = None;
                 let mut slots = if returning {
                     std::array::from_fn(|_| None)
                 } else {
@@ -296,7 +378,17 @@ impl Game<'_> {
                     {
                         continue;
                     }
-                    let depot = if native && self.native_block(target) == "create:depot" {
+                    let depot = if native && self.native_block(target) == "create:belt" {
+                        belt = mod_create::slicer_held_input(self, target);
+                        belt.as_ref().map(|id| {
+                            let mut slots = std::array::from_fn(|_| None);
+                            slots[0] = Some(Product {
+                                id: id.clone(),
+                                count: 1,
+                            });
+                            slots
+                        })
+                    } else if native && self.native_block(target) == "create:depot" {
                         self.slicer_native_input(target)
                     } else if !native && owner.index.parts.get(&target) == Some(&Part::Depot) {
                         owner.mills.get(&target).and_then(mill_slots)
@@ -310,9 +402,15 @@ impl Game<'_> {
                     slots
                 };
                 let before = head.ticks;
-                let result = self.slicer_cut(head, &mut slots, rpm, settings);
+                let result = self.slicer_cut(
+                    head,
+                    &mut slots,
+                    rpm,
+                    settings,
+                    belt.as_deref().map(|id| (target, id)),
+                );
                 owner.mills_changed |= before != head.ticks;
-                if result != SlicerTick::Cut {
+                if result != SlicerTick::Cut || belt.is_some() {
                     continue;
                 }
                 if native {
@@ -341,6 +439,16 @@ impl Game<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn slicer_stroke_distinguishes_idle_spin_contact_and_return() {
+        let pose = |stroke| pose(stroke, 10.0, 10.0);
+        assert_eq!(pose(None), (0.4, 30.0f32.to_radians()));
+        assert_eq!(pose(Some([1, 120])), pose(None));
+        assert_eq!(pose(Some([3, 0])), (0.4, 120.0f32.to_radians()));
+        assert_eq!(pose(Some([3, 120])), (0.8, 60.0f32.to_radians()));
+        assert_eq!(pose(Some([3, 240])).0, 0.4);
+    }
 
     #[test]
     fn slicer_mill_rejects_a_ninth_output_and_preserves_the_centre() {
@@ -394,6 +502,7 @@ mod tests {
             Head {
                 tool: Some(tool.clone()),
                 ticks: Some(151),
+                ..Default::default()
             },
         );
         owner.mills.entry(depot).or_default().input = Some(Held {

@@ -2245,8 +2245,12 @@ fn normalize_recipe(mut json: Value) -> Option<Value> {
     // vanilla ingredient upgrade here would discard fluid quantities and the
     // distinction between fluid tags and item tags in nested assembly steps.
     match json["type"].as_str()? {
-        "create:crushing" | "create:deploying" | "create:mechanical_crafting"
-        | "create:mixing" | "create:splashing" | "create:filling"
+        "create:crushing"
+        | "create:deploying"
+        | "create:mechanical_crafting"
+        | "create:mixing"
+        | "create:splashing"
+        | "create:filling"
         | "create:sequenced_assembly" => return Some(json),
         "simulated:portable_engine_dyeing" => {
             json["type"] = json!("tachyon_aeronautics:portable_engine_dyeing");
@@ -2352,7 +2356,10 @@ fn restore_recipes_from_zip<R: Read + std::io::Seek>(
     if mod_id == "aeronautics" {
         let tag = dir.join("data/aeronautics/tags/item/shaftless_envelope.json");
         if !tag.is_file() {
-            let envelopes: Vec<_> = DYES.iter().map(|color| format!("aeronautics:{color}_envelope")).collect();
+            let envelopes: Vec<_> = DYES
+                .iter()
+                .map(|color| format!("aeronautics:{color}_envelope"))
+                .collect();
             write_json(&tag, &json!({"values": envelopes}))?;
         }
     }
@@ -2813,8 +2820,11 @@ mod tests {
             "results":[{"id":"aeronautics:levitite_blend","amount":500}]});
         assert_eq!(normalize_recipe(mix.clone()), Some(mix));
         assert!(normalize_recipe(json!({"type":"create:unknown"})).is_none());
-        assert!(normalize_recipe(json!({"type":"create:mixing",
-            "neoforge:conditions":[{"type":"neoforge:false"}]})).is_none());
+        assert!(
+            normalize_recipe(json!({"type":"create:mixing",
+            "neoforge:conditions":[{"type":"neoforge:false"}]}))
+            .is_none()
+        );
         let dye = normalize_recipe(json!({"type":"simulated:portable_engine_dyeing"})).unwrap();
         assert_eq!(dye["type"], "tachyon_aeronautics:portable_engine_dyeing");
     }

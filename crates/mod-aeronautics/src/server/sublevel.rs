@@ -860,11 +860,18 @@ pub(super) fn instruments(body: &RigidContraption) -> super::ServerMsg {
         .enumerate()
         .filter_map(|(i, cell)| {
             let pos = &cell.local;
+            let layout = cell
+                .machine
+                .as_ref()
+                .and_then(|m| m.rotor)
+                .map(|r| r.layout)
+                .filter(|l| l.sizes[0] != 0);
             let blade = body.blade_rpm(*pos);
             let cutter = body.cutter_drive(*pos);
             if blade.is_none()
                 && cutter.is_none()
                 && !net.drives.contains_key(pos)
+                && layout.is_none()
                 && crate::rotor_id(&cell.id)
             {
                 return None;
@@ -875,7 +882,8 @@ pub(super) fn instruments(body: &RigidContraption) -> super::ServerMsg {
                 .map(|c| c.0)
                 .or(blade)
                 .or_else(|| net.drives.get(pos).copied())
-                .or_else(|| solution.speeds.get(pos).copied())?;
+                .or_else(|| solution.speeds.get(pos).copied())
+                .or(layout.map(|_| 0.))?;
             let angle = cutter.map(|c| c.1).unwrap_or_else(|| {
                 body.rotor_angles
                     .binary_search_by_key(pos, |(p, _)| *p)
@@ -884,6 +892,7 @@ pub(super) fn instruments(body: &RigidContraption) -> super::ServerMsg {
             let stroke = cell.machine.as_ref().and_then(|m| m.stroke);
             Some(crate::net::DriveReading {
                 index: i as u16,
+                layout,
                 gyro: body.gyro_axis(*pos).map(|v| v.map(|n| n as f32)),
                 rpm,
                 angle,

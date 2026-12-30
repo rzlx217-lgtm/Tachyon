@@ -1583,7 +1583,10 @@ fn apply_ground_setting(
         return;
     };
     let held = held_item_id(&*host, player);
-    let gas = matches!(kind, crate::interact::VALUE_STEAM | crate::interact::VALUE_HOT_AIR);
+    let gas = matches!(
+        kind,
+        crate::interact::VALUE_STEAM | crate::interact::VALUE_HOT_AIR
+    );
     if player.may_build(&*host) != Some(true)
         || player.is_secondary_use_active(&*host).unwrap_or(false)
         || !(held == "create:wrench" || (gas && held.is_empty()))
@@ -1715,7 +1718,10 @@ fn apply_block_setting(
     if kind == crate::interact::VALUE_WHEEL_STIFFNESS {
         return tires::set_onboard(host, player, &dim, vessel_id, block_index, value);
     }
-    if matches!(kind, crate::interact::VALUE_STEAM | crate::interact::VALUE_HOT_AIR) {
+    if matches!(
+        kind,
+        crate::interact::VALUE_STEAM | crate::interact::VALUE_HOT_AIR
+    ) {
         return burner::set_onboard(host, player, &dim, vessel_id, block_index, kind, value);
     }
     let Some(eye) = player
@@ -2516,6 +2522,17 @@ pub(crate) fn right_click_block(
     event: &mut RightClickBlockEvent<'_>,
 ) -> Flow {
     if event.click.hand != Hand::Main {
+        if let Some(stack) = event.click.stack
+            && burner::offhand(
+                host,
+                event.click.player,
+                stack.item(),
+                Some(event.click.hit.point),
+            )
+        {
+            *event.cancellation_result = InteractionResult::Consume;
+            return Flow::Cancel;
+        }
         return crate::placement::right_click_sail_server(host, event);
     }
     let pos = event.click.pos;
@@ -2626,8 +2643,10 @@ pub(crate) fn right_click_block(
         *event.cancellation_result = InteractionResult::Consume;
         return Flow::Cancel;
     }
-    let gas = crate::interact::gas_kind(&block_id).filter(|&kind| crate::interact::gas_tool(&held_id)
-        && crate::interact::gas_panel(kind, pos, event.click.hit.point));
+    let gas = crate::interact::gas_kind(&block_id).filter(|&kind| {
+        crate::interact::gas_tool(&held_id)
+            && crate::interact::gas_panel(kind, pos, event.click.hit.point)
+    });
     if (gas.is_some()
         || (held_id == "create:wrench"
             && (block_id == gimbal::BLOCK
@@ -3063,7 +3082,7 @@ fn try_interact_vessel(
         }
         return true;
     }
-    if let Some(result) = burner::onboard(host, player, &hit, held_id) {
+    if let Some(result) = burner::onboard(host, player, &hit, held_id, Hand::Main) {
         if let Err(message) = result {
             tell_error(host, player_uuid, message);
         }
@@ -3596,11 +3615,13 @@ fn try_interact_vessel(
             block_index,
             kind,
         } => {
-            if matches!(kind,crate::interact::VALUE_STEAM | crate::interact::VALUE_HOT_AIR)
-                && (player.may_build(host) != Some(true)
-                    || !host
-                        .level(&dim)
-                        .is_some_and(|level| check_vessel_sight(host, player, level, &hit).is_ok()))
+            if matches!(
+                kind,
+                crate::interact::VALUE_STEAM | crate::interact::VALUE_HOT_AIR
+            ) && (player.may_build(host) != Some(true)
+                || !host
+                    .level(&dim)
+                    .is_some_and(|level| check_vessel_sight(host, player, level, &hit).is_ok()))
             {
                 return false;
             }
@@ -3673,6 +3694,10 @@ pub(crate) fn right_click_item(
     event: &mut RightClickItemEvent<'_>,
 ) -> Flow {
     if event.click.hand != Hand::Main {
+        if burner::offhand(host, event.click.player, event.click.stack.item(), None) {
+            *event.cancellation_result = InteractionResult::Consume;
+            return Flow::Cancel;
+        }
         return Flow::Continue;
     }
     let held_id = event.click.stack.item().id(&*host);

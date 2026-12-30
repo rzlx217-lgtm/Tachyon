@@ -482,6 +482,71 @@ pub(crate) struct BeltProcessor {
 
 static PROCESSORS: Mutex<Vec<BeltProcessor>> = Mutex::new(Vec::new());
 
+type SlicerFilter = fn(&'static str, Pos, &str) -> bool;
+static SLICER_FILTER: std::sync::OnceLock<SlicerFilter> = std::sync::OnceLock::new();
+
+/// Let Slice & Dice decide whether a plain item should stop at a given head.
+/// The game owns the mounted tools and the active recipe/tag snapshot.
+pub fn register_slicer_filter(filter: SlicerFilter) {
+    SLICER_FILTER.get_or_init(|| {
+        register_processor(BeltProcessor {
+            claims: |id| id == "sliceanddice:slicer",
+            received: slicer_filter,
+            held: slicer_filter,
+        });
+        filter
+    });
+}
+
+fn slicer_filter(host: &mut dyn Host, pos: Pos, stack: &ItemStack) -> Processing {
+    if stack.extra.is_none()
+        && stack.damage == 0
+        && (1..=64).contains(&stack.count)
+        && SLICER_FILTER
+            .get()
+            .is_some_and(|filter| filter(host.dimension(), pos, &stack.item))
+    {
+        Processing::Hold
+    } else {
+        Processing::Pass
+    }
+}
+
+/// Read the same locked stack as apply_held, without changing its position.
+pub fn slicer_held_input(host: &dyn mod_api::Host, pos: Pos) -> Option<String> {
+    let host = crate::compat::Adapter::Base(host);
+    let (facing, _) = segment(&host, pos)?;
+    let index = int(&host.mod_block_entity(pos)?.nbt, INDEX);
+    let controller = segment_position(pos, facing, -index);
+    let inventory = read_inventory(&host.mod_block_entity(controller)?.nbt);
+    let middle = index as f32 + 0.5;
+    let item = inventory
+        .items
+        .iter()
+        .find(|i| i.locked && (i.pos - middle).abs() < 0.51)?;
+    let stack = &item.stack;
+    (stack.extra.is_none() && stack.damage == 0 && (1..=64).contains(&stack.count))
+        .then(|| stack.item.to_string())
+}
+
+/// Debit exactly one held item. A changed stack must not receive stale outputs.
+pub fn apply_slicer_cut(
+    host: &mut dyn mod_api::ServerHost,
+    pos: Pos,
+    expected: &str,
+    products: &[(String, u32)],
+) -> bool {
+    let mut host = crate::compat::Adapter::Server(host);
+    apply_held(&mut host, pos, &mut |_, stack| {
+        (stack.extra.is_none() && stack.damage == 0 && stack.item.as_ref() == expected).then(|| {
+            products
+                .iter()
+                .map(|(id, n)| ItemStack::new(id, *n))
+                .collect()
+        })
+    })
+}
+
 #[allow(dead_code)] // the spout module calls it; a build without it doesn't
 pub(crate) fn register_processor(processor: BeltProcessor) {
     let mut all = PROCESSORS

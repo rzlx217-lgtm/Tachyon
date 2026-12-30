@@ -301,7 +301,10 @@ mod tests {
         let fluid = "aeronautics:levitite_blend";
         let full = "aeronautics:levitite_blend_bucket";
         let poured = emptied(full).unwrap();
-        assert_eq!((poured.fluid, poured.amount, poured.empty), (fluid, 1000, "minecraft:bucket"));
+        assert_eq!(
+            (poured.fluid, poured.amount, poured.empty),
+            (fluid, 1000, "minecraft:bucket")
+        );
         assert_eq!(filled("minecraft:bucket", fluid).unwrap().full, full);
         assert!(filled("minecraft:glass_bottle", fluid).is_none());
     }

@@ -690,7 +690,11 @@ impl Owner {
         let mut mills: Vec<(&[i32; 3], &millstone::Mill)> =
             self.mills.iter().filter(|(_, m)| !m.is_empty()).collect();
         mills.sort_by_key(|(p, _)| **p);
-        let mut slicers: Vec<_> = self.slicers.iter().filter(|(_, head)| head.has_state()).collect();
+        let mut slicers: Vec<_> = self
+            .slicers
+            .iter()
+            .filter(|(_, head)| head.has_state())
+            .collect();
         slicers.sort_by_key(|(p, _)| **p);
         let mut basins: Vec<(&[i32; 3], &basin::Basin)> =
             self.basins.iter().filter(|(_, b)| !b.is_empty()).collect();
@@ -1208,6 +1212,8 @@ struct Shown {
     /// The mechanical arms' movement and held stacks.
     arms: HashMap<[i32; 3], arm::Snapshot>,
     /// The deployers' strokes: their state (0 waiting, 1 out, 2 back) and timer.
+    /// A Slicer sends [3, running ticks] here while pressing. Each renderer
+    /// checks the block kind before interpreting a stroke.
     deployers: HashMap<[i32; 3], [i32; 2]>,
     /// How far each hose pulley's hose is down, in thousandths of a block.
     hoses: HashMap<[i32; 3], i32>,
@@ -1611,7 +1617,9 @@ fn create_pieces(part: Part) -> Vec<(&'static str, Dir, f32, usize, Dir)> {
             )]
         }
         // Its cogwheel; the head is drawn as it mixes.
-        Part::Mixer | Part::Slicer => vec![("create:block/cogwheel_shaftless", Dir::Up, 1.0, 0, Dir::Up)],
+        Part::Mixer | Part::Slicer => {
+            vec![("create:block/cogwheel_shaftless", Dir::Up, 1.0, 0, Dir::Up)]
+        }
         // ArmRenderer's cog; the jointed bodies are drawn separately.
         Part::Arm => vec![("create:block/mechanical_arm/cog", Dir::Up, 1.0, 0, Dir::Up)],
         Part::Fan(a) => vec![(
@@ -2433,6 +2441,10 @@ impl Game<'_> {
             let strokes: HashMap<[i32; 3], [i32; 2]> = (owner.deployers.iter())
                 .filter(|(p, _)| matches!(owner.index.parts.get(*p), Some(Part::Deployer { .. })))
                 .map(|(p, d)| (*p, [d.state as i32, d.timer]))
+                .chain(owner.slicers.iter().filter_map(|(p, head)| {
+                    (owner.index.parts.get(p) == Some(&Part::Slicer))
+                        .then_some((*p, head.stroke()?))
+                }))
                 .collect();
             if strokes != owner.shown.deployers {
                 owner.shown.deployers = strokes;
@@ -2915,11 +2927,17 @@ impl Game<'_> {
             || CLIENT.with_borrow(|c| c.shown.held.get(&pos).cloned().unwrap_or_default());
         match part {
             Part::Slicer => held.map_or_else(
-                || if is_remote {
-                    !shown_held().is_empty()
-                } else {
-                    OWNERS.with_borrow(|owners| owners.get(dimension)
-                        .and_then(|o| o.slicers.get(&pos)).is_some_and(|s| s.tool.is_some()))
+                || {
+                    if is_remote {
+                        !shown_held().is_empty()
+                    } else {
+                        OWNERS.with_borrow(|owners| {
+                            owners
+                                .get(dimension)
+                                .and_then(|o| o.slicers.get(&pos))
+                                .is_some_and(|s| s.tool.is_some())
+                        })
+                    }
                 },
                 |stack| self.slicer_accepts(stack),
             ),
@@ -3600,8 +3618,11 @@ impl Game<'_> {
                         )
                 });
             let spouted = owner.index.parts.get(&above) == Some(&Part::Spout);
-            if (pressed && worked().is_some()) || deployed || spouted
-                || owner.slicers.get(&above).is_some_and(slicer::Head::holding) {
+            if (pressed && worked().is_some())
+                || deployed
+                || spouted
+                || owner.slicers.get(&above).is_some_and(slicer::Head::holding)
+            {
                 return None;
             }
             let h = mill.input.as_mut()?;
@@ -3744,6 +3765,7 @@ impl Game<'_> {
         let mut draws: Vec<([i32; 3], Part, [f32; 2], bool)> = Vec::new();
         let mut heads: Vec<([i32; 3], Part, f32, f32, bool)> = Vec::new();
         let mut trays: Vec<([i32; 3], Part, Vec<ItemStack>, bool)> = Vec::new();
+        let mut slicers = Vec::new();
         let mut arms: Vec<([i32; 3], f32, arm::Snapshot)> = Vec::new();
         let mut strokes: HashMap<[i32; 3], ([i32; 2], bool)> = HashMap::new();
         let mut hoses: HashMap<[i32; 3], f32> = HashMap::new();
@@ -3801,6 +3823,14 @@ impl Game<'_> {
                 if matches!(part, Part::Deployer { .. }) {
                     let stroke = shown.deployers.get(pos).copied().unwrap_or([0, 0]);
                     strokes.insert(*pos, (stroke, shown.held.contains_key(pos)));
+                }
+                if *part == Part::Slicer {
+                    let tool = shown
+                        .held
+                        .get(pos)
+                        .and_then(|items| items.first())
+                        .map(|(id, _)| ItemStack::new(id, 1));
+                    slicers.push((*pos, o, speed[0], shown.deployers.get(pos).copied(), tool));
                 }
                 if *part == Part::Arm {
                     let arm = shown
@@ -4288,6 +4318,36 @@ impl Game<'_> {
                 light,
                 out,
             );
+        }
+        for ([x, y, z], origin, speed, stroke, tool) in slicers {
+            let packed = self.world.light(x, y - 1, z);
+            let light = horizon_client::block_entity_render::vertex_light(packed);
+            let (offset, angle) = slicer::pose(stroke, speed, ticks);
+            let base = Mat4::from_translation(origin - Vec3::Y * offset);
+            let pole = self.tachyon_model("create:block/mechanical_mixer/pole");
+            self.submit_item_world(&pole, base, light, out);
+            let pivot = base
+                * Mat4::from_translation(Vec3::new(0.5, 0.0, 0.5))
+                * Mat4::from_rotation_y(angle);
+            let head = self.tachyon_model("sliceanddice:block/slicer/head");
+            let pose = pivot * Mat4::from_translation(Vec3::new(-0.5, 0.0, -0.5));
+            self.submit_item_world(&head, pose, light, out);
+            if let Some(tool) = tool {
+                let item = self.resolve_item(
+                    &tool,
+                    horizon_assets::item_model::DisplayContext::Fixed,
+                    None,
+                    0,
+                );
+                for side in 0..4 {
+                    let pose = pivot
+                        * Mat4::from_scale(Vec3::splat(0.7))
+                        * Mat4::from_rotation_y(side as f32 * std::f32::consts::FRAC_PI_2)
+                        * Mat4::from_rotation_z(-200.0f32.to_radians())
+                        * Mat4::from_translation(Vec3::Z * 0.4);
+                    self.submit_item_world(&item, pose, light, out);
+                }
+            }
         }
         // A press at work: its head down onto what lies on the depot under
         // it (`drop` blocks down) and up, by its cycle (`press.rs`). A mixer

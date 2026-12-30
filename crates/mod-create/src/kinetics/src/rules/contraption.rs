@@ -1769,7 +1769,9 @@ mod tests {
 
     #[test]
     fn directional_gearshift_turns_both_axes_and_keeps_its_terminals_on_landing() {
-        let state = State::parse("simulated:directional_gearshift[axis_along_first=true,facing=east,left_powered=true,right_powered=false]");
+        let state = State::parse(
+            "simulated:directional_gearshift[axis_along_first=true,facing=east,left_powered=true,right_powered=false]",
+        );
         let turned = rotate_state(&state, Axis::X, 1);
         assert_eq!(turned.dir("facing"), Some(Dir::East));
         assert!(!turned.flag("axis_along_first"));

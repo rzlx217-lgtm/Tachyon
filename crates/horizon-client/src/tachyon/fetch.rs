@@ -290,7 +290,7 @@ fn download(f: &Fetch, to: &Path, report: &dyn Fn(String)) -> Result<(), String>
 }
 
 /// The SHA-512 of the file at `path` (hex), if it can be read.
-fn hash_of(path: &Path) -> Option<String> {
+pub(super) fn hash_of(path: &Path) -> Option<String> {
     let mut file = fs::File::open(path).ok()?;
     let mut hasher = Sha512::new();
     std::io::copy(&mut file, &mut hasher).ok()?;

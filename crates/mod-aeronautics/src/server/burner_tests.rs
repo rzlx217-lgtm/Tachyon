@@ -398,6 +398,40 @@ fn steam_vent_changes_finish_with_tagged_plates_or_native_sheets_without_spendin
 }
 
 #[test]
+fn offhand_selectors_respect_terrain_and_do_not_cycle_the_pilot_heat() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let player =
+        api::__private::game::player_ref(api::EntityRef::new(api::WorldEpoch::new(1), 7), 7);
+    for (start, finish, selector) in [(115, 117, 14), (160, 163, 33)] {
+        let held = api::__private::parts_installation::item_key(selector);
+        let mut w = World {
+            feet: Some([10.5, 65.5 - 1.62, 8.5]),
+            blocks: [(POS, state(start))].into(),
+            online: vec![player],
+            offhand: ItemStack::new(held, 3),
+            ..Default::default()
+        };
+        if start == 160 {
+            w.contents.insert(POS, steam_vent::initial());
+        }
+        load(&w);
+        let (id, _) = assemble_at(&mut w, DIM, POS, None).unwrap();
+        w.sounds.clear();
+        assert!(!burner::offhand(&mut w, 7, held, Some([10.5, 65.5, 9.])));
+        assert_eq!(lock().vessels[&id].cargo[0].state, STATES[start as usize]);
+        assert!(burner::offhand(&mut w, 7, held, Some([10.5, 65.5, 11.])));
+        assert!(try_interact_vessel(&mut w, 7, None, ""));
+        assert_eq!(w.sounds.len(), 1);
+        assert_eq!(lock().vessels[&id].body.burner_heat, 0);
+        assert_eq!(lock().vessels[&id].cargo[0].state, STATES[finish]);
+        assert_eq!(w.offhand.as_ref().unwrap().count(), 3);
+        disassemble_vessel(&mut w, id, None).unwrap();
+        assert_eq!(w.blocks[&POS], state(finish as u32));
+        clear();
+    }
+}
+
+#[test]
 fn vessel_finishes_commit_before_sound_and_snapshot_without_changing_heat_or_inventory() {
     let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
     let player =

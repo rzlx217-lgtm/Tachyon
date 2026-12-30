@@ -93,10 +93,18 @@ pub fn blade_units(id: &str, size: &str) -> Option<u8> {
     )
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct BladeLayout {
+    pub sizes: [u8; 16],
+    pub rear: u8,
+    pub pitch: i8,
+}
+
 /// Aggregated coefficients at a fixed blade pitch. Cargo owns the actual
 /// item stacks. Empty or detached slots contribute neither drag nor stress.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Rotor {
+    pub layout: BladeLayout,
     pub thrust_per_rpm: f64,
     pub drag: f64,
     pub stress: f32,
@@ -113,6 +121,13 @@ impl Rotor {
         };
         let drag = ((52. * ratio - 42.) * ratio + 10.).max(0.);
         let mut rotor = Self::default();
+        if !sizes.is_empty() {
+            rotor.layout.pitch = angle as i8;
+            rotor.layout.rear = sizes.len().min(8) as u8;
+            for (dst, size) in rotor.layout.sizes.iter_mut().zip(sizes) {
+                *dst = (*size).min(4);
+            }
+        }
         for &size in sizes.iter().take(16).filter(|&&size| size > 0) {
             let index = usize::from(size.min(4) - 1);
             let peak = [200., 400., 550., 600.][index];

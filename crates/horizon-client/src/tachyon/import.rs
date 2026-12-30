@@ -128,7 +128,7 @@ fn java_mod(file: &Path, home: &Path, report: &dyn Fn(String)) -> Result<Importe
     report("Porting the mod's content (its code can't come along)".into());
     let work = home.join(".tachyon-import");
     let _ = fs::remove_dir_all(&work);
-    let check = horizon_port_pack::check::check(file, &work)?;
+    let mut check = horizon_port_pack::check::check(file, &work)?;
     if check.verdict == horizon_port_pack::check::Verdict::No {
         let _ = fs::remove_dir_all(&work);
         return Err(format!("{} can't be ported: {}", check.name, check.summary));
@@ -136,6 +136,18 @@ fn java_mod(file: &Path, home: &Path, report: &dyn Fn(String)) -> Result<Importe
     let mods = home.join(horizon_client::mod_list::DIR);
     fs::create_dir_all(&mods).map_err(|e| e.to_string())?;
     let target = mods.join(clean_name(&check.mod_id));
+    // Finish the local Aviate conversion before replacing a working install.
+    // A rejected version, invalid declaration or full disk leaves it in place.
+    if check.mod_id == super::aviate_port::ID {
+        super::aviate_port::install(&work, file, &target, &mut check)?;
+        let _ = fs::remove_dir_all(&work);
+        enable(home, &check.mod_id);
+        return Ok(Imported {
+            what: Kind::Mod,
+            name: check.name,
+            note: check.summary,
+        });
+    }
     // A newer jar of the same mod replaces the older port.
     if target.exists() {
         fs::remove_dir_all(&target).map_err(|e| format!("{}: {e}", target.display()))?;

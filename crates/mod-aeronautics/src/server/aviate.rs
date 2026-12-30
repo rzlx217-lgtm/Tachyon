@@ -140,6 +140,7 @@ pub(super) fn project(cell: &mut BlockCell, m: &mut Machine, data: &Compound) ->
         ));
     } else if let Some(limit) = aircraft::hub_limit(&cell.id) {
         let mut items = blades(data, limit)?;
+        let rear = items.len() as u8;
         if cell.id == LARGE_HUB
             && number(data, "CounterRotating").unwrap_or_default() != 0
             && let Some(Tag::Compound(front)) = data.get(&"FrontBlades".into())
@@ -147,10 +148,10 @@ pub(super) fn project(cell: &mut BlockCell, m: &mut Machine, data: &Compound) ->
             items.extend(blades(front, limit)?);
         }
         let pitch = number(data, "ScrollValue").unwrap_or(45);
-        m.rotor = Some(Rotor::from_blades(
-            &items.iter().filter_map(units).collect::<Vec<_>>(),
-            pitch,
-        ));
+        let mut rotor =
+            Rotor::from_blades(&items.iter().filter_map(units).collect::<Vec<_>>(), pitch);
+        rotor.layout.rear = rear;
+        m.rotor = Some(rotor);
     }
     Ok(())
 }

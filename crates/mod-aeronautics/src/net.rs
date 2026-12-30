@@ -663,6 +663,7 @@ pub struct VesselPoseUpdate {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct DriveReading {
+    pub layout: Option<aeronautics_physics::aviate::BladeLayout>,
     pub index: u16,
     /// Hull-local direction after the gyro's rate-limited correction.
     pub gyro: Option<[f32; 3]>,
@@ -1501,7 +1502,9 @@ impl ServerMsg {
             } => {
                 // Preserve the fixed-size tag for vessels without a gyro. On
                 // tag 22 bit 1 adds one direction after this drive's stroke.
-                out.push(if readings.iter().any(|r| r.gyro.is_some()) {
+                out.push(if readings.iter().any(|r| r.layout.is_some()) {
+                    36
+                } else if readings.iter().any(|r| r.gyro.is_some()) {
                     22
                 } else {
                     16
@@ -1513,7 +1516,11 @@ impl ServerMsg {
                     for value in [r.rpm, r.angle, r.stress, r.capacity] {
                         out.extend_from_slice(&value.to_le_bytes());
                     }
-                    out.push(u8::from(r.stalled) | (u8::from(r.gyro.is_some()) << 1));
+                    out.push(
+                        u8::from(r.stalled)
+                            | (u8::from(r.gyro.is_some()) << 1)
+                            | (u8::from(r.layout.is_some()) << 2),
+                    );
                     let stroke = r
                         .stroke
                         .map_or(0, |(ticks, mode)| (ticks + 1) | (u16::from(mode) << 12));
@@ -1522,6 +1529,11 @@ impl ServerMsg {
                         for value in axis {
                             out.extend_from_slice(&value.to_le_bytes());
                         }
+                    }
+                    if let Some(layout) = r.layout {
+                        let count = layout.sizes.iter().take_while(|&&s| s != 0).count();
+                        out.extend_from_slice(&[layout.pitch as u8, layout.rear, count as u8]);
+                        out.extend_from_slice(&layout.sizes[..count]);
                     }
                 }
             }
@@ -2001,13 +2013,19 @@ impl ServerMsg {
                 let update: crate::spring::Update = serde_json::from_slice(r.0).ok()?;
                 update.valid().then_some(Self::Spring(update))
             }
-            tag @ (14 | 16 | 22) => {
+            tag @ (14 | 16 | 22 | 36) => {
                 let vessel_id = r.u64()?;
                 // Tag 14 predates machine strokes. Never infer the layout from
                 // a length divisible by both record sizes.
                 let (sequence, record) = if tag == 14 { (0, 19) } else { (r.u64()?, 21) };
-                let limit = if tag == 22 { 33 } else { record };
-                if r.0.len() > 2048 * limit || (tag != 22 && !r.0.len().is_multiple_of(record)) {
+                let limit = if tag == 36 {
+                    52
+                } else if tag == 22 {
+                    33
+                } else {
+                    record
+                };
+                if r.0.len() > 2048 * limit || (tag < 22 && !r.0.len().is_multiple_of(record)) {
                     return None;
                 }
                 let mut readings = Vec::with_capacity((r.0.len() / record).min(2048));
@@ -2029,7 +2047,7 @@ impl ServerMsg {
                         (ticks @ 1..=301, mode @ 0..=2) => Some((ticks - 1, mode as u8)),
                         _ => return None,
                     };
-                    let gyro = if tag == 22 && flag & 2 != 0 {
+                    let gyro = if tag >= 22 && flag & 2 != 0 {
                         let axis = [r.f32()?, r.f32()?, r.f32()?];
                         let len_sq = axis.iter().map(|n| n * n).sum::<f32>();
                         if !(0.99999..=1.00001).contains(&len_sq) {
@@ -2039,9 +2057,38 @@ impl ServerMsg {
                     } else {
                         None
                     };
+                    let layout = if tag == 36 && flag & 4 != 0 {
+                        let pitch = r.u8()? as i8;
+                        let rear = r.u8()?;
+                        let count = r.u8()?;
+                        if !(-90..=90).contains(&pitch)
+                            || count == 0
+                            || rear > 8
+                            || count < rear
+                            || count - rear > 8
+                        {
+                            return None;
+                        }
+                        let mut sizes = [0; 16];
+                        let slice = &mut sizes[..usize::from(count)];
+                        slice.copy_from_slice(r.take(slice.len())?);
+                        if slice.iter().any(|v| !(1..=4).contains(v)) {
+                            return None;
+                        }
+                        Some(aeronautics_physics::aviate::BladeLayout { pitch, rear, sizes })
+                    } else {
+                        None
+                    };
                     if index >= 2048
                         || prev.is_some_and(|p| p >= index)
-                        || flag > (if tag == 22 { 3 } else { 1 })
+                        || flag
+                            > (if tag == 36 {
+                                7
+                            } else if tag == 22 {
+                                3
+                            } else {
+                                1
+                            })
                         || !(-256.01..=256.01).contains(&rpm)
                         || !(0.0..=std::f32::consts::TAU).contains(&angle)
                         || !stress.is_finite()
@@ -2053,6 +2100,7 @@ impl ServerMsg {
                     }
                     prev = Some(index);
                     readings.push(DriveReading {
+                        layout,
                         index,
                         rpm,
                         angle,
@@ -2484,6 +2532,37 @@ mod tests {
         ] {
             assert!(ServerMsg::decode(&packet(invalid).encode()).is_none());
         }
+    }
+
+    #[test]
+    fn aviate_blades_round_trip_and_reject_invalid_geometry() {
+        let mut layout = aeronautics_physics::aviate::Rotor::from_blades(&[1, 2, 4, 3], -45).layout;
+        layout.rear = 2;
+        let msg = ServerMsg::Drives {
+            vessel_id: 7,
+            sequence: 42,
+            readings: vec![
+                DriveReading {
+                    gyro: Some([1., 0., 0.]),
+                    ..Default::default()
+                },
+                DriveReading {
+                    index: 1,
+                    layout: Some(layout),
+                    ..Default::default()
+                },
+            ],
+        };
+        let bytes = msg.encode();
+        assert_eq!(bytes[0], 36);
+        assert_eq!(ServerMsg::decode(&bytes), Some(msg));
+        let n = bytes.len();
+        for (offset, value) in [(7, 91), (6, 5), (5, 255), (1, 0), (2, 5)] {
+            let mut bad = bytes.clone();
+            bad[n - offset] = value;
+            assert!(ServerMsg::decode(&bad).is_none());
+        }
+        assert!(ServerMsg::decode(&bytes[..n - 1]).is_none());
     }
 
     #[test]

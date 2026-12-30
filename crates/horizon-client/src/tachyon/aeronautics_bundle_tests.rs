@@ -193,12 +193,15 @@ fn imported_aeronautics_133_geometry() {
                 _ => counts.0 += 1,
             }
         }
-        assert_eq!(counts, match ns {
-            "aeronautics" => (25, 20, 0),
-            "simulated" => (65, 6, 1),
-            "offroad" => (7, 0, 0),
-            _ => unreachable!(),
-        });
+        assert_eq!(
+            counts,
+            match ns {
+                "aeronautics" => (25, 20, 0),
+                "simulated" => (65, 6, 1),
+                "offroad" => (7, 0, 0),
+                _ => unreachable!(),
+            }
+        );
         // Repeat the fix as a cache upgrade. No duplicate partials or shifted pivots.
         fix(ns, &dir).unwrap();
     }
@@ -349,9 +352,8 @@ fn imported_aeronautics_133_geometry() {
                 let boxes = shapes::block_boxes(&id, variant, false).unwrap();
                 for point in geometry.iter().flat_map(|face| face.positions) {
                     assert!(
-                        boxes.iter().any(|b| (0..3).all(|i| {
-                            (b[i] - 1e-5..=b[i + 3] + 1e-5).contains(&point[i])
-                        })),
+                        boxes.iter().any(|b| (0..3)
+                            .all(|i| { (b[i] - 1e-5..=b[i + 3] + 1e-5).contains(&point[i]) })),
                         "{block} {variant} misses {point:?}"
                     );
                 }
