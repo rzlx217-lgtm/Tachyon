@@ -9,6 +9,12 @@ pub const BLACK: &str = "create_quantum:heat_shield";
 pub const FRAME: &str = "create_quantum:thrust_frame";
 pub const GLASS: &str = "create_quantum:cabin_glass";
 pub const JOINT: &str = "create_quantum:booster_clamp";
+pub const INTERSTAGE: &str = "create_quantum:interstage";
+pub const RACK: &str = "create_quantum:payload_rack";
+pub fn payload(id: &str) -> bool {
+    id.strip_prefix("minecraft:")
+        .is_some_and(|s| s == "shulker_box" || s.ends_with("_shulker_box"))
+}
 pub const RADIUS: i32 = 7;
 /// The tallest allowed nose can sit 43 blocks above the cockpit in orbit.
 /// Retain two empty sections above the old sky limit, keeping ground at Y=64.
@@ -24,7 +30,17 @@ pub const START_DELAY: u16 = 160;
 pub fn structural(id: &str) -> bool {
     matches!(
         id,
-        PANEL | SLOPE | BLACK | FRAME | GLASS | JOINT | CHAMBER | COMPUTER | HATCH
+        PANEL
+            | SLOPE
+            | BLACK
+            | FRAME
+            | GLASS
+            | JOINT
+            | CHAMBER
+            | COMPUTER
+            | HATCH
+            | INTERSTAGE
+            | RACK
     )
 }
 

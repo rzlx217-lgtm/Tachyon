@@ -37,10 +37,11 @@ fn visit(
     }
     let mut tanks = Vec::new();
     let mut energy = 0;
+    let mut levels = Vec::new();
     for c in &mut cells {
         c.local = b::base(c.local, seat);
         let world = b::at(origin, c.local);
-        if c.id == CARGO {
+        if c.id == CARGO || b::payload(&c.id) {
             load_mass(c, &Cell::capture(host, level, world)?.pack(host)?);
         }
         if c.id == TANK {
@@ -50,11 +51,40 @@ fn visit(
                 .ok_or_else(|| error("cargo"))?;
             tanks.push(world);
             energy += q::fuel(&data);
+            levels.push((c.local[1], q::fuel(&data)));
         }
     }
     let height = foot(&cells)?;
     let pad = pad_at(origin, height);
     let report = airframe::inspect(&cells)?;
+    let mut extra = 0;
+    if let Some(stack) = &report.stack {
+        let base_charge = levels
+            .iter()
+            .filter(|(y, _)| *y < stack.cut)
+            .map(|(_, q)| *q)
+            .sum::<i32>();
+        extra = stack.lift_fee;
+        if held != "create:wrench" {
+            let _ = player.tell(
+                host,
+                reading(
+                    "stack_info",
+                    &[
+                        height + stack.cut,
+                        base_charge,
+                        extra,
+                        energy - base_charge,
+                        report.cost,
+                        report.cost * 2,
+                    ],
+                ),
+            );
+        }
+        // Fuel the first-stage reserve, then the orbital tanks. Additional
+        // lower capacity can be topped up afterwards.
+        tanks.sort_by_key(|p| (p[1] < origin[1] + stack.cut) == (base_charge >= stack.lift_fee));
+    }
     if held == "create:wrench" {
         let result = q::fill_manifold(host, level, pad, &tanks).map_err(|e| *e)?;
         let _ = player.action_bar(host, result);
@@ -107,7 +137,7 @@ fn visit(
                 tanks.len() as i32 * q::CELL_QE,
             ],
         ),
-        reading("budget", &[report.cost, report.cost * 2]),
+        reading("budget", &[extra + report.cost, extra + report.cost * 2]),
     ] {
         let _ = player.tell(host, line);
     }

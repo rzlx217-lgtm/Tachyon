@@ -62,26 +62,43 @@ pub(super) fn separate(host: &mut dyn ServerHost, id: u64) -> Result<(), Text> {
         return Err(message("pilot"));
     }
     let report = airframe::inspect(&source.body.blocks)?;
-    if report.stages.is_empty() {
-        return Err(message("clamps"));
+    let vertical = report.stages.is_empty();
+    let (main, departing, lift_fee) = if vertical {
+        let stack = report.stack.ok_or_else(|| message("clamps"))?;
+        let fee = plan.flight.as_ref().map_or(0, |f| f.lift_fee);
+        if fee < stack.lift_fee
+            || source.body.position[1] - f64::from(plan.anchor[1]) < mission::UPPER_RELEASE
+        {
+            return Err(message("ring"));
+        }
+        (stack.top, vec![stack.base], fee)
+    } else {
+        (report.main, report.stages, 0)
+    };
+    let mut core = rebuild(&source, &main, id, [0; 3]);
+    let guidance = core.guidance.as_mut().ok_or_else(|| message("pilot"))?;
+    if vertical {
+        guidance.coupler = true;
     }
-    let mut core = rebuild(&source, &report.main, id, [0; 3]);
-    let flight = core
-        .guidance
-        .as_mut()
-        .and_then(|g| g.flight.as_mut())
-        .ok_or_else(|| message("pilot"))?;
+    let flight = guidance.flight.as_mut().ok_or_else(|| message("pilot"))?;
     flight.boosters = 0;
     flight.stage_request = false;
-    flight.thrust = report.main_thrust;
     let core_report = airframe::inspect(&core.body.blocks)?;
+    flight.thrust = core_report.thrust;
+    if vertical {
+        flight.lift_fee = 0;
+        flight.recovering = Some(next.next_id.checked_add(1).ok_or_else(|| error("limit"))?);
+        // A short axial impulse opens a gap before the two gimbals take over.
+        core.body.velocity[1] +=
+            1.6 * (1. - core.body.mass.total_mass / source.body.mass.total_mass);
+    }
     flight.area = core_report.area;
     flight.drag_area = core_report.drag_area;
     let mut snapshots = vec![core.snapshot(None)];
     let mut count = core.cargo.len();
     next.vessels.insert(id, core);
     next.viewers.retain(|_, (ship, _)| *ship != id);
-    for group in report.stages {
+    for group in departing {
         next.next_id = next.next_id.checked_add(1).ok_or_else(|| error("limit"))?;
         let mut side = rebuild(&source, &group.cells, next.next_id, group.offset);
         count += side.cargo.len();
@@ -90,9 +107,18 @@ pub(super) fn separate(host: &mut dyn ServerHost, id: u64) -> Result<(), Text> {
         side.last_input = PilotInput::default();
         side.input_lifetime = 0;
         side.name.clear();
-        let [x, _, z] = group.offset.map(f64::from);
-        let length = x.hypot(z).max(1.);
-        side.body.velocity = v_add(side.body.velocity, [1.8 * x / length, 0., 1.8 * z / length]);
+        if vertical {
+            // Debit the captured lower tanks only, inside this persisted split.
+            // A failed write leaves the original vehicle and both feeds intact.
+            spend(&mut side.cargo, lift_fee)?;
+            side.body.velocity[1] -=
+                1.6 * (1. - side.body.mass.total_mass / source.body.mass.total_mass);
+        } else {
+            let [x, _, z] = group.offset.map(f64::from);
+            let length = x.hypot(z).max(1.);
+            side.body.velocity =
+                v_add(side.body.velocity, [1.8 * x / length, 0., 1.8 * z / length]);
+        }
         side.guidance = Some(Guidance {
             phase: Phase::Descent,
             anchor: b::at(plan.anchor, group.offset),
@@ -124,6 +150,13 @@ pub(super) fn separate(host: &mut dyn ServerHost, id: u64) -> Result<(), Text> {
             0.65,
         );
     }
-    log::info!("Aeronautics: rocket {id} released its recovery stages");
+    log::info!(
+        "Aeronautics: rocket {id} released {}",
+        if vertical {
+            "its lower stage"
+        } else {
+            "its boosters"
+        }
+    );
     Ok(())
 }

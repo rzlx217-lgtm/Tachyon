@@ -271,6 +271,8 @@ fn survival_progression_has_no_missing_or_circular_ingredients() {
         "thrust_frame",
         "pressure_chamber",
         "booster_clamp",
+        "interstage",
+        "payload_rack",
         "cabin_glass",
         "boarding_hatch",
         "flight_computer",

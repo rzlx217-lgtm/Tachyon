@@ -55,6 +55,17 @@ pub(super) fn register(r: &mut dyn Registrar) {
             ]),
         ),
         (
+            crate::rocket::blueprint::INTERSTAGE,
+            Hint(&[
+                "create_quantum.tip.interstage",
+                "create_quantum.tip.stage_keys",
+            ]),
+        ),
+        (
+            crate::rocket::blueprint::RACK,
+            Hint(&["create_quantum.tip.payload_rack"]),
+        ),
+        (
             "create_quantum:cabin_glass",
             Hint(&["create_quantum.tip.cabin_glass"]),
         ),

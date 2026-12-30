@@ -79,6 +79,8 @@ fn guidance(f: FlightPanel) -> &'static str {
         Countdown => "abort_keys",
         Ascent => "throttle_keys",
         Separate => "release_keys",
+        Interstage => "interstage_keys",
+        Recovering => "settle_keys",
         Approach => "approach_keys",
         Landing => "landing_keys",
         Abort => "recovery",

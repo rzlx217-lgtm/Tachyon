@@ -13,11 +13,19 @@ pub(super) struct Stage {
 }
 
 #[derive(Debug)]
+pub(super) struct Stack {
+    pub base: Stage,
+    pub top: Vec<usize>,
+    pub cut: i32,
+    pub lift_fee: i32,
+}
+
+#[derive(Debug)]
 pub(super) struct Report {
+    pub stack: Option<Stack>,
     pub stages: Vec<Stage>,
     pub main: Vec<usize>,
     pub thrust: usize,
-    pub main_thrust: usize,
     pub area: usize,
     pub drag_area: f64,
     pub margin_mm: i32,
@@ -58,7 +66,11 @@ pub(super) fn advanced(cells: &[BlockCell]) -> bool {
 }
 
 pub(super) fn power(cells: &[BlockCell]) -> usize {
-    let count = cells.iter().filter(|b| b.id == ENGINE).count();
+    let low = cells.iter().map(|b| b.local[1]).min().unwrap_or(0);
+    let count = cells
+        .iter()
+        .filter(|b| b.id == ENGINE && b.local[1] == low)
+        .count();
     if !cells.iter().any(|b| b.id == b::CHAMBER) {
         return count;
     }
@@ -69,7 +81,7 @@ pub(super) fn power(cells: &[BlockCell]) -> usize {
         .collect();
     cells
         .iter()
-        .filter(|c| c.id == ENGINE)
+        .filter(|c| c.id == ENGINE && c.local[1] == low)
         .map(|c| {
             if chambers.contains(&b::at(c.local, [0, 1, 0])) {
                 CHAMBER_GAIN
@@ -86,7 +98,8 @@ fn balance(cells: &[BlockCell]) -> Result<(usize, i32), Text> {
     let mass = compute_mass_properties(cells);
     let mut centre = [0.; 3];
     let mut n = 0;
-    for jet in cells.iter().filter(|b| b.id == ENGINE) {
+    let low = cells.iter().map(|c| c.local[1]).min().unwrap_or(0);
+    for jet in cells.iter().filter(|b| b.id == ENGINE && b.local[1] == low) {
         n += 1;
         for (a, b) in centre.iter_mut().zip(jet.local) {
             *a += f64::from(b) + 0.5;
@@ -181,6 +194,56 @@ fn subset(cells: &[BlockCell], indices: &[usize]) -> Vec<BlockCell> {
     indices.iter().map(|&i| cells[i].clone()).collect()
 }
 
+/// A horizontal seam must stand on its own as a return cradle. Its central
+/// cell fixes the docking point. Every upper bell rests on a connector.
+fn inline_stage(cells: &[BlockCell], main: &[usize], cut: i32) -> Result<(Stack, i32), Text> {
+    let (base, top): (Vec<_>, Vec<_>) = main
+        .iter()
+        .copied()
+        .partition(|&i| cells[i].local[1] <= cut);
+    let lower = subset(cells, &base);
+    let upper = subset(cells, &top);
+    let mut rest: BTreeSet<_> = lower.iter().map(|c| c.local).collect();
+    if !rest.contains(&[0, cut, 0])
+        || upper
+            .iter()
+            .any(|c| c.id == ENGINE && !rest.contains(&b::at(c.local, [0, -1, 0])))
+    {
+        return Err(message("ring"));
+    }
+    component([0, cut, 0], &mut rest);
+    if !rest.is_empty() || upper.is_empty() || upper.iter().any(|c| c.id == b::JOINT) {
+        return Err(message("ring"));
+    }
+    // A landing after the lower stage has gone is a complete, independent
+    // flight. The same tests must pass with the same onboard inventory.
+    let top_report = inspect(&upper)?;
+    if top_report.main.len() != upper.len() || !top_report.stages.is_empty() {
+        return Err(message("ring"));
+    }
+    balance(&lower)?;
+    let offset = lower
+        .iter()
+        .find(|c| c.id == ENGINE)
+        .ok_or_else(|| message("no_engine"))?
+        .local;
+    let lift_mass =
+        compute_mass_properties(cells).total_mass - compute_mass_properties(&upper).total_mass;
+    let lift_fee = (lift_mass / 6000.).ceil().max(1.) as i32 * q::CELL_QE;
+    Ok((
+        Stack {
+            base: Stage {
+                cells: base,
+                offset,
+            },
+            top,
+            cut,
+            lift_fee,
+        },
+        top_report.cost,
+    ))
+}
+
 pub(super) fn inspect(cells: &[BlockCell]) -> Result<Report, Text> {
     let grid: BTreeMap<_, _> = cells
         .iter()
@@ -207,12 +270,36 @@ pub(super) fn inspect(cells: &[BlockCell]) -> Result<Report, Text> {
         return Err(message("size"));
     }
     let id = |p: &Pos| grid.get(p).map(|&i| cells[i].id.as_str());
+    let cut = cells
+        .iter()
+        .find(|c| c.id == b::INTERSTAGE)
+        .map(|c| c.local[1]);
+    if let Some(y) = cut
+        && (y < low + 3
+            || y > -3
+            || cells.iter().any(|c| {
+                (c.local[1] == y) != (c.id == b::INTERSTAGE)
+                    || (c.local[1] < y && (c.id == CARGO || c.id == b::RACK || b::payload(&c.id)))
+                    || (c.local[1] > y && c.id == b::JOINT)
+            }))
+    {
+        return Err(message("ring"));
+    }
+    let lower = |c: &BlockCell| cut.is_none_or(|y| c.local[1] < y);
     let mut frame = BTreeSet::new();
     let mut fuel = BTreeSet::new();
     let mut clamps = Vec::new();
     for (i, c) in cells.iter().enumerate() {
         let p = c.local;
-        if c.id == ENGINE && (p[1] != low || id(&b::at(p, [0, 1, 0])) != Some(b::CHAMBER)) {
+        if b::payload(&c.id) && id(&b::at(p, [0, -1, 0])) != Some(b::RACK) {
+            return Err(message("rack"));
+        }
+        let deck = if lower(c) {
+            low
+        } else {
+            cut.unwrap_or(low) + 1
+        };
+        if c.id == ENGINE && (p[1] != deck || id(&b::at(p, [0, 1, 0])) != Some(b::CHAMBER)) {
             return Err(reading("chamber", &[p[0], p[1], p[2]]));
         }
         if c.id == b::CHAMBER && id(&b::at(p, [0, -1, 0])) != Some(ENGINE) {
@@ -223,7 +310,7 @@ pub(super) fn inspect(cells: &[BlockCell]) -> Result<Report, Text> {
         } else {
             frame.insert(p);
         }
-        if matches!(c.id.as_str(), b::CHAMBER | b::FRAME | b::JOINT | TANK) {
+        if lower(c) && matches!(c.id.as_str(), b::CHAMBER | b::FRAME | b::JOINT | TANK) {
             fuel.insert(p);
         }
     }
@@ -231,7 +318,11 @@ pub(super) fn inspect(cells: &[BlockCell]) -> Result<Report, Text> {
         .into_iter()
         .map(|p| grid[&p])
         .collect();
-    let Some(seed) = main.iter().map(|&i| &cells[i]).find(|c| c.id == TANK) else {
+    let Some(seed) = main
+        .iter()
+        .map(|&i| &cells[i])
+        .find(|c| c.id == TANK && lower(c))
+    else {
         return Err(message("main_tanks"));
     };
     component(seed.local, &mut fuel);
@@ -244,14 +335,14 @@ pub(super) fn inspect(cells: &[BlockCell]) -> Result<Report, Text> {
     let (area, drag_area) = profile(cells)?;
     let (thrust, margin_mm) = balance(cells)?;
     let main_cells = subset(cells, &main);
-    let (main_thrust, _) = balance(&main_cells)?;
+    balance(&main_cells)?;
     if !clamps.is_empty() {
         // Removing every joint may disconnect a fuel feed or expose a blunt
         // core. Refuse the launch here, while all parts are still on the pad.
         profile(&main_cells)?;
         let mut trunk: BTreeSet<_> = main_cells
             .iter()
-            .filter(|c| matches!(c.id.as_str(), b::CHAMBER | b::FRAME | TANK))
+            .filter(|c| lower(c) && matches!(c.id.as_str(), b::CHAMBER | b::FRAME | TANK))
             .map(|c| c.local)
             .collect();
         component(seed.local, &mut trunk);
@@ -277,8 +368,9 @@ pub(super) fn inspect(cells: &[BlockCell]) -> Result<Report, Text> {
             || indices.iter().any(|&i| {
                 matches!(
                     cells[i].id.as_str(),
-                    TANK | CARGO | COCKPIT | b::HATCH | b::COMPUTER
-                )
+                    TANK | CARGO | COCKPIT | b::HATCH | b::COMPUTER | b::RACK | b::INTERSTAGE
+                ) || b::payload(&cells[i].id)
+                    || !lower(&cells[i])
             })
         {
             return Err(message("clamps"));
@@ -314,15 +406,21 @@ pub(super) fn inspect(cells: &[BlockCell]) -> Result<Report, Text> {
     if assigned.len() != clamps.len() {
         return Err(message("clamps"));
     }
-    let mass = compute_mass_properties(cells).total_mass;
+    let (stack, cost) = if let Some(y) = cut {
+        let (stack, fee) = inline_stage(cells, &main, y)?;
+        (Some(stack), fee)
+    } else {
+        let mass = compute_mass_properties(cells).total_mass;
+        (None, (mass / 6000.).ceil().max(1.) as i32 * q::CELL_QE)
+    };
     Ok(Report {
+        stack,
         stages,
         main,
         thrust,
-        main_thrust,
         area,
         drag_area,
         margin_mm,
-        cost: (mass / 6000.).ceil().max(1.) as i32 * q::CELL_QE,
+        cost,
     })
 }

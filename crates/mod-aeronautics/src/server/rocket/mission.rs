@@ -6,6 +6,8 @@ use crate::net::{FlightMode, FlightPanel};
 use aeronautics_physics::rocket::orbit::Orbit;
 pub(super) const SEPARATION: f64 = 12.;
 const STAGING_HOLD: f64 = 21.;
+pub(super) const UPPER_RELEASE: f64 = 26.;
+const INTERSTAGE_HOLD: f64 = 34.;
 const SAFE_VELOCITY: f64 = 3.;
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -16,6 +18,10 @@ pub(super) struct Flight {
     apron: Pos,
     outer: bool,
     pub(super) boosters: u8,
+    #[serde(default)]
+    pub(super) lift_fee: i32,
+    #[serde(default)]
+    pub(super) recovering: Option<u64>,
     pub(super) thrust: usize,
     pub(super) area: usize,
     #[serde(default)]
@@ -32,6 +38,18 @@ pub(super) struct Flight {
     orbit: Option<Orbit>,
 }
 
+impl Flight {
+    fn separation(&self) -> Option<(f64, f64)> {
+        if self.boosters > 0 {
+            Some((SEPARATION, STAGING_HOLD))
+        } else if self.lift_fee > 0 {
+            Some((UPPER_RELEASE, INTERSTAGE_HOLD))
+        } else {
+            None
+        }
+    }
+}
+
 pub(super) fn arm(g: &mut Guidance, r: airframe::Report, origin: &str, outer: bool) {
     g.flight = Some(Flight {
         origin: origin.into(),
@@ -40,6 +58,8 @@ pub(super) fn arm(g: &mut Guidance, r: airframe::Report, origin: &str, outer: bo
         apron: g.target_exit,
         outer,
         boosters: r.stages.len() as u8,
+        lift_fee: r.stack.as_ref().map_or(0, |s| s.lift_fee),
+        recovering: None,
         thrust: r.thrust,
         area: r.area,
         drag_area: r.drag_area,
@@ -90,9 +110,10 @@ pub(in crate::server) fn action(id: u64, action: u8) {
         }
         ACTION_STAGE
             if g.phase == Phase::Ascent
-                && v.body.position[1] - f64::from(g.anchor[1]) >= SEPARATION =>
+                && f.separation()
+                    .is_some_and(|(at, _)| v.body.position[1] - f64::from(g.anchor[1]) >= at) =>
         {
-            f.stage_request = f.boosters > 0;
+            f.stage_request = true;
         }
         ACTION_STAGE if g.phase == Phase::Orbit && f.orbit.is_some_and(|o| o.aligned()) => {
             f.transfer = true
@@ -142,7 +163,9 @@ pub(super) fn panel(v: &ActiveVessel) -> Option<FlightPanel> {
         Phase::Orbit => Orbit,
         Phase::Ascent if !f.started => Pad,
         Phase::Ascent if g.ticks <= b::START_DELAY => Countdown,
+        Phase::Ascent if f.recovering.is_some() => Recovering,
         Phase::Ascent if f.boosters > 0 && h >= SEPARATION => Separate,
+        Phase::Ascent if f.boosters == 0 && f.lift_fee > 0 && h >= UPPER_RELEASE => Interstage,
         Phase::Ascent => Ascent,
         Phase::Descent if f.divert => Abort,
         Phase::Descent if !f.descent => Approach,
@@ -232,6 +255,15 @@ pub(super) fn drive(v: &mut ActiveVessel, drive: &mut VesselDrive) {
     let neutral = hover(&v.body, f.thrust, drive.environment);
     let climb = g.phase == Phase::Ascent;
     let vy = v.body.velocity[1];
+    // Over the same pad as the returning first stage, keep the crew clear
+    // until its captured blocks and the central docking point have landed.
+    if f.recovering.is_some() {
+        drive.rocket = drive
+            .environment
+            .hold(&v.body, f.thrust, v_add(anchor, [0., 36., 0.]));
+        f.power = neutral;
+        return;
+    }
     if climb {
         if input.vertical > 0. {
             f.started = true;
@@ -247,16 +279,18 @@ pub(super) fn drive(v: &mut ActiveVessel, drive: &mut VesselDrive) {
             let start = 6. * v.body.mass.total_mass / (ENGINE_NEWTONS * f.thrust.max(1) as f64);
             f.power = (neutral + start.min(0.17)).min(1.);
         }
-        if f.boosters > 0 && altitude >= SEPARATION && automatic {
-            f.stage_request = true;
-        }
-        if f.boosters > 0 && altitude >= STAGING_HOLD - 5. && f.power > 0. {
-            drive.rocket =
-                drive
-                    .environment
-                    .hold(&v.body, f.thrust, v_add(anchor, [0., STAGING_HOLD, 0.]));
-            f.power = neutral;
-            return;
+        if let Some((release, hold)) = f.separation() {
+            if altitude >= release && automatic {
+                f.stage_request = true;
+            }
+            if altitude >= hold - 5. && f.power > 0. {
+                drive.rocket =
+                    drive
+                        .environment
+                        .hold(&v.body, f.thrust, v_add(anchor, [0., hold, 0.]));
+                f.power = neutral;
+                return;
+            }
         }
     } else {
         g.ticks = g.ticks.saturating_add(1);
@@ -309,11 +343,7 @@ pub(super) fn drive(v: &mut ActiveVessel, drive: &mut VesselDrive) {
     // When power is cut, only the environment and the colliders can act.
     // Bound the speed well before the ceiling, especially in low gravity.
     let ceiling = if climb {
-        if f.boosters > 0 {
-            STAGING_HOLD
-        } else {
-            f64::from(b::CLIMB)
-        }
+        f.separation().map_or(f64::from(b::CLIMB), |(_, hold)| hold)
     } else {
         f64::from(b::DESCENT)
     };
@@ -394,14 +424,30 @@ pub(super) fn tick(
     };
     let altitude = pos[1] - f64::from(g.anchor[1]);
     let owner = pilot == Some(g.owner);
+    if let Some(base) = f.recovering {
+        let mut s = lock();
+        if !s.vessels.contains_key(&base)
+            && let Some(ship) = s.vessels.get_mut(&id)
+            && let Some(state) = ship.guidance.as_mut().and_then(|plan| plan.flight.as_mut())
+        {
+            state.recovering = None;
+            // Resume the climb on the upper engine deck, respecting its own mass.
+            if !state.divert && state.power > 0. {
+                state.power = (state.power
+                    + 3. * ship.body.mass.total_mass / (ENGINE_NEWTONS * state.thrust as f64))
+                    .min(1.);
+            }
+        }
+        return;
+    }
     match g.phase {
-        Phase::Ascent if f.stage_request && f.boosters > 0 => {
+        Phase::Ascent if f.stage_request && f.separation().is_some() => {
             if let Err(e) = stage::separate(host, id) {
                 abort(id);
                 tell_error(host, g.owner, e);
             }
         }
-        Phase::Ascent if f.boosters == 0 && altitude >= f64::from(b::CLIMB) => {
+        Phase::Ascent if f.separation().is_none() && altitude >= f64::from(b::CLIMB) => {
             if let Err(e) = travel(host, id, g) {
                 abort(id);
                 tell_error(host, g.owner, e);
@@ -454,8 +500,8 @@ pub(super) fn tick(
             tell_error(host, g.owner, message("blocked"));
         }
         Phase::Descent if grounded => {
-            touchdown(host, level, id, g);
-            if !f.divert
+            if touchdown(host, level, id, g)
+                && !f.divert
                 && let Some(p) = host.player(g.owner)
             {
                 let key = if f.contact_speed <= SAFE_VELOCITY {

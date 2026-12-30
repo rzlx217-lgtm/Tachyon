@@ -235,6 +235,8 @@ pub fn classify(id: &str) -> BlockMass {
         | "create_quantum:thrust_frame"
         | "create_quantum:cabin_glass"
         | "create_quantum:pressure_chamber"
+        | "create_quantum:interstage"
+        | "create_quantum:payload_rack"
         | "create_quantum:booster_clamp" => BlockMass {
             mass_kg: match id {
                 "create_quantum:hull_panel" | "create_quantum:rocket_fairing" => 12.,
@@ -242,6 +244,8 @@ pub fn classify(id: &str) -> BlockMass {
                 "create_quantum:thrust_frame" => 22.,
                 "create_quantum:cabin_glass" => 28.,
                 "create_quantum:booster_clamp" => 45.,
+                "create_quantum:interstage" => 60.,
+                "create_quantum:payload_rack" => 32.,
                 _ => 240.,
             },
             drag_area: 0.12,

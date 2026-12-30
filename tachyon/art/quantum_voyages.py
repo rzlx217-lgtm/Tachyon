@@ -741,6 +741,55 @@ def heavy_lift():
     m.save("booster_clamp")
 
 
+def stack_hardware():
+    im, d = metal((138, 145, 146), rolled=True, seed=148)
+    for y in (0, 45):
+        d.rectangle((0, y, 63, y + 18), fill=(166, 170, 168), outline=DARK)
+        d.line((0, y+2, 63, y+2), WHITE, 2)
+        for x in range(5, 64, 13):
+            bolt(d, x, y+10, 2)
+    d.rectangle((0, 18, 63, 45), fill=(29, 34, 38))
+    for x in (7, 25, 43):
+        d.rectangle((x, 16, x+12, 47), (54, 61, 68), DARK)
+        d.line((x+1, 18, x+1, 45), PALE)
+        d.rectangle((x+3, 22, x+9, 40), (138, 123, 102), DARK)
+    d.line((0, 30, 63, 30), DARK, 4)
+    d.line((0, 33, 63, 33), AMBER)
+    store(im, "block/interstage")
+    im, d = metal((72, 78, 82), seed=96)
+    trim(d, (0, 0, 63, 63), (92, 99, 104))
+    for x in (5, 43):
+        d.rectangle((x, 5, x+15, 58), fill=(18, 21, 23), outline=STEEL)
+        for y in range(8, 58, 7):
+            d.rectangle((x+3, y, x+12, y+3), fill=(114, 118, 120))
+            d.line((x+3, y, x+12, y), PALE)
+    for y in (8, 45):
+        d.rectangle((24, y, 39, y+9), STEEL, DARK)
+        d.line((27, y+4, 36, y+4), AMBER, 2)
+    d.polygon(((25, 35), (31, 25), (38, 35)), PALE)
+    store(im, "block/payload_rack")
+    m = Model()
+    m.drum(0, 2.5, 16, "aluminium", "coupling")
+    m.drum(2.5, 13.5, 15, "interstage", "graphite")
+    m.drum(13.5, 16, 16, "aluminium", "coupling")
+    for x in (1, 13):
+        for z in (1, 13):
+            m.box((x, 2, z, x+2, 14, z+2), "graphite", "engine_mount")
+    m.save("interstage")
+    m = Model()
+    m.box((0, 0, 0, 16, 3, 16), "engine_mount", "graphite")
+    m.box((1, 3, 1, 15, 13, 15), "graphite")
+    for x in (0, 12):
+        for z in (0, 12):
+            m.box((x, 3, z, x+4, 13, z+4), "aluminium")
+    m.box((0, 13, 0, 16, 16, 16), "graphite", "payload_rack")
+    for x in (0, 15):
+        m.box((x, 4, 4, x+1, 12, 12), "payload_rack")
+    for z in (0, 15):
+        m.box((4, 4, z, 12, 12, z+1), "payload_rack")
+    m.save("payload_rack")
+
+
 if __name__ == "__main__":
     machines()
     deck()
@@ -750,3 +799,4 @@ if __name__ == "__main__":
     emblem()
     models()
     heavy_lift()
+    stack_hardware()

@@ -13,6 +13,8 @@ pub enum FlightMode {
     Approach,
     Landing,
     Abort,
+    Interstage,
+    Recovering,
 }
 
 impl FlightMode {
@@ -27,6 +29,8 @@ impl FlightMode {
             Approach => "approach",
             Landing => "landing",
             Abort => "cancelled",
+            Interstage => "interstage",
+            Recovering => "recovering",
         }
     }
 }
@@ -70,7 +74,8 @@ impl FlightPanel {
     pub(super) fn decode(mut r: Reader<'_>) -> Option<Self> {
         use FlightMode::*;
         let mode = *[
-            Pad, Countdown, Ascent, Separate, Orbit, Approach, Landing, Abort,
+            Pad, Countdown, Ascent, Separate, Orbit, Approach, Landing, Abort, Interstage,
+            Recovering,
         ]
         .get(r.u8()? as usize)?;
         let assist = r.u8()?;

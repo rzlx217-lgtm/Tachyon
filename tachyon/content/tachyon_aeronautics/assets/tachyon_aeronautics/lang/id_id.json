@@ -228,5 +228,9 @@
   "tachyon_aeronautics.pilot.mt_plane_keys": "N + atau N - hingga di bawah 8°",
   "tachyon_aeronautics.pilot.mt_circular_keys": "Pro untuk menaikkan Pe",
   "tachyon_aeronautics.pilot.mt_coast_keys": "×8 sampai mendekati Ap",
-  "tachyon_aeronautics.pilot.mt_orbit_keys": "Pro/Retro  Laju   R  Radial   N  Bidang"
+  "tachyon_aeronautics.pilot.mt_orbit_keys": "Pro/Retro  Laju   R  Radial   N  Bidang",
+  "tachyon_aeronautics.pilot.interstage": "TINGKAT II",
+  "tachyon_aeronautics.pilot.recovering": "PEMULIHAN",
+  "tachyon_aeronautics.pilot.interstage_keys": "J  Lepas tingkat bawah    G  Bantuan",
+  "tachyon_aeronautics.pilot.settle_keys": "Tunggu tingkat bawah mendarat"
 }

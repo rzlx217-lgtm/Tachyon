@@ -69,7 +69,7 @@ fn step(w: &mut World, id: u64, tick: u64) {
         let v = s.vessels.get_mut(&id).unwrap();
         let drive = v.take_drive(None);
         let floor = |p: Pos| -> &[[f64; 6]] {
-            if p[1] <= 64 {
+            if p[1] <= 64 || w.blocks.get(&p) == Some(&state(187)) {
                 &[[0., 0., 0., 1., 1., 1.]]
             } else {
                 &[]
@@ -338,12 +338,15 @@ fn apron(w: &mut World, [x, y, z]: Pos, code: u32) {
 }
 
 fn heavy_site() -> World {
+    drawing_site(include_str!("../../../../docs/tachyon/Garuda-36.json"))
+}
+
+fn drawing_site(input: &str) -> World {
     let mut w = launch_site();
     w.blocks.clear();
     w.contents.clear();
     apron(&mut w, BASE, 168);
-    let drawing: serde_json::Value =
-        serde_json::from_str(include_str!("../../../../docs/tachyon/Garuda-36.json")).unwrap();
+    let drawing: serde_json::Value = serde_json::from_str(input).unwrap();
     for (y, layer) in drawing["layers"].as_array().unwrap().iter().enumerate() {
         for (z, row) in layer.as_array().unwrap().iter().enumerate() {
             for (x, symbol) in row.as_str().unwrap().chars().enumerate() {
@@ -656,6 +659,226 @@ fn glued_glass_and_iron_follow_the_correct_stage_and_return_from_the_belt() {
                 .any(|g| g.contains(pos) && g.contains(b::at(pos, [0, 1, 0])))
         );
     }
+    clear();
+}
+
+// A small, independently built demonstrator. Both vertical stages have a
+// complete engine and tank. Only the lower feed runs through the side clamps.
+fn tandem() -> World {
+    let mut w = launch_site();
+    w.blocks.clear();
+    w.contents.clear();
+    apron(&mut w, BASE, 168);
+    for y in 1..=18 {
+        let p = b::at(BASE, [0, y, 0]);
+        let k = match y {
+            1 | 10 => 169,
+            2 | 11 => 177,
+            3 | 12 => {
+                w.contents.insert(p, full());
+                173
+            }
+            9 => 187,
+            18 => {
+                w.contents.insert(p, Compound::new());
+                170
+            }
+            _ => 178,
+        };
+        w.blocks.insert(p, state(k));
+    }
+    for dx in [-1, 1] {
+        w.blocks.insert(b::at(BASE, [dx, 2, 0]), state(182));
+        for y in 1..=7 {
+            let n = match y {
+                1 => 169,
+                2 => 177,
+                _ => 178,
+            };
+            w.blocks.insert(b::at(BASE, [dx * 2, y, 0]), state(n));
+        }
+        w.blocks.insert(b::at(BASE, [0, 13, dx]), state(188));
+        let box_pos = b::at(BASE, [0, 14, dx]);
+        w.blocks.insert(box_pos, state(189));
+        w.contents.insert(box_pos, stack());
+    }
+    w
+}
+
+#[test]
+fn independent_feeds_and_a_real_release_plane_are_required_before_liftoff() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut w = tandem();
+    let seat = b::at(BASE, [0, 18, 0]);
+    let ring = b::at(BASE, [0, 9, 0]);
+    w.blocks.insert(ring, state(178));
+    assert!(assemble_at(&mut w, DIM, seat, Some(7)).is_err());
+    w.blocks.insert(ring, state(187));
+    // A panel bridging the two stages prevents a clean separation.
+    let bridge = b::at(ring, [1, 0, 0]);
+    w.blocks.insert(bridge, state(178));
+    assert!(assemble_at(&mut w, DIM, seat, Some(7)).is_err());
+    w.blocks.remove(&bridge);
+    // A spare full tank cannot satisfy the other stage across a dry coupling.
+    for (empty, spare) in [(3, 12), (12, 3)] {
+        let spent = b::at(BASE, [0, empty, 0]);
+        let extra = b::at(BASE, [0, spare, 1]);
+        w.contents.insert(spent, Compound::new());
+        w.blocks.insert(spent, state(171));
+        w.contents.insert(extra, full());
+        w.blocks.insert(extra, state(173));
+        assert!(assemble_at(&mut w, DIM, seat, Some(7)).is_err());
+        assert_eq!(w.contents[&extra], full());
+        w.contents.remove(&extra);
+        w.blocks.remove(&extra);
+        w.contents.insert(spent, full());
+        w.blocks.insert(spent, state(173));
+    }
+    assert!(lock().vessels.is_empty());
+    assert_eq!(w.blocks[&seat], state(170));
+    assert!(assemble_at(&mut w, DIM, seat, Some(7)).is_ok());
+    clear();
+}
+
+#[test]
+fn separate_boosters_then_lower_stage_exchange_a_shulker_and_dock_again() {
+    use crate::net::{ACTION_ASSIST, ACTION_LAUNCH, ACTION_STAGE, FlightMode};
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut w = tandem();
+    let seat = b::at(BASE, [0, 18, 0]);
+    let (id, n) = assemble_at(&mut w, DIM, seat, Some(7)).unwrap();
+    assert_eq!(n, 38);
+    nav(&mut w, id, ACTION_LAUNCH);
+    for t in 0..400 {
+        step(&mut w, id, t);
+        if panel(id).mode == FlightMode::Separate {
+            break;
+        }
+    }
+    assert_eq!(panel(id).mode, FlightMode::Separate);
+    nav(&mut w, id, ACTION_STAGE);
+    step(&mut w, id, 401);
+    let sides: Vec<_> = lock()
+        .vessels
+        .keys()
+        .copied()
+        .filter(|&n| n != id)
+        .collect();
+    assert_eq!(sides.len(), 2);
+    for side in sides {
+        land(&mut w, side);
+    }
+    nav(&mut w, id, ACTION_STAGE);
+    step(&mut w, id, 402);
+    assert_eq!(lock().vessels.len(), 1);
+    for t in 403..620 {
+        if panel(id).mode == FlightMode::Interstage {
+            break;
+        }
+        lock().controls(
+            7,
+            DIM,
+            id,
+            PilotInput {
+                vertical: 1.,
+                ..Default::default()
+            },
+        );
+        step(&mut w, id, t);
+    }
+    assert_eq!(panel(id).mode, FlightMode::Interstage);
+    let read = rocket::readout(&lock().vessels[&id]).unwrap();
+    assert_eq!(ServerMsg::decode(&read.encode()), Some(read));
+    nav(&mut w, id, ACTION_STAGE);
+    step(&mut w, id, 621);
+    assert_eq!(panel(id).mode, FlightMode::Recovering);
+    let base = {
+        let s = lock();
+        assert_eq!(s.vessels.len(), 2);
+        let low = s.vessels.values().find(|v| v.body.id != id).unwrap();
+        assert_eq!(low.body.blocks.len(), 9);
+        assert_eq!(s.vessels[&id].body.blocks.len(), 13);
+        assert!(low.pilot.is_none());
+        low.body.id
+    };
+    // Leave the carrier waiting while the pad refuses the first attempt to
+    // restore the coupling. The next attempt should complete without re-billing.
+    let cradle = b::at(BASE, [0, 9, 0]);
+    w.refuse_block = Some(cradle);
+    let mut retried = false;
+    for t in 622..1000 {
+        if lock().vessels.contains_key(&base) {
+            step(&mut w, base, t);
+            if !retried && lock().vessels.get(&base).is_some_and(|v| v.body.grounded) {
+                assert_ne!(w.blocks.get(&cradle), Some(&state(187)));
+                assert_eq!(panel(id).mode, FlightMode::Recovering);
+                assert!(w.transit.is_none());
+                w.refuse_block = None;
+                retried = true;
+            }
+        }
+        step(&mut w, id, t);
+        if w.transit.is_some() {
+            break;
+        }
+    }
+    assert!(retried);
+    assert_eq!(w.blocks[&cradle], state(187));
+    assert_eq!(fuel(&w.contents[&b::at(BASE, [0, 3, 0])]), 0);
+    let ground = w.blocks.clone();
+    let lower_tank = w.contents[&b::at(BASE, [0, 3, 0])].clone();
+    w.blocks.clear();
+    apron(&mut w, b::DOCK, 176);
+    enter(&mut w, b::ORBIT);
+    nav(&mut w, id, ACTION_ASSIST);
+    reach_berth(&mut w, id, MOON);
+    let seat_away = b::at(b::BERTH, [0, 9, 0]);
+    let rack_box = b::at(b::BERTH, [0, 5, 1]);
+    assert_eq!(w.blocks[&rack_box], state(189));
+    assert_eq!(w.contents[&rack_box], stack());
+    assert_eq!(
+        w.contents[&seat_away][&"ReturnCoupler".into()],
+        Tag::Byte(1)
+    );
+    assert_eq!(fuel(&w.contents[&b::at(b::BERTH, [0, 3, 0])]), 0);
+    // Exchange one sealed pallet between trips. It must change the mass,
+    // preserve the replacement's exact contents and occupy the same rack.
+    let replacement = Compound::from([("Items".into(), Tag::List(vec![]))]);
+    w.blocks.insert(rack_box, state(190));
+    w.contents.insert(rack_box, replacement.clone());
+    let (id, n) = assemble_at(&mut w, MOON, seat_away, Some(7)).unwrap();
+    assert_eq!(n, 13);
+    assert_eq!(
+        lock().vessels[&id]
+            .body
+            .blocks
+            .iter()
+            .map(|c| c.payload_kg)
+            .sum::<u32>(),
+        12
+    );
+    nav(&mut w, id, ACTION_ASSIST);
+    for t in 0..440 {
+        step(&mut w, id, t);
+        if w.transit.is_some() {
+            break;
+        }
+    }
+    w.blocks.clear();
+    apron(&mut w, b::DOCK, 176);
+    enter(&mut w, b::ORBIT);
+    w.blocks = ground;
+    w.contents.insert(b::at(BASE, [0, 3, 0]), lower_tank);
+    reach_berth(&mut w, id, DIM);
+    assert_eq!(w.blocks[&seat], state(170));
+    assert_eq!(w.blocks[&b::at(BASE, [0, 14, 1])], state(190));
+    assert_eq!(w.contents[&b::at(BASE, [0, 14, 1])], replacement);
+    assert_eq!(w.contents[&b::at(BASE, [0, 14, -1])], stack());
+    assert_eq!(w.feet, Some([21.5, 65., 15.5]));
+    for dx in [-2, 0, 2] {
+        assert_eq!(w.blocks[&b::at(BASE, [dx, 1, 0])], state(169));
+    }
+    assert!(lock().vessels.is_empty());
     clear();
 }
 
@@ -978,35 +1201,8 @@ fn garuda_splits_in_one_rapier_scene_and_keeps_three_decodable_bodies() {
             snapshot(v);
         }
     }
-    let level = w.level(DIM).unwrap();
     for tick in 300..650 {
-        let ids = {
-            let mut s = lock();
-            let mut vessels: Vec<_> = s.vessels.values_mut().collect();
-            let ids: Vec<_> = vessels.iter().map(|v| v.body.id).collect();
-            let drives: Vec<_> = vessels.iter_mut().map(|v| v.take_drive(None)).collect();
-            let mut bodies: Vec<_> = vessels.iter_mut().map(|v| &mut v.body).collect();
-            let floor = |p: Pos| -> &[[f64; 6]] {
-                if p[1] <= 64 {
-                    &[[0., 0., 0., 1., 1., 1.]]
-                } else {
-                    &[]
-                }
-            };
-            let values =
-                aeronautics_physics::step_vessels_with_drives(&mut bodies, &drives, 0.05, &floor);
-            for (v, t) in vessels.iter_mut().zip(values) {
-                v.telemetry = t;
-                assert!(v.body.position.iter().all(|x| x.is_finite()));
-                if v.body.id != id {
-                    assert!((v.body.position[0] - 21.).abs() > 5.);
-                }
-            }
-            ids
-        };
-        for vehicle in ids {
-            rocket::tick(&mut w, level, vehicle, tick);
-        }
+        scene_step(&mut w, tick);
         if w.transit.is_some() {
             lock().expire_controls(DIM, |_| false);
             if lock().vessels.len() == 1 {
@@ -1019,6 +1215,187 @@ fn garuda_splits_in_one_rapier_scene_and_keeps_three_decodable_bodies() {
     assert_eq!(lock().vessels[&id].body.blocks.len(), 765);
     for dx in [-6, 6] {
         assert_eq!(w.blocks[&b::at(BASE, [dx, 1, 0])], state(169));
+    }
+    clear();
+}
+
+fn scene_step(w: &mut World, tick: u64) {
+    let level = w.level(DIM).unwrap();
+    let ids = {
+        let mut s = lock();
+        let mut vessels: Vec<_> = s.vessels.values_mut().collect();
+        let ids: Vec<_> = vessels.iter().map(|v| v.body.id).collect();
+        let drives: Vec<_> = vessels.iter_mut().map(|v| v.take_drive(None)).collect();
+        let mut bodies: Vec<_> = vessels.iter_mut().map(|v| &mut v.body).collect();
+        let floor = |p: Pos| -> &[[f64; 6]] {
+            if p[1] <= 64 || w.blocks.get(&p) == Some(&state(187)) {
+                &[[0., 0., 0., 1., 1., 1.]]
+            } else {
+                &[]
+            }
+        };
+        let values =
+            aeronautics_physics::step_vessels_with_drives(&mut bodies, &drives, 0.05, &floor);
+        for (v, t) in vessels.iter_mut().zip(values) {
+            v.telemetry = t;
+            assert!(v.body.position.iter().all(|x| x.is_finite()));
+            if v.body.blocks.len() == 145 {
+                assert!((v.body.position[0] - 21.).abs() > 5.);
+            }
+        }
+        ids
+    };
+    for vehicle in ids {
+        rocket::tick(w, level, vehicle, tick);
+    }
+}
+
+#[test]
+fn cakra_burns_two_independent_stages_and_recovers_the_launch_deck_under_full_racks() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut w = drawing_site(include_str!("../../../../docs/tachyon/Cakra-42.json"));
+    let freight = Compound::from([(
+        "Items".into(),
+        Tag::List(
+            (0..27)
+                .map(|slot| {
+                    Tag::Compound(Compound::from([
+                        ("Slot".into(), Tag::Byte(slot)),
+                        ("id".into(), Tag::String("minecraft:iron_ingot".into())),
+                        ("count".into(), Tag::Int(64)),
+                    ]))
+                })
+                .collect(),
+        ),
+    )]);
+    for z in [-3, 3] {
+        let p = b::at(BASE, [0, 27, z]);
+        assert!(w.blocks.insert(p, state(189)).is_none());
+        w.contents.insert(p, freight.clone());
+    }
+    let original = w.blocks.clone();
+    let seat = b::at(BASE, [0, 42, 0]);
+    let (id, count) = assemble_at(&mut w, DIM, seat, Some(7)).unwrap();
+    assert_eq!(count, 1180);
+    assert_eq!(lock().vessels[&id].body.mass.total_mass, 27413.);
+    nav(&mut w, id, crate::net::ACTION_ASSIST);
+    let mut released = false;
+    let mut lower = false;
+    for tick in 0..740 {
+        scene_step(&mut w, tick);
+        let s = lock();
+        let ship = &s.vessels[&id];
+        match ship.body.blocks.len() {
+            1180 => assert!(!released),
+            890 => {
+                assert_eq!(
+                    ship.body
+                        .blocks
+                        .iter()
+                        .filter(|c| c.id == mod_quantum_voyages::rocket::ENGINE)
+                        .count(),
+                    10
+                );
+                released = true;
+            }
+            349 => {
+                assert!(released);
+                if !lower {
+                    let base = s
+                        .vessels
+                        .values()
+                        .find(|v| v.body.blocks.len() == 541)
+                        .unwrap();
+                    assert!(!base.seated());
+                    assert_eq!(
+                        base.cargo
+                            .iter()
+                            .filter(|c| c.state.contains("fuel=empty"))
+                            .count(),
+                        3
+                    );
+                    assert!(ship.body.velocity[1] > base.body.velocity[1]);
+                    for v in s.vessels.values() {
+                        let msg = ServerMsg::Snapshot(v.snapshot(None));
+                        assert_eq!(ServerMsg::decode(&msg.encode()), Some(msg));
+                    }
+                    lower = true;
+                }
+            }
+            n => panic!("unexpected body of {n} blocks"),
+        }
+        if w.transit.is_some() {
+            assert!(lower);
+            assert_eq!(s.vessels.len(), 1);
+            break;
+        }
+    }
+    assert_eq!(w.transit.as_ref().unwrap().0, b::ORBIT);
+    for (p, block) in original.iter().filter(|(p, _)| p[1] <= BASE[1] + 22) {
+        if *block == state(173) {
+            assert_eq!(fuel(&w.contents[p]), 0);
+        } else {
+            assert_eq!(w.blocks[p], *block, "launch deck at {p:?}");
+        }
+    }
+    let ground = w.blocks.clone();
+    w.blocks.clear();
+    apron(&mut w, b::DOCK, 176);
+    enter(&mut w, b::ORBIT);
+    reach_berth(&mut w, id, MOON);
+    for z in [-3, 3] {
+        assert_eq!(w.contents[&b::at(b::BERTH, [0, 5, z])], freight);
+    }
+    assert_eq!(
+        (3..=6)
+            .map(|y| fuel(&w.contents[&b::at(b::BERTH, [0, y, 0])]))
+            .sum::<i32>(),
+        8000
+    );
+    let (id, count) = assemble_at(&mut w, MOON, b::at(b::BERTH, [0, 20, 0]), Some(7)).unwrap();
+    assert_eq!(count, 349);
+    nav(&mut w, id, crate::net::ACTION_ASSIST);
+    for tick in 0..500 {
+        step(&mut w, id, tick);
+        if w.transit.is_some() {
+            break;
+        }
+    }
+    w.blocks.clear();
+    apron(&mut w, b::DOCK, 176);
+    enter(&mut w, b::ORBIT);
+    w.blocks = ground;
+
+    // One missing outer support must prevent the entire return, even if
+    // the central coupler is still present and the exit is clear.
+    let missing = b::at(BASE, [2, 22, 0]);
+    assert_eq!(w.blocks.remove(&missing), Some(state(187)));
+    let orbital = w.level(b::ORBIT).unwrap();
+    for t in 0..2000 {
+        lock().vessels.get_mut(&id).unwrap().take_drive(None);
+        rocket::tick(&mut w, orbital, id, t);
+        if w.transit.is_some() {
+            break;
+        }
+    }
+    enter(&mut w, DIM);
+    assert_eq!(w.transit.as_ref().unwrap().0, b::ORBIT);
+    assert_eq!(lock().vessels[&id].dimension, b::ORBIT);
+    assert_eq!(w.blocks[&seat], state(0));
+    w.blocks.insert(missing, state(187));
+    enter(&mut w, b::ORBIT);
+    nav(&mut w, id, crate::net::ACTION_ASSIST);
+    reach_berth(&mut w, id, DIM);
+    assert!(!w.contents[&seat].contains_key(&"ReturnCoupler".into()));
+    assert_eq!(w.feet, Some([21.5, 65., 17.5]));
+    assert!(lock().vessels.is_empty());
+    for (p, block) in original {
+        if block != state(173) {
+            assert_eq!(w.blocks[&p], block, "restored at {p:?}");
+        }
+    }
+    for z in [-3, 3] {
+        assert_eq!(w.contents[&b::at(BASE, [0, 27, z])], freight);
     }
     clear();
 }

@@ -20,7 +20,7 @@ pub(super) use yard::ground_click;
 /// Payload changes the inertia as well as the launch verdict. One kilogram
 /// per item, at the actual bay, rather than at the centre of the vessel.
 pub(super) fn load_mass(cell: &mut BlockCell, cargo: &CargoBlock) {
-    if cell.id == CARGO {
+    if cell.id == CARGO || b::payload(&cell.id) {
         cell.payload_kg = cargo
             .read_items()
             .into_iter()
@@ -59,6 +59,12 @@ pub(super) struct Guidance {
     target_pad: Pos,
     target_exit: Pos,
     fare: i32,
+    /// A split upper stage must come back to a real cradle, even after a reload.
+    #[serde(default)]
+    coupler: bool,
+    /// Retain the original cargo and guidance when a landing write is rejected.
+    #[serde(default)]
+    retry: u8,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     flight: Option<mission::Flight>,
 }
@@ -87,7 +93,7 @@ fn module(id: &str) -> bool {
 }
 
 fn flight_block(id: &str) -> bool {
-    module(id) || b::cladding(id)
+    module(id) || b::cladding(id) || b::payload(id)
 }
 
 pub(super) fn coupling(host: &dyn ServerHost, level: LevelRef, a: Pos, b: Pos) -> Option<bool> {
@@ -95,12 +101,23 @@ pub(super) fn coupling(host: &dyn ServerHost, level: LevelRef, a: Pos, b: Pos) -
     if matches!(other.as_str(), PAD | HUB) {
         return Some(false);
     }
-    (module(&other) && module(&block(host, level, a)?)).then_some(true)
+    let source = block(host, level, a)?;
+    if b::payload(&other) || b::payload(&source) {
+        return Some(
+            (source == b::RACK && b == b::at(a, [0, 1, 0]))
+                || (other == b::RACK && a == b::at(b, [0, 1, 0])),
+        );
+    }
+    (module(&other) && module(&source)).then_some(true)
 }
 
 fn fuel(cargo: &[CargoBlock]) -> Result<i32, Text> {
+    fuel_in(cargo)
+}
+
+fn fuel_in<'a>(cargo: impl IntoIterator<Item = &'a CargoBlock>) -> Result<i32, Text> {
     cargo
-        .iter()
+        .into_iter()
         .filter(|c| c.state.split('[').next() == Some(TANK))
         .try_fold(0, |sum, c| {
             let data = c.data()?.ok_or_else(|| error("cargo"))?;
@@ -151,9 +168,10 @@ fn foot(blocks: &[BlockCell]) -> Result<i32, Text> {
                 .any(|b| b.id == ENGINE && b.local == [0, lowest, 0]))
         || !blocks.iter().any(|b| b.id == TANK)
         || blocks.iter().filter(|b| b.id == COCKPIT).count() != 1
-        || blocks
-            .iter()
-            .any(|b| b.id == ENGINE && b.local[1] != lowest)
+        || (!blocks.iter().any(|c| c.id == b::INTERSTAGE)
+            && blocks
+                .iter()
+                .any(|b| b.id == ENGINE && b.local[1] != lowest))
     {
         return Err(message("layout"));
     }
@@ -323,6 +341,33 @@ fn return_pad(data: &Compound, dimension: &str) -> Option<Pos> {
     .then_some([x, y, z])
 }
 
+/// A missing outer support can tip a returning multi-engine stage. Check
+/// the pad again in the destination level before committing any cargo.
+fn berth(
+    host: &dyn ServerHost,
+    level: LevelRef,
+    pad: Pos,
+    body: &RigidContraption,
+    coupler: bool,
+) -> Result<(), Text> {
+    if !coupler {
+        return matches!(block(host, level, pad).as_deref(), Some(PAD | HUB))
+            .then_some(())
+            .ok_or_else(|| message("blocked"));
+    }
+    for p in std::iter::once(pad).chain(
+        body.blocks
+            .iter()
+            .filter(|c| c.id == ENGINE)
+            .map(|c| b::at(pad, [c.local[0], 0, c.local[2]])),
+    ) {
+        if block(host, level, p).as_deref() != Some(b::INTERSTAGE) {
+            return Err(reading("cradle", &p));
+        }
+    }
+    Ok(())
+}
+
 fn validate(body: &RigidContraption) -> Result<i32, Text> {
     let height = foot(&body.blocks)?;
     let engines = airframe::power(&body.blocks);
@@ -370,6 +415,10 @@ pub(super) fn prepare(
     };
     let held = held_item_id(host, player);
     let available = fuel(&v.cargo)?;
+    let stack = report.as_ref().and_then(|r| r.stack.as_ref());
+    if held.is_empty() && stack.is_some() {
+        return Err(message("chart"));
+    }
     if held.is_empty() {
         return if available > 0 {
             Ok(())
@@ -384,6 +433,8 @@ pub(super) fn prepare(
         return Err(message("size"));
     }
     let start = pad_at(origin, height);
+    let mut saved_exit = None;
+    let mut coupler = false;
     let (destination, target_pad, fare) = if v.dimension == HOME {
         if block(host, level, start).as_deref() != Some(PAD) {
             return Err(message("pad"));
@@ -401,10 +452,26 @@ pub(super) fn prepare(
             .data()?
             .ok_or_else(|| error("cargo"))?;
         let home = return_pad(&nbt, route).ok_or_else(|| message("ticket"))?;
+        coupler = matches!(nbt.get(&"ReturnCoupler".into()), Some(Tag::Byte(1)));
+        if let Some(Tag::IntArray(feet)) = nbt.get(&"ReturnExit".into())
+            && let Ok(p) = <[i32; 3]>::try_from(feet.as_slice())
+            && p[0].abs_diff(home[0]) <= 10
+            && p[2].abs_diff(home[2]) <= 10
+            && p[1].abs_diff(home[1]) <= (q::MAX_HEIGHT + 2) as u32
+        {
+            saved_exit = Some(p);
+        }
         (HOME, home, 0)
     } else {
         return Err(message("chart"));
     };
+    if let Some(s) = stack {
+        let lift = fuel_in(s.base.cells.iter().map(|&i| &v.cargo[i]))?;
+        let orbit = fuel_in(s.top.iter().map(|&i| &v.cargo[i]))?;
+        if lift < s.lift_fee || orbit < fare {
+            return Err(reading("stage_fuel", &[lift, s.lift_fee, orbit, fare]));
+        }
+    }
     if available < fare {
         return Err(reading("fuel", &[available, fare]));
     }
@@ -418,13 +485,27 @@ pub(super) fn prepare(
     }
     // The first visit creates a level only after accepting the transfer.
     // Always check again in the destination hook, including for a parked world.
-    let mut target_exit = [x, y + 1, z + offset(&v.body)];
+    let mut target_exit = saved_exit.unwrap_or([x, y + 1, z + offset(&v.body)]);
     if let Some(other) = host
         .level(destination)
         .filter(|l| l.is_loaded(host, target_pad))
     {
-        clear(host, other, target_pad, &v.body, height, false)?;
-        target_exit = exit(host, other, target_pad, &v.body)?;
+        if destination == HOME && other.in_place(host) {
+            berth(host, other, target_pad, &v.body, coupler)?;
+        }
+        if let Some(s) = stack {
+            let upper = RigidContraption::from_blocks(
+                0,
+                [0.; 3],
+                s.top.iter().map(|&i| v.body.blocks[i].clone()).collect(),
+            );
+            clear(host, other, target_pad, &upper, foot(&upper.blocks)?, false)?;
+        } else {
+            clear(host, other, target_pad, &v.body, height, false)?;
+        }
+        if saved_exit.is_none() || !q::safe_exit(host, other, target_exit) {
+            target_exit = exit(host, other, target_pad, &v.body)?;
+        }
     }
     v.guidance = Some(Guidance {
         owner: uuid,
@@ -436,6 +517,8 @@ pub(super) fn prepare(
         target_pad,
         target_exit,
         fare,
+        coupler,
+        retry: 0,
         flight: None,
     });
     if let (Some(r), Some(g)) = (report, v.guidance.as_mut()) {
@@ -581,8 +664,15 @@ fn transfer(
         .ok_or_else(|| error("unloaded"))?;
     let mut next = lock().clone();
     let [x, y, z] = g.target_pad;
-    if !matches!(block(host, level, g.target_pad).as_deref(), Some(PAD | HUB))
-        || !q::safe_exit(host, level, g.target_exit)
+    let hull = &next.vessels.get(&id).ok_or_else(|| error("missing"))?.body;
+    berth(
+        host,
+        level,
+        g.target_pad,
+        hull,
+        g.coupler && g.destination == HOME,
+    )?;
+    if !q::safe_exit(host, level, g.target_exit)
         || next.vessels.values().any(|other| {
             other.dimension == g.destination
                 && (other.body.position[0] - f64::from(x)).abs() < 3.
@@ -606,10 +696,18 @@ fn transfer(
         spend(&mut v.cargo, g.fare)?;
         let cabin = cockpit(&mut v.cargo)?;
         let mut data = cabin.data()?.ok_or_else(|| error("cargo"))?;
+        data.remove(&"ReturnCoupler".into());
         if g.destination == HOME {
             data.remove(&"ReturnPad".into());
             data.remove(&"ReturnRoute".into());
+            data.remove(&"ReturnExit".into());
         } else {
+            if g.coupler {
+                data.insert("ReturnCoupler".into(), Tag::Byte(1));
+            }
+            if g.flight.is_some() {
+                data.insert("ReturnExit".into(), Tag::IntArray(g.exit.to_vec()));
+            }
             data.insert(
                 "ReturnPad".into(),
                 Tag::IntArray(pad_at(g.anchor, height).to_vec()),
@@ -748,12 +846,18 @@ pub(super) fn disembark(
     }
 }
 
-fn touchdown(host: &mut dyn ServerHost, level: LevelRef, id: u64, g: &Guidance) {
+fn touchdown(host: &mut dyn ServerHost, level: LevelRef, id: u64, g: &Guidance) -> bool {
     {
         let mut s = lock();
         let Some(v) = s.vessels.get_mut(&id) else {
-            return;
+            return false;
         };
+        if let Some(plan) = &mut v.guidance
+            && plan.retry > 0
+        {
+            plan.retry -= 1;
+            return false;
+        }
         v.guidance = None;
     }
     match disassemble_vessel(host, id, None) {
@@ -770,6 +874,10 @@ fn touchdown(host: &mut dyn ServerHost, level: LevelRef, id: u64, g: &Guidance) 
             if let Some(player) = host.player(g.owner)
                 && player_dim(host, player) == host.dimension()
             {
+                if g.flight.is_some() && q::safe_exit(host, level, g.exit) {
+                    let _ = player.entity().teleport_to(host, center(g.exit), None);
+                    player.entity().reset_fall_distance(host);
+                }
                 let key = if host.dimension() == g.destination && !mission::diverted(g) {
                     "landed"
                 } else {
@@ -777,8 +885,33 @@ fn touchdown(host: &mut dyn ServerHost, level: LevelRef, id: u64, g: &Guidance) 
                 };
                 let _ = player.action_bar(host, message(key));
             }
+            true
         }
-        Err(reason) => tell_error(host, g.owner, reason),
+        Err(reason) => {
+            // Disassembly is transactional. Without guidance a recoverable
+            // first stage would be stranded, keeping the pilot in a hold.
+            let owner = {
+                let mut s = lock();
+                let Some(v) = s.vessels.get_mut(&id) else {
+                    return false;
+                };
+                v.guidance = Some(Guidance {
+                    retry: 39,
+                    ..g.clone()
+                });
+                s.vessels
+                    .values()
+                    .filter_map(|v| v.guidance.as_ref())
+                    .find(|plan| {
+                        plan.flight
+                            .as_ref()
+                            .is_some_and(|f| f.recovering == Some(id))
+                    })
+                    .map_or(g.owner, |plan| plan.owner)
+            };
+            tell_error(host, owner, reason);
+            false
+        }
     }
 }
 

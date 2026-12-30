@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "IFI",
+    "APA",
+    "IFI"
+  ],
+  "key": {
+    "I": "create:iron_sheet",
+    "F": "create_quantum:thrust_frame",
+    "A": "create_quantum:booster_clamp",
+    "P": "create:precision_mechanism"
+  },
+  "result": {
+    "id": "create_quantum:interstage",
+    "count": 4
+  }
+}
