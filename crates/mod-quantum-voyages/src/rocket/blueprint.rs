@@ -23,7 +23,9 @@ pub const ORBIT: &str = "create_quantum:orbit";
 pub const DOCK: Pos = [8, 64, 8];
 pub const PARK: Pos = [8, 128, 8];
 pub const BERTH: Pos = [8, 64, -24];
-pub const CLIMB: i32 = 44;
+pub const CLIMB: i32 = 144;
+// Existing Moon and Belt saves have a 192-block world height.
+pub const VACUUM_CLIMB: i32 = 64;
 pub const DESCENT: i32 = 28;
 pub const START_DELAY: u16 = 160;
 

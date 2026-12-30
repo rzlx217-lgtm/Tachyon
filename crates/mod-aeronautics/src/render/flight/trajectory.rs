@@ -2,10 +2,7 @@
 //! same osculating elements as the server's transfer interlock.
 use super::row;
 use crate::net::{FlightMode, FlightPanel, RocketReadout};
-use aeronautics_physics::{
-    StepTelemetry,
-    rocket::orbit::{Orbit, RADIUS},
-};
+use aeronautics_physics::{StepTelemetry, rocket::orbit::RADIUS};
 use mod_api::DrawContext;
 
 const TEXT: u32 = 0xff_e5e8e7;
@@ -13,61 +10,6 @@ const MUTED: u32 = 0xff_b4c0c7;
 const AMBER: u32 = 0xff_e9b56c;
 const DARK: u32 = 0xec_0d1317;
 const LINE: u32 = 0xff_46525a;
-
-fn map(draw: &mut dyn DrawContext, o: Orbit, left: f32, top: f32, w: f32) {
-    let tr = o.track();
-    crate::ui::draw_box(draw, [left, top, w, w], DARK, LINE);
-    let mid = [left + w * 0.5, top + w * 0.5];
-    let scale = (w * 0.43) as f64 / o.goal.max(tr.apoapsis.min(3400.)).max(tr.radius);
-    let circle = |t: f64, r: f64| {
-        [
-            (t.cos() * r * scale) as f32 + mid[0],
-            mid[1] - (t.sin() * r * scale) as f32,
-        ]
-    };
-    let position = |p: [f64; 3]| {
-        [
-            mid[0] + (p[0] * scale) as f32,
-            mid[1] - ((p[2] - p[1] * 0.38) * scale) as f32,
-        ]
-    };
-    let dot = |draw: &mut dyn DrawContext, [x, y]: [f32; 2], r: f32, color: u32| {
-        if x - r > left && x + r < left + w && y - r > top && y + r < top + w {
-            draw.fill([x - r, y - r, r * 2., r * 2.], color);
-        }
-    };
-    let segments = 128;
-    let step = std::f64::consts::TAU / f64::from(segments);
-    for i in 0..segments {
-        let t = f64::from(i) * step;
-        if i % 4 < 2 {
-            dot(draw, circle(t, o.goal), 0.66, AMBER);
-        }
-        if i % 2 == 0 {
-            draw.quad(
-                [
-                    mid,
-                    circle(t, RADIUS),
-                    circle(t + step, RADIUS),
-                    circle(t + step * 2., RADIUS),
-                ],
-                0xff_304555,
-            );
-        }
-        if let Some(p) = tr.point(t) {
-            dot(draw, position(p), 0.58, MUTED);
-        }
-    }
-    for t in [0., std::f64::consts::PI] {
-        if let Some(p) = tr.point(t) {
-            dot(draw, position(p), 1.45, TEXT);
-        }
-    }
-    let now = position(o.position);
-    dot(draw, now, 2.6, DARK);
-    dot(draw, now, 1.8, AMBER);
-    dot(draw, mid, 0.7, MUTED);
-}
 
 fn guidance(f: FlightPanel) -> &'static str {
     use FlightMode::*;
@@ -110,9 +52,9 @@ fn flight_text(f: FlightPanel, tr: &impl Fn(&str) -> String) -> String {
     use FlightMode::*;
     let mode = tr(f.mode.label());
     if f.mode == Countdown {
-        format!("{mode} T−{:02}", f.seconds)
+        format!("{mode} Tâˆ’{:02}", f.seconds)
     } else if f.mode == Separate {
-        format!("{mode} ×{}", f.boosters)
+        format!("{mode} Ã—{}", f.boosters)
     } else {
         mode
     }
@@ -127,7 +69,9 @@ pub(super) fn panel(
     tr: impl Fn(&str) -> String,
 ) {
     let [width, height] = draw.size();
-    let room = if mobile {
+    let room = if f.orbit.is_some() {
+        width - crate::touch::orbit_size(width, height) - 12.
+    } else if mobile {
         width - crate::touch::FlightHud.map_limit(height) - 10.
     } else {
         width
@@ -172,7 +116,7 @@ pub(super) fn panel(
         format!("{} {}", tr("assist_key"), assist)
     };
     let energy = if let Some(o) = f.orbit.filter(|_| compact) {
-        format!("×{}  Δv {:.0}", if o.warp { 8 } else { 1 }, o.remaining)
+        format!("Ã—{}  Î”v {:.0}", if o.warp { 8 } else { 1 }, o.remaining)
     } else {
         format!("{} QE", r.remaining)
     };
@@ -200,7 +144,7 @@ pub(super) fn panel(
             write(
                 draw,
                 2,
-                &[&cue(guidance(f)), &format!("{:.1}°", state.inclination)],
+                &[&cue(guidance(f)), &format!("{:.1}Â°", state.inclination)],
                 ink,
             );
         } else {
@@ -210,19 +154,19 @@ pub(super) fn panel(
                 &[
                     &format!("{} {:.0} m", tr("alt"), state.radius - RADIUS),
                     &format!("{:.1} m/s", state.speed),
-                    &format!("{:.1}°", state.inclination),
-                    &format!("Δv {:.0}", o.remaining),
+                    &format!("{:.1}Â°", state.inclination),
+                    &format!("Î”v {:.0}", o.remaining),
                 ],
                 TEXT,
             );
             let steer = cue("orbit_keys");
-            write(draw, 3, &[if o.warp { "×8" } else { "×1" }, &steer], MUTED);
+            write(
+                draw,
+                3,
+                &[if o.warp { "Ã—8" } else { "Ã—1" }, &steer],
+                MUTED,
+            );
             write(draw, 4, &[&cue(guidance(f))], ink);
-        }
-        let size = (height - h - 44.).min((width * 0.26).min(128.));
-        let left = if mobile { (width - size) * 0.5 } else { 4. };
-        if size >= 54. {
-            map(draw, o, left, y + h + 4., size);
         }
     } else {
         let fast = t.vertical_speed < -3. && f.height < 8.;

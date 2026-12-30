@@ -272,7 +272,8 @@ fn clear(
         match (airframe::advanced(&body.blocks), launching) {
             (false, true) => CLIMB + 5,
             (false, false) => DESCENT,
-            (true, true) => b::CLIMB + 6,
+            (true, true) if host.dimension() == HOME => b::CLIMB + 6,
+            (true, true) => b::VACUUM_CLIMB + 6,
             (true, false) => b::DESCENT + 2,
         }
     };
@@ -616,12 +617,26 @@ fn abort(id: u64) {
     }
 }
 
+pub(super) fn boarding(v: &ActiveVessel) -> bool {
+    mission::panel(v).is_some_and(|f| f.mode == crate::net::FlightMode::Pad)
+}
+pub(super) fn boarding_exit(v: &ActiveVessel) -> Option<Vec3> {
+    Some(center(v.guidance.as_ref()?.exit))
+}
+fn crew(id: u64) -> Vec<(u128, Pos)> {
+    lock()
+        .passengers
+        .iter()
+        .filter_map(|(&uuid, &(ship, pos))| (ship == id).then_some((uuid, pos)))
+        .collect()
+}
 fn travel(host: &mut dyn ServerHost, id: u64, g: &Guidance) -> Result<(), Text> {
     let player = host.player(g.owner).ok_or_else(|| error("missing"))?;
     {
         let mut s = lock();
-        if s.passengers.values().any(|&(ship, _)| ship == id)
-            || s.grabs.values().any(|grab| grab.vessel_id == id)
+        if s.passengers.values().any(|&(ship, seat)| {
+            ship == id && (g.flight.is_none() || !crate::cabin::CHAIRS.contains(&seat))
+        }) || s.grabs.values().any(|grab| grab.vessel_id == id)
             || s.pilots.get(&g.owner) != Some(&id)
         {
             return Err(message("pilot"));
@@ -672,13 +687,16 @@ fn transfer(
         hull,
         g.coupler && g.destination == HOME,
     )?;
-    if !q::safe_exit(host, level, g.target_exit)
-        || next.vessels.values().any(|other| {
-            other.dimension == g.destination
-                && (other.body.position[0] - f64::from(x)).abs() < 3.
-                && (other.body.position[2] - f64::from(z)).abs() < 3.
-        })
-    {
+    let landing_exit = if q::safe_exit(host, level, g.target_exit) {
+        g.target_exit
+    } else {
+        exit(host, level, g.target_pad, hull)?
+    };
+    if next.vessels.values().any(|other| {
+        other.dimension == g.destination
+            && (other.body.position[0] - f64::from(x)).abs() < 3.
+            && (other.body.position[2] - f64::from(z)).abs() < 3.
+    }) {
         return Err(message("blocked"));
     }
     if next.pilots.get(&g.owner) == Some(&id) {
@@ -686,7 +704,12 @@ fn transfer(
     }
     next.viewers.retain(|_, (ship, _)| *ship != id);
     let v = next.vessels.get_mut(&id).ok_or_else(|| error("missing"))?;
-    if v.pilot.is_some() || next.passengers.values().any(|&(ship, _)| ship == id) {
+    if v.pilot.is_some()
+        || next
+            .passengers
+            .values()
+            .any(|&(ship, seat)| ship == id && v.cabin(seat).is_none())
+    {
         return Err(message("pilot"));
     }
     let height = validate(&v.body)?;
@@ -742,7 +765,7 @@ fn transfer(
         phase: Phase::Descent,
         ticks: 0,
         anchor,
-        exit: if insertion { g.exit } else { g.target_exit },
+        exit: if insertion { g.exit } else { landing_exit },
         ..g.clone()
     };
     if plan.flight.is_some() {
@@ -784,10 +807,31 @@ pub(crate) fn arrived(host: &mut dyn ServerHost, uuid: u128, from: &str, to: &st
         Ok(snap) => {
             // Reset the old level's helm before presenting the new hull to the client.
             let advanced = g.flight.is_some();
-            let seat = v_add(snap.position, [0.5, 0.56, 0.5]);
+            let seat = crate::cabin::pilot(&snap);
+            // Only move crew once the destination accepted and persisted the hull.
+            for (uuid, station) in crew(id) {
+                let Some(local) = crate::cabin::local(&snap, station) else {
+                    continue;
+                };
+                if let Some(p) = host.player(uuid)
+                    && player_dim(host, p) == from
+                {
+                    p.entity().reset_fall_distance(host);
+                    if !p
+                        .entity()
+                        .teleport_to_level(host, to, v_add(snap.position, local), None)
+                    {
+                        lock().passengers.remove(&uuid);
+                        let _ = p.entity().teleport_to(host, center(g.exit), None);
+                        tell_error(host, uuid, message("blocked"));
+                    }
+                }
+            }
             send_to_player(host, g.owner, &ServerMsg::SetLocalPilot(0));
             broadcast_msg(host, &ServerMsg::Remove(id));
             broadcast_msg(host, &ServerMsg::Snapshot(snap));
+            let riders = lock().riders(id);
+            broadcast_msg(host, &riders);
             if advanced {
                 let _ = player.entity().teleport_to(host, seat, None);
                 send_to_player(host, g.owner, &ServerMsg::SetLocalPilot(id));
@@ -805,6 +849,9 @@ pub(crate) fn arrived(host: &mut dyn ServerHost, uuid: u128, from: &str, to: &st
             abort(id);
             log::warn!("Aeronautics: rocket {id} could not land in {to}, returning to {from}");
             let _ = player.tell(host, reason);
+            if from == b::ORBIT {
+                let _ = player.tell(host, message("orbit_hold"));
+            }
             let _ = player.entity().teleport_to_level(
                 host,
                 from,
@@ -885,8 +932,18 @@ fn touchdown(host: &mut dyn ServerHost, level: LevelRef, id: u64, g: &Guidance) 
         }
         v.guidance = None;
     }
+    let riders = crew(id);
     match disassemble_vessel(host, id, None) {
         Ok(_) => {
+            for (uuid, _) in riders {
+                if let Some(p) = host.player(uuid)
+                    && player_dim(host, p) == host.dimension()
+                    && q::safe_exit(host, level, g.exit)
+                {
+                    let _ = p.entity().teleport_to(host, center(g.exit), None);
+                    p.entity().reset_fall_distance(host);
+                }
+            }
             log::info!("Aeronautics: rocket {id} landed in {}", host.dimension());
             let _ = level.play_sound(
                 host,
@@ -1063,6 +1120,9 @@ pub(super) fn tick(host: &mut dyn ServerHost, level: LevelRef, id: u64, tick: u6
     exhaust(host, level, jets);
     if let (Some(uuid), Some(msg)) = (pilot, panel) {
         send_to_player(host, uuid, &msg);
+        for (rider, _) in crew(id) {
+            send_to_player(host, rider, &msg);
+        }
     }
     let Some(g) = plan else { return };
     if g.flight.is_some() {

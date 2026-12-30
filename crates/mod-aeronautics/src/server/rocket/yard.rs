@@ -27,11 +27,10 @@ fn visit(
     let origin = b::at(pos, seat);
     if id == b::HATCH {
         let (vessel, _) = assemble_at(host, dimension, origin, Some(player.uuid()))?;
+        let feet = crate::cabin::pilot(&lock().vessels[&vessel].snapshot(None));
         // A distant hatch is the entrance, never the actual pilot position.
         player.entity().reset_fall_distance(host);
-        let _ = player
-            .entity()
-            .teleport_to(host, v_add(center(origin), [0., 0.56, 0.]), None);
+        let _ = player.entity().teleport_to(host, feet, None);
         send_to_player(host, player.uuid(), &ServerMsg::SetLocalPilot(vessel));
         return Ok(());
     }

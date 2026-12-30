@@ -96,35 +96,49 @@ const CONTROLS: [Button; 17] = [
 
 // A rocket has no burner, ailerons or helm-release buttons during a
 // mission. Keep the axes fixed while the two stage-specific actions change.
-const ROCKET: [Button; 11] = [
-    button(Key::Assist, "aid", 0, 0),
-    button(Key::Launch, "ignition", 1, 0),
-    button(Key::Forward, "forward", 0, 1),
-    button(Key::Reverse, "reverse", 1, 1),
-    button(Key::Left, "left", 0, 2),
-    button(Key::Right, "right", 1, 2),
-    button(Key::Brake, "abort", 0, 3),
-    button(Key::Stage, "drop", 2, 0),
-    button(Key::Cutoff, "cut", 3, 0),
-    button(Key::Up, "more", 2, 1),
-    button(Key::Down, "less", 3, 1),
+const fn flight_button(key: Key, label: &'static str, rect: [f32; 4]) -> Button {
+    Button { key, label, rect }
+}
+const ROCKET: [Button; 7] = [
+    flight_button(Key::Forward, "forward", [0.03, 0.46, 0.2, 0.36]),
+    flight_button(Key::Up, "more", [0.85, 0.51, 0.13, 0.16]),
+    flight_button(Key::Down, "less", [0.85, 0.67, 0.13, 0.16]),
+    flight_button(Key::Assist, "aid", [0.02, 0.302, 0.13, 0.115]),
+    flight_button(Key::Brake, "abort", [0.17, 0.302, 0.13, 0.115]),
+    flight_button(Key::Cutoff, "cut", [0.69, 0.706, 0.14, 0.117]),
+    flight_button(Key::Launch, "ignition", [0.66, 0.526, 0.17, 0.142]),
 ];
-const ORBIT: [Button; 11] = [
+const STAGE: [Button; 7] = [
     ROCKET[0],
-    button(Key::Warp, "warp", 1, 0),
-    button(Key::Forward, "pro", 0, 1),
-    button(Key::Reverse, "retro", 1, 1),
-    button(Key::Left, "normal", 0, 2),
-    button(Key::Right, "anti", 1, 2),
-    ROCKET[6],
-    button(Key::Stage, "jump", 2, 0),
-    ROCKET[8],
-    button(Key::Up, "out", 2, 1),
-    button(Key::Down, "in", 3, 1),
+    ROCKET[1],
+    ROCKET[2],
+    ROCKET[3],
+    ROCKET[4],
+    ROCKET[5],
+    flight_button(Key::Stage, "drop", ROCKET[6].rect),
 ];
+const ORBIT: [Button; 7] = [
+    flight_button(Key::Forward, "pro", ROCKET[0].rect),
+    flight_button(Key::Up, "out", ROCKET[1].rect),
+    flight_button(Key::Down, "in", ROCKET[2].rect),
+    ROCKET[3],
+    ROCKET[4],
+    flight_button(Key::Warp, "warp", ROCKET[5].rect),
+    flight_button(Key::Stage, "jump", ROCKET[6].rect),
+];
+fn stick([x, y]: [f32; 2]) -> [f32; 2] {
+    let (x, y) = ((0.13 - x) / 0.085, (0.64 - y) / 0.15);
+    let length = x.hypot(y);
+    if length <= 0.14 {
+        return [0.; 2];
+    }
+    let scale = ((length - 0.14) / 0.86).min(1.) / length;
+    [x * scale, y * scale]
+}
 
 struct Contact {
     button: Button,
+    point: [f32; 2],
     inside: bool,
     sampled: bool,
 }
@@ -140,6 +154,7 @@ struct Pad {
     // A brief trim or braking burn can start and end between client ticks.
     // Keep at most one pulse per axis direction for the next pilot packet.
     pulses: Vec<Key>,
+    trim: [f32; 2],
     action: Option<u8>,
     steps: i8,
     brake_tap: bool,
@@ -155,7 +170,9 @@ impl Pad {
         } else if self.pilot.is_some() {
             match self.deck {
                 Some(net::FlightMode::Orbit) => &ORBIT,
-                Some(_) => &ROCKET,
+                Some(net::FlightMode::Pad) => &ROCKET,
+                Some(net::FlightMode::Separate | net::FlightMode::Interstage) => &STAGE,
+                Some(_) => &ROCKET[..6],
                 None => &CONTROLS,
             }
         } else if self.nearby {
@@ -172,6 +189,7 @@ impl Pad {
     fn clear(&mut self) {
         self.fingers.clear();
         self.pulses.clear();
+        self.trim = [0.; 2];
         self.action = None;
         self.steps = 0;
         self.brake_tap = false;
@@ -195,6 +213,7 @@ impl Pad {
             finger,
             Contact {
                 button: *b,
+                point,
                 inside: true,
                 sampled: false,
             },
@@ -205,14 +224,27 @@ impl Pad {
         let Some(contact) = self.fingers.get_mut(&finger) else {
             return false;
         };
+        contact.point = point;
+        if self.deck.is_some() && matches!(contact.button.key, Key::Up | Key::Down) {
+            contact.button = if point[1] < 0.67 {
+                ROCKET[1]
+            } else {
+                ROCKET[2]
+            };
+        }
         contact.inside = contact.button.contains(point);
         if end {
             let Contact {
                 button: b,
+                point,
                 inside,
                 sampled,
             } = self.fingers.remove(&finger).unwrap();
-            if self.deck.is_some()
+            if self.deck.is_some() && b.key == Key::Forward {
+                if inside && !sampled {
+                    self.trim = stick(point);
+                }
+            } else if self.deck.is_some()
                 && inside
                 && !sampled
                 && matches!(
@@ -263,9 +295,20 @@ impl Pad {
         }
         let down = |key| self.held(key) || self.pulses.contains(&key);
         let axis = |plus, minus| crate::axis(down(plus), down(minus));
+        let [yaw, throttle] = if self.deck.is_some() {
+            self.fingers
+                .values()
+                .find(|c| c.button.key == Key::Forward && c.inside)
+                .map_or(self.trim, |c| stick(c.point))
+        } else {
+            [
+                axis(Key::Left, Key::Right),
+                axis(Key::Forward, Key::Reverse),
+            ]
+        };
         let input = PilotInput {
-            throttle: axis(Key::Forward, Key::Reverse),
-            yaw: axis(Key::Left, Key::Right),
+            throttle,
+            yaw,
             vertical: axis(Key::Up, Key::Down),
             pitch: axis(Key::PitchUp, Key::PitchDown),
             roll: axis(Key::RollLeft, Key::RollRight),
@@ -273,6 +316,7 @@ impl Pad {
         };
         self.brake_tap = false;
         self.pulses.clear();
+        self.trim = [0.; 2];
         (input, self.action.take())
     }
 }
@@ -312,6 +356,98 @@ pub fn flight_hud() -> Option<FlightHud> {
     (p.visible && p.pilot.is_some()).then_some(FlightHud)
 }
 
+pub fn orbit_size(width: f32, height: f32) -> f32 {
+    (height * 0.46).min(width * 0.32).min(212.).floor()
+}
+
+pub fn orbit_active() -> bool {
+    orbit_state().is_some()
+}
+fn orbit_state() -> Option<aeronautics_physics::rocket::orbit::Orbit> {
+    solid::local_pilot_vessel_id()
+        .or_else(solid::local_passenger_vessel_id)
+        .and_then(solid::flight)?
+        .orbit
+}
+
+pub fn orbit_map(left: f32, top: f32, w: f32, mut quad: impl FnMut([[f32; 2]; 4], u32)) {
+    use aeronautics_physics::rocket::orbit::RADIUS;
+    let Some(o) = orbit_state() else { return };
+    let draw = &mut quad;
+    const MUTED: u32 = 0xffb4c0c7;
+    const AMBER: u32 = 0xffe9b56c;
+    const TEXT: u32 = 0xffe5e8e7;
+    const DARK: u32 = 0xec0d1317;
+    let tr = o.track();
+    draw(
+        [
+            [left, top],
+            [left + w, top],
+            [left + w, top + w],
+            [left, top + w],
+        ],
+        DARK,
+    );
+    let mid = [left + w * 0.5, top + w * 0.5];
+    let scale = (w * 0.43) as f64 / o.goal.max(tr.apoapsis.min(3400.)).max(tr.radius);
+    let circle = |t: f64, r: f64| {
+        [
+            (t.cos() * r * scale) as f32 + mid[0],
+            mid[1] - (t.sin() * r * scale) as f32,
+        ]
+    };
+    let position = |p: [f64; 3]| {
+        [
+            mid[0] + (p[0] * scale) as f32,
+            mid[1] - ((p[2] - p[1] * 0.38) * scale) as f32,
+        ]
+    };
+    let dot = |draw: &mut dyn FnMut([[f32; 2]; 4], u32), [x, y]: [f32; 2], r: f32, color: u32| {
+        if x - r > left && x + r < left + w && y - r > top && y + r < top + w {
+            draw(
+                [
+                    [x - r, y - r],
+                    [x + r, y - r],
+                    [x + r, y + r],
+                    [x - r, y + r],
+                ],
+                color,
+            );
+        }
+    };
+    let segments = 128;
+    let step = std::f64::consts::TAU / f64::from(segments);
+    for i in 0..segments {
+        let t = f64::from(i) * step;
+        if i % 4 < 2 {
+            dot(draw, circle(t, o.goal), 0.66, AMBER);
+        }
+        if i % 2 == 0 {
+            draw(
+                [
+                    mid,
+                    circle(t, RADIUS),
+                    circle(t + step, RADIUS),
+                    circle(t + step * 2., RADIUS),
+                ],
+                0xff_304555,
+            );
+        }
+        if let Some(p) = tr.point(t) {
+            dot(draw, position(p), 0.58, MUTED);
+        }
+    }
+    for t in [0., std::f64::consts::PI] {
+        if let Some(p) = tr.point(t) {
+            dot(draw, position(p), 1.45, TEXT);
+        }
+    }
+    let now = position(o.position);
+    dot(draw, now, 2.6, DARK);
+    dot(draw, now, 1.8, AMBER);
+    dot(draw, mid, 0.7, MUTED);
+}
+
 pub struct FlightHud;
 
 impl FlightHud {
@@ -335,6 +471,15 @@ pub fn end(finger: u64, point: [f32; 2]) -> bool {
     pad().update(finger, point, true)
 }
 
+pub(crate) fn flight_stick() -> Option<[f32; 2]> {
+    let p = pad();
+    (p.visible && p.pilot.is_some() && p.deck.is_some()).then(|| {
+        p.fingers
+            .values()
+            .find(|c| c.button.key == Key::Forward && c.inside)
+            .map_or([0.; 2], |c| stick(c.point))
+    })
+}
 pub(crate) fn buttons() -> Vec<(Button, bool)> {
     let p = pad();
     p.layout().iter().map(|b| (*b, p.held(b.key))).collect()
@@ -424,8 +569,8 @@ mod tests {
             deck: Some(net::FlightMode::Landing),
             ..Default::default()
         };
-        let up = at(Key::Up);
-        let left = at(Key::Left);
+        let up = [0.91, 0.59];
+        let left = [0.04, 0.64];
         assert!(p.start(1, up) && p.update(1, up, true));
         assert_eq!(p.read(pilot).0.vertical, 1.);
         assert_eq!(p.read(pilot), Default::default());
@@ -444,6 +589,24 @@ mod tests {
         assert_eq!(p.read(Some(43)), Default::default());
     }
 
+    #[test]
+    fn flight_stick_tracks_two_axes_while_another_finger_reverses_the_burn() {
+        let mut p = Pad {
+            visible: true,
+            pilot: Some(7),
+            deck: Some(net::FlightMode::Orbit),
+            ..Default::default()
+        };
+        assert!(p.start(1, [0.13, 0.64]));
+        assert_eq!(p.read(Some(7)).0, PilotInput::default());
+        assert!(p.update(1, [0.08, 0.53], false) && p.start(2, [0.91, 0.55]));
+        let input = p.read(Some(7)).0;
+        assert!(input.yaw > 0.4 && input.throttle > 0.5 && input.vertical == 1.);
+        assert!(p.update(2, [0.91, 0.72], false));
+        assert_eq!(p.read(Some(7)).0.vertical, -1.);
+        p.clear();
+        assert_eq!(p.read(Some(7)), Default::default());
+    }
     #[test]
     fn passenger_touch_only_exposes_exit() {
         let mut pad = Pad {

@@ -91,7 +91,7 @@ fn step(w: &mut World, id: u64, tick: u64) {
 }
 
 fn climb(w: &mut World, id: u64, destination: &str) {
-    for tick in 0..200 {
+    for tick in 0..900 {
         step(w, id, tick);
         if w.transit.is_some() {
             break;
@@ -564,7 +564,7 @@ fn garuda_separates_real_recoverable_boosters_orbits_reloads_and_brings_the_core
     let (id, core_count) = assemble_at(&mut w, MOON, big_seat(b::BERTH), Some(7)).unwrap();
     assert!(core_count < count);
     nav(&mut w, id, crate::net::ACTION_ASSIST);
-    for tick in 0..420 {
+    for tick in 0..1070 {
         step(&mut w, id, tick);
         if w.transit.is_some() {
             break;
@@ -640,7 +640,7 @@ fn glued_glass_and_iron_follow_the_correct_stage_and_return_from_the_belt() {
             .is_empty()
     );
     nav(&mut w, id, crate::net::ACTION_ASSIST);
-    for t in 0..420 {
+    for t in 0..1070 {
         step(&mut w, id, t);
         if w.transit.is_some() {
             break;
@@ -674,7 +674,7 @@ fn glued_glass_and_iron_follow_the_correct_stage_and_return_from_the_belt() {
     let (id, core) = assemble_at(&mut w, BELT, big_seat(b::BERTH), Some(7)).unwrap();
     assert_eq!(core, 765);
     nav(&mut w, id, crate::net::ACTION_ASSIST);
-    for t in 0..500 {
+    for t in 0..1150 {
         step(&mut w, id, t);
         if w.transit.is_some() {
             break;
@@ -1020,7 +1020,7 @@ fn custom_truss_rejects_a_flat_profile_and_off_axis_cargo_but_balancing_the_load
 fn fly_to_orbit(w: &mut World) -> u64 {
     let (id, _) = assemble_at(w, DIM, CUSTOM_SEAT, Some(7)).unwrap();
     nav(w, id, crate::net::ACTION_LAUNCH);
-    for t in 0..420 {
+    for t in 0..1070 {
         step(w, id, t);
         if w.transit.is_some() {
             break;
@@ -1054,7 +1054,7 @@ fn a_full_height_nose_above_a_low_cockpit_can_park_and_depart_the_moon() {
     let seat = b::at(b::BERTH, [0, 11, 0]);
     let (id, _) = assemble_at(&mut w, MOON, seat, Some(7)).unwrap();
     nav(&mut w, id, crate::net::ACTION_ASSIST);
-    for tick in 0..420 {
+    for tick in 0..1070 {
         step(&mut w, id, tick);
         if w.transit.is_some() {
             break;
@@ -1193,11 +1193,17 @@ fn a_refused_orbital_diversion_never_waives_the_original_fare() {
     assert_eq!(w.transit.as_ref().unwrap().0, DIM);
     // Simulate a refusal after the server accepted the request.
     w.transit = None;
-    for t in 1..=5 {
+    for t in 1..=60 {
         let _ = lock().vessels.get_mut(&id).unwrap().take_drive(None);
         rocket::tick(&mut w, level, id, t);
     }
     assert!(panel(id).orbit.is_some());
+    let held = panel(id).orbit.unwrap().position;
+    for _ in 0..100 {
+        orbit_input(&mut w, id, 0.);
+    }
+    assert_eq!(panel(id).orbit.unwrap().position, held);
+    assert!(w.transit.is_none());
     lock().controls(7, b::ORBIT, id, PilotInput::default());
     nav(&mut w, id, crate::net::ACTION_ASSIST);
     reach_berth(&mut w, id, MOON);
@@ -1238,7 +1244,7 @@ fn garuda_splits_in_one_rapier_scene_and_keeps_three_decodable_bodies() {
             snapshot(v);
         }
     }
-    for tick in 300..650 {
+    for tick in 300..1300 {
         scene_step(&mut w, tick);
         if w.transit.is_some() {
             lock().expire_controls(DIM, |_| false);
@@ -1308,11 +1314,29 @@ fn cakra_burns_two_independent_stages_and_recovers_the_launch_deck_under_full_ra
     let seat = b::at(BASE, [0, 42, 0]);
     let (id, count) = assemble_at(&mut w, DIM, seat, Some(7)).unwrap();
     assert_eq!(count, 1180);
+    {
+        let mut s = lock();
+        let v = &s.vessels[&id];
+        let hatch = v.body.blocks.iter().find(|b| b.id == b::HATCH).unwrap();
+        let eye = v.body.local_to_world(hatch.local.map(|x| x as f64 + 0.5));
+        assert!(s.crew_station(DIM, [0.; 3], 5.).is_none());
+        assert_eq!(
+            crate::cabin::local(&v.snapshot(None), [0; 3]),
+            Some([0.5, -7.61, 0.5])
+        );
+        for (uuid, x) in [(8, -1), (9, 1)] {
+            let (ship, chair, _) = s.crew_station(DIM, eye, 5.).unwrap();
+            assert_eq!((ship, chair), (id, [x, -9, 0]));
+            s.passengers.insert(uuid, (ship, chair));
+        }
+        assert!(s.crew_station(DIM, eye, 5.).is_none());
+        assert_eq!(s.pilots.get(&8), None);
+    }
     assert_eq!(lock().vessels[&id].body.mass.total_mass, 27413.);
     nav(&mut w, id, crate::net::ACTION_ASSIST);
     let mut released = false;
     let mut lower = false;
-    for tick in 0..740 {
+    for tick in 0..1390 {
         scene_step(&mut w, tick);
         let s = lock();
         let ship = &s.vessels[&id];
@@ -1357,6 +1381,7 @@ fn cakra_burns_two_independent_stages_and_recovers_the_launch_deck_under_full_ra
         }
         if w.transit.is_some() {
             assert!(lower);
+            assert!(tick > 560, "ascent reached orbit too early: {tick}");
             assert_eq!(s.vessels.len(), 1);
             break;
         }
@@ -1373,7 +1398,9 @@ fn cakra_burns_two_independent_stages_and_recovers_the_launch_deck_under_full_ra
     w.blocks.clear();
     apron(&mut w, b::DOCK, 176);
     enter(&mut w, b::ORBIT);
+    assert_eq!(lock().passengers.len(), 2);
     reach_berth(&mut w, id, MOON);
+    assert!(lock().passengers.is_empty());
     for z in [-3, 3] {
         assert_eq!(w.contents[&b::at(b::BERTH, [0, 5, z])], freight);
     }
@@ -1386,7 +1413,7 @@ fn cakra_burns_two_independent_stages_and_recovers_the_launch_deck_under_full_ra
     let (id, count) = assemble_at(&mut w, MOON, b::at(b::BERTH, [0, 20, 0]), Some(7)).unwrap();
     assert_eq!(count, 349);
     nav(&mut w, id, crate::net::ACTION_ASSIST);
-    for tick in 0..500 {
+    for tick in 0..1150 {
         step(&mut w, id, tick);
         if w.transit.is_some() {
             break;

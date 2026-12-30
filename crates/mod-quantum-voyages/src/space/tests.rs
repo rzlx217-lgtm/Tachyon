@@ -104,7 +104,7 @@ fn registered_dimensions_clear_max_height_vehicles_in_orbit_and_on_departure() {
                 b::PARK[1] + MAX_HEIGHT - 3 + 1
             } else {
                 // Cockpit at the very tip, including room for the pilot.
-                b::BERTH[1] + MAX_HEIGHT + 2 + b::CLIMB + 6
+                b::BERTH[1] + MAX_HEIGHT + 2 + b::VACUUM_CLIMB + 6
             };
             assert!(highest_required < settings.min_y + settings.height);
             assert!(!settings.has_ender_dragon_fight);

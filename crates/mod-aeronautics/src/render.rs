@@ -633,6 +633,7 @@ pub(crate) fn render_gui_post(host: &dyn ClientHost, event: &mut RenderGuiPostEv
     let [width, height] = draw.size();
     let tr = |key: &str| label(host, key);
     let mobile = crate::touch::visible();
+    let stick = crate::touch::flight_stick();
     for (button, pressed) in crate::touch::buttons() {
         let [x, y, w, h] = button.rect;
         // Inset the face inside the finger target. The opaque contrast behind
@@ -650,6 +651,101 @@ pub(crate) fn render_gui_post(host: &dyn ClientHost, event: &mut RenderGuiPostEv
             _ => 0xCC_D2DFEF,
         };
         let bg = if pressed { 0xF0_155651 } else { 0xDE_101923 };
+        if let Some([dx, dy]) = stick {
+            let cx = x + w * 0.5;
+            let cy = y + h * 0.5;
+            let capsule = |draw: &mut dyn mod_api::DrawContext,
+                           x: f32,
+                           y: f32,
+                           w: f32,
+                           h: f32,
+                           color: u32| {
+                let r = h.min(w) * 0.5;
+                let point = |angle: f32| {
+                    [
+                        x + w * 0.5
+                            + angle.cos() * r
+                            + if angle.cos() >= 0. {
+                                w * 0.5 - r
+                            } else {
+                                r - w * 0.5
+                            },
+                        y + h * 0.5 + angle.sin() * r,
+                    ]
+                };
+                for i in 0..12 {
+                    let t = i as f32 * std::f32::consts::PI / 6.;
+                    draw.quad(
+                        [
+                            [x + w * 0.5, y + h * 0.5],
+                            point(t),
+                            point(t + std::f32::consts::PI / 12.),
+                            point(t + std::f32::consts::PI / 6.),
+                        ],
+                        color,
+                    );
+                }
+            };
+            if matches!(button.label, "forward" | "pro") {
+                let d = w.min(h);
+                capsule(draw, cx - d / 2., cy - d / 2., d, d, 0xaa101923);
+                draw.fill([cx - d * 0.38, cy, d * 0.76, 1.], 0x996d8495);
+                draw.fill([cx, cy - d * 0.38, 1., d * 0.76], 0x996d8495);
+                let radius = d * 0.14;
+                capsule(
+                    draw,
+                    cx - radius - dx * d * 0.32,
+                    cy - radius - dy * d * 0.32,
+                    radius * 2.,
+                    radius * 2.,
+                    accent,
+                );
+                if button.label == "pro" {
+                    for (key, tx, ty) in [
+                        ("pro", cx, y),
+                        ("retro", cx, y + h - 8.),
+                        ("normal", x + 5., cy - 4.),
+                        ("anti", x + w - 5., cy - 4.),
+                    ] {
+                        let text = tr(key);
+                        draw.text(
+                            &text,
+                            [tx - draw.text_width(&text) * 0.5, ty],
+                            0xffd5e4ea,
+                            true,
+                        );
+                    }
+                }
+                continue;
+            }
+            if matches!(button.label, "more" | "less" | "out" | "in") {
+                draw.fill([cx - 1., y - 1., 2., h + 2.], accent);
+                for i in 0..4 {
+                    draw.fill([x + 1., y + h * i as f32 / 4., 4., 1.], accent);
+                }
+            }
+            capsule(
+                draw,
+                x,
+                y,
+                w,
+                h,
+                if button.label == "abort" {
+                    0xffd58c6a
+                } else {
+                    accent
+                },
+            );
+            capsule(draw, x + 1., y + 1., w - 2., h - 2., bg);
+            let text = tr(button.label);
+            draw.text(
+                &text,
+                [cx - draw.text_width(&text) * 0.5, cy - 4.],
+                0xfff6faff,
+                true,
+            );
+            continue;
+        }
         let lift = if pressed { 1. } else { 0. };
         draw.fill([x + 1., y + lift, w - 2., h - lift], bg);
         draw.fill([x, y + 1. + lift, 1., h - 2. - lift], accent);

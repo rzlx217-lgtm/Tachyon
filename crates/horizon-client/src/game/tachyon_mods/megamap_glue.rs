@@ -3449,7 +3449,9 @@ impl State {
         if self.map_open {
             self.render_world(host);
         } else if self.settings.mode != Mode::Hidden && !self.gui_hidden {
-            self.render_minimap(host);
+            if !mod_aeronautics::touch::orbit_active() {
+                self.render_minimap(host);
+            }
         }
 
         if now.duration_since(self.last_persist) >= Duration::from_secs(2) {
@@ -4330,6 +4332,16 @@ impl State {
         if self.map_open || self.settings.mode == Mode::Hidden || self.gui_hidden || !self.in_world
         {
             set_last_mini_rect(None);
+            return;
+        }
+        if mod_aeronautics::touch::orbit_active() {
+            let size = mod_aeronautics::touch::orbit_size(batch.width, batch.height);
+            let (x, y) = corners.place(HCorner::TopRight, size + 4., size + 4.);
+            set_last_mini_rect(Some([x, y, size + 4., size + 4.]));
+            host.fill(batch, [x, y, size + 4., size + 4.], 0xff46525a);
+            mod_aeronautics::touch::orbit_map(x + 2., y + 2., size, |points, color| {
+                host.quad(batch, points, color)
+            });
             return;
         }
         let flight = mod_aeronautics::touch::flight_hud();

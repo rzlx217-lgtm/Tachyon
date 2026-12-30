@@ -23,6 +23,7 @@ pub(crate) struct ClientVessel {
     rocket: Option<crate::net::RocketReadout>,
     passengers: Vec<(u128, [i32; 3])>,
     local_passenger: Option<[i32; 3]>,
+    cabin: bool,
     has_inductor: bool,
     nozzles: Arc<[Vec3]>,
     drive_sequence: u64,
@@ -694,6 +695,7 @@ pub(crate) fn apply_snapshot(mut snap: VesselSnapshot) {
     map.insert(
         snap.id,
         ClientVessel {
+            cabin: crate::cabin::local(&snap, [0; 3]).is_some(),
             rocket,
             passengers,
             local_passenger,
@@ -970,6 +972,9 @@ fn helm_local_pos(snap: &VesselSnapshot) -> Option<Vec3> {
 }
 
 fn seat_point(snap: &VesselSnapshot, pos: [i32; 3]) -> Option<Vec3> {
+    if let Some(feet) = crate::cabin::local(snap, pos) {
+        return Some(feet);
+    }
     snap.blocks
         .iter()
         .find(|b| b.local == pos && crate::pilot_station(&b.block_id))?;
@@ -1006,11 +1011,12 @@ pub fn rider_on_create_seat(dimension: &str, player: u128) -> bool {
                     .find_map(|&(id, p)| (id == player).then_some(p))
             };
             seat.is_some_and(|p| {
-                v.snapshot.blocks.iter().any(|b| {
-                    b.local == p
-                        && b.block_id.starts_with("create:")
-                        && aeronautics_physics::is_seat(&b.block_id)
-                })
+                crate::cabin::local(&v.snapshot, p).is_some()
+                    || v.snapshot.blocks.iter().any(|b| {
+                        b.local == p
+                            && b.block_id.starts_with("create:")
+                            && aeronautics_physics::is_seat(&b.block_id)
+                    })
             })
         })
 }
@@ -1049,6 +1055,9 @@ fn local_seat(v: &ClientVessel) -> Option<[i32; 3]> {
 }
 
 fn rider_feet(snap: &VesselSnapshot, seat: [i32; 3]) -> Option<Vec3> {
+    if let Some(feet) = crate::cabin::local(snap, seat) {
+        return Some(feet);
+    }
     let block = snap.blocks.iter().find(|b| b.local == seat)?;
     crate::interact::rider_feet(seat, &block.block_id)
 }
@@ -1094,7 +1103,11 @@ pub(crate) fn near_station(dimension: &str, eye: Vec3, reach: f64) -> bool {
         let s = &v.snapshot;
         s.dimension == dimension
             && s.blocks.iter().any(|b| {
-                crate::pilot_station(&b.block_id)
+                (crate::pilot_station(&b.block_id)
+                    || (b.block_id == mod_quantum_voyages::rocket::blueprint::HATCH
+                        && v.rocket
+                            .and_then(|r| r.flight)
+                            .is_some_and(|f| f.mode == crate::net::FlightMode::Pad)))
                     && s.pilot_seat != Some(b.local)
                     && !v.passengers.iter().any(|(_, seat)| *seat == b.local)
                     && v_len(v_sub(
@@ -1122,8 +1135,26 @@ fn enclosed(v: &ClientVessel, dimension: &str) -> Option<u128> {
 
 /// A pilot sits behind the tinted canopy. The normal seated avatar extends
 /// through its roof, so leave the avatar out of the third-person pass.
+pub(crate) fn draw_deck(dim: &str, event: &mut mod_api::RenderLevelStageEvent<'_>) {
+    let Some(id) = local_pilot_vessel_id().or_else(local_passenger_vessel_id) else {
+        return;
+    };
+    let (pos, ori, com) = {
+        let map = vessels();
+        let Some(v) = map
+            .get(&id)
+            .filter(|v| v.cabin && v.snapshot.dimension == dim)
+        else {
+            return;
+        };
+        let (pos, ori) = interpolated_pose(v, event.view.partial_tick as f64);
+        (render_origin(id, pos), ori, v.snapshot.center_of_mass)
+    };
+    crate::cabin::draw(event, |p| to_world(pos, ori, com, p));
+}
+
 pub(crate) fn rocket_camera(dimension: &str) -> Option<f32> {
-    let id = local_pilot_vessel_id()?;
+    let id = local_pilot_vessel_id().or_else(local_passenger_vessel_id)?;
     let map = vessels();
     let v = map.get(&id)?;
     enclosed(v, dimension)?;
@@ -1141,7 +1172,7 @@ pub(crate) fn rocket_camera(dimension: &str) -> Option<f32> {
 /// in the nose or near the base gets the same framing. Never move the eye
 /// through a wall or change the pilot's aim.
 pub(crate) fn rocket_pitch(dim: &str, eye: Vec3, partial: f64) -> Option<f32> {
-    let id = local_pilot_vessel_id()?;
+    let id = local_pilot_vessel_id().or_else(local_passenger_vessel_id)?;
     let map = vessels();
     let v = map.get(&id)?;
     enclosed(v, dim)?;
@@ -1170,6 +1201,7 @@ pub(crate) fn enclosed_remote(host: &dyn mod_api::ClientHost, entity: u32) -> bo
     let dim = host.dimension();
     let pilots: Vec<_> = vessels()
         .values()
+        .filter(|v| !v.cabin)
         .filter_map(|v| enclosed(v, dim))
         .collect();
     pilots

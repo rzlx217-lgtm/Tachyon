@@ -2,11 +2,12 @@ name: Create Quantum Voyages
 
 on:
   push:
-    branches: [feature/create-quantum-voyages, main]
+    branches: [feature/quantum-crew-flight, feature/create-quantum-voyages, main]
     paths:
       - 'crates/mod-quantum-voyages/**'
       - 'crates/aeronautics-physics/**'
       - 'crates/mod-aeronautics/**'
+      - 'crates/horizon-client/src/game/tachyon_mods/megamap_glue.rs'
       - 'crates/horizon-client/src/lan/conn.rs'
       - 'tachyon/content/tachyon_aeronautics/assets/tachyon_aeronautics/lang/**'
       - 'crates/horizon-client/src/tachyon_native_mods.rs'
@@ -30,6 +31,7 @@ on:
       - 'crates/mod-quantum-voyages/**'
       - 'crates/aeronautics-physics/**'
       - 'crates/mod-aeronautics/**'
+      - 'crates/horizon-client/src/game/tachyon_mods/megamap_glue.rs'
       - 'crates/horizon-client/src/lan/conn.rs'
       - 'tachyon/content/tachyon_aeronautics/assets/tachyon_aeronautics/lang/**'
       - 'tachyon/art/quantum_voyages.py'

@@ -2,7 +2,7 @@ name: Tachyon Termux server
 
 on:
   push:
-    branches: [feature/tachyon-termux-server]
+    branches: [feature/quantum-crew-flight, feature/tachyon-termux-server]
   workflow_dispatch:
 
 permissions:

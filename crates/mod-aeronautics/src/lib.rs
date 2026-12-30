@@ -2,6 +2,7 @@
 
 pub mod assembler;
 mod attachment;
+mod cabin;
 mod config;
 mod engine_dye;
 mod entity_collision;
@@ -1150,16 +1151,31 @@ impl Hooks for Mod {
         event: &mut mod_api::RenderLevelStageEvent<'_>,
     ) {
         if event.stage == mod_api::RenderLevelStage::AfterTranslucentBlocks {
+            solid::draw_deck(host.dimension(), event);
             fx::plume::draw(host.dimension(), event);
         }
-        if host.dimension() == mod_quantum_voyages::rocket::blueprint::ORBIT
-            && event.stage == mod_api::RenderLevelStage::AfterSky
-        {
+        if event.stage == mod_api::RenderLevelStage::AfterSky {
             use aeronautics_physics::rocket::orbit::{PARKING, RADIUS};
-            let position = solid::local_pilot_vessel_id()
-                .and_then(solid::flight)
-                .and_then(|p| p.orbit)
-                .map_or([PARKING, 0., 0.], |o| o.position);
+            use mod_quantum_voyages::rocket::{
+                HOME,
+                blueprint::{CLIMB, ORBIT},
+            };
+            let flight = solid::local_pilot_vessel_id()
+                .or_else(solid::local_passenger_vessel_id)
+                .and_then(solid::flight);
+            let position = if host.dimension() == ORBIT {
+                flight
+                    .and_then(|p| p.orbit)
+                    .map_or([PARKING, 0., 0.], |o| o.position)
+            } else if host.dimension() == HOME
+                && let Some(f) = flight
+                && f.height > 48.
+            {
+                let t = ((f.height as f64 - 48.) / (CLIMB as f64 - 48.)).clamp(0., 1.);
+                [RADIUS + 20. + (PARKING - RADIUS - 20.) * t, 0., 0.]
+            } else {
+                return;
+            };
             mod_quantum_voyages::orbital_sky(event, position, RADIUS);
         }
     }

@@ -5,7 +5,16 @@ use crate::net::VesselSnapshot;
 const INPUT_TIMEOUT: u8 = 10;
 
 impl ActiveVessel {
+    pub(super) fn cabin(&self, seat: Pos) -> Option<Vec3> {
+        crate::cabin::feet(
+            self.body.blocks.iter().map(|b| (b.local, b.id.as_str())),
+            seat,
+        )
+    }
     fn seat_at(&self, seat: Pos) -> bool {
+        if crate::cabin::CHAIRS.contains(&seat) && self.cabin(seat).is_some() {
+            return true;
+        }
         self.body
             .blocks
             .iter()
@@ -46,11 +55,38 @@ impl State {
             return None;
         }
         let block = vessel.body.blocks.iter().find(|b| b.local == seat)?;
-        let mut eye = crate::interact::rider_feet(seat, &block.id)?;
+        let mut eye = vessel
+            .cabin(seat)
+            .or_else(|| crate::interact::rider_feet(seat, &block.id))?;
         eye[1] += height;
         Some(vessel.body.local_to_world(eye))
     }
 
+    pub(super) fn crew_station(
+        &self,
+        dim: &str,
+        eye: Vec3,
+        reach: f64,
+    ) -> Option<(u64, Pos, Vec3)> {
+        self.vessels.iter().find_map(|(&id, v)| {
+            if v.dimension != dim || v.pilot.is_none() || !rocket::boarding(v) {
+                return None;
+            }
+            if !v.body.blocks.iter().any(|b| {
+                b.id == mod_quantum_voyages::rocket::blueprint::HATCH
+                    && v_len(v_sub(
+                        eye,
+                        v.body.local_to_world(b.local.map(|i| i as f64 + 0.5)),
+                    )) <= reach
+            }) {
+                return None;
+            }
+            let seat = crate::cabin::CHAIRS
+                .into_iter()
+                .find(|&p| !self.passengers.values().any(|&r| r == (id, p)))?;
+            Some((id, seat, v.body.local_to_world(v.cabin(seat)?)))
+        })
+    }
     pub(super) fn nearest_station(
         &self,
         dimension: &str,
@@ -298,6 +334,25 @@ pub(super) fn dismount_passenger(
         if requested.is_some_and(|v| v != id) {
             return true;
         }
+        if let Some(v) = s.vessels.get(&id)
+            && v.guidance.is_some()
+        {
+            if !rocket::boarding(v) {
+                return true;
+            }
+            let Some(player) = host.player(uuid) else {
+                return true;
+            };
+            let Some(exit) = rocket::boarding_exit(v) else {
+                return true;
+            };
+            drop(s);
+            if !player.entity().teleport_to(host, exit, None) {
+                return true;
+            }
+            player.entity().reset_fall_distance(host);
+            s = lock();
+        }
         s.passengers.remove(&uuid);
         s.riders(id)
     };
@@ -347,6 +402,18 @@ pub(super) fn request(host: &mut dyn ServerHost, uuid: u128, requested: u64) {
     } else {
         4.5
     };
+    if player.is_spectator(host) == Some(false) && player.is_fake(host) == Some(false) {
+        let berth = lock().crew_station(&dim, eye, reach);
+        if let Some((id, seat, feet)) = berth {
+            if let Err(e) = board_passenger(host, uuid, id, seat) {
+                tell_error(host, uuid, e);
+            } else {
+                player.entity().reset_fall_distance(host);
+                let _ = player.entity().teleport_to(host, feet, None);
+            }
+            return;
+        }
+    }
     let station = lock().nearest_station(&dim, eye, reach);
     if let Some((id, seat)) = station {
         mount(host, uuid, &dim, id, seat);

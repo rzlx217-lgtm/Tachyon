@@ -84,6 +84,7 @@
   "create_quantum.rocket.size": "Batas 15 × 15 × 46 dan 2.048 blok. Periksa bahan badan dan posisi kokpit di sumbu landasan.",
   "create_quantum.rocket.pad": "Pasang landasan pusat tepat di bawah sumbu kokpit, satu blok di bawah bidang mesin.",
   "create_quantum.rocket.ticket": "Rute pulang hilang dari kokpit. Gunakan relai untuk pulang tanpa roket.",
+  "create_quantum.rocket.orbit_hold": "Orbit ditahan. Setelah jalur aman, aktifkan bantuan untuk mencoba lagi atau tekan batal untuk kembali.",
   "create_quantum.rocket.blocked": "Jalur terhalang. Periksa kedua landasan, ruang di atas roket, dan tempat turun.",
   "create_quantum.rocket.in_flight": "Kabin terkunci selama misi. Tekan B untuk kembali dengan aman.",
   "create_quantum.rocket.manual": "Bahan bakar %s QE  •  Spasi naik  •  C turun  •  B rem  •  X mendarat",

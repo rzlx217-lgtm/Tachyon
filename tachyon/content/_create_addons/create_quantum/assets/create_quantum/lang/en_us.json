@@ -84,6 +84,7 @@
   "create_quantum.rocket.size": "Limit 15 × 15 × 46 and 2,048 blocks. Check cladding materials and centre the cockpit above the pad.",
   "create_quantum.rocket.pad": "Place the centre pad under the cockpit axis, one block below the engine plane.",
   "create_quantum.rocket.ticket": "No return course in this cockpit. Use the relay to go home on foot.",
+  "create_quantum.rocket.orbit_hold": "Orbit held. Once the route is clear, enable assist to retry or use abort to return.",
   "create_quantum.rocket.blocked": "Flight blocked. Check both pads, the sky above and space to disembark.",
   "create_quantum.rocket.in_flight": "Cabin interlocked during flight. Press B to recover safely.",
   "create_quantum.rocket.manual": "Fuel %s QE  •  Space up  •  C down  •  B brake  •  X land",

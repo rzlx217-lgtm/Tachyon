@@ -30,6 +30,8 @@ pub(super) struct Flight {
     started: bool,
     power: f64,
     transfer: bool,
+    #[serde(default)]
+    hold_orbit: bool,
     divert: bool,
     descent: bool,
     contact_speed: f64,
@@ -39,6 +41,13 @@ pub(super) struct Flight {
 }
 
 impl Flight {
+    fn climb(&self) -> f64 {
+        f64::from(if self.origin == HOME {
+            b::CLIMB
+        } else {
+            b::VACUUM_CLIMB
+        })
+    }
     /// Each deck has a different thrust-to-mass ratio. Preserve commanded
     /// acceleration across a staging impulse, including zero at cutoff.
     pub(super) fn change_deck(&mut self, thrust: usize, mass_fraction: f64) {
@@ -75,6 +84,7 @@ pub(super) fn arm(g: &mut Guidance, r: airframe::Report, origin: &str, outer: bo
         started: false,
         power: 0.,
         transfer: false,
+        hold_orbit: false,
         divert: false,
         descent: false,
         contact_speed: 0.,
@@ -106,6 +116,7 @@ pub(in crate::server) fn action(id: u64, action: u8) {
         ACTION_ASSIST => {
             f.assisted = !f.assisted;
             if f.assisted {
+                f.hold_orbit = false;
                 f.started = true;
                 f.trim = [0.; 2];
             }
@@ -144,11 +155,19 @@ pub(super) fn environment(v: &ActiveVessel) -> Environment {
         return Environment::default();
     };
     // In-flight ships from older saves only have a projected area.
-    Environment::atmosphere(if f.drag_area > 0. {
-        f.drag_area
-    } else {
-        0.45 * f.area as f64
-    })
+    let height = v
+        .guidance
+        .as_ref()
+        .map_or(0., |g| (v.body.position[1] - g.anchor[1] as f64).max(0.));
+    let density = (-height / 58.).exp();
+    Environment::atmosphere(
+        density
+            * if f.drag_area > 0. {
+                f.drag_area
+            } else {
+                0.45 * f.area as f64
+            },
+    )
 }
 
 fn hover(body: &RigidContraption, engines: usize, surface: Environment) -> f64 {
@@ -211,7 +230,7 @@ pub(super) fn drive(v: &mut ActiveVessel, drive: &mut VesselDrive) {
         let target = if on_station {
             b::PARK.map(f64::from)
         } else {
-            v_add(anchor, [0., f64::from(b::CLIMB), 0.])
+            v_add(anchor, [0., f.climb(), 0.])
         };
         drive.rocket = drive.environment.hold(&v.body, f.thrust, target);
         if g.ticks >= HANDOFF_TIMEOUT {
@@ -230,6 +249,14 @@ pub(super) fn drive(v: &mut ActiveVessel, drive: &mut VesselDrive) {
             return;
         };
         g.ticks = g.ticks.saturating_add(1);
+        // A denied handoff cannot retry until the pilot explicitly resumes.
+        if f.hold_orbit {
+            if !input.brake && input.throttle == 0. && input.yaw == 0. && input.vertical == 0. {
+                f.power = 0.;
+                return;
+            }
+            f.hold_orbit = false;
+        }
         if g.ticks > 10 {
             o.step(input, f.assisted);
             f.power = (v_len(o.thrust) / 3.6).clamp(0., 1.);
@@ -327,10 +354,15 @@ pub(super) fn drive(v: &mut ActiveVessel, drive: &mut VesselDrive) {
         }
     }
     if automatic {
-        drive.rocket =
+        drive.rocket = if climb {
+            let rate = (3.6 + altitude.max(0.) * 0.042)
+                .min(drive.environment.speed_limit(f.climb() - altitude + 3.));
+            drive.environment.station(&v.body, f.thrust, anchor, rate)
+        } else {
             drive
                 .environment
-                .guided(&v.body, f.thrust, anchor, climb, f64::from(b::CLIMB));
+                .guided(&v.body, f.thrust, anchor, false, f.climb())
+        };
         f.power = drive.rocket.map_or(0., |r| {
             v_len(r.force()) / (ENGINE_NEWTONS * f.thrust as f64)
         });
@@ -351,13 +383,18 @@ pub(super) fn drive(v: &mut ActiveVessel, drive: &mut VesselDrive) {
     // When power is cut, only the environment and the colliders can act.
     // Bound the speed well before the ceiling, especially in low gravity.
     let ceiling = if climb {
-        f.separation().map_or(f64::from(b::CLIMB), |(_, hold)| hold)
+        f.separation().map_or(f.climb(), |(_, hold)| hold)
     } else {
         f64::from(b::DESCENT)
     };
     let limit = drive
         .environment
-        .speed_limit(ceiling + if climb { 4. } else { 1. } - altitude);
+        .speed_limit(ceiling + if climb { 4. } else { 1. } - altitude)
+        .min(if climb {
+            5. + altitude.max(0.) * 0.06
+        } else {
+            f64::INFINITY
+        });
     drive.rocket = if f.power > 0. && vy > limit {
         drive
             .environment
@@ -406,6 +443,7 @@ pub(super) fn cancel(g: &mut Guidance, in_orbit: bool) {
     };
     if let Some(f) = g.flight.as_mut() {
         f.transfer = false;
+        f.hold_orbit = in_orbit;
         f.assisted = !in_orbit;
         f.divert = !in_orbit;
         if in_orbit {
@@ -455,7 +493,7 @@ pub(super) fn tick(
                 tell_error(host, g.owner, e);
             }
         }
-        Phase::Ascent if f.separation().is_none() && altitude >= f64::from(b::CLIMB) => {
+        Phase::Ascent if f.separation().is_none() && altitude >= f.climb() => {
             if let Err(e) = travel(host, id, g) {
                 abort(id);
                 tell_error(host, g.owner, e);
@@ -485,7 +523,7 @@ pub(super) fn tick(
                 };
                 let _ = p
                     .entity()
-                    .teleport_to(host, v_add(snap.position, [0.5, 0.56, 0.5]), None);
+                    .teleport_to(host, crate::cabin::pilot(&snap), None);
                 broadcast_msg(host, &ServerMsg::Snapshot(snap));
                 send_to_player(host, g.owner, &ServerMsg::SetLocalPilot(id));
             }
@@ -497,7 +535,7 @@ pub(super) fn tick(
             }
         }
         Phase::Pending
-            if g.ticks == 5
+            if g.ticks == 60
                 && owner
                 && host
                     .player(g.owner)

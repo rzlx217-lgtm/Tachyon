@@ -23,44 +23,55 @@ pub(super) fn draw(host: &dyn ClientHost, event: &mut RenderLevelStageEvent<'_>)
     paint(event, scene, |p| p);
 }
 
-/// In a local orbital frame the central body's direction is the reverse of
-/// the measured radius vector. Its angular radius follows asin(R / distance).
-/// Reuse the shaded surface, with a separate transform for the fixed stars.
+/// A spherical Earth in a local horizon frame. Cache the geodetic mesh, not
+/// camera coordinates. The ground track rolls beneath the cabin as it orbits.
+fn globe() -> Vec<WorldQuad> {
+    use std::f64::consts::{PI, TAU};
+    let mut mesh = Vec::new();
+    let point = |i: f64, j: f64| {
+        let (sin, cos) = (TAU * i / 56.).sin_cos();
+        let (y, r) = (PI * (j / 28. - 0.5)).sin_cos();
+        [sin * r, y, cos * r]
+    };
+    for j in 0..28 {
+        for i in 0..56 {
+            let (i, j) = (i as f64, j as f64);
+            let [x, y, z] = point(i + 0.5, j + 0.5);
+            mesh.push(tile(
+                [
+                    point(i, j),
+                    point(i + 1., j),
+                    point(i + 1., j + 1.),
+                    point(i, j + 1.),
+                ],
+                shade(Route::Moon, x, y, z),
+            ));
+        }
+    }
+    mesh
+}
+
 pub fn orbital_sky(event: &mut RenderLevelStageEvent<'_>, position: Point, radius: f64) {
     if event.stage != RenderLevelStage::AfterSky {
         return;
     }
     static SKY: OnceLock<Vec<WorldQuad>> = OnceLock::new();
     static PLANET: OnceLock<Vec<WorldQuad>> = OnceLock::new();
-    let stars = SKY.get_or_init(starfield);
-    paint(event, stars, |p| p);
-    let planet = PLANET.get_or_init(|| {
-        let mut spherical = Vec::new();
-        planet(Route::Moon, &mut spherical);
-        spherical
-    });
     let [x, y, z] = position;
-    let length = x.hypot(y).hypot(z);
-    if !length.is_finite() || radius <= 0. || length < radius {
+    let distance = x.hypot(y).hypot(z);
+    if !distance.is_finite() || !radius.is_finite() || radius <= 0. || distance <= radius {
         return;
     }
-    let yaw = z.atan2(x);
-    let pitch = (-y / length).asin() - 0.24;
-    let (s, c) = yaw.sin_cos();
-    let (v, h) = pitch.sin_cos();
-    let (sin, cos) = 26_f64.to_radians().sin_cos();
-    let aperture = (radius / (length * length - radius * radius).max(1.).sqrt()).min(3.5);
+    let (s, c) = z.atan2(x).sin_cos();
+    let (v, h) = (-0.67 - y / distance).sin_cos();
+    let scale = 14. * radius / distance;
+    let planet = PLANET.get_or_init(globe);
+    let stars = SKY.get_or_init(starfield);
+    paint(event, stars, |p| p);
     paint(event, planet, |[a, b, d]| {
-        let u = a * aperture / 4.45;
-        let t = (b * cos - d * sin) * aperture / 4.45;
-        // Keep the sky inside the star shell even for a close approach.
-        let distance = 17. / (1. + u * u + t * t).sqrt();
-        let flat = h - v * t;
-        [
-            distance * (c * u + s * flat),
-            distance * (v + h * t),
-            distance * (s * u - c * flat),
-        ]
+        let u = scale * (a * c + d * s);
+        let depth = 14. - scale * (d * c - a * s);
+        [u, depth * v + b * scale * h, b * scale * v - depth * h]
     });
 }
 
@@ -160,6 +171,9 @@ fn mix(a: [f64; 3], b: [f64; 3], factor: f64) -> [f64; 3] {
 /// the thinner atmosphere at the limb. All of this runs once per destination.
 fn surface(route: Route, x: f64, y: f64) -> u32 {
     let z = (1. - x * x - y * y).max(0.).sqrt();
+    shade(route, x, y, z)
+}
+fn shade(route: Route, x: f64, y: f64, z: f64) -> u32 {
     let light = (-0.84 * x + 0.41 * y + 0.33 * z).max(0.).sqrt();
     let earth = route == Route::Moon;
     let base = if earth {
@@ -177,7 +191,7 @@ fn surface(route: Route, x: f64, y: f64) -> u32 {
             jet.sin() + 0.65 * (jet * 2. + lon * 14.).cos() + 0.41 * (lat * 49. - lon * 20.).sin();
         let ice = (y.abs() - 0.82) * 8.;
         let water = mix(world, [222., 226., 223.], ice.max((cloud - 0.12) * 0.64));
-        mix(water, [143., 183., 213.], (1. - z).powi(3) * 1.4)
+        mix(water, [143., 183., 213.], (1. - z.abs()).powi(3) * 1.4)
     } else {
         let latitude = y * 38. + (x * 4.).sin() * 0.55 + z * 1.6;
         let bands =

@@ -56,7 +56,6 @@ pub(super) fn separate(host: &mut dyn ServerHost, id: u64) -> Result<(), Text> {
     if plan.phase != Phase::Ascent
         || source.pilot != Some(plan.owner)
         || source.body.position[1] - f64::from(plan.anchor[1]) < mission::SEPARATION
-        || next.passengers.values().any(|&(ship, _)| ship == id)
         || next.grabs.values().any(|grab| grab.vessel_id == id)
     {
         return Err(message("pilot"));
@@ -76,6 +75,13 @@ pub(super) fn separate(host: &mut dyn ServerHost, id: u64) -> Result<(), Text> {
         (report.main, report.stages, 0)
     };
     let mut core = rebuild(&source, &main, id, [0; 3]);
+    if next
+        .passengers
+        .values()
+        .any(|&(ship, seat)| ship == id && core.cabin(seat).is_none())
+    {
+        return Err(message("pilot"));
+    }
     let guidance = core.guidance.as_mut().ok_or_else(|| message("pilot"))?;
     if vertical {
         guidance.coupler = true;
