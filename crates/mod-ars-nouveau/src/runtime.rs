@@ -13,15 +13,6 @@ pub struct SpellbookRuntime {
     pub creative: bool,
 }
 
-impl Default for SpellbookRuntime {
-    fn default() -> Self {
-        Self {
-            book: SpellBook::default(),
-            creative: false,
-        }
-    }
-}
-
 impl SpellbookRuntime {
     pub fn new(tier: u8, creative: bool) -> Self {
         Self {
