@@ -32,24 +32,14 @@ The native implementation currently covers the spell-book data model, glyph vali
 
 ### Glyph catalog audit
 
-The Ars Nouveau 5.13.3 `GlyphLib` catalog contains 83 built-in IDs. The native spell
-validator currently defines 38 of them, covering all five cast methods, 20 action
-glyphs and 13 augments. The remaining 45 IDs are intentionally still rejected as
-`UnknownGlyph` so a spell cannot silently spend mana while doing nothing.
+The Ars Nouveau 5.13.3 `GlyphLib` catalog contains 83 built-in IDs. The native spell validator now registers all 83 IDs, including all five cast methods,
+action glyphs and augments. Costs, tiers and compatibility rules are represented in
+the rules crate. Freeze, Slowfall, Snare, Smelt and Wither compile to typed effects.
+The remaining registered actions compile to `Effect::Unsupported` until their
+world-side executors are implemented, so they remain visible in validation and never
+masquerade as another effect.
 
-Missing IDs from the 5.13.3 catalog are listed here for implementation planning:
-
-```text
-animate_block, bounce, bubble, burst, cold_snap, craft, crush, delay,
-earthshake, ender_inventory, exchange, fangs, fell, firework, flare, freeze,
-glide, hex, infuse, intangible, interact, invisibility, linger, name, orbit,
-phantom_block, place_block, prestidigitation, redstone_signal, rotate, rune,
-sense_magic, slowfall, smelt, snare, summon_decoy, summon_steed, summon_undead,
-summon_vex, summon_wolves, toss, wall, wind_burst, wind_shear, wither
-```
-
-These IDs need a tier/cost entry, compatibility rules, and a concrete effect before
-they can be enabled. The list is derived from the local Ars 5.13.3 reference JAR
-used for audit work and does not copy that JAR or its assets into the repository.
+The catalog count is derived from `GlyphLib.java` in the local Ars 5.13.3 reference
+JAR used for audit work. That JAR and its assets are not copied into this repository.
 
 A branch build passing CI is a reproducible milestone. It is not treated as 100% parity until the remaining ledger rows are proven.
