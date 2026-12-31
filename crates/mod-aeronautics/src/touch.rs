@@ -365,6 +365,7 @@ pub(crate) struct RocketLayout {
     pub compact: bool,
     room: f32,
     beside: bool,
+    crew: bool,
 }
 
 pub(crate) fn rocket_layout(
@@ -407,6 +408,7 @@ pub(crate) fn rocket_layout(
             compact,
             room,
             beside,
+            crew: false,
         });
     }
     let w = (room - 8.).min(272.);
@@ -422,13 +424,17 @@ pub(crate) fn rocket_layout(
         compact,
         room,
         beside: false,
+        crew: true,
     })
 }
 
 impl RocketLayout {
     fn coordinates(&self, [width, height]: [f32; 2], mobile: bool, [w, h]: [f32; 2]) -> [f32; 3] {
         let [left, top, _, panel_h] = self.rect;
-        if self.beside || w + 4. <= left {
+        // A crew panel is drawn at the top centre. Keep the coordinates below it
+        // even on wide desktop views, so the panel can never cover the first row
+        // when another HUD layer has already used the top-left corner.
+        if self.beside || (!self.crew && w + 4. <= left) {
             return [0., 0., ((left - 4.) / w).min(1.)];
         }
         let bottom = top + panel_h;
@@ -669,7 +675,10 @@ mod tests {
                         let (right, bottom) = (x + w * scale, y + 22. * scale);
                         assert!(scale > 0. && right < width && bottom < height);
                         assert!(right < left || y > top + panel_h);
-                        if width == 800. {
+                        if flight.is_some() {
+                            assert!(y > top + panel_h);
+                        }
+                        if width == 800. && flight.is_none() {
                             assert_eq!([x, y, scale], [2., 2., 1.]);
                         }
                         if flight.is_some_and(|f| f.mode == FlightMode::Orbit) {

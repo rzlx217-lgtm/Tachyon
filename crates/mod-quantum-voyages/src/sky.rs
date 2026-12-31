@@ -9,6 +9,13 @@ use std::sync::OnceLock;
 
 type Point = [f64; 3];
 
+// The mesh is only used when a resource pack cannot load the per-fragment
+// pipeline. Keep enough angular detail for that compatibility path to avoid
+// large square continents while staying below the shared quad budget after
+// far-side culling.
+const GLOBE_ROWS: usize = 48;
+const GLOBE_COLS: usize = 96;
+
 pub(super) fn draw(host: &dyn ClientHost, event: &mut RenderLevelStageEvent<'_>) {
     if event.stage != RenderLevelStage::AfterSky {
         return;
@@ -32,12 +39,12 @@ fn globe() -> Vec<WorldQuad> {
     use std::f64::consts::{PI, TAU};
     let mut mesh = Vec::new();
     let point = |i: f64, j: f64| {
-        let (sin, cos) = (TAU * i / 56.).sin_cos();
-        let (y, r) = (PI * (j / 28. - 0.5)).sin_cos();
+        let (sin, cos) = (TAU * i / GLOBE_COLS as f64).sin_cos();
+        let (y, r) = (PI * (j / GLOBE_ROWS as f64 - 0.5)).sin_cos();
         [sin * r, y, cos * r]
     };
-    for j in 0..28 {
-        for i in 0..56 {
+    for j in 0..GLOBE_ROWS {
+        for i in 0..GLOBE_COLS {
             let (i, j) = (i as f64, j as f64);
             let [x, y, z] = point(i + 0.5, j + 0.5);
             mesh.push(tile(

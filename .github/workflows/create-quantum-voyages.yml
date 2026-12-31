@@ -219,7 +219,7 @@ jobs:
       - name: Fly two engine decks, exchange a shulker on the Moon and redock with the lower stage
         if: steps.resources.outputs.cache-matched-key != '' && matrix.flight == 'modular-rocket'
         run: python -B -u .github/tachyon/quantum.py dist/Tachyon.exe .tachyon/resources/horizon-client/26.3 voyage-report --modular
-      - name: Bring two LAN pilots home to distinct sites via the lunar relay
+      - name: Check two LAN return sites, a lunar rejoin and shared drive energy
         if: steps.resources.outputs.cache-matched-key != '' && matrix.flight == 'lan-returns'
         run: python -B -u .github/tachyon/quantum.py dist/Tachyon.exe .tachyon/resources/horizon-client/26.3 voyage-report --lan
       - name: Check the flight panel, coordinates and orbital surface in the delivered build

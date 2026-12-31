@@ -31,6 +31,7 @@ DRIVE = "create_quantum:quantum_drive"
 MOTOR = "create_quantum:quantum_motor"
 EMPTY = "create_quantum:quantum_cell"
 CHARGED = "create_quantum:charged_cell"
+GUEST = "QuantumGuest"
 
 
 def until(read, test, why, seconds=60, delay=0.5):
@@ -92,11 +93,18 @@ class Pilot(Control):
         return s["player"]["position"]
 
     def gravity(self, expected):
+        # Repeated gravity queries can have identical replies. Count only new
+        # feedback for this pilot, even if another chat line arrives after it.
+        since = self.send("events --limit 0")["last"]
         self.send("chat /attribute @s minecraft:gravity get")
-        until(lambda: self.send("chat-log 1").get("chat"),
-              lambda lines: any(abs(float(v) - expected) < 1e-6
-                                for v in re.findall(r"\d+\.\d+", str(lines))),
-              f"expected gravity {expected}", 12)
+
+        def replies():
+            events = self.send(f"events --since {since}")["events"]
+            return [e["text"] for e in events if e["event"] == "chat" and self.name in e["text"]]
+
+        until(replies, lambda lines: any(abs(float(v) - expected) < 1e-6
+                                        for line in lines for v in re.findall(r"-?\d+\.\d+", line)),
+              f"expected gravity {expected} for {self.name}", 12)
 
     def photo(self, name):
         time.sleep(1)
@@ -153,10 +161,11 @@ class Pilot(Control):
 @contextlib.contextmanager
 def world(exe, home, env, out, phase, save="Voyage", *, join_port=None):
     endpoint = home / (phase + ".json")
-    start = (["--name", "QuantumGuest", "--server", f"127.0.0.1:{join_port}"] if join_port is not None else
-             ["--name", "QuantumPilot", "--world", save, "--creative", "--seed", "5"])
+    name = GUEST if join_port is not None else "QuantumPilot"
+    start = (["--server", f"127.0.0.1:{join_port}"] if join_port is not None else
+             ["--world", save, "--creative", "--seed", "5"])
     args = [str(exe), "--game-dir", str(home), "--resources", str(home / "resources"),
-            *start,
+            "--name", name, *start,
             "--width", "960", "--height", "540", "--render-distance", "4",
             "--control", "--no-pause", "--offscreen"]
     proc = subprocess.Popen(args, cwd=home, env=dict(env, TACHYON_GAME="1", HORIZON_CONTROL=str(endpoint)))
@@ -167,6 +176,7 @@ def world(exe, home, env, out, phase, save="Voyage", *, join_port=None):
         if proc.poll() is not None:
             raise RuntimeError(f"Tachyon exited with {proc.returncode}")
         pilot = Pilot(endpoint, time.time() + 10)
+        pilot.name = name
         pilot.out = out
         until(pilot.status, lambda s: bool((s["player"] or {}).get("on_ground")),
               "loading world", 480, 2)
@@ -264,13 +274,17 @@ def cross_gap(p):
     p.landscape("crossing")
 
 
+def lunar_relay(pilot, origin):
+    pilot.hand(None)
+    pilot.click((8, 65, 5), "create_quantum:return_relay")
+    pilot.dimension(HOME, origin)
+    pilot.gravity(0.08)
+
+
 def finish(p, base, drive):
     p.dimension(MOON, (8.5, 65, 8.5))
     p.gravity(0.08 / 6)
-    p.hand(None)
-    p.click((8, 65, 5), "create_quantum:return_relay")
-    p.dimension(HOME, base)
-    p.gravity(0.08)
+    lunar_relay(p, base)
     p.charge(drive, "three")
     p.hand("create_quantum:belt_chart")
     p.wait_ticks(31)
@@ -553,36 +567,58 @@ def lan_returns(exe, home, env, out):
         shutil.copytree(home / folder, guest_home / folder)
     with world(exe, home, env, out, "lan-host", "LanVoyage") as host:
         base, drive = workshop(host)
-        other = (base[0] - 2, base[1], base[2])
         port = host.send("lan open 0 commands")["port"]
+
+        def guest_record():
+            return next((g for g in host.send("lan status")["guests"] if g["name"] == GUEST), None)
+
         with world(exe, guest_home, guest_env, out, "lan-guest", join_port=port) as guest:
-            guest.send("chat /tp @s " + coords(other))
-            guest.dimension(HOME, other)
-            guest.hand(CHART)
-            guest.click(drive, DRIVE)
-            guest.dimension(MOON, (8.5, 65, 8.5))
-            guest.gravity(0.08 / 6)
-            # Keep the landing tile clear so the two players cannot push each other.
-            guest.send("chat /tp @s 10.5 65 8.5")
-            guest.dimension(MOON, (10.5, 65, 8.5))
-            host.dimension(HOME, base)
-            host.gravity(0.08)
-            host.click(drive, DRIVE)
-            host.dimension(MOON, (8.5, 65, 8.5))
-            host.gravity(0.08 / 6)
-            host.wait_ticks(31)  # Wait out the last pilot's 30-tick transfer cooldown.
-            host.photo("lan-moon")
-            for pilot, origin in ((host, base), (guest, other)):
-                pilot.hand(None)
-                pilot.click((8, 65, 5), "create_quantum:return_relay")
-                pilot.dimension(HOME, origin)
-                pilot.gravity(0.08)
-                if pilot is host:
-                    guest.dimension(MOON, (10.5, 65, 8.5))
-                    guest.gravity(0.08 / 6)
-            host.dimension(HOME, base)
+            # Change sides on the second trip: a stale saved departure must not pass.
+            for rejoin, dx, after_guest, after_both in [
+                (False, -2, "three", "two"),
+                (True, 2, "one", "empty"),
+            ]:
+                if rejoin:
+                    host.wait_ticks(31)  # The guest's last return also starts a cooldown.
+                other = (base[0] + dx, base[1], base[2])
+                guest.send("chat /tp @s " + coords(other))
+                guest.dimension(HOME, other)
+                guest.hand(CHART)
+                guest.click(drive, DRIVE)
+                guest.dimension(MOON, (8.5, 65, 8.5))
+                guest.gravity(0.08 / 6)
+                # Keep the landing tile clear so the two players cannot push each other.
+                guest.send("chat /tp @s 10.5 65 8.5")
+                guest.dimension(MOON, (10.5, 65, 8.5))
+                host.dimension(HOME, base)
+                host.gravity(0.08)
+                host.charge(drive, after_guest)
+                host.hand(CHART)
+                host.click(drive, DRIVE)
+                host.dimension(MOON, (8.5, 65, 8.5))
+                host.gravity(0.08 / 6)
+                host.wait_ticks(31)
+                if rejoin:
+                    guest.send("disconnect")
+                    until(guest_record, lambda g: g is None, "guest leaving the server")
+                else:
+                    host.photo("lan-moon")
+                lunar_relay(host, base)
+                host.charge(drive, after_both)
+                if rejoin:
+                    guest.send(f"connect 127.0.0.1:{port} {GUEST}")
+                    until(guest_record, lambda g: g and g["loaded"], "guest rejoining the server", 160)
+                    guest.send("resume")
+                guest.dimension(MOON, (10.5, 65, 8.5))
+                guest.gravity(0.08 / 6)
+                if rejoin:
+                    guest.photo("lan-rejoin")
+                lunar_relay(guest, other)
+                host.dimension(HOME, base)
+                host.gravity(0.08)
+                host.charge(drive, after_both)
+                print("LAN pilots returned to distinct origins", base, other, flush=True)
             host.photo("lan-return")
-            print("LAN pilots returned to distinct origins", base, other, flush=True)
 
 
 def main():
@@ -591,7 +627,7 @@ def main():
     route.add_argument("--rockets-only", action="store_true")
     route.add_argument("--large", action="store_true", help="Fly the large block-by-block test drawing")
     route.add_argument("--modular", action="store_true", help="Fly and re-stack a two-stage vehicle with a new payload")
-    route.add_argument("--lan", action="store_true", help="Open a temporary LAN world and check two return sites")
+    route.add_argument("--lan", action="store_true", help="Check LAN return sites, lunar rejoin and shared energy")
     for arg in ("exe", "resources", "out", "--jar", "--aero-jar"):
         parser.add_argument(arg, type=Path)
     args = parser.parse_args()
