@@ -68,7 +68,7 @@ pub(super) fn panel(
     mobile: bool,
     tr: impl Fn(&str) -> String,
 ) {
-    let Some(layout) = crate::touch::mission_layout(draw.size(), mobile, f.orbit.is_some()) else {
+    let Some(layout) = crate::touch::rocket_layout(draw.size(), mobile, r) else {
         return;
     };
     let [x, y, w, h] = layout.rect;

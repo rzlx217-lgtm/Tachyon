@@ -22,6 +22,7 @@ on:
       - 'docs/tachyon/Garuda-36.json'
       - 'docs/tachyon/Cakra-42.json'
       - '.github/tachyon/garuda.py'
+      - '.github/tachyon/check_quantum_flight.py'
       - 'docs/tachyon/quantum-voyages.md'
       - 'docs/tachyon/Panduan-cepat.png'
       - 'docs/tachyon/Resep-roket.png'
@@ -42,6 +43,7 @@ on:
       - 'docs/tachyon/Garuda-36.json'
       - 'docs/tachyon/Cakra-42.json'
       - '.github/tachyon/garuda.py'
+      - '.github/tachyon/check_quantum_flight.py'
       - 'crates/horizon-client/src/tachyon_native_mods.rs'
       - 'crates/horizon-client/Cargo.toml'
       - 'crates/mod-create/**'
@@ -147,6 +149,7 @@ jobs:
           cp -r LICENSES dist/
           test -s dist/resources/tachyon-mods/_create_addons/create_quantum/horizon-mod.toml
           art=dist/resources/tachyon-mods/_create_addons/create_quantum/assets/create_quantum
+          test -s "$art/shaders/pipeline/orbital_earth.wgsl"
           for block in rocket_cockpit interstage payload_rack flight_computer; do
             test -s "$art/models/block/$block.json"
           done
@@ -219,6 +222,11 @@ jobs:
       - name: Bring two LAN pilots home to distinct sites via the lunar relay
         if: steps.resources.outputs.cache-matched-key != '' && matrix.flight == 'lan-returns'
         run: python -B -u .github/tachyon/quantum.py dist/Tachyon.exe .tachyon/resources/horizon-client/26.3 voyage-report --lan
+      - name: Check the flight panel, coordinates and orbital surface in the delivered build
+        if: steps.resources.outputs.cache-matched-key != '' && matrix.flight != 'lan-returns'
+        run: |
+          python -m pip install --quiet --only-binary=:all: Pillow
+          python -I .github/tachyon/check_quantum_flight.py voyage-report ${{ matrix.flight }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && steps.resources.outputs.cache-matched-key != ''
         with:

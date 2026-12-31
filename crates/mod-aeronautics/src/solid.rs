@@ -1223,14 +1223,15 @@ pub(crate) fn set_rocket(id: u64, reading: crate::net::RocketReadout) {
 }
 
 pub(crate) fn guided_rocket(id: u64) -> bool {
-    vessels()
-        .get(&id)
-        .and_then(|v| v.rocket)
-        .is_some_and(|r| r.guided && r.flight.is_none())
+    rocket_readout(id).is_some_and(|r| r.guided && r.flight.is_none())
+}
+
+pub(crate) fn rocket_readout(id: u64) -> Option<crate::net::RocketReadout> {
+    vessels().get(&id)?.rocket
 }
 
 pub(crate) fn flight(id: u64) -> Option<crate::net::FlightPanel> {
-    vessels().get(&id).and_then(|v| v.rocket)?.flight
+    rocket_readout(id)?.flight
 }
 
 pub(crate) struct Instruments {

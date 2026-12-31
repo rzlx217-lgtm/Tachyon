@@ -34,21 +34,11 @@ fn rocket_panel(
         trajectory::panel(draw, t, r, panel, mobile, tr);
         return;
     }
-    let [width, height] = draw.size();
-    let map = if mobile {
-        crate::touch::FlightHud.map_limit(height) + 10.
-    } else {
-        0.
-    };
-    let room = width - map;
-    if room < 64. || (mobile && height < 128.) {
+    let Some(layout) = crate::touch::rocket_layout(draw.size(), mobile, r) else {
         return;
-    }
-    let w = (room - 8.).min(184.);
-    let x = ((width - w) / 2.).min(room - w - 4.);
-    let hints = !mobile && !r.guided && height >= 164.;
-    let h = if hints { 42. } else { 31. };
-    let y = if mobile { 2. } else { 4. };
+    };
+    let [x, y, w, h] = layout.rect;
+    let hints = !layout.compact;
     let mode = tr(if braking {
         "brake"
     } else if r.guided {

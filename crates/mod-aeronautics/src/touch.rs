@@ -360,17 +360,19 @@ pub fn orbit_size(width: f32, height: f32) -> f32 {
     (height * 0.45).min(width * 0.32).min(212.).floor()
 }
 
-pub(crate) struct MissionLayout {
+pub(crate) struct RocketLayout {
     pub rect: [f32; 4],
     pub compact: bool,
     room: f32,
+    beside: bool,
 }
 
-pub(crate) fn mission_layout(
+pub(crate) fn rocket_layout(
     [width, height]: [f32; 2],
     mobile: bool,
-    orbit: bool,
-) -> Option<MissionLayout> {
+    rocket: net::RocketReadout,
+) -> Option<RocketLayout> {
+    let orbit = rocket.flight.is_some_and(|f| f.orbit.is_some());
     let room = if orbit {
         width - orbit_size(width, height) - 12.
     } else if mobile {
@@ -378,6 +380,35 @@ pub(crate) fn mission_layout(
     } else {
         width
     };
+    if rocket.flight.is_none() {
+        if room < 64. || height < 40. || (mobile && height < 128.) {
+            return None;
+        }
+        let compact = mobile || rocket.guided || height < 164.;
+        let h = if compact { 31. } else { 42. };
+        let y = if mobile { 2. } else { 4. };
+        // Light rockets use the full pilot keypad, including the centre hold keys.
+        // On short screens share the top row with the two coordinate lines.
+        let limit = if mobile {
+            height * CONTROLS[0].rect[1]
+        } else {
+            height
+        };
+        let beside = y + h + 4. + 22. > limit;
+        let w = if beside { room * 0.58 } else { room - 8. }.min(184.);
+        let right = room - w - 4.;
+        let x = if beside {
+            right
+        } else {
+            ((width - w) * 0.5).min(right)
+        };
+        return Some(RocketLayout {
+            rect: [x, y, w, h],
+            compact,
+            room,
+            beside,
+        });
+    }
     let w = (room - 8.).min(272.);
     if w < 96. || height < 98. {
         return None;
@@ -386,18 +417,19 @@ pub(crate) fn mission_layout(
     let detailed = if orbit { 65. } else { 54. };
     let compact = mobile && height * 0.282 <= detailed + 4.;
     let (y, h) = if compact { (1., 34.) } else { (4., detailed) };
-    Some(MissionLayout {
+    Some(RocketLayout {
         rect: [x, y, w, h],
         compact,
         room,
+        beside: false,
     })
 }
 
-impl MissionLayout {
+impl RocketLayout {
     fn coordinates(&self, [width, height]: [f32; 2], mobile: bool, [w, h]: [f32; 2]) -> [f32; 3] {
         let [left, top, _, panel_h] = self.rect;
-        if w + 4. <= left {
-            return [0., 0., 1.];
+        if self.beside || w + 4. <= left {
+            return [0., 0., ((left - 4.) / w).min(1.)];
         }
         let bottom = top + panel_h;
         // On short screens use the gap between the two rocket control banks.
@@ -414,8 +446,8 @@ impl MissionLayout {
 pub fn mission_coordinates(size: [f32; 2], coords: [f32; 2]) -> [f32; 3] {
     let mobile = visible();
     solid::local_pilot_vessel_id()
-        .and_then(solid::flight)
-        .and_then(|f| mission_layout(size, mobile, f.orbit.is_some()))
+        .and_then(solid::rocket_readout)
+        .and_then(|r| rocket_layout(size, mobile, r))
         .map_or([0., 0., 1.], |layout| {
             layout.coordinates(size, mobile, coords)
         })
@@ -592,10 +624,44 @@ mod tests {
 
     #[test]
     fn coordinates_clear_the_director_map_and_rocket_buttons() {
-        for size @ [width, height] in [[280., 128.], [320., 180.], [480., 270.], [800., 450.]] {
+        use net::{FlightMode, FlightPanel, RocketReadout};
+        let crew = |mode| FlightPanel {
+            mode,
+            assist: false,
+            seconds: 0,
+            boosters: 0,
+            throttle: 0,
+            hover: 0,
+            height: 0.,
+            offset: [0.; 2],
+            orbit: (mode == FlightMode::Orbit)
+                .then(|| aeronautics_physics::rocket::orbit::Orbit::new(false)),
+        };
+        for size @ [width, height] in [
+            [280., 128.],
+            [320., 180.],
+            [400., 210.],
+            [480., 270.],
+            [800., 450.],
+        ] {
             for mobile in [false, true] {
-                for orbit in [false, true] {
-                    let layout = mission_layout(size, mobile, orbit).unwrap();
+                for (flight, guided) in [
+                    (None, false),
+                    (None, true),
+                    (Some(crew(FlightMode::Ascent)), true),
+                    (Some(crew(FlightMode::Orbit)), true),
+                ] {
+                    let layout = rocket_layout(
+                        size,
+                        mobile,
+                        RocketReadout {
+                            flight,
+                            guided,
+                            remaining: 4000,
+                            capacity: 8000,
+                        },
+                    )
+                    .unwrap();
                     let [left, top, _, panel_h] = layout.rect;
                     for w in [114., 196.] {
                         let [below, dx, scale] = layout.coordinates(size, mobile, [w, 22.]);
@@ -606,11 +672,16 @@ mod tests {
                         if width == 800. {
                             assert_eq!([x, y, scale], [2., 2., 1.]);
                         }
-                        if orbit {
+                        if flight.is_some_and(|f| f.mode == FlightMode::Orbit) {
                             assert!(right < width - orbit_size(width, height) - 6.);
                         }
                         if mobile {
-                            for button in ROCKET {
+                            let buttons = if flight.is_some() {
+                                &ROCKET[..]
+                            } else {
+                                &CONTROLS[..]
+                            };
+                            for button in buttons {
                                 let [l, t, bw, _] = button.rect;
                                 assert!(
                                     bottom < t * height
