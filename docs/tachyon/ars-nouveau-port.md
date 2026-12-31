@@ -17,7 +17,7 @@ The import is user supplied. Run the normal Horizon/Tachyon port-pack importer a
 python3 tools/check_ars_nouveau.py <horizon-port-pack-cli> <instance-directory>
 ```
 
-The native implementation currently covers the spell-book data model, glyph validation and projectile kinematics, Source jars and links, timed Imbuement Chamber processing, apparatus recipes, Scribe's Table crafting and Source events. The 100% parity target includes every glyph, augment interaction, block entity menu, renderer, sound, particle, mob, worldgen entry, recipe, advancement and network/save behavior. CI is the acceptance gate for each increment.
+The native implementation currently covers the spell-book data model, glyph validation, typed cast effects, impact-event resolution for Harm and Break, and projectile kinematics, Source jars and links, timed Imbuement Chamber processing, apparatus recipes, Scribe's Table crafting and Source events. The 100% parity target includes every glyph, augment interaction, block entity menu, renderer, sound, particle, mob, worldgen entry, recipe, advancement and network/save behavior. CI is the acceptance gate for each increment.
 
 ## Parity ledger
 
@@ -26,7 +26,7 @@ The native implementation currently covers the spell-book data model, glyph vali
 | Import and namespace ownership | Implemented for 5.13.3 data | `check_ars_nouveau.py`, port-pack tests |
 | Spell book and glyph rules | Native rules crate | `cargo test -p mod-ars-nouveau` |
 | Source automation and crafting | Native rules crate | `cargo test -p mod-ars-nouveau` |
-| Client/server wiring | Source block lifecycle bridge implemented, spell runtime still in progress | Tachyon client checks and playtest artifact |
+| Client/server wiring | Source block lifecycle bridge, persisted spell runtime and data-only impact bridge implemented. World effect execution remains incomplete | Tachyon client checks and playtest artifact |
 | Rendering, sound and particles | Not yet complete | Dedicated playtest checks |
 | Full 5.13.3 parity | Target | All rows above green plus feature ledger review |
 
