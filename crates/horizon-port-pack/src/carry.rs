@@ -4547,7 +4547,13 @@ version = "9.6.1"
 
     #[test]
     fn tachyon_ars_grinding_survives_import_and_follows_server_mods_on_reload() {
-        use tachyon_mod_support::{industry::Mode, machines::Recipes};
+        use tachyon_mod_support::{
+            industry::{Output, ProcessError, Product},
+            machines::{
+                Recipes,
+                grindstone::{GrindTick, Grindstone, GrindstoneDrive},
+            },
+        };
 
         let dir = temp_dir("ars-grinding");
         let jar = dir.join("industry.jar");
@@ -4605,19 +4611,74 @@ version = "9.6.1"
                     vec![bytes],
                 )
             });
-            for enabled in [false, true, false] {
+            let resolve = |enabled| {
                 let (recipes, errors) = Recipes::from_resolved_files(&carried, |id| {
                     id == "create_enchantment_industry" || (enabled && id == "ars_nouveau")
                 });
                 assert!(errors.is_empty(), "{errors:?}");
-                for (gem, amount) in gems {
-                    let input = format!("ars_nouveau:{gem}");
-                    let recipe = recipes.find_machine(Mode::Grinding, &input, |_, _| false);
-                    assert_eq!(
-                        recipe.map(|r| r.products()[0].amount),
-                        enabled.then_some(amount)
-                    );
-                }
+                recipes
+            };
+            let disabled = resolve(false);
+            let enabled = resolve(true);
+            let drive = GrindstoneDrive {
+                drain_rpm: 48.,
+                wheel_rpm: -96.,
+                aligned: true,
+            };
+            for (gem, amount) in gems {
+                let mut feed = Product {
+                    id: format!("ars_nouveau:{gem}"),
+                    amount: 2,
+                };
+                let mut tank = Output {
+                    contents: None,
+                    capacity: amount - 1,
+                };
+                let mut mill = Grindstone::default();
+                let tick = |mill: &mut Grindstone,
+                            recipes: &Recipes,
+                            feed: &mut Product,
+                            tank: &mut Output| {
+                    mill.tick(recipes, drive, feed, tank, |_, _| false)
+                };
+                assert_eq!(
+                    tick(&mut mill, &disabled, &mut feed, &mut tank),
+                    GrindTick::Idle
+                );
+                assert_eq!(
+                    tick(&mut mill, &enabled, &mut feed, &mut tank),
+                    GrindTick::Blocked(ProcessError::BlockedOutput)
+                );
+                // Reload while the entire output is still owed. Freeing space
+                // must not let a disabled recipe take a gem from the stack.
+                let pending = mill.save().unwrap();
+                let removed = resolve(false);
+                mill = Grindstone::load(&pending, &removed, &feed, |_, _| false).unwrap();
+                tank.capacity = amount * 2;
+                assert_eq!(
+                    tick(&mut mill, &removed, &mut feed, &mut tank),
+                    GrindTick::Idle
+                );
+                assert_eq!(feed.amount, 2);
+                assert!(tank.contents.is_none());
+                assert_eq!(
+                    tick(&mut mill, &enabled, &mut feed, &mut tank),
+                    GrindTick::Converted
+                );
+                let paid = mill.save().unwrap();
+                mill = Grindstone::load(&paid, &removed, &feed, |_, _| false).unwrap();
+                assert_eq!(
+                    tick(&mut mill, &enabled, &mut feed, &mut tank),
+                    GrindTick::Returning
+                );
+                assert_eq!(feed.amount, 1);
+                assert_eq!(
+                    tank.contents,
+                    Some(Product {
+                        id: "create_enchantment_industry:experience".into(),
+                        amount
+                    })
+                );
             }
         }
         fs::remove_dir_all(dir).unwrap();
