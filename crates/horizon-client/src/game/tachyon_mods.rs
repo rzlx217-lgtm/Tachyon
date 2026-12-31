@@ -414,11 +414,21 @@ fn coords_hud_box(game: &mut Game<'_>, batch: &mut HudBatch, corners: &mut Corne
         .fold(0.0, f32::max)
         + 4.0;
     let h = 10.0 * lines.len() as f32 + 2.0;
-    let (x, y) = corners.place(Corner::TopLeft, w, h);
+    let [clearance, inset, scale] =
+        mod_aeronautics::touch::mission_coordinates([batch.width, batch.height], [w, h]);
+    if clearance > 0. {
+        corners.place(Corner::TopLeft, w, clearance - 2.);
+    }
+    let (x, y) = corners.place(Corner::TopLeft, w * scale, h * scale);
+    let x = x + inset;
+    let start = batch.vertices.len();
     game.native_fill(batch, [x, y, w, h], m::BACKGROUND);
     for (i, line) in lines.iter().enumerate() {
         let at = [x + 2.0, y + 2.0 + 10.0 * i as f32];
         game.native_text(batch, line, at, 0xFF00_0000 | m::INK, true);
+    }
+    if scale < 1. {
+        batch.scale_since(start, x, y, scale, scale);
     }
 }
 

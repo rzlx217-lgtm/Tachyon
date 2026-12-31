@@ -1176,7 +1176,7 @@ impl Hooks for Mod {
             } else {
                 return;
             };
-            mod_quantum_voyages::orbital_sky(event, position, RADIUS);
+            mod_quantum_voyages::orbital_sky(host, event, position, RADIUS);
         }
     }
 

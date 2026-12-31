@@ -335,6 +335,14 @@ mod tests {
     }
 
     #[test]
+    fn quantum_earth_compiles_with_the_host_pipeline() {
+        let shader = include_str!(
+            "../../../tachyon/content/_create_addons/create_quantum/assets/create_quantum/shaders/pipeline/orbital_earth.wgsl"
+        );
+        horizon_client::mod_pipelines::compose(shader).unwrap();
+    }
+
+    #[test]
     fn quantum_is_bundled_only_alongside_create_and_respects_the_off_switch() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tachyon/content");
         let id = mod_create::QUANTUM_BUILT.id;

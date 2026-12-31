@@ -68,28 +68,12 @@ pub(super) fn panel(
     mobile: bool,
     tr: impl Fn(&str) -> String,
 ) {
-    let [width, height] = draw.size();
-    let room = if f.orbit.is_some() {
-        width - crate::touch::orbit_size(width, height) - 12.
-    } else if mobile {
-        width - crate::touch::FlightHud.map_limit(height) - 10.
-    } else {
-        width
-    };
-    let w = (room - 8.).min(272.);
-    if w < 96. || height < 98. {
+    let Some(layout) = crate::touch::mission_layout(draw.size(), mobile, f.orbit.is_some()) else {
         return;
-    }
-    let x = ((width - w) * 0.5).min(room - w - 4.);
-    // The two touch banks start at 28.2% of the viewport height. Keep
-    // guidance above the fingers even at the largest Android GUI scale.
-    let detailed = if f.orbit.is_some() { 65. } else { 54. };
-    let compact = mobile && height * 0.282 <= detailed + 4.;
-    let (y, h, pitch, inset) = if compact {
-        (1., 34., 9., 2.)
-    } else {
-        (4., detailed, 11., 4.)
     };
+    let [x, y, w, h] = layout.rect;
+    let compact = layout.compact;
+    let (pitch, inset) = if compact { (9., 2.) } else { (11., 4.) };
     let span = w - 12.;
     let ink = if f.mode == FlightMode::Abort {
         0xff_f49469
@@ -160,12 +144,7 @@ pub(super) fn panel(
                 TEXT,
             );
             let steer = cue("orbit_keys");
-            write(
-                draw,
-                3,
-                &[if o.warp { "×8" } else { "×1" }, &steer],
-                MUTED,
-            );
+            write(draw, 3, &[if o.warp { "×8" } else { "×1" }, &steer], MUTED);
             write(draw, 4, &[&cue(guidance(f))], ink);
         }
     } else {

@@ -79,6 +79,14 @@ impl Hooks for Voyages {
         guide::register(r);
     }
 
+    fn register_render_pipelines(
+        &self,
+        _: &RegistrationContext,
+        event: &mut mod_api::RegisterRenderPipelinesEvent<'_>,
+    ) {
+        event.pipelines.push(sky::earth_pipeline());
+    }
+
     fn render_level_stage(
         &self,
         host: &dyn mod_api::ClientHost,

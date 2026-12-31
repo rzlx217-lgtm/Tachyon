@@ -360,6 +360,67 @@ pub fn orbit_size(width: f32, height: f32) -> f32 {
     (height * 0.45).min(width * 0.32).min(212.).floor()
 }
 
+pub(crate) struct MissionLayout {
+    pub rect: [f32; 4],
+    pub compact: bool,
+    room: f32,
+}
+
+pub(crate) fn mission_layout(
+    [width, height]: [f32; 2],
+    mobile: bool,
+    orbit: bool,
+) -> Option<MissionLayout> {
+    let room = if orbit {
+        width - orbit_size(width, height) - 12.
+    } else if mobile {
+        width - FlightHud.map_limit(height) - 10.
+    } else {
+        width
+    };
+    let w = (room - 8.).min(272.);
+    if w < 96. || height < 98. {
+        return None;
+    }
+    let x = ((width - w) * 0.5).min(room - w - 4.);
+    let detailed = if orbit { 65. } else { 54. };
+    let compact = mobile && height * 0.282 <= detailed + 4.;
+    let (y, h) = if compact { (1., 34.) } else { (4., detailed) };
+    Some(MissionLayout {
+        rect: [x, y, w, h],
+        compact,
+        room,
+    })
+}
+
+impl MissionLayout {
+    fn coordinates(&self, [width, height]: [f32; 2], mobile: bool, [w, h]: [f32; 2]) -> [f32; 3] {
+        let [left, top, _, panel_h] = self.rect;
+        if w + 4. <= left {
+            return [0., 0., 1.];
+        }
+        let bottom = top + panel_h;
+        // On short screens use the gap between the two rocket control banks.
+        if mobile && bottom + 4. + h > ROCKET[3].rect[1] * height {
+            let x = width * (ROCKET[4].rect[0] + ROCKET[4].rect[2]);
+            let end = self.room.min(width * ROCKET[6].rect[0]);
+            return [bottom, x, ((end - x - 4.) / w).min(1.)];
+        }
+        [bottom, 0., ((self.room - 4.) / w).min(1.)]
+    }
+}
+
+/// Space to reserve above the corner stack, horizontal inset and text scale.
+pub fn mission_coordinates(size: [f32; 2], coords: [f32; 2]) -> [f32; 3] {
+    let mobile = visible();
+    solid::local_pilot_vessel_id()
+        .and_then(solid::flight)
+        .and_then(|f| mission_layout(size, mobile, f.orbit.is_some()))
+        .map_or([0., 0., 1.], |layout| {
+            layout.coordinates(size, mobile, coords)
+        })
+}
+
 pub fn orbit_active() -> bool {
     orbit_state().is_some()
 }
@@ -528,6 +589,42 @@ pub(crate) fn poll(host: &dyn mod_api::ClientHost, pilot: Option<u64>) -> (Pilot
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn coordinates_clear_the_director_map_and_rocket_buttons() {
+        for size @ [width, height] in [[280., 128.], [320., 180.], [480., 270.], [800., 450.]] {
+            for mobile in [false, true] {
+                for orbit in [false, true] {
+                    let layout = mission_layout(size, mobile, orbit).unwrap();
+                    let [left, top, _, panel_h] = layout.rect;
+                    for w in [114., 196.] {
+                        let [below, dx, scale] = layout.coordinates(size, mobile, [w, 22.]);
+                        let (x, y) = (2. + dx, 2. + below);
+                        let (right, bottom) = (x + w * scale, y + 22. * scale);
+                        assert!(scale > 0. && right < width && bottom < height);
+                        assert!(right < left || y > top + panel_h);
+                        if width == 800. {
+                            assert_eq!([x, y, scale], [2., 2., 1.]);
+                        }
+                        if orbit {
+                            assert!(right < width - orbit_size(width, height) - 6.);
+                        }
+                        if mobile {
+                            for button in ROCKET {
+                                let [l, t, bw, _] = button.rect;
+                                assert!(
+                                    bottom < t * height
+                                        || right < l * width
+                                        || x > (l + bw) * width
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     #[test]
     fn mission_fingers_keep_axes_live_and_release_only_the_chosen_action() {
         let mut p = Pad {

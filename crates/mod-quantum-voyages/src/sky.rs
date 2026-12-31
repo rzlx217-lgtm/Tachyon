@@ -1,7 +1,10 @@
 //! Camera-centred, unlit sky tiles. The star positions and shaded planet rows
 //! are computed once, then shifted with the eye before terrain is drawn.
 use crate::travel::Route;
-use mod_api::{ClientHost, RenderLevelStage, RenderLevelStageEvent, WorldDepth, WorldQuad};
+use mod_api::{
+    ClientHost, Identifier, PipelineBlend, PipelineQuad, RenderLevelStage, RenderLevelStageEvent,
+    RenderPipeline, WorldDepth, WorldQuad,
+};
 use std::sync::OnceLock;
 
 type Point = [f64; 3];
@@ -55,7 +58,51 @@ fn facing(q: &WorldQuad, s: f64, c: f64, ratio: f64) -> bool {
     q.corners.iter().any(|[a, _, d]| d * c - a * s >= ratio)
 }
 
-pub fn orbital_sky(event: &mut RenderLevelStageEvent<'_>, position: Point, radius: f64) {
+fn earth_id() -> &'static Identifier {
+    static ID: OnceLock<Identifier> = OnceLock::new();
+    ID.get_or_init(|| Identifier::parse("create_quantum:orbital_earth").unwrap())
+}
+
+pub(super) fn earth_pipeline() -> RenderPipeline {
+    RenderPipeline::new(
+        earth_id().clone(),
+        earth_id().clone(),
+        PipelineBlend::Translucent,
+        WorldDepth::Tested,
+    )
+    .optional()
+}
+
+/// Plane through the centre of a unit sphere. Its bounds follow the tangent
+/// rays, with a little room for antialiasing. UV carries the local frame.
+fn earth_plane(eye: Point, distance: f64, tilt: f64, longitude: f64) -> PipelineQuad {
+    let (v, h) = tilt.sin_cos();
+    let half = 1.02 * distance / (distance * distance - 1.).sqrt();
+    let point = |x: f64, y: f64| {
+        [
+            eye[0] + x,
+            eye[1] + distance * v + y * h,
+            eye[2] - distance * h + y * v,
+        ]
+    };
+    PipelineQuad::new(
+        [
+            point(-half, half),
+            point(-half, -half),
+            point(half, -half),
+            point(half, half),
+        ],
+        [[tilt as f32, longitude as f32]; 4],
+        0xffff_ffff,
+    )
+}
+
+pub fn orbital_sky(
+    host: &dyn ClientHost,
+    event: &mut RenderLevelStageEvent<'_>,
+    position: Point,
+    radius: f64,
+) {
     if event.stage != RenderLevelStage::AfterSky {
         return;
     }
@@ -66,18 +113,27 @@ pub fn orbital_sky(event: &mut RenderLevelStageEvent<'_>, position: Point, radiu
     if !distance.is_finite() || !radius.is_finite() || radius <= 0. || distance <= radius {
         return;
     }
-    let (s, c) = z.atan2(x).sin_cos();
-    let (v, h) = (-0.67 - y / distance).sin_cos();
-    let scale = 14. * radius / distance;
-    let planet = PLANET.get_or_init(globe);
+    let longitude = z.atan2(x);
+    let tilt = -0.67 - y / distance;
     let stars = SKY.get_or_init(starfield);
     paint(event, stars, |p| p);
+    let eye = event.view.camera;
+    if let Ok(pipeline) = host.render_assets().render_pipeline(earth_id()) {
+        let plane = earth_plane(eye, distance / radius, tilt, longitude);
+        if event.draw.pipeline_quads(pipeline, &[plane]).is_ok() {
+            return;
+        }
+    }
+    // Older content bundles and unsupported GPUs keep the mesh fallback.
+    let (s, c) = longitude.sin_cos();
+    let (v, h) = tilt.sin_cos();
+    let scale = 14. * radius / distance;
+    let planet = PLANET.get_or_init(globe);
     // World primitives have no depth writes. Cull the far side explicitly,
     // keeping a one-cell margin along the limb of the sphere.
     let visible = |q: &WorldQuad| facing(q, s, c, radius / distance);
     let usage = event.draw.usage();
     let remaining = usage.quad_capacity.saturating_sub(usage.quads);
-    let eye = event.view.camera;
     let mut batch = [planet[0]; 64];
     let mut n = 0;
     let transform = |[a, b, d]: Point| {
