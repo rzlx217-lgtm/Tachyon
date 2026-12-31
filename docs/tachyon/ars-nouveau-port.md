@@ -30,4 +30,26 @@ The native implementation currently covers the spell-book data model, glyph vali
 | Rendering, sound and particles | Not yet complete | Dedicated playtest checks |
 | Full 5.13.3 parity | Target | All rows above green plus feature ledger review |
 
+### Glyph catalog audit
+
+The Ars Nouveau 5.13.3 `GlyphLib` catalog contains 83 built-in IDs. The native spell
+validator currently defines 38 of them, covering all five cast methods, 20 action
+glyphs and 13 augments. The remaining 45 IDs are intentionally still rejected as
+`UnknownGlyph` so a spell cannot silently spend mana while doing nothing.
+
+Missing IDs from the 5.13.3 catalog are listed here for implementation planning:
+
+```text
+animate_block, bounce, bubble, burst, cold_snap, craft, crush, delay,
+earthshake, ender_inventory, exchange, fangs, fell, firework, flare, freeze,
+glide, hex, infuse, intangible, interact, invisibility, linger, name, orbit,
+phantom_block, place_block, prestidigitation, redstone_signal, rotate, rune,
+sense_magic, slowfall, smelt, snare, summon_decoy, summon_steed, summon_undead,
+summon_vex, summon_wolves, toss, wall, wind_burst, wind_shear, wither
+```
+
+These IDs need a tier/cost entry, compatibility rules, and a concrete effect before
+they can be enabled. The list is derived from the local Ars 5.13.3 reference JAR
+used for audit work and does not copy that JAR or its assets into the repository.
+
 A branch build passing CI is a reproducible milestone. It is not treated as 100% parity until the remaining ledger rows are proven.
