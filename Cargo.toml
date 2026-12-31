@@ -27,6 +27,7 @@ members = [
     "crates/tachyon-android",
     "crates/tachyon-mod-support",
     "crates/horizon-quests",
+    "crates/mod-ars-nouveau",
     "crates/mod-create",
     "crates/mod-create/src/kinetics",
     "crates/aeronautics-physics",

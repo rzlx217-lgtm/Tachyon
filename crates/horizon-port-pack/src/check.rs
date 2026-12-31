@@ -11,6 +11,7 @@
 //!   the jar can't be carried at all.
 use crate::{carry, classes, jar};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::{collections::BTreeMap, fs, path::Path};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -75,6 +76,41 @@ fn plural(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
 
+/// Counts custom Ars Nouveau recipe serializers after the carry has upgraded
+/// the ordinary Minecraft recipes.  The raw JSON stays in the content mod so
+/// the native Ars engine can consume its `glyph`, `imbuement`, apparatus and
+/// enchantment payloads on reload.
+fn ars_recipe_types(root: &Path) -> BTreeMap<String, usize> {
+    let mut found = BTreeMap::new();
+    let mut stack = vec![root.join("carry/data/ars_nouveau/recipe")];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = fs::read_dir(dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                stack.push(path);
+                continue;
+            }
+            if path.extension().and_then(|x| x.to_str()) != Some("json") {
+                continue;
+            }
+            let Ok(bytes) = fs::read(path) else { continue };
+            let Ok(value) = serde_json::from_slice::<Value>(&bytes) else {
+                continue;
+            };
+            let Some(kind) = value["type"].as_str() else {
+                continue;
+            };
+            if kind.starts_with("ars_nouveau:") {
+                *found.entry(kind.to_owned()).or_insert(0) += 1;
+            }
+        }
+    }
+    found
+}
+
 /// Checks `jar` and carries it over into `out/carry/` (`out/check.json`,
 /// `out/carry-report.json` beside it). The carry is the folder mod an
 /// install copies.
@@ -137,10 +173,19 @@ pub fn check(jar_path: &Path, out: &Path) -> Result<Check, String> {
     // files must never take ownership of its base mod's namespace.
     let aquatic = info.mod_id == "create_aquatic_ambitions";
     let industry = info.mod_id == "create_enchantment_industry";
+    // Ars Nouveau ships optional integration data under these namespaces. Its
+    // Curios item tags are intentionally shared, while spirit-data and the
+    // other compatibility files must not make an imported Ars folder claim a
+    // namespace owned by a later mod import.
+    let ars = info.mod_id == "ars_nouveau";
+    let ars_support = ["carryon", "curios", "malum", "sable", "sereneseasons"];
     let pack = carry::Pack {
         loaded: &alone,
         mods: &|m| {
-            alone(m) || (aquatic && m == "create") || (industry && m == "create_dragons_plus")
+            alone(m)
+                || (ars && ars_support.contains(&m))
+                || (aquatic && m == "create")
+                || (industry && m == "create_dragons_plus")
         },
     };
     let report = match carry::carry(
@@ -194,9 +239,26 @@ pub fn check(jar_path: &Path, out: &Path) -> Result<Check, String> {
             .ports
             .push(format!("{channeling} channeling recipes for native Create"));
     }
+    let ars_types = if info.mod_id == "ars_nouveau" {
+        ars_recipe_types(out)
+    } else {
+        BTreeMap::new()
+    };
+    let ars_custom = ars_types.values().sum::<usize>();
+    if ars_custom > 0 {
+        let kinds = ars_types
+            .iter()
+            .map(|(kind, count)| format!("{} {}", count, kind.trim_start_matches("ars_nouveau:")))
+            .collect::<Vec<_>>()
+            .join(", ");
+        check
+            .ports
+            .push(format!("{ars_custom} Ars Nouveau recipes ({kinds})"));
+    }
     let content = report.blocks.len()
         + report.items
         + recipes
+        + ars_custom
         + loot
         + report.worldgen
         + c.structures
@@ -205,7 +267,7 @@ pub fn check(jar_path: &Path, out: &Path) -> Result<Check, String> {
     for (n, one, many) in [
         (report.blocks.len(), "block", "blocks"),
         (report.items, "item", "items"),
-        (recipes, "recipe", "recipes"),
+        (recipes + ars_custom, "recipe", "recipes"),
         (loot, "loot table", "loot tables"),
         (report.worldgen, "worldgen file", "worldgen files"),
         (c.textures, "texture", "textures"),
@@ -234,9 +296,14 @@ pub fn check(jar_path: &Path, out: &Path) -> Result<Check, String> {
             "recipes for left-out blocks",
         ));
     }
-    if report.recipes_kept.len() > channeling {
+    let native_recipe_count = channeling + ars_custom;
+    let unsupported_recipes = report
+        .recipes_kept
+        .len()
+        .saturating_sub(native_recipe_count);
+    if unsupported_recipes > 0 {
         skipped.push(plural(
-            report.recipes_kept.len() - channeling,
+            unsupported_recipes,
             "recipe of a type Horizon doesn't have",
             "recipes of types Horizon doesn't have",
         ));
@@ -344,6 +411,93 @@ displayName = "Ruby"
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn ars_nouveau_custom_recipes_and_stateful_blocks_are_carried() {
+        let dir = temp("ars-nouveau");
+        let metadata = (
+            "META-INF/neoforge.mods.toml",
+            b"[[mods]]\nmodId='ars_nouveau'\nversion='5.13.3'\n",
+        );
+        let state = (
+            "assets/ars_nouveau/blockstates/source_jar.json",
+            br#"{"variants":{"fill=0":{"model":"ars_nouveau:block/source_jar/source_jar0"},"fill=1":{"model":"ars_nouveau:block/source_jar/source_jar10"}}}"#,
+        );
+        let item = (
+            "assets/ars_nouveau/models/item/glyph_rune.json",
+            br#"{"parent":"minecraft:item/generated","textures":{"layer0":"ars_nouveau:item/rune"}}"#,
+        );
+        let recipe = (
+            "data/ars_nouveau/recipe/glyph_rune.json",
+            br#"{"type":"ars_nouveau:glyph","exp":27,"inputs":[{"item":"ars_nouveau:manipulation_essence"}],"output":{"count":1,"id":"ars_nouveau:glyph_rune"}}"#,
+        );
+        let tag = (
+            "data/c/tags/item/gems/source.json",
+            br#"{"values":["ars_nouveau:source_gem"]}"#,
+        );
+        let out = dir.join("out");
+        let result = check(&jar(&dir, &[metadata, state, item, recipe, tag]), &out).unwrap();
+        assert_eq!(result.mod_id, "ars_nouveau");
+        assert!(
+            result
+                .ports
+                .iter()
+                .any(|p| p.contains("Ars Nouveau recipes"))
+        );
+        assert!(
+            result
+                .skipped
+                .iter()
+                .all(|p| !p.contains("recipe of a type"))
+        );
+        let declaration: Value = serde_json::from_slice(
+            &fs::read(out.join("carry/data/ars_nouveau/horizon/block/source_jar.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(declaration["state_properties"]["fill"]["type"], "enum");
+        let carried_recipe: Value = serde_json::from_slice(
+            &fs::read(out.join("carry/data/ars_nouveau/recipe/glyph_rune.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            carried_recipe["inputs"][0]["item"],
+            "ars_nouveau:manipulation_essence"
+        );
+        assert_eq!(carried_recipe["output"]["id"], "ars_nouveau:glyph_rune");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn ars_optional_integration_does_not_claim_foreign_namespaces() {
+        let dir = temp("ars-nouveau-namespaces");
+        let metadata = (
+            "META-INF/neoforge.mods.toml",
+            b"[[mods]]\nmodId='ars_nouveau'\nversion='5.13.3'\n",
+        );
+        let files: &[(&str, &[u8])] = &[
+            metadata,
+            (
+                "assets/ars_nouveau/models/item/source_gem.json",
+                br#"{"parent":"minecraft:item/generated"}"#,
+            ),
+            (
+                "data/malum/spirit_data/entity/ars_nouveau/wilden.json",
+                br#"{}"#,
+            ),
+            (
+                "data/curios/tags/item/curio.json",
+                br#"{"values":["ars_nouveau:source_gem"]}"#,
+            ),
+        ];
+        let result = check(&jar(&dir, files), &dir.join("out")).unwrap();
+        assert_eq!(result.namespaces, ["ars_nouveau"]);
+        assert!(
+            dir.join("out/carry/data/curios/tags/item/curio.json")
+                .is_file()
+        );
+        assert!(!dir.join("out/carry/data/malum").is_dir());
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

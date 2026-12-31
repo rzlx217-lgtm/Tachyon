@@ -1964,6 +1964,7 @@ dependencies = [
  "log",
  "megamap-engine",
  "mod-aeronautics",
+ "mod-ars-nouveau",
  "mod-create",
  "naga",
  "ndk-context",
@@ -3739,6 +3740,14 @@ dependencies = [
  "serde",
  "serde_json",
  "toml",
+]
+
+[[package]]
+name = "mod-ars-nouveau"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

@@ -1,0 +1,105 @@
+name: Tachyon Ars Nouveau
+
+on:
+  push:
+    branches: [port/ars-nouveau]
+    paths:
+      - "crates/mod-ars-nouveau/**"
+      - "crates/horizon-port-pack/**"
+      - "crates/horizon-client/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/tachyon-ars-nouveau.yml"
+      - "tools/check_ars_nouveau.py"
+      - "docs/tachyon/ars-nouveau-port.md"
+  pull_request:
+    paths:
+      - "crates/mod-ars-nouveau/**"
+      - "crates/horizon-port-pack/**"
+      - "crates/horizon-client/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/tachyon-ars-nouveau.yml"
+      - "tools/check_ars_nouveau.py"
+      - "docs/tachyon/ars-nouveau-port.md"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tachyon-ars-nouveau-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_INCREMENTAL: "0"
+  CARGO_BUILD_JOBS: "2"
+  RUSTFLAGS: "-C debuginfo=0"
+
+jobs:
+  rust:
+    name: Rust rules, importer and desktop check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Free disk space
+        run: bash .github/tachyon/free-disk.sh
+      - name: System libraries
+        run: |
+          sudo apt-get update --fix-missing || (sleep 5 && sudo apt-get update)
+          sudo apt-get install -y --no-install-recommends libasound2-dev libudev-dev
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: tachyon-ars-nouveau
+          cache-on-failure: true
+      - name: Check tracked tree
+        run: |
+          python3 tools/check_public_tree.py
+          python3 -m py_compile tools/check_ars_nouveau.py
+      - name: Ars Nouveau native rules
+        run: |
+          cargo test --locked -p mod-ars-nouveau
+          cargo fmt --all -- --check
+          cargo clippy --locked -p mod-ars-nouveau --all-targets -- -D warnings
+      - name: Imported mod resolver
+        run: cargo test --locked -p horizon-port-pack --lib ars_nouveau tachyon
+      - name: Tachyon client checks
+        run: |
+          cargo test --locked -j 1 -p horizon-client --lib -- tachyon_native_mods::tests tachyon_reroll
+          cargo check --locked -j 1 -p horizon-client --bin tachyon-desktop
+      - name: Android compile check
+        run: |
+          llvm="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          echo "CC_aarch64_linux_android=$llvm/aarch64-linux-android29-clang" >> "$GITHUB_ENV"
+          echo "CXX_aarch64_linux_android=$llvm/aarch64-linux-android29-clang++" >> "$GITHUB_ENV"
+          echo "AR_aarch64_linux_android=$llvm/llvm-ar" >> "$GITHUB_ENV"
+          cargo check --locked -j 1 -p tachyon-android --target aarch64-linux-android
+
+  windows:
+    name: Windows desktop artifact
+    runs-on: windows-2022
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: tachyon-ars-nouveau-windows
+          cache-on-failure: true
+      - name: Build Tachyon desktop
+        run: cargo build --locked -j 1 -p horizon-client --bin tachyon-desktop --profile fast
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tachyon-ars-nouveau-windows
+          path: target/fast/tachyon-desktop.exe
+          if-no-files-found: error
+          retention-days: 7

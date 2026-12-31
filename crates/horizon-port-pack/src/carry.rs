@@ -331,6 +331,58 @@ pub fn block_template(name: &str, blockstate: &Value) -> Option<&'static str> {
     })
 }
 
+/// Ars Nouveau has a handful of block entities whose state properties have no
+/// vanilla counterpart (`fill`, `converted`, and the like). They still need a
+/// content declaration so the native Rust engine can bind their block entity.
+/// The model and state files remain the mod author's files. A plain stone
+/// template gives them a collision and a block registry entry until a native
+/// renderer supplies the custom shape.
+pub fn ars_nouveau_block_template(name: &str) -> Option<&'static str> {
+    matches!(
+        name,
+        "drygmy_stone"
+            | "portal"
+            | "source_jar"
+            | "potion_jar"
+            | "creative_source_jar"
+            | "wixie_cauldron"
+            | "bastion_pod"
+            | "magelight_torch"
+            | "planarium"
+            | "bookwyrm_lectern"
+            | "spell_sensor"
+            | "bombegranate_pod"
+            | "frostaya_pod"
+            | "scryers_crystal"
+            | "magic_fire"
+            | "mendosteen_pod"
+    )
+    .then_some("minecraft:stone")
+}
+
+/// State properties belonging to an Ars Nouveau block that uses the fallback
+/// template above. Deriving values from its blockstate keeps this compatible
+/// with a future data-only release that adds a fill level or another state.
+pub fn ars_nouveau_state_properties(blockstate: &Value) -> Value {
+    let mut out = serde_json::Map::new();
+    for property in properties(blockstate) {
+        let values: Vec<String> = values(blockstate, &property).into_iter().collect();
+        if values.is_empty() {
+            continue;
+        }
+        let boolean = values == vec!["false".to_owned(), "true".to_owned()];
+        let mut declaration = serde_json::Map::new();
+        if boolean {
+            declaration.insert("type".into(), json!("boolean"));
+        } else {
+            declaration.insert("type".into(), json!("enum"));
+            declaration.insert("values".into(), json!(values));
+        }
+        out.insert(property, Value::Object(declaration));
+    }
+    Value::Object(out)
+}
+
 /// Deep Seas uses Java to choose the stacked tank and pipe skins. A plain
 /// block template can still use the JAR's stand-alone tank and vent core.
 /// Only collapse the two recognized state layouts for the no-oracle import.
@@ -1972,23 +2024,34 @@ pub fn carry(
         }
     } else {
         for (b, state) in &blockstates {
-            let template = block_template(b, state).map(|guess| {
-                if submarine
-                    && matches!(b.as_str(), "ballast_tank" | "ballast_vent")
-                    && guess == "minecraft:stone"
-                    && allowed("minecraft:iron_block")
-                {
-                    return "minecraft:iron_block";
-                }
-                masonry
-                    .as_ref()
-                    .and_then(|m| m.template(b, guess))
-                    .filter(|&t| allowed(t))
-                    .unwrap_or(guess)
-            });
+            let ars_fallback = id == "ars_nouveau" && block_template(b, state).is_none();
+            let template = block_template(b, state)
+                .or_else(|| {
+                    ars_fallback
+                        .then(|| ars_nouveau_block_template(b))
+                        .flatten()
+                })
+                .map(|guess| {
+                    if submarine
+                        && matches!(b.as_str(), "ballast_tank" | "ballast_vent")
+                        && guess == "minecraft:stone"
+                        && allowed("minecraft:iron_block")
+                    {
+                        return "minecraft:iron_block";
+                    }
+                    masonry
+                        .as_ref()
+                        .and_then(|m| m.template(b, guess))
+                        .filter(|&t| allowed(t))
+                        .unwrap_or(guess)
+                });
             match template {
                 Some(t) if allowed(t) => {
-                    write_decl("block", b, &json!({"template": t}))?;
+                    let mut declaration = json!({"template": t});
+                    if ars_fallback {
+                        declaration["state_properties"] = ars_nouveau_state_properties(state);
+                    }
+                    write_decl("block", b, &declaration)?;
                     report.blocks.insert(b.clone(), t.to_owned());
                 }
                 // A declaration naming a block the game lacks fails the whole

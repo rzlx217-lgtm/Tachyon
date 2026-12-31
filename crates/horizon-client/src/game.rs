@@ -69,6 +69,7 @@ macro_rules! arm_points {
 
 #[cfg(target_os = "android")]
 pub mod android;
+mod ars;
 /// Orbital Laser (Stink-O/orbital-laser, MIT): its native bundle's host, built in; the hook points call it.
 mod orbital_glue;
 mod tachyon_engine;
@@ -5317,6 +5318,7 @@ impl Game<'_> {
             horizon_client::spans::time("tick_sculk_entities", || self.tick_sculk_entities());
             // Tachyon's blocks: before sculk takes the block writes.
             horizon_client::spans::time("tachyon_blocks", || self.tachyon_tick_blocks());
+            horizon_client::spans::time("ars_nouveau", || self.ars_tick_blocks());
             horizon_client::spans::time("tick_sculk_blocks", || self.tick_sculk_blocks())?;
         }
         if running {
