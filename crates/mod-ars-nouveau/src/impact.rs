@@ -22,6 +22,34 @@ pub enum ImpactEffect {
         aoe: u8,
         sensitive: bool,
     },
+    Heal {
+        amount: f32,
+    },
+    Ignite {
+        ticks: u32,
+        radius: u8,
+        sensitive: bool,
+    },
+    Potion {
+        id: String,
+        ticks: u32,
+        amplifier: u8,
+    },
+    Launch {
+        strength: f32,
+    },
+    Leap {
+        strength: f32,
+    },
+    Gust {
+        strength: f32,
+    },
+    Pull {
+        strength: f32,
+    },
+    Blink {
+        distance: f32,
+    },
     Break {
         harvest_level: i8,
         radius: u8,
@@ -64,12 +92,59 @@ pub fn resolve_cast(cast: &Cast, target: ImpactTarget) -> Vec<ImpactEvent> {
     let count = projectile_count(cast);
     let mut events = Vec::new();
     for projectile_index in 0..count {
-        for effect in &cast.effects {
+        for (effect_index, effect) in cast.effects.iter().enumerate() {
+            let modifiers = cast
+                .effect_modifiers
+                .get(effect_index)
+                .copied()
+                .unwrap_or_default();
             let mapped = match (effect, target) {
                 (Effect::Harm(amount), ImpactTarget::Entity(_)) => Some(ImpactEffect::Harm {
                     amount: *amount,
-                    aoe: 0,
-                    sensitive: false,
+                    aoe: modifiers.aoe,
+                    sensitive: modifiers.sensitive > 0,
+                }),
+                (Effect::Heal(amount), ImpactTarget::Entity(_)) => {
+                    Some(ImpactEffect::Heal { amount: *amount })
+                }
+                (
+                    Effect::Ignite {
+                        ticks,
+                        radius,
+                        sensitive,
+                    },
+                    _,
+                ) => Some(ImpactEffect::Ignite {
+                    ticks: *ticks,
+                    radius: *radius,
+                    sensitive: *sensitive,
+                }),
+                (
+                    Effect::Potion {
+                        id,
+                        ticks,
+                        amplifier,
+                    },
+                    ImpactTarget::Entity(_),
+                ) => Some(ImpactEffect::Potion {
+                    id: id.clone(),
+                    ticks: *ticks,
+                    amplifier: *amplifier,
+                }),
+                (Effect::Launch(strength), ImpactTarget::Entity(_)) => Some(ImpactEffect::Launch {
+                    strength: *strength,
+                }),
+                (Effect::Leap(strength), ImpactTarget::Entity(_)) => Some(ImpactEffect::Leap {
+                    strength: *strength,
+                }),
+                (Effect::Gust(strength), ImpactTarget::Entity(_)) => Some(ImpactEffect::Gust {
+                    strength: *strength,
+                }),
+                (Effect::Pull(strength), ImpactTarget::Entity(_)) => Some(ImpactEffect::Pull {
+                    strength: *strength,
+                }),
+                (Effect::Blink(distance), ImpactTarget::Entity(_)) => Some(ImpactEffect::Blink {
+                    distance: *distance,
                 }),
                 (
                     Effect::Break {
@@ -195,5 +270,84 @@ mod tests {
         assert_eq!(projectile_count(&cast), 1);
         assert_eq!(resolve_cast(&cast, ImpactTarget::Entity(1)).len(), 1);
         assert_eq!(resolve_cast(&cast, ImpactTarget::Block([0, 0, 0])).len(), 1);
+    }
+
+    #[test]
+    fn entity_effects_preserve_typed_parameters_and_reject_block_only_actions() {
+        let cast = Cast {
+            form: Form::Touch,
+            effects: vec![
+                Effect::Heal(4.5),
+                Effect::Ignite {
+                    ticks: 80,
+                    radius: 1,
+                    sensitive: true,
+                },
+                Effect::Potion {
+                    id: "minecraft:slowness".into(),
+                    ticks: 120,
+                    amplifier: 2,
+                },
+                Effect::Launch(0.8),
+                Effect::Leap(1.5),
+                Effect::Gust(2.0),
+                Effect::Pull(1.25),
+                Effect::Blink(8.0),
+                Effect::Break {
+                    harvest_level: 2,
+                    radius: 0,
+                    depth: 1,
+                    silk_touch: false,
+                    fortune: 0,
+                    sensitive: false,
+                },
+            ],
+            effect_modifiers: vec![Modifiers::default(); 9],
+            form_modifiers: Modifiers::default(),
+            cost: 1,
+        };
+        let entity = resolve_cast(&cast, ImpactTarget::Entity(5));
+        assert_eq!(entity.len(), 8);
+        assert!(matches!(
+            entity[0].effect,
+            ImpactEffect::Heal { amount: 4.5 }
+        ));
+        assert!(matches!(
+            entity[1].effect,
+            ImpactEffect::Ignite {
+                ticks: 80,
+                radius: 1,
+                sensitive: true
+            }
+        ));
+        assert!(
+            matches!(entity[2].effect, ImpactEffect::Potion { ref id, ticks: 120, amplifier: 2 } if id == "minecraft:slowness")
+        );
+        assert!(matches!(
+            entity[3].effect,
+            ImpactEffect::Launch { strength: 0.8 }
+        ));
+        assert!(matches!(
+            entity[4].effect,
+            ImpactEffect::Leap { strength: 1.5 }
+        ));
+        assert!(matches!(
+            entity[5].effect,
+            ImpactEffect::Gust { strength: 2.0 }
+        ));
+        assert!(matches!(
+            entity[6].effect,
+            ImpactEffect::Pull { strength: 1.25 }
+        ));
+        assert!(matches!(
+            entity[7].effect,
+            ImpactEffect::Blink { distance: 8.0 }
+        ));
+        assert!(resolve_cast(&cast, ImpactTarget::Block([0, 64, 0]))
+            .iter()
+            .all(|event| matches!(
+                event.effect,
+                ImpactEffect::Ignite { .. } | ImpactEffect::Break { .. }
+            )));
     }
 }
