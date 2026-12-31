@@ -37,8 +37,15 @@ impl GameLevel<'_> {
         old: BlockStateId,
         new: BlockStateId,
     ) {
-        self.tachyon_water_wheel_changed(dimension_id(dimension), [pos.x, pos.y, pos.z], old, new);
-        self.tachyon_girder_changed(dimension_id(dimension), [pos.x, pos.y, pos.z], new);
+        let dimension_name = dimension_id(dimension);
+        crate::game::ars::queue_block_change(
+            dimension_name,
+            [pos.x, pos.y, pos.z],
+            self.behaviours.table.name(old),
+            self.behaviours.table.name(new),
+        );
+        self.tachyon_water_wheel_changed(dimension_name, [pos.x, pos.y, pos.z], old, new);
+        self.tachyon_girder_changed(dimension_name, [pos.x, pos.y, pos.z], new);
         self.fire_block_changed(dimension, pos, old, new);
     }
     /// A flowing fluid at `pos` is about to change level. `fluid` is `water`

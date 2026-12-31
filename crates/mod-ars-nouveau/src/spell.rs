@@ -408,6 +408,9 @@ fn validate(recipe: &[String], tier: u8, knows: impl Fn(&str) -> bool) -> Result
                 return Err(SpellError::DuplicateForm);
             }
             form = true;
+            // The first augment group modifies the cast form itself. This is
+            // how projectile split/acceleration are represented in Ars.
+            action = id;
         } else if g.kind == Kind::Augment {
             if action.is_empty() {
                 return Err(SpellError::AugmentWithoutAction(id.clone()));
@@ -477,21 +480,21 @@ fn compile_recipe(
     let mut effects = Vec::new();
     let mut mods = Vec::new();
     let mut i = 1;
-    let mut form_mod = Vec::new();
-    while i < recipe.len() {
-        let start = i;
+    let form_start = i;
+    while i < recipe.len() && is_augment(&recipe[i]) {
         i += 1;
+    }
+    let form_mod = recipe[form_start..i].to_vec();
+    while i < recipe.len() {
+        let action = &recipe[i];
+        i += 1;
+        let start = i;
         while i < recipe.len() && is_augment(&recipe[i]) {
-            i += 1
+            i += 1;
         }
-        let action = &recipe[start];
-        let m = modifiers(&recipe[start + 1..i]);
-        if action == "projectile" {
-            form_mod.extend_from_slice(&recipe[start + 1..i])
-        } else {
-            effects.push(effect(action, &m));
-            mods.push(m)
-        }
+        let m = modifiers(&recipe[start..i]);
+        effects.push(effect(action, &m));
+        mods.push(m);
     }
     let fm = modifiers(&form_mod);
     Ok(Cast {
@@ -589,5 +592,17 @@ mod tests {
         b.mana = 0.0;
         assert!(matches!(b.cast(false), Err(SpellError::NoMana { .. })));
         assert!(b.write(0, &["self", "harm", "aoe"]).is_err());
+    }
+    #[test]
+    fn projectile_form_augments_compile_into_form_modifiers() {
+        let mut b = SpellBook::new(3);
+        assert!(b.learn("split"));
+        assert!(b.learn("accelerate"));
+        b.write(0, &["projectile", "split", "accelerate", "harm"])
+            .unwrap();
+        let cast = b.compile().unwrap();
+        assert_eq!(cast.form_modifiers.split, 1);
+        assert_eq!(cast.form_modifiers.acceleration, 1.0);
+        assert_eq!(cast.effects.len(), 1);
     }
 }

@@ -4,7 +4,7 @@ This branch adds the first native Ars Nouveau implementation for Tachyon. Tachyo
 
 ## What is in this branch
 
-- `mod-ars-nouveau` contains the standalone Source automation and spell compiler. Its state is serde-compatible so a world can save it without a JVM.
+- `mod-ars-nouveau` contains the standalone Source automation and spell compiler. Its state is serde-compatible so a world can save it without a JVM. Projectile-form augment validation and deterministic volley kinematics are covered by tests.
 - `horizon-port-pack` preserves Ars custom recipe JSON, block-state properties and the 5.13.3 namespace when a user imports `ars_nouveau`.
 - `tools/check_ars_nouveau.py` audits a local import against Ars 5.13.3 counts and rejects missing custom recipes, blockstates or item declarations.
 - `.github/workflows/tachyon-ars-nouveau.yml` runs native crate tests, importer tests, client checks, Android compilation checks and a Windows desktop artifact build.
@@ -26,7 +26,7 @@ The native implementation currently covers the spell-book data model, glyph vali
 | Import and namespace ownership | Implemented for 5.13.3 data | `check_ars_nouveau.py`, port-pack tests |
 | Spell book and glyph rules | Native rules crate | `cargo test -p mod-ars-nouveau` |
 | Source automation and crafting | Native rules crate | `cargo test -p mod-ars-nouveau` |
-| Client/server wiring | In progress | Tachyon client tests and playtest artifact |
+| Client/server wiring | Source block lifecycle bridge implemented, spell runtime still in progress | Tachyon client checks and playtest artifact |
 | Rendering, sound and particles | Not yet complete | Dedicated playtest checks |
 | Full 5.13.3 parity | Target | All rows above green plus feature ledger review |
 
