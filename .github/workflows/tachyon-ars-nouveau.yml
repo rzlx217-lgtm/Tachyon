@@ -69,7 +69,9 @@ jobs:
           cargo fmt --all -- --check
           cargo clippy --locked -p mod-ars-nouveau --all-targets -- -D warnings
       - name: Imported mod resolver
-        run: cargo test --locked -p horizon-port-pack --lib ars_nouveau tachyon
+        run: |
+          cargo test --locked -p horizon-port-pack --lib ars_nouveau
+          cargo test --locked -p horizon-port-pack --lib tachyon
       - name: Tachyon client checks
         run: |
           cargo test --locked -j 1 -p horizon-client --lib -- tachyon_native_mods::tests tachyon_reroll

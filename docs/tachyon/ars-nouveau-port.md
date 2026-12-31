@@ -14,7 +14,7 @@ This branch adds the first native Ars Nouveau implementation for Tachyon. Tachyo
 The import is user supplied. Run the normal Horizon/Tachyon port-pack importer against an Ars Nouveau 5.13.3 JAR, then run the audit with the import output directory. The audit never downloads or embeds the JAR.
 
 ```text
-python3 tools/check_ars_nouveau.py <import-output>
+python3 tools/check_ars_nouveau.py <horizon-port-pack-cli> <import-output>
 ```
 
 The native implementation currently covers the spell-book data model, glyph validation and projectile kinematics, Source jars and links, timed Imbuement Chamber processing, apparatus recipes, Scribe's Table crafting and Source events. The 100% parity target includes every glyph, augment interaction, block entity menu, renderer, sound, particle, mob, worldgen entry, recipe, advancement and network/save behavior. CI is the acceptance gate for each increment.

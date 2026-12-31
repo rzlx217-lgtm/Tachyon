@@ -88,6 +88,15 @@ impl Game<'_> {
                 self.swing_arm();
                 return Ok(true);
             }
+            let ars_block = self
+                .res
+                .facts()
+                .get(self.world.block(hit.pos[0], hit.pos[1], hit.pos[2]))
+                .name
+                .clone();
+            if self.ars_use_block(hit.pos, &ars_block, held.as_ref().map(|s| s.item.as_ref())) {
+                return Ok(true);
+            }
             if !self.tachyon_suppresses_vanilla_use(hit.pos) {
                 let state = self.world.block(hit.pos[0], hit.pos[1], hit.pos[2]);
                 let mut block_answer =

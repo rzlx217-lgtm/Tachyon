@@ -416,23 +416,23 @@ displayName = "Ruby"
     #[test]
     fn ars_nouveau_custom_recipes_and_stateful_blocks_are_carried() {
         let dir = temp("ars-nouveau");
-        let metadata = (
+        let metadata: (&str, &[u8]) = (
             "META-INF/neoforge.mods.toml",
             b"[[mods]]\nmodId='ars_nouveau'\nversion='5.13.3'\n",
         );
-        let state = (
+        let state: (&str, &[u8]) = (
             "assets/ars_nouveau/blockstates/source_jar.json",
             br#"{"variants":{"fill=0":{"model":"ars_nouveau:block/source_jar/source_jar0"},"fill=1":{"model":"ars_nouveau:block/source_jar/source_jar10"}}}"#,
         );
-        let item = (
+        let item: (&str, &[u8]) = (
             "assets/ars_nouveau/models/item/glyph_rune.json",
             br#"{"parent":"minecraft:item/generated","textures":{"layer0":"ars_nouveau:item/rune"}}"#,
         );
-        let recipe = (
+        let recipe: (&str, &[u8]) = (
             "data/ars_nouveau/recipe/glyph_rune.json",
             br#"{"type":"ars_nouveau:glyph","exp":27,"inputs":[{"item":"ars_nouveau:manipulation_essence"}],"output":{"count":1,"id":"ars_nouveau:glyph_rune"}}"#,
         );
-        let tag = (
+        let tag: (&str, &[u8]) = (
             "data/c/tags/item/gems/source.json",
             br#"{"values":["ars_nouveau:source_gem"]}"#,
         );
@@ -471,7 +471,7 @@ displayName = "Ruby"
     #[test]
     fn ars_optional_integration_does_not_claim_foreign_namespaces() {
         let dir = temp("ars-nouveau-namespaces");
-        let metadata = (
+        let metadata: (&str, &[u8]) = (
             "META-INF/neoforge.mods.toml",
             b"[[mods]]\nmodId='ars_nouveau'\nversion='5.13.3'\n",
         );
@@ -504,13 +504,13 @@ displayName = "Ruby"
     fn tachyon_magic_accepts_only_supported_tagged_imports() {
         let dir = temp("magic");
         let meta = b"[[mods]]\nmodId='easymagic'\nversion='21.1.4'\n";
-        let metadata = ("META-INF/neoforge.mods.toml", meta.as_slice());
+        let metadata: (&str, &[u8]) = ("META-INF/neoforge.mods.toml", meta.as_slice());
         let out = dir.join("out");
         assert_eq!(
             check(&jar(&dir, &[metadata]), &out).unwrap().verdict,
             Verdict::No
         );
-        let tag = (
+        let tag: (&str, &[u8]) = (
             "data/easymagic/tags/item/enchanting_catalysts.json",
             br#"{"values":["minecraft:lapis_lazuli"]}"#.as_slice(),
         );

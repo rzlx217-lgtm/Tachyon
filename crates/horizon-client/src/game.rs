@@ -69,6 +69,7 @@ macro_rules! arm_points {
 
 #[cfg(target_os = "android")]
 pub mod android;
+#[path = "game/tachyon_mods/ars.rs"]
 mod ars;
 /// Orbital Laser (Stink-O/orbital-laser, MIT): its native bundle's host, built in; the hook points call it.
 mod orbital_glue;
