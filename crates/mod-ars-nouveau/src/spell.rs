@@ -62,11 +62,6 @@ pub enum Effect {
     Blink(f32),
     Gravity(f32),
     Cut(f32),
-    Potion {
-        id: String,
-        ticks: u32,
-        amplifier: u8,
-    },
     Dispel,
     ConjureWater {
         radius: u8,
@@ -96,6 +91,27 @@ pub enum Effect {
         damage: f32,
         extra_ticks: u8,
     },
+    /// Applies the vanilla or Ars status effect for the requested duration.
+    /// The id remains namespaced so the world executor can route custom effects
+    /// such as `ars_nouveau:snare` without adding a second wire format.
+    Potion {
+        id: String,
+        ticks: u32,
+        amplifier: u8,
+    },
+    /// Converts nearby smeltable blocks or item entities. `sensitive` selects
+    /// item-only behaviour, matching Ars Nouveau's Sensitive augment.
+    Smelt {
+        radius: u8,
+        depth: u8,
+        max_items: u16,
+        sensitive: bool,
+        blasting: bool,
+        smoking: bool,
+    },
+    /// A registered Ars glyph whose world-side executor is not implemented yet.
+    /// Keeping the id explicit prevents unsupported actions from masquerading as Dispel.
+    Unsupported(String),
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -298,6 +314,51 @@ const GLYPHS: &[(&str, u32, u8, Kind)] = &[
     ("pickup", 10, 2, Kind::Action),
     ("explosion", 200, 2, Kind::Action),
     ("lightning", 100, 3, Kind::Action),
+    ("freeze", 15, 1, Kind::Action),
+    ("slowfall", 30, 2, Kind::Action),
+    ("snare", 100, 1, Kind::Action),
+    ("smelt", 100, 2, Kind::Action),
+    ("wither", 100, 3, Kind::Action),
+    ("rune", 30, 1, Kind::Action),
+    ("phantom_block", 5, 1, Kind::Action),
+    ("bubble", 20, 1, Kind::Action),
+    ("name", 25, 2, Kind::Action),
+    ("animate_block", 200, 2, Kind::Action),
+    ("fangs", 35, 3, Kind::Action),
+    ("summon_vex", 150, 3, Kind::Action),
+    ("prestidigitation", 0, 1, Kind::Action),
+    ("ender_inventory", 50, 2, Kind::Action),
+    ("interact", 10, 1, Kind::Action),
+    ("place_block", 10, 1, Kind::Action),
+    ("delay", 0, 1, Kind::Action),
+    ("redstone_signal", 0, 1, Kind::Action),
+    ("intangible", 30, 3, Kind::Action),
+    ("fell", 150, 1, Kind::Action),
+    ("invisibility", 30, 2, Kind::Action),
+    ("exchange", 50, 2, Kind::Action),
+    ("craft", 50, 1, Kind::Action),
+    ("cold_snap", 30, 2, Kind::Action),
+    ("flare", 40, 2, Kind::Action),
+    ("crush", 30, 2, Kind::Action),
+    ("summon_wolves", 100, 1, Kind::Action),
+    ("summon_undead", 150, 3, Kind::Action),
+    ("summon_steed", 100, 1, Kind::Action),
+    ("summon_decoy", 200, 3, Kind::Action),
+    ("hex", 100, 3, Kind::Action),
+    ("glide", 100, 3, Kind::Action),
+    ("orbit", 50, 3, Kind::Action),
+    ("firework", 50, 2, Kind::Action),
+    ("toss", 10, 1, Kind::Action),
+    ("wind_shear", 50, 2, Kind::Action),
+    ("earthshake", 50, 2, Kind::Action),
+    ("bounce", 50, 1, Kind::Action),
+    ("linger", 500, 3, Kind::Action),
+    ("sense_magic", 50, 2, Kind::Action),
+    ("infuse", 30, 2, Kind::Action),
+    ("rotate", 10, 1, Kind::Action),
+    ("wall", 500, 3, Kind::Action),
+    ("burst", 500, 3, Kind::Action),
+    ("wind_burst", 30, 1, Kind::Action),
     ("amplify", 20, 1, Kind::Augment),
     ("dampen", 0, 2, Kind::Augment),
     ("extend_time", 10, 2, Kind::Augment),
@@ -353,18 +414,43 @@ fn compatible(action: &str, aug: &str) -> bool {
                 | "cut"
                 | "explosion"
                 | "lightning"
+                | "wither"
+                | "smelt"
         ),
-        "aoe" => !matches!(action, "harm" | "heal" | "blink" | "cut"),
+        "aoe" => !matches!(
+            action,
+            "harm" | "heal" | "blink" | "cut" | "slowfall" | "snare" | "wither"
+        ),
         "pierce" => matches!(
             action,
-            "break" | "ignite" | "gust" | "pull" | "gravity" | "harvest" | "evaporate"
+            "break"
+                | "ignite"
+                | "gust"
+                | "pull"
+                | "gravity"
+                | "harvest"
+                | "evaporate"
+                | "freeze"
+                | "smelt"
         ),
         "fortune" => matches!(action, "break" | "harvest"),
         "extract" => matches!(action, "break" | "harvest"),
-        "sensitive" => !matches!(action, "harm" | "heal" | "blink"),
-        "extend_time" | "duration_down" => {
-            matches!(action, "ignite" | "light" | "gravity" | "harm" | "heal")
-        }
+        "sensitive" => !matches!(
+            action,
+            "harm" | "heal" | "blink" | "slowfall" | "snare" | "wither"
+        ),
+        "extend_time" | "duration_down" => matches!(
+            action,
+            "ignite"
+                | "light"
+                | "gravity"
+                | "harm"
+                | "heal"
+                | "freeze"
+                | "slowfall"
+                | "snare"
+                | "wither"
+        ),
         "randomize" => matches!(action, "harm"),
         "split" => matches!(action, "projectile"),
         "accelerate" | "decelerate" => matches!(action, "projectile"),
@@ -563,7 +649,35 @@ fn effect(id: &str, m: &Modifiers) -> Effect {
             damage: (5.0 + 3.0 * a).max(0.0),
             extra_ticks: m.duration.max(0) as u8,
         },
-        _ => Effect::Dispel,
+        "freeze" => Effect::Potion {
+            id: "minecraft:slowness".to_owned(),
+            ticks: (30.0 + 8.0 * m.duration as f32).max(0.0) as u32 * 20,
+            amplifier: 0,
+        },
+        "slowfall" => Effect::Potion {
+            id: "minecraft:slow_falling".to_owned(),
+            ticks: (30.0 + 8.0 * m.duration as f32).max(0.0) as u32 * 20,
+            amplifier: 0,
+        },
+        "snare" => Effect::Potion {
+            id: "ars_nouveau:snare".to_owned(),
+            ticks: (8.0 + 1.0 * m.duration as f32).max(0.0) as u32 * 20,
+            amplifier: 0,
+        },
+        "smelt" => Effect::Smelt {
+            radius: m.aoe,
+            depth: 1 + m.pierce,
+            max_items: (4 * (1 + m.aoe as u16 + m.pierce as u16)),
+            sensitive: m.sensitive > 0,
+            blasting: m.amp > 0,
+            smoking: m.amp < 0,
+        },
+        "wither" => Effect::Potion {
+            id: "minecraft:wither".to_owned(),
+            ticks: (30.0 + 8.0 * m.duration as f32).max(0.0) as u32 * 20,
+            amplifier: m.amp.max(0) as u8,
+        },
+        other => Effect::Unsupported(other.to_owned()),
     }
 }
 
@@ -604,5 +718,39 @@ mod tests {
         assert_eq!(cast.form_modifiers.split, 1);
         assert_eq!(cast.form_modifiers.acceleration, 1.0);
         assert_eq!(cast.effects.len(), 1);
+    }
+
+    #[test]
+    fn glyph_catalog_matches_upstream_count() {
+        assert_eq!(usable_glyphs(99).len(), 83);
+        assert!(usable_glyphs(99).contains(&"earthshake"));
+        assert!(usable_glyphs(99).contains(&"wind_burst"));
+    }
+
+    #[test]
+    fn extended_effect_glyphs_compile_to_typed_effects() {
+        let mut book = SpellBook::new(99);
+        book.write(0, &["projectile", "freeze", "extend_time"])
+            .unwrap();
+        assert!(
+            matches!(book.compile().unwrap().effects[0], Effect::Potion { ref id, ticks: 760, .. } if id == "minecraft:slowness")
+        );
+        book.write(0, &["projectile", "smelt", "sensitive"])
+            .unwrap();
+        assert!(matches!(
+            book.compile().unwrap().effects[0],
+            Effect::Smelt {
+                sensitive: true,
+                ..
+            }
+        ));
+        book.write(0, &["projectile", "wither", "amplify"]).unwrap();
+        assert!(
+            matches!(book.compile().unwrap().effects[0], Effect::Potion { ref id, amplifier: 1, .. } if id == "minecraft:wither")
+        );
+        book.write(0, &["projectile", "phantom_block"]).unwrap();
+        assert!(
+            matches!(book.compile().unwrap().effects[0], Effect::Unsupported(ref id) if id == "phantom_block")
+        );
     }
 }
