@@ -4,9 +4,9 @@
 
 ## Milestone 87 — piston tambahan Aviate
 
-Mesin berjari-jari dan rotary menerima `create_aviate:engine_piston` serta piston dari Diesel Generators. Setiap pemasangan mencari varian berikut pada baris dan jumlah blok yang sama, lalu memakai jumlah item yang tepat. Ratchet melepas piston sebelum aksesori dan mengembalikan jumlah yang sama. Jenis piston refit terakhir disimpan di NBT agar refund tidak berubah saat registry Diesel tersedia; save lama tanpa penanda tetap memakai Diesel dan otomatis fallback ke piston Aviate bila registry itu tidak ada. Mesin inline, A-Bank, V-Bank dan Boxer tetap menolak piston.
+Mesin berjari-jari dan rotary menerima `create_aviate:engine_piston` serta piston dari Diesel Generators. Setiap pemasangan mencari varian berikut pada baris dan jumlah blok yang sama, lalu memakai jumlah item yang tepat. Ratchet melepas piston sebelum aksesori dan mengembalikan jumlah yang sama. NBT menyimpan jenis piston per tahap agar ratchet mengembalikan setiap pemasangan dalam urutan terbalik. Save dengan satu penanda memakai jenis terakhir untuk tahap yang tidak diketahui; save lama tanpa penanda tetap memakai Diesel dan otomatis fallback ke piston Aviate bila registry itu tidak ada. Mesin inline, A-Bank, V-Bank dan Boxer tetap menolak piston.
 
-Transaksi darat dan kapal memeriksa stok sebelum mengubah NBT. Penolakan simpan mengembalikan NBT dan inventaris secara utuh. Creative tidak mengurangi tumpukan dan tidak mencetak pengembalian. Uji fokus mencakup semua baris model spoked, muat ulang, batas jumlah item dan fallback registry. Pada 31 Desember 2026, seluruh 532 tes pustaka `mod-aeronautics` lulus serial secara offline. Suara muffler, simulasi pendinginan manifold, drop saat blok pecah dan playtest LAN masih terbuka.
+Transaksi darat dan kapal memeriksa stok sebelum mengubah NBT. Penolakan simpan mengembalikan NBT dan inventaris secara utuh. Creative tidak mengurangi tumpukan dan tidak mencetak pengembalian. Uji fokus mencakup semua baris model spoked, muat ulang, batas jumlah item dan fallback registry. Pada 31 Desember 2026, seluruh 533 tes pustaka `mod-aeronautics` lulus serial secara offline. Suara muffler, simulasi pendinginan manifold, drop saat blok pecah dan playtest LAN masih terbuka.
 
 ## Milestone 86: aksesori mesin dan urutan ratchet Aviate
 

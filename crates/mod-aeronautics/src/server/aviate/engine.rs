@@ -9,6 +9,7 @@ const RATCHET: &str = "create_aviate:ratchet_wrench";
 const PISTON: &str = "create_aviate:engine_piston";
 const DIESEL_PISTON: &str = "createdieselgenerators:engine_piston";
 const PISTON_SOURCE: &str = "EnginePistonItem";
+const PISTON_HISTORY: &str = "TachyonPistonHistory";
 // First fitted part wins when using the ratchet. The filter comes last.
 const ACCESSORIES: [(&str, &str); 3] = [
     ("create_aviate:redstone_starter", "EngineStarter"),
@@ -281,10 +282,20 @@ fn piston_step(
     }
     data.insert("EngineCylinders".into(), Tag::Int(next.into()));
     data.insert("EnginePistons".into(), Tag::Int(installed + paid));
+    // At most three upgrades fit. Keep earlier families as bits (1 = Aviate),
+    // newest first. Older saves only know the top family.
     if let Some(source) = source {
+        if installed > 0 {
+            let current_aviate = matches!(data.get(&PISTON_SOURCE.into()),
+                Some(Tag::String(id)) if id.to_string_lossy() == PISTON);
+            let history = number(data, PISTON_HISTORY).unwrap_or(0) & 3;
+            let bits = ((history << 1) & 3) | i32::from(current_aviate);
+            data.insert(PISTON_HISTORY.into(), Tag::Int(bits));
+        }
         data.insert(PISTON_SOURCE.into(), Tag::String(source.into()));
     } else if installed + paid == 0 {
         data.remove(&PISTON_SOURCE.into());
+        data.remove(&PISTON_HISTORY.into());
     }
     Some(paid.unsigned_abs())
 }
@@ -299,6 +310,19 @@ fn detach(id: &str, data: &mut Compound, creative: bool) -> Option<(&'static str
             })
             .unwrap_or_else(|| DIESEL_PISTON.to_owned());
         return piston_step(id, data, None, None).map(|count| {
+            let history = number(data, PISTON_HISTORY).unwrap_or(0) & 3;
+            if history == 0 {
+                data.remove(&PISTON_SOURCE.into());
+                data.remove(&PISTON_HISTORY.into());
+            } else {
+                let previous = if history & 1 == 1 {
+                    PISTON
+                } else {
+                    DIESEL_PISTON
+                };
+                data.insert(PISTON_SOURCE.into(), Tag::String(previous.into()));
+                data.insert(PISTON_HISTORY.into(), Tag::Int(history >> 1));
+            }
             (
                 if item == DIESEL_PISTON {
                     DIESEL_PISTON

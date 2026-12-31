@@ -275,7 +275,7 @@ fn piston_refunds_keep_the_item_family_used_for_the_refit() {
 fn radial_pistons_change_onboard_capacity_only_after_a_successful_exchange() {
     let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
     let radial = "create_aviate:radial_engine";
-    let (mut w, p, _, pos) = fixture(radial, PISTON);
+    let (mut w, p, level, pos) = fixture(radial, PISTON);
     w.contents
         .get_mut(&pos)
         .unwrap()
@@ -329,6 +329,16 @@ fn radial_pistons_change_onboard_capacity_only_after_a_successful_exchange() {
     assert_eq!(
         sublevel::number(&w.contents[&pos], "EnginePistons"),
         Some(4)
+    );
+    assert!(aviate::ground(
+        &mut w, p, level, pos, radial, RATCHET, false
+    ));
+    let mut original = item_stack(&w, PISTON);
+    original.grow(3).unwrap();
+    assert_eq!(w.returned.pop(), Some(original));
+    assert_eq!(
+        sublevel::number(&w.contents[&pos], "EngineCylinders"),
+        Some(10)
     );
     clear();
 }
