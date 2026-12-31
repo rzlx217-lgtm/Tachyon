@@ -31,12 +31,13 @@ impl Game<'_> {
         }
         let dimension = self.dim.id();
         let root = self.save.root.clone();
+        let key = format!("{}::{dimension}", root.to_string_lossy());
         let recipes = self
             .world_tables
             .as_ref()
             .map(|tables| Arc::new(Recipes::from_resolved_files(&tables.files)));
         Some(WORLDS.with_borrow_mut(|worlds| {
-            let state = worlds.entry(dimension.to_owned()).or_insert_with(|| State {
+            let state = worlds.entry(key).or_insert_with(|| State {
                 world: SourceWorld::default(),
                 loaded: false,
             });
@@ -58,8 +59,9 @@ impl Game<'_> {
     fn save_ars_world(&self) {
         let dimension = self.dim.id();
         let root = self.save.root.clone();
+        let key = format!("{}::{dimension}", root.to_string_lossy());
         WORLDS.with_borrow(|worlds| {
-            let Some(state) = worlds.get(dimension) else {
+            let Some(state) = worlds.get(&key) else {
                 return;
             };
             let path = file(&root, dimension);
