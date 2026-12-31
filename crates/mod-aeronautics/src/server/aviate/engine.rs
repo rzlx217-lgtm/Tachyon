@@ -112,22 +112,14 @@ fn advance(id: &str, data: &mut Compound, signal: u8, overloaded: bool) -> Resul
     let signal = signal.min(15);
     let hand = manual(id) && number(data, "EngineStarter").unwrap_or(0) == 0;
     let ready = !hand || number(data, "EngineCaught").unwrap_or(0) != 0;
-    let mut elapsed = number(data, "TachyonStart")
-        .unwrap_or(0)
-        .clamp(0, duration(id));
+    let total = duration(id);
+    let mut elapsed = number(data, "TachyonStart").unwrap_or(0).clamp(0, total);
     let mut remainder = number(data, "TachyonBurn20").unwrap_or(0).clamp(0, 19);
-    let mut rpm = 0;
     let mut changed = false;
     if signal == 0 || fuel == 0 || !ready {
         elapsed = 0;
-    } else if overloaded {
-        // Keep the requested speed in the generator node: Create reports zero
-        // shaft speed while overstressed but still needs its source capacity
-        // to keep the network stalled on the next solve.
-        rpm = number(data, "TachyonRPM").unwrap_or(0).clamp(0, 256);
-    } else {
-        elapsed = (elapsed + 1).min(duration(id));
-        rpm = start_speed(aircraft::engine_rpm(signal), elapsed, duration(id));
+    } else if !overloaded {
+        elapsed = (elapsed + 1).min(total);
         // 0.75 mB per cylinder times the redstone fraction (level / 15).
         remainder += n * i32::from(signal);
         let used = (remainder / 20).min(fuel);
@@ -138,11 +130,13 @@ fn advance(id: &str, data: &mut Compound, signal: u8, overloaded: bool) -> Resul
             changed = true;
         }
         if fuel == 0 {
-            rpm = 0;
             remainder = 0;
             elapsed = 0;
         }
     }
+    // Overstress stalls the shaft, not the throttle. Recompute the request at
+    // the frozen starter phase so a lower load can clear the next solve.
+    let rpm = start_speed(aircraft::engine_rpm(signal), elapsed, total);
     if (fuel == 0 || signal == 0) && data.remove(&"EngineCaught".into()).is_some() {
         changed = true;
     }
@@ -299,6 +293,21 @@ mod tests {
         advance(INLINE, &mut data, 15, false).unwrap();
         assert_eq!(output(&data), 256);
         assert!(amount(&data).unwrap() < fuel);
+    }
+
+    #[test]
+    fn stalled_starter_tracks_throttle_without_advancing_or_burning() {
+        let mut data = Compound::new();
+        store(&mut data, CAPACITY);
+        for _ in 0..50 {
+            advance(INLINE, &mut data, 15, false).unwrap();
+        }
+        let before = data.clone();
+        advance(INLINE, &mut data, 4, true).unwrap();
+        assert_eq!(output(&data), 18);
+        assert!(!advance(INLINE, &mut data, 4, true).unwrap());
+        advance(INLINE, &mut data, 15, true).unwrap();
+        assert_eq!(data, before);
     }
 
     #[test]

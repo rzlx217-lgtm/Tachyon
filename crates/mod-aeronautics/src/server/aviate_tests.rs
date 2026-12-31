@@ -69,6 +69,81 @@ fn blades_follow_the_airframe_and_a_failed_save_never_returns_a_duplicate() {
     clear();
 }
 #[test]
+fn reducing_throttle_unstalls_the_same_rotor_across_reload() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let (mut w, p, level, pos) = fixture(ENGINE, FUEL);
+    assert!(aviate::ground(&mut w, p, level, pos, ENGINE, FUEL, false));
+    w.contents.get_mut(&pos).unwrap().extend([
+        ("TachyonStart".into(), Tag::Int(77)),
+        ("TachyonRPM".into(), Tag::Int(256)),
+        ("AnalogSignal".into(), Tag::Int(15)),
+    ]);
+    let lever = [3, 65, 5];
+    let hub = [4, 64, 5];
+    w.blocks.extend([(lever, state(167)), (hub, state(168))]);
+    w.contents
+        .insert(lever, Compound::from([("State".into(), Tag::Int(15))]));
+    let blades = (0..3)
+        .map(|slot| {
+            Tag::Compound(Compound::from([
+                ("Slot".into(), Tag::Byte(slot)),
+                ("id".into(), Tag::String(BLADE.into())),
+                (
+                    "components".into(),
+                    Tag::Compound(Compound::from([(
+                        "create_aviate:blade_size".into(),
+                        Tag::String("large".into()),
+                    )])),
+                ),
+            ]))
+        })
+        .collect();
+    w.contents
+        .insert(hub, Compound::from([("Items".into(), Tag::List(blades))]));
+    lock()
+        .glued_boxes
+        .insert(DIM.into(), vec![[pos, [4, 65, 5]]]);
+    let (id, count) = assemble_at(&mut w, DIM, pos, None).unwrap();
+    assert_eq!(count, 3);
+    let mut v = lock().vessels.remove(&id).unwrap();
+    let source = v
+        .body
+        .blocks
+        .iter()
+        .position(|b| b.id == "create:analog_lever")
+        .unwrap();
+    let tick = |w: &mut World, v: &mut ActiveVessel| {
+        aeronautics_physics::rapier_world::prepare_onboard(&mut v.body, None);
+        let rpm = v.body.onboard.drives[&[1, 0, 0]];
+        sublevel::Batch::capture(v)
+            .tick(w, &mut v.body)
+            .unwrap()
+            .apply(v);
+        rpm
+    };
+    assert_eq!(tick(&mut w, &mut v), 0.);
+    sublevel::configure(&mut v.body.blocks[source], &mut v.cargo[source], 4).unwrap();
+    // The old load still stalls this solve. The new request must survive a save.
+    assert_eq!(tick(&mut w, &mut v), 0.);
+    lock().vessels.insert(id, v);
+    save(&w);
+    clear();
+    load(&w);
+    let mut v = lock().vessels.remove(&id).unwrap();
+    assert_eq!(tick(&mut w, &mut v), 64.);
+    assert_eq!(tick(&mut w, &mut v), 64.);
+    lock().vessels.insert(id, v);
+    disassemble_vessel(&mut w, id, None).unwrap();
+    let data = &w.contents[&pos];
+    let Tag::Compound(tank) = &data[&"EngineFuel".into()] else {
+        panic!()
+    };
+    assert_eq!(sublevel::number(tank, "amount"), Some(999));
+    assert_eq!(sublevel::number(data, "TachyonBurn20"), Some(12));
+    clear();
+}
+
+#[test]
 fn filling_consumes_one_bucket_and_a_full_tank_rejects_a_second() {
     let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
     let (mut w, p, level, pos) = fixture(ENGINE, FUEL);

@@ -1,5 +1,9 @@
 # Aeronautics Playtest Follow-up Plan
 
+## M84: Aviate piston engine recovery
+
+Use a four-cylinder inline engine with octanated lava and an analog lever. Run a propeller mount with three large wooden blades at 45 degrees. At signal 15, check for a stopped shaft, no powered thrust and no further fuel loss once overloaded. Lower the signal to 4 without removing a blade or switching off. Check for 64 RPM and resumed fuel use. Repeat on the ground and aboard, then save while stalled, reconnect a LAN guest, reduce throttle and land. Compare shaft direction, fuel and rotor motion on both clients. The server fixture covers cargo and reload, not client presentation.
+
 ## M20–M59 serial validation
 
 The 29 December runs passed 475 Aeronautics library tests, including 13 Portable Engine and 38 Docking Connector server tests. The physics suite passed 168 tests including the parked-vessel benchmark. Keep unit-test results separate from host integration and in-game observations.

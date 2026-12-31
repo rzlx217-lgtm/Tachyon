@@ -2,6 +2,12 @@
 
 **31 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 84: turunkan gas untuk memulihkan rotor Aviate
+
+Mesin piston di darat dan di kapal menghitung ulang permintaan RPM dari sinyal redstone terbaru meski poros berhenti karena beban berlebih. Fase starter dan sisa pembakaran tetap dibekukan. Seperti `getGeneratedSpeed` pada Create Aviate 0.1.0-beta, permintaan mengikuti gas dan kurva starter. Solver Create menentukan apakah poros benar-benar bisa berputar pada langkah berikutnya.
+
+Pada 31 Desember 2026, 524 tes pustaka `mod-aeronautics` lulus serial secara offline. Uji server memasang tiga bilah kayu besar, menurunkan tuas analog dari 15 ke 4 saat macet, lalu menyimpan dan memuat ulang kapal. Rotor yang sama kembali berputar pada 64 RPM. Setelah dua tick aktif dan pendaratan, tangki berisi 999 mB dengan sisa pembakaran 12/20 mB. Uji terpisah mengubah gas saat starter belum selesai. Playtest di darat, LAN dan Android masih terbuka.
+
 ## Milestone 83 — beban engine Aviate bertahan selama overload
 
 State engine tetap menyimpan RPM yang diminta saat overload. Solver Create tetap menghentikan poros dan thrust, tetapi sumber generator serta kapasitas stresnya tetap ada pada solve berikutnya. Ini menutup celah Milestone 82: menulis RPM nol menghapus sumber dari graf, sehingga overload sempat hilang dan engine dapat membakar fuel bergantian dengan tick macet.
