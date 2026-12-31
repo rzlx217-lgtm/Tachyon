@@ -12,6 +12,8 @@ Target pertama adalah satu perjalanan survival yang bisa diulang. Pemain menyiap
 2. **Create Dragons Plus 1.11.9 dan Enchantment Industry 2.4.2** menyusul untuk produksi XP cair dan otomasi enchantment. Selesaikan konversi bahan serta penampung fluida sebelum mengaktifkan mesin pencetak enchantment.
 3. **Arcana** tetap jalur pengembangan tersendiri untuk mana, aether, dan pertarungan dewa. Ars Nouveau tidak ada di inventaris ini. Biarkan resep dan struktur yang mensyaratkannya nonaktif. Jangan membuat kemajuan cerita bergantung pada mod opsional tersebut.
 
+Pada instance referensi 231 JAR, Enchantment Industry memiliki 36 resep mesin yang dipilih: 34 aktif dan dua resep grinding tetap tergate oleh `ars_nouveau`. JAR 2.4.2 mengubah `ars_nouveau:experience_gem` menjadi 3 mB XP dan `ars_nouveau:greater_experience_gem` menjadi 12 mB. Tes mekanik Grindstone memastikan kedua resep tidak mengonsumsi bahan saat mod tidak aktif dan menghasilkan jumlah XP tersebut saat aktif. M4 tetap integrasi awal; ini bukan bukti playtest mesin penuh.
+
 Channeling Eye of Ender bisa menghasilkan `minecraft:heart_of_the_sea`. Usulan ID relik eksklusif Kraken ialah `arcana:kraken_heart`. Quest harus memeriksa ID relik dan kemenangan atas Kraken. Uji negatifnya memakai Heart of the Sea biasa dari kipas dan peti. Kedua item biasa itu harus gagal membuka tahap dewa. Relik ini masih rancangan.
 
 ## Milestone dan kriteria lulus

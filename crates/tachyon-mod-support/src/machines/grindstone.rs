@@ -359,6 +359,68 @@ mod tests {
     }
 
     #[test]
+    fn ars_nouveau_gems_only_grind_when_the_mod_is_enabled() {
+        for (file, item, amount) in [
+            ("experience_gem", "ars_nouveau:experience_gem", 3),
+            (
+                "greater_experience_gem",
+                "ars_nouveau:greater_experience_gem",
+                12,
+            ),
+        ] {
+            let path =
+                format!("data/create_enchantment_industry/recipe/grinding/ars_nouveau/{file}.json");
+            let data = format!(
+                r#"{{"type":"create_enchantment_industry:grinding",
+                    "neoforge:conditions":[{{"type":"neoforge:mod_loaded","modid":"ars_nouveau"}}],
+                    "ingredients":[{{"item":"{item}"}}],
+                    "results":[{{"id":"create_enchantment_industry:experience","amount":{amount}}}]}}"#
+            );
+            let mut recipes = Recipes::default();
+            assert!(
+                !recipes
+                    .load(&path, data.as_bytes(), |id| id
+                        == "create_enchantment_industry")
+                    .unwrap()
+            );
+            let mut machine = Grindstone::default();
+            let mut feed = Product {
+                id: item.into(),
+                amount: 1,
+            };
+            let mut tank = Output {
+                contents: None,
+                capacity: 64,
+            };
+            let shafts = drive(48.0, -96.0);
+            assert_eq!(
+                machine.tick(&recipes, shafts, &mut feed, &mut tank, |_, _| false),
+                GrindTick::Idle
+            );
+            assert_eq!(feed.amount, 1);
+            assert!(
+                recipes
+                    .load(&path, data.as_bytes(), |id| {
+                        matches!(id, "create_enchantment_industry" | "ars_nouveau")
+                    })
+                    .unwrap()
+            );
+            assert_eq!(
+                machine.tick(&recipes, shafts, &mut feed, &mut tank, |_, _| false),
+                GrindTick::Converted
+            );
+            assert_eq!(feed.amount, 0);
+            assert_eq!(
+                tank.contents,
+                Some(Product {
+                    id: "create_enchantment_industry:experience".into(),
+                    amount,
+                })
+            );
+        }
+    }
+
+    #[test]
     fn reloading_a_paid_stroke_only_finishes_the_remaining_delay() {
         let (mut rig, mut feed, mut tank) = fixture();
         let shafts = drive(48.0, -96.0);
