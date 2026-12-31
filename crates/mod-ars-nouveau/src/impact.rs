@@ -343,11 +343,13 @@ mod tests {
             entity[7].effect,
             ImpactEffect::Blink { distance: 8.0 }
         ));
-        assert!(resolve_cast(&cast, ImpactTarget::Block([0, 64, 0]))
-            .iter()
-            .all(|event| matches!(
-                event.effect,
-                ImpactEffect::Ignite { .. } | ImpactEffect::Break { .. }
-            )));
+        assert!(
+            resolve_cast(&cast, ImpactTarget::Block([0, 64, 0]))
+                .iter()
+                .all(|event| matches!(
+                    event.effect,
+                    ImpactEffect::Ignite { .. } | ImpactEffect::Break { .. }
+                ))
+        );
     }
 }
