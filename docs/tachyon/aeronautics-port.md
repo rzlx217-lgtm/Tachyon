@@ -2,6 +2,14 @@
 
 **31 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 83 — beban engine Aviate bertahan selama overload
+
+State engine tetap menyimpan RPM yang diminta saat overload. Solver Create tetap menghentikan poros dan thrust, tetapi sumber generator serta kapasitas stresnya tetap ada pada solve berikutnya. Ini menutup celah Milestone 82: menulis RPM nol menghapus sumber dari graf, sehingga overload sempat hilang dan engine dapat membakar fuel bergantian dengan tick macet.
+
+Tes onboard menjalankan tiga solve berurutan: tiga bilah besar membuat jaringan overload, jaringan tetap overload pada solve berikutnya tanpa mengurangi fuel, lalu satu bilah menghapus overload dan engine melanjutkan pembakaran. Tes fokus Aeronautics lulus serial pada 31 Desember 2026.
+
+JAR lokal `create_aviate-0.1.0-beta.jar` cocok dengan SHA-512 yang dipin importer. Ini memvalidasi identitas sumber untuk port Create Aviate, bukan parity penuh seluruh paket. **W2 masih berjalan**; dokumen ini tidak menyatakan parity Aeronautics 100% karena registri 1.3.3 masih memiliki perilaku dan playtest yang belum diverifikasi.
+
 ## Milestone 82 — engine Aviate berhenti saat kinetic overload
 
 Engine Aviate di dunia dan di kapal kini benar-benar berhenti menghasilkan RPM saat jaringan Create yang ditempatinya overstress. Fase starter dan sisa pembakaran dibekukan, bahan bakar tidak berkurang selama overload, dan tick pertama setelah overload hilang melanjutkan fase sebelumnya. Ini memenuhi jalur `tick_vessel` issue #7 yang sebelumnya hanya menahan konsumsi fuel tetapi masih dapat membiarkan RPM berputar.

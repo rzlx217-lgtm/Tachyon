@@ -121,9 +121,10 @@ fn advance(id: &str, data: &mut Compound, signal: u8, overloaded: bool) -> Resul
     if signal == 0 || fuel == 0 || !ready {
         elapsed = 0;
     } else if overloaded {
-        // An overstressed Create network stalls the engine. Keep the starter
-        // phase and burn remainder so clearing the overload resumes cleanly.
-        rpm = 0;
+        // Keep the requested speed in the generator node: Create reports zero
+        // shaft speed while overstressed but still needs its source capacity
+        // to keep the network stalled on the next solve.
+        rpm = number(data, "TachyonRPM").unwrap_or(0).clamp(0, 256);
     } else {
         elapsed = (elapsed + 1).min(duration(id));
         rpm = start_speed(aircraft::engine_rpm(signal), elapsed, duration(id));
@@ -284,7 +285,7 @@ mod tests {
     }
 
     #[test]
-    fn no_free_rotation_and_no_fuel_loss_on_overload_or_partial_ticks() {
+    fn preserves_requested_speed_without_fuel_loss_during_overload() {
         let mut data = Compound::new();
         store(&mut data, CAPACITY);
         for _ in 0..duration(INLINE) {
@@ -293,11 +294,52 @@ mod tests {
         let fuel = amount(&data).unwrap();
         assert_eq!(output(&data), 256);
         advance(INLINE, &mut data, 15, true).unwrap();
-        assert_eq!(output(&data), 0);
+        assert_eq!(output(&data), 256);
         assert_eq!(amount(&data).unwrap(), fuel);
         advance(INLINE, &mut data, 15, false).unwrap();
         assert_eq!(output(&data), 256);
         assert!(amount(&data).unwrap() < fuel);
+    }
+
+    #[test]
+    fn an_overloaded_aviate_engine_keeps_its_source_load_until_the_rotor_unloads() {
+        let mut data = Compound::from([
+            ("ScrollValue".into(), Tag::Int(1)),
+            ("EngineStarter".into(), Tag::Byte(1)),
+        ]);
+        store(&mut data, CAPACITY);
+        for _ in 0..duration(INLINE) {
+            advance(INLINE, &mut data, 15, false).unwrap();
+        }
+        let fuel = amount(&data).unwrap();
+        let hub = [1, 0, 0];
+        let mut blocks = [
+            BlockCell::new([0; 3], INLINE, Facing::East),
+            BlockCell::new(hub, HUB, Facing::East),
+            BlockCell::new([0, 1, 0], "minecraft:redstone_block", Facing::Up),
+        ];
+
+        for blades in [&[4, 4, 4][..], &[4, 4, 4], &[4]] {
+            let mut motor = Machine::default();
+            super::super::project(&mut blocks[0], &mut motor, &data).unwrap();
+            blocks[0].machine = Some(Box::new(motor));
+            blocks[1].machine = Some(Box::new(Machine {
+                rotor: Some(Rotor::from_blades(blades, 45)),
+                ..Default::default()
+            }));
+
+            let network = aeronautics_physics::evaluate_onboard(&blocks, 64., 0.);
+            let index = network.solution.network_of[&[0; 3]];
+            let overloaded = network.solution.networks[index].overstressed;
+            assert_eq!(overloaded, blades.len() == 3);
+            assert_eq!(network.drives[&hub], if overloaded { 0. } else { -256. });
+            advance(INLINE, &mut data, network.signals[&[0; 3]], overloaded).unwrap();
+            assert_eq!(output(&data), -256);
+            assert_eq!(
+                amount(&data).unwrap(),
+                if overloaded { fuel } else { fuel - 3 }
+            );
+        }
     }
 
     #[test]
