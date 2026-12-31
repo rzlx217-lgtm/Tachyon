@@ -7,7 +7,7 @@
 use crate::spell::{Cast, SpellBook, SpellError};
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct SpellbookRuntime {
     pub book: SpellBook,
     pub creative: bool,
