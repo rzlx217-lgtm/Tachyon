@@ -76,13 +76,17 @@ jobs:
         run: |
           cargo test --locked -j 1 -p horizon-client --lib -- tachyon_native_mods::tests tachyon_reroll
           cargo check --locked -j 1 -p horizon-client --bin tachyon-desktop
-      - name: Android compile check
+      - name: Configure Android NDK toolchain
         run: |
           llvm="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          test -x "$llvm/aarch64-linux-android29-clang"
+          test -x "$llvm/aarch64-linux-android29-clang++"
+          test -x "$llvm/llvm-ar"
           echo "CC_aarch64_linux_android=$llvm/aarch64-linux-android29-clang" >> "$GITHUB_ENV"
           echo "CXX_aarch64_linux_android=$llvm/aarch64-linux-android29-clang++" >> "$GITHUB_ENV"
           echo "AR_aarch64_linux_android=$llvm/llvm-ar" >> "$GITHUB_ENV"
-          cargo check --locked -j 1 -p tachyon-android --target aarch64-linux-android
+      - name: Android compile check
+        run: cargo check --locked -j 1 -p tachyon-android --target aarch64-linux-android
 
   windows:
     name: Windows desktop artifact
