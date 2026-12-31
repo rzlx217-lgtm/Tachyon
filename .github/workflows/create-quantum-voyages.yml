@@ -177,6 +177,8 @@ jobs:
             report: Quantum-Voyages-large-rocket
           - flight: modular-rocket
             report: Quantum-Voyages-modular-rocket
+          - flight: lan-returns
+            report: Quantum-Voyages-lan-returns
     runs-on: windows-2022
     timeout-minutes: 65
     steps:
@@ -214,6 +216,9 @@ jobs:
       - name: Fly two engine decks, exchange a shulker on the Moon and redock with the lower stage
         if: steps.resources.outputs.cache-matched-key != '' && matrix.flight == 'modular-rocket'
         run: python -B -u .github/tachyon/quantum.py dist/Tachyon.exe .tachyon/resources/horizon-client/26.3 voyage-report --modular
+      - name: Bring two LAN pilots home to distinct sites via the lunar relay
+        if: steps.resources.outputs.cache-matched-key != '' && matrix.flight == 'lan-returns'
+        run: python -B -u .github/tachyon/quantum.py dist/Tachyon.exe .tachyon/resources/horizon-client/26.3 voyage-report --lan
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && steps.resources.outputs.cache-matched-key != ''
         with:
@@ -226,5 +231,7 @@ jobs:
             voyage-report/touchdown.json
             voyage-report/heavy.json
             voyage-report/modular.json
+            voyage-report/lan-host.json
+            voyage-report/lan-guest.json
           if-no-files-found: warn
           retention-days: 7

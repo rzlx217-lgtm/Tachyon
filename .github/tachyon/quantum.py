@@ -151,10 +151,12 @@ class Pilot(Control):
 
 
 @contextlib.contextmanager
-def world(exe, home, env, out, phase, save="Voyage"):
+def world(exe, home, env, out, phase, save="Voyage", *, join_port=None):
     endpoint = home / (phase + ".json")
+    start = (["--name", "QuantumGuest", "--server", f"127.0.0.1:{join_port}"] if join_port is not None else
+             ["--name", "QuantumPilot", "--world", save, "--creative", "--seed", "5"])
     args = [str(exe), "--game-dir", str(home), "--resources", str(home / "resources"),
-            "--name", "QuantumPilot", "--world", save, "--creative", "--seed", "5",
+            *start,
             "--width", "960", "--height", "540", "--render-distance", "4",
             "--control", "--no-pause", "--offscreen"]
     proc = subprocess.Popen(args, cwd=home, env=dict(env, TACHYON_GAME="1", HORIZON_CONTROL=str(endpoint)))
@@ -190,7 +192,7 @@ def world(exe, home, env, out, phase, save="Voyage"):
         raise RuntimeError(f"Tachyon exited with {proc.returncode}")
 
 
-def depart(p):
+def workshop(p):
     x, y, z = map(math.floor, p.dimension(HOME))
     y += 6
     base = (x + 0.5, y, z + 0.5)
@@ -221,6 +223,11 @@ def depart(p):
     p.hand("create_quantum:lunar_chart")
     p.charge(drive, "full")
     p.send(f"setblock {coords(source)} minecraft:air")
+    return base, drive
+
+
+def depart(p):
+    base, drive = workshop(p)
     p.click(drive, DRIVE)
     p.pad(MOON, "create_quantum:lunar_prism", 30)
     return base, drive
@@ -525,17 +532,7 @@ def manual_and_belt(p, pad):
     p.gravity(0.08)
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    route = parser.add_mutually_exclusive_group()
-    route.add_argument("--rockets-only", action="store_true")
-    route.add_argument("--large", action="store_true", help="Fly the large block-by-block test drawing")
-    route.add_argument("--modular", action="store_true", help="Fly and re-stack a two-stage vehicle with a new payload")
-    for arg in ("exe", "resources", "out", "--jar", "--aero-jar"):
-        parser.add_argument(arg, type=Path)
-    args = parser.parse_args()
-    exe, out = args.exe.resolve(), args.out.resolve()
-    out.mkdir(exist_ok=True, parents=True)
+def scratch():
     home = Path(tempfile.mkdtemp(prefix="quantum-")).resolve()
     print("Test home", home, flush=True)
     env = dict(os.environ, HORIZON_HOME=str(home), HORIZON_NO_AUDIO="1",
@@ -547,6 +544,60 @@ def main():
         env.pop(key, None)
     # Keep the first-run movement tutorial clear of the flight instruments.
     (home / "options.txt").write_text("tutorialStep:none\n", encoding="utf-8")
+    return home, env
+
+
+def lan_returns(exe, home, env, out):
+    guest_home, guest_env = scratch()
+    for folder in ("resources", "horizon-mods"):
+        shutil.copytree(home / folder, guest_home / folder)
+    with world(exe, home, env, out, "lan-host", "LanVoyage") as host:
+        base, drive = workshop(host)
+        other = (base[0] - 2, base[1], base[2])
+        port = host.send("lan open 0 commands")["port"]
+        with world(exe, guest_home, guest_env, out, "lan-guest", join_port=port) as guest:
+            guest.send("chat /tp @s " + coords(other))
+            guest.dimension(HOME, other)
+            guest.hand(CHART)
+            guest.click(drive, DRIVE)
+            guest.dimension(MOON, (8.5, 65, 8.5))
+            guest.gravity(0.08 / 6)
+            # Keep the landing tile clear so the two players cannot push each other.
+            guest.send("chat /tp @s 10.5 65 8.5")
+            guest.dimension(MOON, (10.5, 65, 8.5))
+            host.dimension(HOME, base)
+            host.gravity(0.08)
+            host.click(drive, DRIVE)
+            host.dimension(MOON, (8.5, 65, 8.5))
+            host.gravity(0.08 / 6)
+            host.wait_ticks(31)  # Wait out the last pilot's 30-tick transfer cooldown.
+            host.photo("lan-moon")
+            for pilot, origin in ((host, base), (guest, other)):
+                pilot.hand(None)
+                pilot.click((8, 65, 5), "create_quantum:return_relay")
+                pilot.dimension(HOME, origin)
+                pilot.gravity(0.08)
+                if pilot is host:
+                    guest.dimension(MOON, (10.5, 65, 8.5))
+                    guest.gravity(0.08 / 6)
+            host.dimension(HOME, base)
+            host.photo("lan-return")
+            print("LAN pilots returned to distinct origins", base, other, flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    route = parser.add_mutually_exclusive_group()
+    route.add_argument("--rockets-only", action="store_true")
+    route.add_argument("--large", action="store_true", help="Fly the large block-by-block test drawing")
+    route.add_argument("--modular", action="store_true", help="Fly and re-stack a two-stage vehicle with a new payload")
+    route.add_argument("--lan", action="store_true", help="Open a temporary LAN world and check two return sites")
+    for arg in ("exe", "resources", "out", "--jar", "--aero-jar"):
+        parser.add_argument(arg, type=Path)
+    args = parser.parse_args()
+    exe, out = args.exe.resolve(), args.out.resolve()
+    out.mkdir(exist_ok=True, parents=True)
+    home, env = scratch()
     resources = home / "resources"
     shutil.copytree(args.resources, resources, ignore=shutil.ignore_patterns("tachyon-mods"))
     shutil.copytree(exe.parent / "resources/tachyon-mods", resources / "tachyon-mods")
@@ -558,6 +609,9 @@ def main():
     try:
         subprocess.run([str(exe), "--game-dir", str(home), "--resources", str(resources)], cwd=home,
                        env=dict(env, TACHYON_FETCH="create"), check=True, timeout=300)
+        if args.lan:
+            lan_returns(exe, home, env, out)
+            return
         if not (args.rockets_only or args.large or args.modular):
             with world(exe, home, env, out, "depart") as p:
                 base, drive = depart(p)
