@@ -8,6 +8,8 @@ const FUEL: &str = "create_aviate:octanated_lava_bucket";
 const FILTER: &str = "create_aviate:oil_filter";
 const RATCHET: &str = "create_aviate:ratchet_wrench";
 const STARTER: &str = "create_aviate:redstone_starter";
+const PISTON: &str = "create_aviate:engine_piston";
+const DIESEL_PISTON: &str = "createdieselgenerators:engine_piston";
 
 fn item_stack(w: &World, item: &str) -> ItemStack {
     ItemStack::of(ItemsHost::item_key(w, &api::Identifier::parse(item).unwrap()).unwrap())
@@ -187,23 +189,147 @@ fn radial_ratchet_respects_piston_priority_and_restores_hand_start() {
         ("TachyonStart".into(), Tag::Int(77)),
     ]);
     w.held = Some(item_stack(&w, RATCHET));
-    let before = w.contents[&pos].clone();
     assert!(aviate::ground(
         &mut w, p, level, pos, radial, RATCHET, false
     ));
-    assert!(w.returned.is_empty());
-    assert_eq!(w.contents[&pos], before);
-    w.contents.get_mut(&pos).unwrap().extend([
-        ("EnginePistons".into(), Tag::Int(0)),
-        ("EngineCylinders".into(), Tag::Int(3)),
-    ]);
+    let mut pistons = item_stack(&w, DIESEL_PISTON);
+    pistons.grow(1).unwrap();
+    assert_eq!(w.returned, [pistons.clone()]);
+    assert_eq!(
+        sublevel::number(&w.contents[&pos], "EngineCylinders"),
+        Some(3)
+    );
+    assert_eq!(
+        sublevel::number(&w.contents[&pos], "EnginePistons"),
+        Some(0)
+    );
+    assert_eq!(
+        sublevel::number(&w.contents[&pos], "EngineStarter"),
+        Some(1)
+    );
+    assert_eq!(sublevel::number(&w.contents[&pos], "TachyonRPM"), Some(256));
     assert!(aviate::ground(
         &mut w, p, level, pos, radial, RATCHET, false
     ));
-    assert_eq!(w.returned, [item_stack(&w, STARTER)]);
+    assert_eq!(w.returned, [pistons, item_stack(&w, STARTER)]);
     for key in ["EngineStarter", "TachyonStart", "TachyonRPM"] {
         assert_eq!(sublevel::number(&w.contents[&pos], key).unwrap_or(0), 0);
     }
+    clear();
+}
+
+#[test]
+fn piston_refunds_work_without_diesel_generators_and_creative_keeps_its_stack() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let radial = "create_aviate:radial_engine";
+    let (mut w, p, level, pos) = fixture(radial, PISTON);
+    w.without_diesel_piston = true;
+    for creative in [true, false] {
+        w.creative = creative;
+        let mut pistons = item_stack(&w, PISTON);
+        if !creative {
+            pistons.grow(1).unwrap();
+        }
+        w.held = Some(pistons.clone());
+        assert!(aviate::ground(&mut w, p, level, pos, radial, PISTON, false));
+        assert_eq!(w.held, creative.then_some(pistons.clone()));
+        assert_eq!(
+            sublevel::number(&w.contents[&pos], "EngineCylinders"),
+            Some(5)
+        );
+        w.held = Some(item_stack(&w, RATCHET));
+        assert!(aviate::ground(
+            &mut w, p, level, pos, radial, RATCHET, false
+        ));
+        assert_eq!(w.returned.pop(), (!creative).then_some(pistons));
+        assert_eq!(
+            sublevel::number(&w.contents[&pos], "EngineCylinders"),
+            Some(3)
+        );
+    }
+    clear();
+}
+
+#[test]
+fn piston_refunds_keep_the_item_family_used_for_the_refit() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let radial = "create_aviate:radial_engine";
+    let (mut w, p, level, pos) = fixture(radial, PISTON);
+    let mut pistons = item_stack(&w, PISTON);
+    pistons.grow(1).unwrap();
+    w.held = Some(pistons.clone());
+    assert!(aviate::ground(&mut w, p, level, pos, radial, PISTON, false));
+    assert_eq!(
+        sublevel::number(&w.contents[&pos], "EnginePistons"),
+        Some(2)
+    );
+    w.held = Some(item_stack(&w, RATCHET));
+    assert!(aviate::ground(
+        &mut w, p, level, pos, radial, RATCHET, false
+    ));
+    assert_eq!(w.returned, [pistons]);
+    clear();
+}
+
+#[test]
+fn radial_pistons_change_onboard_capacity_only_after_a_successful_exchange() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let radial = "create_aviate:radial_engine";
+    let (mut w, p, _, pos) = fixture(radial, PISTON);
+    w.contents
+        .get_mut(&pos)
+        .unwrap()
+        .insert("EngineCylinders".into(), Tag::Int(10));
+    let (id, _) = assemble_at(&mut w, DIM, pos, None).unwrap();
+    let hit = hit_at_origin(id, radial);
+    let cylinders = || {
+        lock().vessels[&id].body.blocks[0]
+            .machine
+            .as_ref()
+            .unwrap()
+            .target
+            .unwrap()
+    };
+    w.held.as_mut().unwrap().grow(2).unwrap();
+    assert!(aviate::onboard(&mut w, p, DIM, &hit, PISTON, false));
+    assert_eq!(cylinders(), 10);
+    assert_eq!(w.held.as_ref().unwrap().count(), 3);
+    w.held.as_mut().unwrap().grow(2).unwrap();
+    w.refuse_save = true;
+    assert!(aviate::onboard(&mut w, p, DIM, &hit, PISTON, false));
+    assert_eq!(cylinders(), 10);
+    assert_eq!(w.held.as_ref().unwrap().count(), 5);
+    w.refuse_save = false;
+    assert!(aviate::onboard(&mut w, p, DIM, &hit, PISTON, false));
+    assert_eq!(w.held, Some(item_stack(&w, PISTON)));
+    clear();
+    load(&w);
+    assert_eq!(cylinders(), 14);
+    w.held = Some(item_stack(&w, DIESEL_PISTON));
+    w.held.as_mut().unwrap().grow(3).unwrap();
+    assert!(aviate::onboard(&mut w, p, DIM, &hit, DIESEL_PISTON, false));
+    assert!(w.held.is_none());
+    assert_eq!(cylinders(), 18);
+    w.held = Some(item_stack(&w, RATCHET));
+    w.refuse_save = true;
+    assert!(aviate::onboard(&mut w, p, DIM, &hit, RATCHET, false));
+    assert!(w.returned.is_empty());
+    assert_eq!(cylinders(), 18);
+    w.refuse_save = false;
+    assert!(aviate::onboard(&mut w, p, DIM, &hit, RATCHET, false));
+    assert_eq!(cylinders(), 14);
+    let mut refund = item_stack(&w, DIESEL_PISTON);
+    refund.grow(3).unwrap();
+    assert_eq!(w.returned, [refund]);
+    disassemble_vessel(&mut w, id, None).unwrap();
+    assert_eq!(
+        sublevel::number(&w.contents[&pos], "EngineCylinders"),
+        Some(14)
+    );
+    assert_eq!(
+        sublevel::number(&w.contents[&pos], "EnginePistons"),
+        Some(4)
+    );
     clear();
 }
 

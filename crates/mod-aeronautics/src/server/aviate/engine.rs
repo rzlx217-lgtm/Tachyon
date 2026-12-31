@@ -6,6 +6,9 @@ use create_kinetics::{Dir, Kind, Node, generators};
 const BUCKET: &str = "create_aviate:octanated_lava_bucket";
 const FILTER: &str = "create_aviate:oil_filter";
 const RATCHET: &str = "create_aviate:ratchet_wrench";
+const PISTON: &str = "create_aviate:engine_piston";
+const DIESEL_PISTON: &str = "createdieselgenerators:engine_piston";
+const PISTON_SOURCE: &str = "EnginePistonItem";
 // First fitted part wins when using the ratchet. The filter comes last.
 const ACCESSORIES: [(&str, &str); 3] = [
     ("create_aviate:redstone_starter", "EngineStarter"),
@@ -238,14 +241,73 @@ pub(super) fn tick_world(host: &mut dyn ServerHost, pos: Pos, data: &mut Compoun
 pub(super) fn handles(id: &str, held: &str) -> bool {
     matches!(held, BUCKET | RATCHET | "create:wrench" | "")
         || (held == FILTER && needs_filter(id))
+        || (matches!(held, PISTON | DIESEL_PISTON) && !needs_filter(id))
         || ACCESSORIES.iter().any(|&(item, _)| item == held)
 }
 
-fn detach(id: &str, data: &mut Compound, creative: bool) -> Option<&'static str> {
-    // A spoked engine must shed its extra pistons before accessories. Keep
-    // the assembly intact until that operation is supported.
-    if !needs_filter(id) && number(data, "EnginePistons").unwrap_or(0) > 0 {
+// Aviate's EngineModelTable groups variants by rows, not by total cylinder
+// count. A piston step changes every row by two, never the row count.
+fn piston_step(
+    id: &str,
+    data: &mut Compound,
+    available: Option<u32>,
+    source: Option<&str>,
+) -> Option<u32> {
+    let current = cylinders(id, data).ok()?;
+    let (blocks, variants): (i32, &[u8]) = match current {
+        3 | 5 | 7 | 9 => (1, &[3, 5, 7, 9]),
+        10 | 14 | 18 => (1, &[10, 14, 18]),
+        15 | 21 | 27 => (2, &[15, 21, 27]),
+        20 | 28 | 36 => (2, &[20, 28, 36]),
+        _ => return None,
+    };
+    if needs_filter(id) || number(data, "EngineBlocks").unwrap_or(blocks) != blocks {
         return None;
+    }
+    let installed = number(data, "EnginePistons").unwrap_or(0);
+    let index = variants.iter().position(|&n| n == current)?;
+    let next = if available.is_some() {
+        *variants.get(index + 1)?
+    } else {
+        variants[index.checked_sub(1)?]
+    };
+    if installed < 0 || installed > i32::from(current) || !aircraft::cylinders(id)?.contains(&next)
+    {
+        return None;
+    }
+    let paid = (i32::from(next) - i32::from(current)).max(-installed);
+    if paid == 0 || available.is_some_and(|stock| stock < paid.unsigned_abs()) {
+        return None;
+    }
+    data.insert("EngineCylinders".into(), Tag::Int(next.into()));
+    data.insert("EnginePistons".into(), Tag::Int(installed + paid));
+    if let Some(source) = source {
+        data.insert(PISTON_SOURCE.into(), Tag::String(source.into()));
+    } else if installed + paid == 0 {
+        data.remove(&PISTON_SOURCE.into());
+    }
+    Some(paid.unsigned_abs())
+}
+
+fn detach(id: &str, data: &mut Compound, creative: bool) -> Option<(&'static str, u32)> {
+    if !needs_filter(id) && number(data, "EnginePistons").unwrap_or(0) > 0 {
+        let item = data
+            .get(&PISTON_SOURCE.into())
+            .and_then(|tag| match tag {
+                Tag::String(value) => Some(value.to_string_lossy()),
+                _ => None,
+            })
+            .unwrap_or_else(|| DIESEL_PISTON.to_owned());
+        return piston_step(id, data, None, None).map(|count| {
+            (
+                if item == DIESEL_PISTON {
+                    DIESEL_PISTON
+                } else {
+                    PISTON
+                },
+                count,
+            )
+        });
     }
     for (item, key) in ACCESSORIES {
         if number(data, key) == Some(1) {
@@ -256,7 +318,7 @@ fn detach(id: &str, data: &mut Compound, creative: bool) -> Option<&'static str>
             {
                 reset_start(data);
             }
-            return Some(item);
+            return Some((item, 1));
         }
     }
     if !needs_filter(id) || missing_filter(id, data) {
@@ -270,7 +332,7 @@ fn detach(id: &str, data: &mut Compound, creative: bool) -> Option<&'static str>
         return None;
     }
     set_filter(data, false);
-    Some(FILTER)
+    Some((FILTER, 1))
 }
 
 pub(super) fn interact(
@@ -283,19 +345,36 @@ pub(super) fn interact(
     stack: Option<ItemStack>,
 ) -> Result<bool, Text> {
     let fuel = amount(data)?;
+    let creative = player
+        .has_infinite_materials(host)
+        .ok_or_else(|| error("write"))?;
+    let mut cost = 1;
     match held {
         BUCKET if fuel == 0 => store(data, CAPACITY),
         FILTER if missing_filter(id, data) => set_filter(data, true),
+        PISTON | DIESEL_PISTON => {
+            let stock = if creative {
+                u32::MAX
+            } else {
+                stack.as_ref().ok_or_else(|| error("write"))?.count()
+            };
+            let Some(count) = piston_step(id, data, Some(stock), Some(held)) else {
+                return Ok(false);
+            };
+            cost = count;
+        }
         RATCHET => {
-            let creative = player
-                .has_infinite_materials(host)
-                .ok_or_else(|| error("write"))?;
-            let Some(item) = detach(id, data, creative) else {
+            let Some((item, count)) = detach(id, data, creative) else {
                 return Ok(false);
             };
             if !creative {
-                let item = mod_api::Identifier::parse(item).map_err(|_| error("cargo"))?;
-                let stack = ItemStack::of(host.item_key(&item).ok_or_else(|| error("cargo"))?);
+                let key = |name| host.item_key(&mod_api::Identifier::parse(name).ok()?);
+                let item = match (key(item), item) {
+                    (None, DIESEL_PISTON) => key(PISTON),
+                    (key, _) => key,
+                }
+                .ok_or_else(|| error("cargo"))?;
+                let stack = ItemStack::new(item, count).ok_or_else(|| error("cargo"))?;
                 player.give_stack(host, stack).map_err(|_| error("write"))?;
             }
             return Ok(true);
@@ -319,15 +398,12 @@ pub(super) fn interact(
             data.insert(key.into(), Tag::Byte(1));
         }
     }
-    if player
-        .has_infinite_materials(host)
-        .ok_or_else(|| error("write"))?
-    {
+    if creative {
         return Ok(true);
     }
     let stack = stack.ok_or_else(|| error("write"))?;
     player
-        .set_inventory_slot(host, slot, stack.shrink(1))
+        .set_inventory_slot(host, slot, stack.shrink(cost))
         .map_err(|_| error("write"))?;
     if held == BUCKET {
         let bucket = mod_api::Identifier::parse("minecraft:bucket").map_err(|_| error("cargo"))?;
@@ -341,6 +417,54 @@ pub(super) fn interact(
 mod tests {
     use super::*;
     const INLINE: &str = "create_aviate:inline_engine";
+
+    #[test]
+    fn piston_steps_stay_in_the_same_row_and_block_configuration() {
+        for (family, blocks, start, end, cost) in [
+            ("rotary", 1, 7, 9, 2),
+            ("radial", 1, 14, 18, 4),
+            ("rotary", 2, 21, 27, 6),
+            ("large_radial", 2, 28, 36, 8),
+        ] {
+            let id = format!("create_aviate:{family}_engine");
+            let mut data = Compound::from([
+                ("EngineBlocks".into(), Tag::Int(blocks)),
+                ("EngineCylinders".into(), Tag::Int(start)),
+            ]);
+            assert_eq!(
+                piston_step(&id, &mut data, Some(cost), Some(PISTON)),
+                Some(cost)
+            );
+            assert_eq!(number(&data, "EngineCylinders"), Some(end));
+            let full = data.clone();
+            assert_eq!(piston_step(&id, &mut data, Some(64), Some(PISTON)), None);
+            assert_eq!(data, full);
+            data.insert("EnginePistons".into(), Tag::Int(1));
+            assert_eq!(piston_step(&id, &mut data, None, None), Some(1));
+            assert_eq!(number(&data, "EngineCylinders"), Some(start));
+            assert_eq!(piston_step(&id, &mut data, None, None), None);
+        }
+        let mut data = Compound::from([("EngineCylinders".into(), Tag::Int(28))]);
+        assert_eq!(
+            piston_step(
+                "create_aviate:radial_engine",
+                &mut data,
+                Some(8),
+                Some(PISTON)
+            ),
+            None
+        );
+        data.insert("EngineBlocks".into(), Tag::Int(1));
+        assert_eq!(
+            piston_step(
+                "create_aviate:large_radial_engine",
+                &mut data,
+                Some(8),
+                Some(PISTON),
+            ),
+            None
+        );
+    }
 
     #[test]
     fn only_spoked_engines_run_without_an_oil_filter() {

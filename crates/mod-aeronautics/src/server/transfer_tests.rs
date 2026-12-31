@@ -255,6 +255,7 @@ struct World {
     refuse_ammo: bool,
     refuse_tire: bool,
     refuse_keys: bool,
+    without_diesel_piston: bool,
     refuse_payload: bool,
     refuse_receiver: bool,
     refuse_gimbal: bool,
@@ -369,7 +370,7 @@ impl KeysHost for World {
         }
     }
 }
-const EXTRA_ITEMS: [(u32, &str); 16] = [
+const EXTRA_ITEMS: [(u32, &str); 18] = [
     (25, "offroad:small_tire"),
     (26, "offroad:large_tire"),
     (27, "offroad:monstrous_tire"),
@@ -386,6 +387,8 @@ const EXTRA_ITEMS: [(u32, &str); 16] = [
     (66, "create_aviate:redstone_starter"),
     (67, "create_aviate:engine_muffler"),
     (68, "create_aviate:cooling_manifold"),
+    (69, "create_aviate:engine_piston"),
+    (70, "createdieselgenerators:engine_piston"),
 ];
 
 const FLUID_KEYS: [&str; 6] = [
@@ -501,6 +504,7 @@ impl ItemsHost for World {
     }
     fn item_key(&self, id: &api::Identifier) -> Option<api::ItemKey> {
         match id.to_string().as_str() {
+            "createdieselgenerators:engine_piston" if self.without_diesel_piston => None,
             dock::BASE => Some(api::__private::parts_installation::item_key(19)),
             "simulated:auger_shaft" => Some(api::__private::parts_installation::item_key(11)),
             "simulated:auger_cog" => Some(api::__private::parts_installation::item_key(12)),
@@ -939,7 +943,7 @@ impl BlockStatesBackend for World {
                 .chain(90..=93)
                 .chain(99..=140)
                 .chain([148, 149])
-                .chain(160..=169)
+                .chain(160..=170)
                 .any(|i| s == state(i)),
         )
     }

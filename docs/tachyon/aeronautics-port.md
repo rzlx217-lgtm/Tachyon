@@ -2,6 +2,12 @@
 
 **31 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 87 — piston tambahan Aviate
+
+Mesin berjari-jari dan rotary menerima `create_aviate:engine_piston` serta piston dari Diesel Generators. Setiap pemasangan mencari varian berikut pada baris dan jumlah blok yang sama, lalu memakai jumlah item yang tepat. Ratchet melepas piston sebelum aksesori dan mengembalikan jumlah yang sama. Jenis piston refit terakhir disimpan di NBT agar refund tidak berubah saat registry Diesel tersedia; save lama tanpa penanda tetap memakai Diesel dan otomatis fallback ke piston Aviate bila registry itu tidak ada. Mesin inline, A-Bank, V-Bank dan Boxer tetap menolak piston.
+
+Transaksi darat dan kapal memeriksa stok sebelum mengubah NBT. Penolakan simpan mengembalikan NBT dan inventaris secara utuh. Creative tidak mengurangi tumpukan dan tidak mencetak pengembalian. Uji fokus mencakup semua baris model spoked, muat ulang, batas jumlah item dan fallback registry. Pada 31 Desember 2026, seluruh 532 tes pustaka `mod-aeronautics` lulus serial secara offline. Suara muffler, simulasi pendinginan manifold, drop saat blok pecah dan playtest LAN masih terbuka.
+
 ## Milestone 86: aksesori mesin dan urutan ratchet Aviate
 
 Ketujuh keluarga mesin menerima redstone starter, engine muffler dan cooling manifold. Di Survival, setiap pemasangan memakai satu item. Ratchet melepas satu aksesori per klik: starter, muffler, manifold, lalu filter oli jika sesuai. Klik duplikat tidak mengubah revisi kargo atau mengirim snapshot baru. Saat starter dicopot pada mesin manual yang belum menyala lewat tangan, RPM dan fase starter lama dihapus.

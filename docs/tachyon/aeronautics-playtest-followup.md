@@ -1,5 +1,9 @@
 # Aeronautics Playtest Follow-up Plan
 
+## M87 — Aviate additional pistons
+
+On a radial, rotary or large radial engine, fit the next model with one or more Aviate engine pistons. Confirm that only the matching row and block configuration changes, the exact piston count is consumed and a duplicate or incomplete stack leaves the engine unchanged. Assemble, reconnect and land between checks. Remove pistons with the ratchet before removing the starter, manifold or muffler, and compare the returned count with the cylinder change. Repeat with a Diesel Generators piston when that registry is present and with only the Aviate piston when it is absent. Creative must keep its held stack and return no items. Refit with both piston families and confirm the last fitted family is retained in the saved engine state, while old saves without that marker use Diesel and fall back to Aviate when unavailable. Force a failed save on ground and aboard and confirm that both NBT and inventory roll back. The current server fixtures do not cover sound, cooling simulation, block-break drops or a live LAN session.
+
 ## M86: Aviate ratchet order
 
 Fit a manifold, starter and muffler to the engine with a player-fitted filter. Check one item is spent per part, a duplicate costs nothing and each ratchet use returns one part in order: starter, muffler, manifold, filter. Reconnect between uses and compare both inventories after landing. On a base radial engine, remove the starter and check that a fresh hand start is required if it has not caught. Additional piston removal, cooling and audio are outside this check.
