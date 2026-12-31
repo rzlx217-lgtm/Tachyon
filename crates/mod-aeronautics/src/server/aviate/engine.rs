@@ -5,6 +5,8 @@ use create_kinetics::{Dir, Kind, Node, generators};
 
 pub(super) const BUCKET: &str = "create_aviate:octanated_lava_bucket";
 pub(super) const STARTER: &str = "create_aviate:redstone_starter";
+pub(super) const FILTER: &str = "create_aviate:oil_filter";
+pub(super) const RATCHET: &str = "create_aviate:ratchet_wrench";
 const FUEL: &str = "create_aviate:octanated_lava";
 const CAPACITY: i32 = 1000;
 
@@ -57,6 +59,29 @@ fn manual(id: &str) -> bool {
         "create_aviate:radial_engine" | "create_aviate:rotary_engine"
     )
 }
+pub(super) fn needs_filter(id: &str) -> bool {
+    matches!(
+        id,
+        "create_aviate:inline_engine"
+            | "create_aviate:a_bank_engine"
+            | "create_aviate:v_bank_engine"
+            | "create_aviate:boxer_engine"
+    )
+}
+
+fn missing_filter(id: &str, data: &Compound) -> bool {
+    // Aviate reads engines predating the filter tag as factory equipped.
+    needs_filter(id) && number(data, "EngineOilFilter") == Some(0)
+}
+
+fn set_filter(data: &mut Compound, installed: bool) {
+    data.insert("EngineOilFilter".into(), Tag::Byte(i8::from(installed)));
+    data.insert("EngineOilFilterGiven".into(), Tag::Byte(0));
+    // A refit before the next tick must not revive the last shaft request.
+    data.remove(&"TachyonRPM".into());
+    data.remove(&"TachyonStart".into());
+}
+
 fn duration(id: &str) -> i32 {
     match id {
         "create_aviate:a_bank_engine" => 114,
@@ -75,7 +100,7 @@ fn output(data: &Compound) -> i32 {
 
 pub(super) fn project(id: &str, m: &mut Machine, data: &Compound) -> Result<(), Text> {
     m.target = Some(i32::from(cylinders(id, data)?));
-    m.generated = if amount(data)? > 0 {
+    m.generated = if amount(data)? > 0 && !missing_filter(id, data) {
         output(data) as f32
     } else {
         0.
@@ -116,7 +141,7 @@ fn advance(id: &str, data: &mut Compound, signal: u8, overloaded: bool) -> Resul
     let mut elapsed = number(data, "TachyonStart").unwrap_or(0).clamp(0, total);
     let mut remainder = number(data, "TachyonBurn20").unwrap_or(0).clamp(0, 19);
     let mut changed = false;
-    if signal == 0 || fuel == 0 || !ready {
+    if signal == 0 || fuel == 0 || !ready || missing_filter(id, data) {
         elapsed = 0;
     } else if !overloaded {
         elapsed = (elapsed + 1).min(total);
@@ -213,6 +238,32 @@ pub(super) fn interact(
     let fuel = amount(data)?;
     match held {
         BUCKET if fuel == 0 => store(data, CAPACITY),
+        FILTER if missing_filter(id, data) => set_filter(data, true),
+        // The ratchet targets other attachments before the filter.
+        RATCHET
+            if needs_filter(id)
+                && !missing_filter(id, data)
+                && ["EngineStarter", "EngineMuffler", "EngineManifold"]
+                    .iter()
+                    .all(|key| number(data, key).unwrap_or(0) == 0) =>
+        {
+            if !player
+                .has_infinite_materials(host)
+                .ok_or_else(|| error("write"))?
+            {
+                // Legacy engines lack a paid part and the pack has no filter recipe.
+                if number(data, "EngineOilFilter") != Some(1)
+                    || number(data, "EngineOilFilterGiven").unwrap_or(0) != 0
+                {
+                    return Ok(());
+                }
+                let filter = mod_api::Identifier::parse(FILTER).map_err(|_| error("cargo"))?;
+                let stack = ItemStack::of(host.item_key(&filter).ok_or_else(|| error("cargo"))?);
+                player.give_stack(host, stack).map_err(|_| error("write"))?;
+            }
+            set_filter(data, false);
+            return Ok(());
+        }
         STARTER if manual(id) && number(data, "EngineStarter").unwrap_or(0) == 0 => {
             data.insert("EngineStarter".into(), Tag::Byte(1));
         }
@@ -249,6 +300,36 @@ pub(super) fn interact(
 mod tests {
     use super::*;
     const INLINE: &str = "create_aviate:inline_engine";
+
+    #[test]
+    fn only_spoked_engines_run_without_an_oil_filter() {
+        for id in aircraft::ENGINES {
+            let spoked = matches!(
+                id,
+                "create_aviate:radial_engine"
+                    | "create_aviate:rotary_engine"
+                    | "create_aviate:large_radial_engine"
+            );
+            let mut data = Compound::from([
+                ("EngineStarter".into(), Tag::Byte(1)),
+                ("EngineOilFilter".into(), Tag::Byte(0)),
+                ("TachyonStart".into(), Tag::Int(114)),
+                ("TachyonRPM".into(), Tag::Int(256)),
+                ("TachyonBurn20".into(), Tag::Int(7)),
+            ]);
+            store(&mut data, 1000);
+            let mut machine = Machine::default();
+            project(id, &mut machine, &data).unwrap();
+            assert_eq!(machine.generated, if spoked { 256. } else { 0. }, "{id}");
+            advance(id, &mut data, 15, false).unwrap();
+            assert_eq!(output(&data), if spoked { 256 } else { 0 }, "{id}");
+            assert_eq!(amount(&data).unwrap() < 1000, spoked, "{id}");
+            if !spoked {
+                assert_eq!(number(&data, "TachyonStart"), Some(0));
+                assert_eq!(number(&data, "TachyonBurn20"), Some(7));
+            }
+        }
+    }
 
     #[test]
     fn every_variant_obeys_the_starter_curve_and_stops_on_loss_of_signal() {

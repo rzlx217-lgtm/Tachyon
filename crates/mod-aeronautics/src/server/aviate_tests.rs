@@ -5,6 +5,13 @@ use aeronautics_physics::aviate::HUB;
 const BLADE: &str = "create_aviate:wooden_propeller_blade";
 const ENGINE: &str = "create_aviate:inline_engine";
 const FUEL: &str = "create_aviate:octanated_lava_bucket";
+const FILTER: &str = "create_aviate:oil_filter";
+const RATCHET: &str = "create_aviate:ratchet_wrench";
+
+fn item_stack(w: &World, item: &str) -> ItemStack {
+    ItemStack::of(ItemsHost::item_key(w, &api::Identifier::parse(item).unwrap()).unwrap())
+}
+
 fn fixture(id: &str, item: &str) -> (World, PlayerRef, LevelRef, Pos) {
     let mut world = World::default();
     let pos = [3, 64, 5];
@@ -12,9 +19,7 @@ fn fixture(id: &str, item: &str) -> (World, PlayerRef, LevelRef, Pos) {
     let player =
         api::__private::game::player_ref(api::EntityRef::new(api::WorldEpoch::new(1), 7), 7);
     let level = EntitiesHost::level(&world, DIM).unwrap();
-    world.held = Some(ItemStack::of(
-        ItemsHost::item_key(&world, &api::Identifier::parse(item).unwrap()).unwrap(),
-    ));
+    world.held = Some(item_stack(&world, item));
     world.online.push(player);
     world.blocks.insert(pos, state);
     world.contents.insert(pos, Compound::new());
@@ -68,6 +73,102 @@ fn blades_follow_the_airframe_and_a_failed_save_never_returns_a_duplicate() {
     assert_eq!(sublevel::number(&w.contents[&pos], "BladeCount"), Some(0));
     clear();
 }
+#[test]
+fn oil_filter_refit_and_ratchet_return_are_transactional_across_flight() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let (mut w, p, level, pos) = fixture(ENGINE, FILTER);
+    w.contents.get_mut(&pos).unwrap().extend([
+        ("EngineOilFilter".into(), Tag::Byte(0)),
+        ("TachyonStart".into(), Tag::Int(77)),
+        ("TachyonRPM".into(), Tag::Int(256)),
+        ("TachyonBurn20".into(), Tag::Int(13)),
+    ]);
+    let single = w.held.clone().unwrap();
+    w.held.as_mut().unwrap().grow(1).unwrap();
+    for _ in 0..2 {
+        assert!(aviate::ground(&mut w, p, level, pos, ENGINE, FILTER, false));
+        assert_eq!(w.held.as_ref(), Some(&single));
+    }
+    let data = &w.contents[&pos];
+    assert_eq!(sublevel::number(data, "EngineOilFilter"), Some(1));
+    assert_eq!(sublevel::number(data, "EngineOilFilterGiven"), Some(0));
+    assert_eq!(sublevel::number(data, "TachyonRPM").unwrap_or(0), 0);
+    assert_eq!(sublevel::number(data, "TachyonStart").unwrap_or(0), 0);
+    let (id, _) = assemble_at(&mut w, DIM, pos, None).unwrap();
+    let hit = VesselHit {
+        vessel_id: id,
+        block_index: 0,
+        local: [0; 3],
+        local_point: [1., 0.5, 0.5],
+        hit_face: Some(Dir::East),
+        block_id: ENGINE.into(),
+        distance: 1.,
+    };
+    let ratchet = item_stack(&w, RATCHET);
+    w.held = Some(ratchet.clone());
+    w.refuse_save = true;
+    w.sent.clear();
+    assert!(aviate::onboard(&mut w, p, DIM, &hit, RATCHET, false));
+    assert!(w.returned.is_empty() && w.sent.is_empty());
+    w.refuse_save = false;
+    assert!(aviate::onboard(&mut w, p, DIM, &hit, RATCHET, false));
+    assert_eq!(w.returned, [single.clone()]);
+    clear();
+    load(&w);
+    assert!(aviate::onboard(&mut w, p, DIM, &hit, RATCHET, false));
+    assert_eq!(w.returned, [single]);
+    assert_eq!(w.held, Some(ratchet));
+    disassemble_vessel(&mut w, id, None).unwrap();
+    assert_eq!(
+        sublevel::number(&w.contents[&pos], "EngineOilFilter"),
+        Some(0)
+    );
+    assert_eq!(
+        sublevel::number(&w.contents[&pos], "TachyonBurn20"),
+        Some(13)
+    );
+    clear();
+}
+
+#[test]
+fn factory_filters_cannot_be_farmed_and_creative_refits_are_free() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let (mut w, p, level, pos) = fixture(ENGINE, RATCHET);
+    assert!(aviate::ground(
+        &mut w, p, level, pos, ENGINE, RATCHET, false
+    ));
+    assert!(w.contents[&pos].is_empty() && w.returned.is_empty());
+    w.contents.get_mut(&pos).unwrap().extend([
+        ("EngineOilFilter".into(), Tag::Byte(1)),
+        ("EngineOilFilterGiven".into(), Tag::Byte(1)),
+    ]);
+    assert!(aviate::ground(
+        &mut w, p, level, pos, ENGINE, RATCHET, false
+    ));
+    assert_eq!(
+        sublevel::number(&w.contents[&pos], "EngineOilFilter"),
+        Some(1)
+    );
+    assert!(w.returned.is_empty());
+    w.creative = true;
+    assert!(aviate::ground(
+        &mut w, p, level, pos, ENGINE, RATCHET, false
+    ));
+    assert_eq!(
+        sublevel::number(&w.contents[&pos], "EngineOilFilter"),
+        Some(0)
+    );
+    assert!(w.returned.is_empty());
+    w.held = Some(item_stack(&w, FILTER));
+    assert!(aviate::ground(&mut w, p, level, pos, ENGINE, FILTER, false));
+    assert_eq!(w.held, Some(item_stack(&w, FILTER)));
+    assert_eq!(
+        sublevel::number(&w.contents[&pos], "EngineOilFilter"),
+        Some(1)
+    );
+    clear();
+}
+
 #[test]
 fn reducing_throttle_unstalls_the_same_rotor_across_reload() {
     let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);

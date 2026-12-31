@@ -1,5 +1,9 @@
 # Aeronautics Playtest Follow-up Plan
 
+## M85: Aviate oil filters
+
+On an inline engine, remove the factory filter in Creative and confirm the shaft stops without draining fuel. Fit a filter in Survival, try a duplicate, assemble, then detach it with a ratchet. Confirm exactly one filter is returned, including after a LAN reconnect and landing. Refit and check the starter ramps from rest. Repeat the missing-filter check on a started radial engine: power should continue. A legacy engine without a filter tag should remain powered and yield no free filter in Survival.
+
 ## M84: Aviate piston engine recovery
 
 Use a four-cylinder inline engine with octanated lava and an analog lever. Run a propeller mount with three large wooden blades at 45 degrees. At signal 15, check for a stopped shaft, no powered thrust and no further fuel loss once overloaded. Lower the signal to 4 without removing a blade or switching off. Check for 64 RPM and resumed fuel use. Repeat on the ground and aboard, then save while stalled, reconnect a LAN guest, reduce throttle and land. Compare shaft direction, fuel and rotor motion on both clients. The server fixture covers cargo and reload, not client presentation.

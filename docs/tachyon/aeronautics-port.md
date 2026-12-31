@@ -2,6 +2,14 @@
 
 **31 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 85: filter oli mesin Aviate
+
+Inline, A-Bank, V-Bank dan Boxer dengan `EngineOilFilter=0` tidak memasok RPM atau membakar bahan bakar di darat maupun di kapal. Radial, Rotary dan Large Radial tetap bisa berjalan tanpa filter. Pemasangan filter menghapus RPM dan fase starter lama tanpa menghapus sisa pembakaran. Ratchet mengembalikan satu filter yang dipasang pemain di Survival. Creative tidak memakai atau mengembalikan item.
+
+Sesuai pembacaan NBT Aviate 0.1.0-beta, mesin tanpa tag filter dianggap sudah dilengkapi filter bawaan. Ini juga berlaku untuk mesin baru dengan NBT kosong di Tachyon. Sebagai batas kompatibilitas, ratchet di Survival tidak mencopot filter bawaan: belum ada resep filter langsung dalam paket dan memasang ulang blok tidak boleh mencetak item gratis. Pelepasan aksesori lain dan drop saat blok pecah belum tercakup di M85.
+
+Verifikasi 31 Desember 2026: 16 tes fokus Aviate dan seluruh 527 tes pustaka `mod-aeronautics` lulus serial secara offline. Tes server mencakup pemasangan ganda, transaksi gagal saat melepas filter di kapal, pengulangan setelah muat ulang, pendaratan dan Creative. Belum diuji dalam sesi bermain.
+
 ## Milestone 84: turunkan gas untuk memulihkan rotor Aviate
 
 Mesin piston di darat dan di kapal menghitung ulang permintaan RPM dari sinyal redstone terbaru meski poros berhenti karena beban berlebih. Fase starter dan sisa pembakaran tetap dibekukan. Seperti `getGeneratedSpeed` pada Create Aviate 0.1.0-beta, permintaan mengikuti gas dan kurva starter. Solver Create menentukan apakah poros benar-benar bisa berputar pada langkah berikutnya.

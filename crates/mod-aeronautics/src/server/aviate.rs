@@ -159,10 +159,11 @@ pub(super) fn project(cell: &mut BlockCell, m: &mut Machine, data: &Compound) ->
 fn handles(id: &str, held: &str, sneaking: bool) -> bool {
     if aircraft::cylinders(id).is_some() {
         return !sneaking
-            && matches!(
-                held,
-                engine::BUCKET | "create:wrench" | engine::STARTER | ""
-            );
+            && match held {
+                engine::FILTER | engine::RATCHET => engine::needs_filter(id),
+                engine::BUCKET | "create:wrench" | engine::STARTER | "" => true,
+                _ => false,
+            };
     }
     aircraft::hub_limit(id).is_some()
         && (aircraft::blade_units(held, "small").is_some()

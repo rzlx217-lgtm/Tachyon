@@ -412,6 +412,8 @@ impl KeysBackend for World {
             (61, "create_aviate:wooden_propeller_blade"),
             (62, "create_aviate:octanated_lava_bucket"),
             (63, "minecraft:bucket"),
+            (64, "create_aviate:oil_filter"),
+            (65, "create_aviate:ratchet_wrench"),
         ]
         .into_iter()
         .chain(EXTRA_WHEEL_ITEMS)
@@ -508,6 +510,10 @@ impl ItemsHost for World {
                 Some(api::__private::parts_installation::item_key(62))
             }
             "minecraft:bucket" => Some(api::__private::parts_installation::item_key(63)),
+            "create_aviate:oil_filter" => Some(api::__private::parts_installation::item_key(64)),
+            "create_aviate:ratchet_wrench" => {
+                Some(api::__private::parts_installation::item_key(65))
+            }
             "create:flywheel" => Some(api::__private::parts_installation::item_key(9)),
             "simulated:white_symmetric_sail" => {
                 Some(api::__private::parts_installation::item_key(7))
@@ -1070,11 +1076,12 @@ impl PlayersBackendMut for World {
         _: PlayerRef,
         stack: ItemStack,
     ) -> Result<(), api::PlayerDataRefusal> {
-        if self
-            .held
-            .as_ref()
-            .is_some_and(|s| s.item().id(self) == "create:wrench")
-        {
+        if self.held.as_ref().is_some_and(|s| {
+            matches!(
+                s.item().id(self).as_str(),
+                "create:wrench" | "create_aviate:ratchet_wrench"
+            )
+        }) {
             self.returned.push(stack);
             return Ok(());
         }
