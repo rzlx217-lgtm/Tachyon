@@ -2123,6 +2123,21 @@ fn recipe_off(
     if recipe.get("neoforge:conditions").is_none() {
         return false;
     }
+    // The native grindstone rechecks the server mod list on every reload.
+    // An oracle run without Ars cannot decide these recipes for later worlds.
+    if ns == "create_enchantment_industry"
+        && path.starts_with("grinding/ars_nouveau/")
+        && recipe["type"] == "create_enchantment_industry:grinding"
+        && recipe["neoforge:conditions"]
+            == json!([{"type":"neoforge:mod_loaded","modid":"ars_nouveau"}])
+        && !loaded("ars_nouveau")
+        && matches!(
+            tachyon_mod_support::industry::Recipe::parse(bytes, |_| true),
+            Ok(Some(_))
+        )
+    {
+        return false;
+    }
     let prefix = format!("{ns}:");
     let ran = |f: &&Facts| {
         f.recipes
@@ -4527,6 +4542,84 @@ version = "9.6.1"
         assert_eq!(report.recipes_off, [off]);
         assert!(report.unreadable.contains_key(bad));
         assert!(!root.join(bad).exists() && !root.join(off).exists());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn tachyon_ars_grinding_survives_import_and_follows_server_mods_on_reload() {
+        use tachyon_mod_support::{industry::Mode, machines::Recipes};
+
+        let dir = temp_dir("ars-grinding");
+        let jar = dir.join("industry.jar");
+        let gems = [("experience_gem", 3), ("greater_experience_gem", 12)];
+        let entries = gems.map(|(gem, amount)| {
+            let path =
+                format!("data/create_enchantment_industry/recipe/grinding/ars_nouveau/{gem}.json");
+            let recipe = json!({
+                "type":"create_enchantment_industry:grinding",
+                "neoforge:conditions":[{"type":"neoforge:mod_loaded","modid":"ars_nouveau"}],
+                "ingredients":[{"item":format!("ars_nouveau:{gem}")}],
+                "results":[{"id":"create_enchantment_industry:experience","amount":amount}]
+            });
+            (path, serde_json::to_vec(&recipe).unwrap())
+        });
+        let files = entries
+            .each_ref()
+            .map(|(path, bytes)| (path.as_str(), bytes.as_slice()));
+        write_jar(&jar, &files);
+        let info = JarInfo {
+            mod_id: "create_enchantment_industry".into(),
+            version: "2.4.2".into(),
+            ..Default::default()
+        };
+        let pack = Pack {
+            loaded: &|id| id == "create_enchantment_industry",
+            mods: &|_| false,
+        };
+        let facts: Facts = serde_json::from_value(json!({
+            "blocks":{}, "items":{},
+            "recipes":{"create_enchantment_industry:grinding/experience_block":{}}
+        }))
+        .unwrap();
+        for (folder, oracle) in [("plain", None), ("oracle", Some(&facts))] {
+            let out = dir.join(folder);
+            let report = carry(
+                &jar,
+                &info,
+                &out,
+                oracle,
+                &|_| true,
+                &pack,
+                &BTreeMap::new(),
+            )
+            .unwrap();
+            assert!(report.recipes_off.is_empty(), "{:?}", report.recipes_off);
+            let carried = gems.map(|(gem, _)| {
+                let path = format!("grinding/ars_nouveau/{gem}");
+                let bytes = fs::read(out.join(format!(
+                    "carry/data/create_enchantment_industry/recipe/{path}.json"
+                )))
+                .unwrap();
+                (
+                    format!("recipe/create_enchantment_industry:{path}"),
+                    vec![bytes],
+                )
+            });
+            for enabled in [false, true, false] {
+                let (recipes, errors) = Recipes::from_resolved_files(&carried, |id| {
+                    id == "create_enchantment_industry" || (enabled && id == "ars_nouveau")
+                });
+                assert!(errors.is_empty(), "{errors:?}");
+                for (gem, amount) in gems {
+                    let input = format!("ars_nouveau:{gem}");
+                    let recipe = recipes.find_machine(Mode::Grinding, &input, |_, _| false);
+                    assert_eq!(
+                        recipe.map(|r| r.products()[0].amount),
+                        enabled.then_some(amount)
+                    );
+                }
+            }
+        }
         fs::remove_dir_all(dir).unwrap();
     }
 

@@ -134,11 +134,14 @@ pub fn check(jar_path: &Path, out: &Path) -> Result<Check, String> {
     }
     let alone = |m: &str| m == info.mod_id || m == "minecraft";
     // The standalone importer has no pack inventory. An addon's compatibility
-    // files must never take ownership of the native Create namespace.
+    // files must never take ownership of its base mod's namespace.
     let aquatic = info.mod_id == "create_aquatic_ambitions";
+    let industry = info.mod_id == "create_enchantment_industry";
     let pack = carry::Pack {
         loaded: &alone,
-        mods: &|m| alone(m) || (aquatic && m == "create"),
+        mods: &|m| {
+            alone(m) || (aquatic && m == "create") || (industry && m == "create_dragons_plus")
+        },
     };
     let report = match carry::carry(
         jar_path,
@@ -360,6 +363,25 @@ displayName = "Ruby"
         let active = check(&jar(&dir, &[metadata, tag]), &out).unwrap();
         assert_ne!(active.verdict, Verdict::No);
         assert!(active.ports[0].contains("catalyst"));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn tachyon_industry_translations_do_not_claim_dragons_plus() {
+        let dir = temp("industry");
+        let files: &[(&str, &[u8])] = &[
+            (
+                "META-INF/neoforge.mods.toml",
+                b"[[mods]]\nmodId='create_enchantment_industry'\nversion='2.4.2'\n",
+            ),
+            ("assets/create_dragons_plus/lang/en_us.json", b"{}"),
+            (
+                "data/create_enchantment_industry/tags/item/input.json",
+                br#"{"values":["create_dragons_plus:experience_nugget"]}"#,
+            ),
+        ];
+        let result = check(&jar(&dir, files), &dir.join("out")).unwrap();
+        assert_eq!(result.namespaces, ["create_enchantment_industry"]);
         fs::remove_dir_all(dir).unwrap();
     }
 

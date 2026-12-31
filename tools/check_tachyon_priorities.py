@@ -1,4 +1,4 @@
-"""Verify the Tachyon reference instance and two local imports with the built CLI.
+"""Verify the Tachyon reference instance and local imports with the built CLI.
 
 The instance is read-only. Temporary extractions use a new directory under the
 worktree's ignored target. Output on stdout is the CLI's JSON compatibility report.
@@ -16,9 +16,10 @@ ROOT = Path(__file__).resolve().parents[1]
 INVENTORY = ROOT / 'docs/tachyon/all-of-create-aeronautics-mods.csv'
 AQUATIC = 'create_aquatic_ambitions'
 MAGIC = 'easymagic'
+INDUSTRY = 'create_enchantment_industry'
 PRIORITIES = {
     'curios', 'geckolib', 'backpacked', 'idas', AQUATIC, 'create_submarine', MAGIC,
-    'create_dragons_plus', 'create_enchantment_industry', 'farmersdelight',
+    'create_dragons_plus', INDUSTRY, 'farmersdelight',
     'sliceanddice', 'create_new_age', 'createdieselgenerators', 'petrochem',
     'quark', 'supplementaries',
 }
@@ -110,7 +111,7 @@ def verify(cli, instance):
     scratch = ROOT / 'target'
     scratch.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=scratch, prefix='priority-imports-') as tmp:
-        for mod in (MAGIC, AQUATIC):
+        for mod in (MAGIC, AQUATIC, INDUSTRY):
             out = Path(tmp) / mod
             jar = instance / 'mods' / metadata[mod][0]
             subprocess.run([cli, 'check', jar, out], check=True, stdout=subprocess.DEVNULL)
@@ -129,6 +130,15 @@ def verify(cli, instance):
                 lang = json.loads((carried / 'assets/easymagic/lang/en_us.json').read_bytes())
                 for key in ('reroll', 'experience.one', 'experience.many'):
                     expect(f'Easy Magic translation {key}', bool(lang.get(f'container.enchant.{key}')), True)
+            elif mod == INDUSTRY:
+                grinding = content / 'recipe/grinding/ars_nouveau'
+                for gem, amount in [('experience_gem', 3), ('greater_experience_gem', 12)]:
+                    recipe = json.loads((grinding / f'{gem}.json').read_bytes())
+                    expect(gem, recipe['type'], f'{INDUSTRY}:grinding')
+                    expect(gem, recipe['neoforge:conditions'],
+                           [{'type': 'neoforge:mod_loaded', 'modid': 'ars_nouveau'}])
+                    expect(gem, recipe['ingredients'], [{'item': f'ars_nouveau:{gem}'}])
+                    expect(gem, recipe['results'], [{'id': f'{INDUSTRY}:experience', 'amount': amount}])
             else:
                 verify_channeling(jar, carried, data)
     return data
