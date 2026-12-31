@@ -23,6 +23,9 @@ impl Game<'_> {
             return self.use_target_then_item(hit);
         }
         self.use_failed = false;
+        if let Some(handled) = self.ars_use_spellbook() {
+            return Ok(handled);
+        }
         // isSecondaryUseActive with something in either hand keeps blocks
         // from reacting.
         let sneaking = self.keys.held(Mapping::Sneak);
