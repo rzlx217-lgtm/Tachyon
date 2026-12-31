@@ -19,6 +19,39 @@ fn row(draw: &dyn DrawContext, available: f32, groups: &[&str]) -> String {
     line
 }
 
+/// Add a restrained holographic frame to the flight instruments. The corner
+/// brackets and scan line make the panel read as an active instrument without
+/// obscuring the telemetry underneath it.
+fn hologram(draw: &mut dyn DrawContext, [x, y, w, h]: [f32; 4], pulse: f32, color: u32) {
+    let corner = 7.0_f32.min((w - 8.).max(1.) / 2.);
+    let right = x + w - corner;
+    let bottom = y + h - corner;
+    for (px, py, sx, sy) in [
+        (x + 2., y + 2., 1., 0.),
+        (x + 2., y + 2., 0., 1.),
+        (right - 2., y + 2., -1., 0.),
+        (right - 2., y + 2., 0., 1.),
+        (x + 2., bottom - 2., 1., 0.),
+        (x + 2., bottom - 2., 0., -1.),
+        (right - 2., bottom - 2., -1., 0.),
+        (right - 2., bottom - 2., 0., -1.),
+    ] {
+        let width = if sx != 0. { corner } else { 1. };
+        let height = if sy != 0. { corner } else { 1. };
+        draw.fill(
+            [
+                px.min(px + sx * (width - 1.)),
+                py.min(py + sy * (height - 1.)),
+                width,
+                height,
+            ],
+            color,
+        );
+    }
+    let sweep = (w - 12.).max(1.) * pulse.clamp(0., 1.);
+    draw.fill([x + 6. + sweep, y + 4., 1., (h - 8.).max(1.)], 0x5A_54E8F2);
+}
+
 /// The sealed rocket cabin has no propeller drive or burner. Keep the pilot's
 /// sightline clear, with a fixed-width energy strip that does not jump as the
 /// fuel and speed cross a power of ten.
@@ -66,6 +99,14 @@ fn rocket_panel(
         0xFF_C4985C
     };
     crate::ui::draw_box(draw, [x, y, w, h], 0xE5_14191D, 0xFF_57616A);
+    hologram(
+        draw,
+        [x, y, w, h],
+        (r.remaining as f32 / r.capacity.max(1) as f32 + t.altitude as f32 * 0.001)
+            .abs()
+            .fract(),
+        0xFF_47D7E8,
+    );
     let left = x + 7.;
     let span = w - 14.;
     let text = row(draw, span, &[&fuel, &mode, &lift]);

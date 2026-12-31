@@ -26,12 +26,14 @@ fn visit(
         .local;
     let origin = b::at(pos, seat);
     if id == b::HATCH {
-        let (vessel, _) = assemble_at(host, dimension, origin, Some(player.uuid()))?;
-        let feet = crate::cabin::pilot(&lock().vessels[&vessel].snapshot(None));
-        // A distant hatch is the entrance, never the actual pilot position.
-        player.entity().reset_fall_distance(host);
-        let _ = player.entity().teleport_to(host, feet, None);
-        send_to_player(host, player.uuid(), &ServerMsg::SetLocalPilot(vessel));
+        let (vessel, _) =
+            crate::server::assemble_boarding_at(host, dimension, origin, player.uuid())?;
+        // The player starts at the hatch and is moved through the passage by
+        // the vessel tick before the local helm packet is sent.
+        if let Err(reason) = begin_boarding(host, vessel) {
+            let _ = crate::server::disassemble_vessel(host, vessel, Some(player.uuid()));
+            return Err(reason);
+        }
         return Ok(());
     }
     let mut tanks = Vec::new();
@@ -97,6 +99,9 @@ fn visit(
             * q::relative_gravity(dimension).unwrap_or(1.))
         * 100.)
         .floor() as i32;
+    let engines = cells.iter().filter(|c| c.id == ENGINE).count() as i32;
+    let chambers = cells.iter().filter(|c| c.id == b::CHAMBER).count() as i32;
+    let hatches = cells.iter().filter(|c| c.id == b::HATCH).count() as i32;
     for line in [
         reading(
             "spec",
@@ -116,6 +121,10 @@ fn visit(
                 report.margin_mm,
                 report.area as i32,
             ],
+        ),
+        reading(
+            "helper",
+            &[engines, chambers, tanks.len() as i32, hatches, twr],
         ),
         reading(
             "coast",

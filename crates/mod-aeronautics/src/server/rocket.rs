@@ -4,7 +4,7 @@
 use super::*;
 use aeronautics_physics::{
     IDENTITY_QUAT,
-    rocket::{Burn, ENGINE_NEWTONS, Environment, PAYLOAD_KG},
+    rocket::{Burn, ENGINE_NEWTONS, Environment},
 };
 pub(super) use mission::action;
 use mod_api::{Compound, LevelRef, Tag};
@@ -37,6 +37,18 @@ const IGNITION: u16 = 30;
 const TIMEOUT: u16 = 280;
 // World generation and the changed-dimension hook can span many origin ticks.
 const HANDOFF_TIMEOUT: u16 = 1_200;
+const BOARDING_TICKS: u8 = 12;
+
+/// A player is moved from the outside hatch to the cockpit over several server
+/// ticks. Keeping this state on the vessel also prevents engines or guidance
+/// from starting while the player is still in the passage.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Boarding {
+    pub player: u128,
+    pub ticks: u8,
+    pub hatch: Vec3,
+    pub feet: Vec3,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 enum Phase {
@@ -372,13 +384,11 @@ fn berth(
 fn validate(body: &RigidContraption) -> Result<i32, Text> {
     let height = foot(&body.blocks)?;
     let engines = airframe::power(&body.blocks);
-    if body.mass.total_mass > PAYLOAD_KG * engines as f64 {
+    let capacity = airframe::mass_limit(engines);
+    if body.mass.total_mass > capacity {
         return Err(reading(
             "heavy",
-            &[
-                body.mass.total_mass.ceil() as i32,
-                (PAYLOAD_KG * engines as f64) as i32,
-            ],
+            &[body.mass.total_mass.ceil() as i32, capacity.floor() as i32],
         ));
     }
     Ok(height)
@@ -622,6 +632,79 @@ pub(super) fn boarding(v: &ActiveVessel) -> bool {
 }
 pub(super) fn boarding_exit(v: &ActiveVessel) -> Option<Vec3> {
     Some(center(v.guidance.as_ref()?.exit))
+}
+
+pub(super) fn begin_boarding(host: &mut dyn ServerHost, id: u64) -> Result<(), Text> {
+    let (uuid, position) = {
+        let s = lock();
+        let v = s.vessels.get(&id).ok_or_else(|| error("missing"))?;
+        let boarding = v.boarding.ok_or_else(|| error("pilot"))?;
+        (boarding.player, boarding.hatch)
+    };
+    let player = host.player(uuid).ok_or_else(|| error("missing"))?;
+    player.entity().reset_fall_distance(host);
+    if !player.entity().teleport_to(host, position, None) {
+        return Err(message("blocked"));
+    }
+    let _ = player.action_bar(host, reading("boarding", &[BOARDING_TICKS as i32]));
+    Ok(())
+}
+
+fn board_tick(host: &mut dyn ServerHost, id: u64) -> bool {
+    let (dimension, boarding, pilot) = {
+        let s = lock();
+        let Some(v) = s.vessels.get(&id) else {
+            return false;
+        };
+        let Some(boarding) = v.boarding else {
+            return false;
+        };
+        (v.dimension.clone(), boarding, v.pilot)
+    };
+    if pilot != Some(boarding.player) {
+        if let Some(v) = lock().vessels.get_mut(&id) {
+            v.boarding = None;
+        }
+        return true;
+    }
+    let Some(player) = host.player(boarding.player) else {
+        if let Some(v) = lock().vessels.get_mut(&id) {
+            v.boarding = None;
+        }
+        return true;
+    };
+    if player_dim(host, player) != dimension {
+        if let Some(v) = lock().vessels.get_mut(&id) {
+            v.boarding = None;
+        }
+        return true;
+    }
+    if boarding.ticks >= BOARDING_TICKS {
+        if let Some(v) = lock().vessels.get_mut(&id) {
+            v.boarding = None;
+        }
+        player.entity().reset_fall_distance(host);
+        let _ = player.entity().teleport_to(host, boarding.feet, None);
+        send_to_player(host, boarding.player, &ServerMsg::SetLocalPilot(id));
+        let _ = player.action_bar(host, message("boarding_ready"));
+        return true;
+    }
+    let fraction = f64::from(boarding.ticks + 1) / f64::from(BOARDING_TICKS);
+    let position = std::array::from_fn(|i| {
+        boarding.hatch[i] + (boarding.feet[i] - boarding.hatch[i]) * fraction
+    });
+    player.entity().reset_fall_distance(host);
+    let _ = player.entity().teleport_to(host, position, None);
+    if boarding.ticks == 0 || (boarding.ticks + 1).is_multiple_of(3) {
+        let left = i32::from(BOARDING_TICKS - boarding.ticks - 1);
+        let _ = player.action_bar(host, reading("boarding", &[left]));
+    }
+    if let Some(v) = lock().vessels.get_mut(&id)
+        && v.boarding.is_some_and(|b| b.player == boarding.player)
+    {
+        v.boarding.as_mut().unwrap().ticks += 1;
+    }
+    true
 }
 fn crew(id: u64) -> Vec<(u128, Pos)> {
     lock()
@@ -1076,6 +1159,9 @@ pub(super) fn readout(v: &ActiveVessel) -> Option<ServerMsg> {
 /// Called after publishing the final pose for this tick. No packet or world
 /// mutation can re-enter the vessel mutex.
 pub(super) fn tick(host: &mut dyn ServerHost, level: LevelRef, id: u64, tick: u64) {
+    if board_tick(host, id) {
+        return;
+    }
     let (plan, pilot, pos, grounded, panel, jets) = {
         let s = lock();
         let Some(v) = s.vessels.get(&id) else { return };

@@ -114,6 +114,9 @@ struct ActiveVessel {
     pilot: Option<u128>,
     #[serde(skip)]
     pilot_seat: Option<Pos>,
+    /// A hatch boarding animation owns the helm until the player reaches the cabin.
+    #[serde(skip)]
+    boarding: Option<rocket::Boarding>,
     #[serde(skip)]
     last_input: PilotInput,
     #[serde(skip)]
@@ -145,6 +148,9 @@ struct ActiveVessel {
 impl ActiveVessel {
     // Collision resolves the walking entity. Only explicit controls drive a vessel.
     fn take_drive(&mut self, grab: Option<GrabTarget>) -> VesselDrive {
+        if self.boarding.is_some() {
+            return VesselDrive::default();
+        }
         let mut drive = VesselDrive {
             rocket: None,
             pad_guidance: self.guidance.is_some(),
@@ -806,7 +812,31 @@ pub(crate) fn assemble_at(
     origin: Pos,
     pilot_uuid: Option<u128>,
 ) -> Result<(u64, usize), Text> {
-    assemble(host, dimension, origin, pilot_uuid, None)
+    assemble_with_options(host, dimension, origin, pilot_uuid, None, false)
+}
+
+/// Assemble from a quantum hatch while keeping the pilot at the entrance until
+/// the short boarding sequence has finished.
+pub(crate) fn assemble_boarding_at(
+    host: &mut dyn ServerHost,
+    dimension: &str,
+    origin: Pos,
+    pilot_uuid: u128,
+) -> Result<(u64, usize), Text> {
+    assemble_with_options(host, dimension, origin, Some(pilot_uuid), None, true)
+}
+
+// Keep the test helper contract stable. Boarding callers use
+// `assemble_with_options` to defer the local pilot transfer for a few ticks.
+#[cfg(test)]
+fn assemble(
+    host: &mut dyn ServerHost,
+    dimension: &str,
+    origin: Pos,
+    pilot_uuid: Option<u128>,
+    bearing: Option<swivel::Mount>,
+) -> Result<(u64, usize), Text> {
+    assemble_with_options(host, dimension, origin, pilot_uuid, bearing, false)
 }
 
 fn scan_structure(
@@ -965,12 +995,13 @@ fn ground_diagram(
     }))
 }
 
-fn assemble(
+fn assemble_with_options(
     host: &mut dyn ServerHost,
     dimension: &str,
     origin: Pos,
     pilot_uuid: Option<u128>,
     bearing: Option<swivel::Mount>,
+    defer_local_pilot: bool,
 ) -> Result<(u64, usize), Text> {
     let level = host
         .level(dimension)
@@ -1147,6 +1178,7 @@ fn assemble(
         telemetry,
         pilot: pilot_uuid,
         pilot_seat: pilot_uuid.map(|_| [0; 3]),
+        boarding: None,
         last_input: PilotInput::default(),
         input_lifetime: 0,
         hull: None,
@@ -1161,6 +1193,25 @@ fn assemble(
         last_broadcast_tick: 0,
         last_broadcast_grab: None,
     };
+    if defer_local_pilot && let Some(uuid) = pilot_uuid {
+        let hatch = vessel
+            .body
+            .blocks
+            .iter()
+            .find(|c| c.id == mod_quantum_voyages::rocket::blueprint::HATCH)
+            .map(|c| {
+                vessel
+                    .body
+                    .local_to_world(c.local.map(|v| f64::from(v) + 0.5))
+            })
+            .ok_or_else(|| error("seat"))?;
+        vessel.boarding = Some(rocket::Boarding {
+            player: uuid,
+            ticks: 0,
+            hatch,
+            feet: crate::cabin::pilot(&vessel.snapshot(None)),
+        });
+    }
     rocket::prepare(host, level, &mut vessel, origin)?;
     borehead::restore(&mut vessel);
     let snap = vessel.snapshot(None);
@@ -1218,7 +1269,9 @@ fn assemble(
             },
         );
     }
-    if let Some(uuid) = pilot_uuid {
+    if let Some(uuid) = pilot_uuid
+        && !defer_local_pilot
+    {
         send_to_player(host, uuid, &ServerMsg::SetLocalPilot(id));
     }
     Ok((id, count))
@@ -4643,6 +4696,7 @@ mod tests {
                 telemetry: StepTelemetry::default(),
                 pilot: None,
                 pilot_seat: None,
+                boarding: None,
                 last_input: PilotInput::default(),
                 input_lifetime: 0,
                 hull: None,

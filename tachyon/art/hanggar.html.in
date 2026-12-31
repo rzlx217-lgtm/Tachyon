@@ -589,7 +589,11 @@ function assess(){
         return body.h<body.span*1.25||peak>3&&counts.get(body.ymax)*2>peak;
     }
     const heavy=blocks.some(p=>p.y>10||p.y>seat?.y||Math.abs(p.x)>1||Math.abs(p.z)>1||!'KETLnsew'.includes(p.s));
-    const capacity=n*(heavy?4800:1200),tw=n&&mass?n*(heavy?96000:24000)/(9.81*mass):0;
+    // Match the in-game validator. A design needs a 2.0 T/W launch reserve,
+    // so a chambered engine is rated for about 4,890 kg and a light engine for
+    // about 1,220 kg. The displayed ratio remains the actual T/W value.
+    const thrustPerEngine=heavy?96000:24000;
+    const capacity=n*thrustPerEngine/(9.81*2),tw=n&&mass?n*thrustPerEngine/(9.81*mass):0;
     const mains=new Map(blocks.filter(p=>p.s!=='A').map(p=>[pos(p),p]));
     const core=seat?search(mains,pos(seat)):[];
     const boosters=[],assigned=new Set();
@@ -655,7 +659,7 @@ function assess(){
     const checks=[['Inti',core],...boosters.map((list,i)=>['Booster '+(i+1),list])];
     if(cut)checks.push(['Tingkat bawah',low],['Tingkat atas',high]);
     const unstable=checks.find(([,list])=>{
-        const v=shape(list);return !v.n||v.mass>v.n*4800||v.lean>v.limit;
+        const v=shape(list);return !v.n||v.mass>v.n*thrustPerEngine/(9.81*2)||v.lean>v.limit;
     });
     let reason='';
     if(!n||!part('E').some(p=>p.y===1))reason='Mulai dengan mesin di Y 1. Pasang ruang tekanan tepat di atasnya.';
@@ -676,7 +680,7 @@ function assess(){
     else if(heavy&&broken)reason='Saluran terputus di '+xyz(broken)+'. Periksa rangka dan aliran inti setelah klem lepas.';
     else if(upperFeed)reason='Saluran tingkat atas terputus di '+xyz(upperFeed)+'. Hubungkan tangki dan ruang tekanan dengan rangka.';
     else if(heavy&&(badProfile(blocks)||badProfile(core)||cut&&badProfile(high)))reason='Tambah tinggi atau kecilkan ujung roket. Tinggi minimal 1,25 kali bentang, juga setelah pemisahan.';
-    else if(mass>capacity)reason='Dorongan kurang. Tambah mesin bawah atau kurangi beban.';
+    else if(mass>capacity)reason='Cadangan dorong kurang. Tambah mesin atau ruang tekanan, lalu kurangi beban bila perlu.';
     else if(heavy&&lean>limit)reason='Pusat massa terlalu jauh dari sumbu dorong. Geser mesin atau kargo.';
     else if(!heavy&&!part('E').some(p=>p.x===0&&p.z===0))reason='Roket ringan memerlukan mesin pada sumbu tengah.';
     else if(heavy&&problem)reason=problem;
@@ -686,7 +690,7 @@ function assess(){
     words('count',fmt(blocks.length)+' blok  /  '+boosters.length+' booster');
     words('verdict',reason?'Perlu penyesuaian':'Rancangan layak');
     $('verdict').style.color=reason?'#e8b77a':'var(--white)';
-    words('detail',reason||(heavy?'Rangka tersambung dan dorongan seimbang. Periksa ruang peluncuran di game.':'Roket ringan menggunakan rute langsung. Pasang ruang tekanan dan rangka untuk misi orbit.'));
+    words('detail',reason||(heavy?'Pembantu rakit: mesin, ruang tekanan, tangki, pintu dan pusat massa lolos. Periksa ruang peluncuran di game.':'Pembantu rakit: roket ringan siap untuk rute langsung. Tambahkan ruang tekanan dan rangka untuk misi orbit.'));
     const pairs=[['Massa',fmt(mass),'kg'],['Tinggi × bentang',h+' × '+span,'m'],['Dorong / berat',dec(tw),'×'],['Selisih sumbu',fmt(lean*100),'cm']];
     $('metrics').replaceChildren(...pairs.map(([k,v,u])=>{
         const el=document.createElement('div');el.className='metric';

@@ -706,13 +706,22 @@ def heavy_lift():
     store(im, "block/booster_clamp")
 
     for name, material in (("hull_panel", "hull_panel"), ("heat_shield", "thermal_tile"),
-                           ("thrust_frame", "thrust_frame"), ("cabin_glass", "cabin_glass"),
-                           ("boarding_hatch", "boarding_hatch")):
+                           ("thrust_frame", "thrust_frame"), ("cabin_glass", "cabin_glass")):
         m = Model()
         m.box((0, 0, 0, 16, 16, 16), material, "aluminium" if name == "thrust_frame" else material)
         for side, face in m.parts[0]["faces"].items():
             face["cullface"] = side
         m.save(name)
+    # Leave a real passage in the hatch. The four rails keep a solid frame for
+    # the outside shell while the centre is open for the boarding animation and
+    # player collision. Recessed graphite gives the aperture depth.
+    m = Model()
+    for bounds in ((0, 0, 0, 4, 16, 16), (12, 0, 0, 16, 16, 16),
+                   (4, 12, 0, 12, 16, 16), (4, 0, 0, 12, 4, 16)):
+        m.box(bounds, "boarding_hatch", "aluminium")
+    m.box((4, 4, 0, 12, 12, 1), "graphite")
+    m.box((4, 4, 15, 12, 12, 16), "graphite")
+    m.save("boarding_hatch")
     m = Model()
     for z in range(0, 16, 2):
         m.box((0, 0, z, 16, z + 2, z + 2), "hull_panel", crop=True)

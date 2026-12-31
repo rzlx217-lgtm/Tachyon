@@ -5,6 +5,14 @@ use aeronautics_physics::compute_mass_properties;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) const CHAMBER_GAIN: usize = 4;
+/// Keep a substantial launch reserve so the smallest engine cannot carry an
+/// oversized hull at a barely-positive lift ratio. This is also the value used
+/// by the ground validator, so the readout and the actual flight agree.
+pub(super) const MIN_TWR: f64 = 2.0;
+
+pub(super) fn mass_limit(thrust: usize) -> f64 {
+    thrust as f64 * ENGINE_NEWTONS / (aeronautics_physics::GRAVITY * MIN_TWR)
+}
 
 #[derive(Clone, Debug)]
 pub(super) struct Stage {
@@ -108,7 +116,8 @@ fn balance(cells: &[BlockCell]) -> Result<(usize, i32), Text> {
     if n == 0 {
         return Err(message("no_engine"));
     }
-    let capacity = PAYLOAD_KG * (CHAMBER_GAIN * n) as f64;
+    let thrust = CHAMBER_GAIN * n;
+    let capacity = mass_limit(thrust);
     if mass.total_mass > capacity {
         return Err(reading(
             "heavy",
@@ -128,7 +137,7 @@ fn balance(cells: &[BlockCell]) -> Result<(usize, i32), Text> {
             ],
         ));
     }
-    Ok((CHAMBER_GAIN * n, ((limit - offset) * 1000.).round() as i32))
+    Ok((thrust, ((limit - offset) * 1000.).round() as i32))
 }
 
 fn profile(cells: &[BlockCell]) -> Result<(usize, f64), Text> {

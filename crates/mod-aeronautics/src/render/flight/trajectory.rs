@@ -94,6 +94,16 @@ pub(super) fn panel(
         draw.text(&line, [x + 6., y + inset + i as f32 * pitch], color, false);
     };
     crate::ui::draw_box(draw, [x, y, w, h], DARK, LINE);
+    super::hologram(
+        draw,
+        [x, y, w, h],
+        (f.seconds as f32 / 20.).fract(),
+        if f.mode == FlightMode::Abort {
+            0xFF_F49469
+        } else {
+            0xFF_54E8F2
+        },
+    );
     let control = if mobile {
         assist
     } else {

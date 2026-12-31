@@ -61,11 +61,11 @@ Untuk Bulan, isi tiga tangki bawah dan dua tangki atas. Untuk asteroid, isi ketu
 ### Cara membangun
 
 1. Pilih bidang datar, misalnya 21 × 21 untuk Garuda. Buat lantai padat di bawah mesin dan tempat booster kembali. Letakkan **Penggerak Kuantum** dengan poros horizontal, lalu **Landasan Peluncuran** tepat di atasnya. Anggap landasan sebagai X 0, Y 0, Z 0. Pada denah, atas berarti utara atau Z negatif.
-2. Susun semua **Mesin Roket Kuantum** tingkat pertama pada Y 1. Pusat bidang mesin boleh kosong. Di Y 2, tempatkan **Ruang Tekanan** tepat di atas setiap mesin. Setiap mesin dengan ruang tekanan menyediakan 96 kN dan mengangkat beban rancangan hingga 4.800 kg. Sisakan jalur kosong ke langit setidaknya 52 blok di atas bagian tertinggi.
+2. Susun semua **Mesin Roket Kuantum** tingkat pertama pada Y 1. Pusat bidang mesin boleh kosong. Di Y 2, tempatkan **Ruang Tekanan** tepat di atas setiap mesin. Setiap mesin dengan ruang tekanan menyediakan 96 kN dan diberi cadangan lepas landas 2,0 T/W, sehingga rating rakitnya sekitar 4.890 kg. Mesin tanpa ruang tekanan hanya memiliki rating sekitar 1.220 kg. Sisakan jalur kosong ke langit setidaknya 52 blok di atas bagian tertinggi.
 3. Hubungkan ruang tekanan ke **Tangki Bahan Bakar Kuantum** dengan **Rangka Penyalur Bahan Bakar**. Tangki boleh saling menempel. Rangka, ruang tekanan, tangki, dan klem bisa mengalirkan bahan bakar. Panel dan kaca hanya membentuk badan. Setelah booster dilepas, mesin utama harus tetap terhubung ke tangki.
 4. Buat badan berongga menggunakan **Panel Badan Roket**. Pasang **Ubin Pelindung Panas** di bagian bawah dan **Kaca Kabin** di sekitar kabin. Pasang **Pelapis Aerodinamis** di sisi luar untuk meruncingkan bahu atau hidung. Taruh **satu Kokpit Roket** tepat di sumbu landasan minimal di Y 3. Kosongkan dua blok tepat di atas kokpit untuk pilot. Jika hidungnya lebih tinggi, teruskan rangka di samping ruang ini. Buat akses dari permukaan dengan **Pintu Masuk Roket** dan pasang **Komputer Penerbangan** agar mudah dicapai dari tanah.
 5. Jika memakai booster, sisakan celah satu blok sepanjang sisinya. Hubungkan hanya dengan **Klem Pemisah Booster**, sejajarkan jalur bahan bakar, dan beri setiap booster mesin sendiri. Maksimum empat booster. Tangki, kokpit, kargo, pintu, dan komputer tetap di badan utama. Hindari sayap di atas jalur pulang booster.
-6. Klik komputer dengan tangan kosong. Periksa massa, dimensi, rasio dorong terhadap berat, sisa toleransi pusat massa, muatan dan harga perjalanan. Klik dengan kunci pas Create untuk mengisi satu tangki setiap kali. Jika penggerak kehabisan energi, biarkan poros mengisinya lagi. Untuk Garuda, komputer ada di X 0, Y 2, Z 3, pintu tepat di atasnya, dan kargo ada di kedua sisi pintu.
+6. Klik komputer dengan tangan kosong. Periksa massa, dimensi, rasio dorong terhadap berat, sisa toleransi pusat massa, muatan dan harga perjalanan. Baris **Pembantu rakit** merangkum jumlah mesin, ruang tekanan, tangki dan pintu, lalu menunjukkan rasio dorong terhadap berat. Jika rasionya di bawah 200%, tambah mesin atau kurangi muatan. Klik dengan kunci pas Create untuk mengisi satu tangki setiap kali. Jika penggerak kehabisan energi, biarkan poros mengisinya lagi. Untuk Garuda, komputer ada di X 0, Y 2, Z 3, pintu tepat di atasnya, dan kargo ada di kedua sisi pintu.
 
 ### Memadukan bahan bangunan lain
 
@@ -89,7 +89,7 @@ Pada roket besar satu tingkat, untuk **setiap 6.000 kg atau bagiannya**, siapkan
 
 Di Cakra-42 dan Garuda-36, pilot masuk dulu lewat pintu dengan peta tujuan. Tunggu di landasan sebelum menyalakan mesin atau mengaktifkan bantuan. Dua teman bisa mendekati pintu yang sama dan menggunakan **Masuk** atau mengetik `/aero pilot` satu per satu. Perintah itu juga bisa dipakai untuk turun sebelum hitung mundur. Pilot di tengah memegang kendali. Penumpang ikut di tingkat atas saat booster dan tingkat bawah lepas.
 
-Jika merancang kabin sendiri, gunakan kokpit sebagai acuan. Letakkan tiga rangka dorong berjajar sepanjang X pada Y -9 dan Z 0. Kosongkan tiga blok di atas setiap kursi dan pasang kaca kabin di X 0, Y -7, Z -2 dan 2. Sediakan pintu masuk yang bisa dijangkau dari tanah.
+Jika merancang kabin sendiri, gunakan kokpit sebagai acuan. Letakkan tiga rangka dorong berjajar sepanjang X pada Y -9 dan Z 0. Kosongkan tiga blok di atas setiap kursi dan pasang kaca kabin di X 0, Y -7, Z -2 dan 2. Sediakan pintu masuk yang bisa dijangkau dari tanah. Saat peta dipakai pada pintu, roket dirakit lalu pemain berdiri di ambang pintu. Proses masuk berlangsung beberapa tick di sepanjang kabin. Tunggu sampai pesan **Kabin terkunci • Kendali aktif** sebelum menyalakan mesin.
 
 Minimap kanan atas membesar saat masuk orbit. Jika pendaratan ditolak, periksa ruang keluar, landasan dan cincin antartahap. Jangan membangun ulang roket di tempat pendaratan selama misi. Setelah jalur aman, tekan **G** untuk mencoba lagi atau **B** untuk kembali ke titik keberangkatan.
 
@@ -165,7 +165,7 @@ Klik kanan kokpit dengan tangan kosong. Sediakan bahan bakar di tangki. Tekan **
 | X | Kembalikan roket menjadi blok saat sudah mendarat. Pilot turun di sisi landasan |
 | V atau Shift | Tinggalkan kemudi. Hindari turun saat masih di udara |
 
-Rute langsung roket ringan memakai satu kokpit paling atas dan komponen ringan dalam ruang 3 × 3 × 10 dengan satu pilot. Dengan memasang satu ruang tekanan, Anda beralih ke aturan roket besar dan penerbangan orbit. Pada roket ringan semua mesin sejajar di lapisan terbawah. Setiap mesin ringan mengangkat sampai 1.200 kg. Untuk mempertahankan rute ringan, gunakan hanya komponen ringan. Rangka besar boleh membawa pelapis biasa yang direkatkan.
+Rute langsung roket ringan memakai satu kokpit paling atas dan komponen ringan dalam ruang 3 × 3 × 10 dengan satu pilot. Dengan memasang satu ruang tekanan, Anda beralih ke aturan roket besar dan penerbangan orbit. Pada roket ringan semua mesin sejajar di lapisan terbawah. Setiap mesin ringan mengangkat sampai sekitar 1.220 kg dengan cadangan T/W 2,0. Untuk mempertahankan rute ringan, gunakan hanya komponen ringan. Rangka besar boleh membawa pelapis biasa yang direkatkan.
 
 ## Perjalanan dengan Penggerak Kuantum
 
