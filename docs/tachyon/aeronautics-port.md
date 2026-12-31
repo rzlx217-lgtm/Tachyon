@@ -1,6 +1,12 @@
 # Port Create Aeronautics (`simulated` + `aeronautics` + `offroad`) — Handoff & Progress Ledger
 
-**29 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
+**31 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
+
+## Milestone 82 — engine Aviate berhenti saat kinetic overload
+
+Engine Aviate di dunia dan di kapal kini benar-benar berhenti menghasilkan RPM saat jaringan Create yang ditempatinya overstress. Fase starter dan sisa pembakaran dibekukan, bahan bakar tidak berkurang selama overload, dan tick pertama setelah overload hilang melanjutkan fase sebelumnya. Ini memenuhi jalur `tick_vessel` issue #7 yang sebelumnya hanya menahan konsumsi fuel tetapi masih dapat membiarkan RPM berputar.
+
+Pada 31 Desember 2026, test unit terfokus dan seluruh 521 test `mod-aeronautics --lib` lulus secara serial dengan Cargo offline. Formatter check juga lulus. Warning compiler yang muncul berasal dari kode lama di `mod-create` dan tidak terkait perubahan ini.
 
 ## Milestone 81 — pengaturan volume Steam Vent
 

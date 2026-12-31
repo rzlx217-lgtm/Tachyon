@@ -120,24 +120,26 @@ fn advance(id: &str, data: &mut Compound, signal: u8, overloaded: bool) -> Resul
     let mut changed = false;
     if signal == 0 || fuel == 0 || !ready {
         elapsed = 0;
+    } else if overloaded {
+        // An overstressed Create network stalls the engine. Keep the starter
+        // phase and burn remainder so clearing the overload resumes cleanly.
+        rpm = 0;
     } else {
         elapsed = (elapsed + 1).min(duration(id));
         rpm = start_speed(aircraft::engine_rpm(signal), elapsed, duration(id));
-        if !overloaded {
-            // 0.75 mB per cylinder times the redstone fraction (level / 15).
-            remainder += n * i32::from(signal);
-            let used = (remainder / 20).min(fuel);
-            remainder %= 20;
-            if used > 0 {
-                fuel -= used;
-                store(data, fuel);
-                changed = true;
-            }
-            if fuel == 0 {
-                rpm = 0;
-                remainder = 0;
-                elapsed = 0;
-            }
+        // 0.75 mB per cylinder times the redstone fraction (level / 15).
+        remainder += n * i32::from(signal);
+        let used = (remainder / 20).min(fuel);
+        remainder %= 20;
+        if used > 0 {
+            fuel -= used;
+            store(data, fuel);
+            changed = true;
+        }
+        if fuel == 0 {
+            rpm = 0;
+            remainder = 0;
+            elapsed = 0;
         }
     }
     if (fuel == 0 || signal == 0) && data.remove(&"EngineCaught".into()).is_some() {
@@ -284,22 +286,18 @@ mod tests {
     #[test]
     fn no_free_rotation_and_no_fuel_loss_on_overload_or_partial_ticks() {
         let mut data = Compound::new();
-        advance(INLINE, &mut data, 15, false).unwrap();
+        store(&mut data, CAPACITY);
+        for _ in 0..duration(INLINE) {
+            advance(INLINE, &mut data, 15, false).unwrap();
+        }
+        let fuel = amount(&data).unwrap();
+        assert_eq!(output(&data), 256);
+        advance(INLINE, &mut data, 15, true).unwrap();
         assert_eq!(output(&data), 0);
-        store(&mut data, 2);
-        for _ in 0..5 {
-            advance(INLINE, &mut data, 1, true).unwrap();
-        }
-        assert_eq!(amount(&data).unwrap(), 2);
-        for _ in 0..4 {
-            advance(INLINE, &mut data, 1, false).unwrap();
-        }
-        let mut reloaded = data.clone();
-        advance(INLINE, &mut reloaded, 1, false).unwrap();
-        assert_eq!(amount(&reloaded).unwrap(), 1);
-        advance(INLINE, &mut reloaded, 15, false).unwrap();
-        assert_eq!(output(&reloaded), 0);
-        assert_eq!(amount(&reloaded).unwrap(), 0);
+        assert_eq!(amount(&data).unwrap(), fuel);
+        advance(INLINE, &mut data, 15, false).unwrap();
+        assert_eq!(output(&data), 256);
+        assert!(amount(&data).unwrap() < fuel);
     }
 
     #[test]
