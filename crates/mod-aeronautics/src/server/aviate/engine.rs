@@ -3,10 +3,15 @@
 use super::*;
 use create_kinetics::{Dir, Kind, Node, generators};
 
-pub(super) const BUCKET: &str = "create_aviate:octanated_lava_bucket";
-pub(super) const STARTER: &str = "create_aviate:redstone_starter";
-pub(super) const FILTER: &str = "create_aviate:oil_filter";
-pub(super) const RATCHET: &str = "create_aviate:ratchet_wrench";
+const BUCKET: &str = "create_aviate:octanated_lava_bucket";
+const FILTER: &str = "create_aviate:oil_filter";
+const RATCHET: &str = "create_aviate:ratchet_wrench";
+// First fitted part wins when using the ratchet. The filter comes last.
+const ACCESSORIES: [(&str, &str); 3] = [
+    ("create_aviate:redstone_starter", "EngineStarter"),
+    ("create_aviate:engine_muffler", "EngineMuffler"),
+    ("create_aviate:cooling_manifold", "EngineManifold"),
+];
 const FUEL: &str = "create_aviate:octanated_lava";
 const CAPACITY: i32 = 1000;
 
@@ -59,7 +64,7 @@ fn manual(id: &str) -> bool {
         "create_aviate:radial_engine" | "create_aviate:rotary_engine"
     )
 }
-pub(super) fn needs_filter(id: &str) -> bool {
+fn needs_filter(id: &str) -> bool {
     matches!(
         id,
         "create_aviate:inline_engine"
@@ -77,6 +82,10 @@ fn missing_filter(id: &str, data: &Compound) -> bool {
 fn set_filter(data: &mut Compound, installed: bool) {
     data.insert("EngineOilFilter".into(), Tag::Byte(i8::from(installed)));
     data.insert("EngineOilFilterGiven".into(), Tag::Byte(0));
+    reset_start(data);
+}
+
+fn reset_start(data: &mut Compound) {
     // A refit before the next tick must not revive the last shaft request.
     data.remove(&"TachyonRPM".into());
     data.remove(&"TachyonStart".into());
@@ -226,6 +235,44 @@ pub(super) fn tick_world(host: &mut dyn ServerHost, pos: Pos, data: &mut Compoun
     Some(changed)
 }
 
+pub(super) fn handles(id: &str, held: &str) -> bool {
+    matches!(held, BUCKET | RATCHET | "create:wrench" | "")
+        || (held == FILTER && needs_filter(id))
+        || ACCESSORIES.iter().any(|&(item, _)| item == held)
+}
+
+fn detach(id: &str, data: &mut Compound, creative: bool) -> Option<&'static str> {
+    // A spoked engine must shed its extra pistons before accessories. Keep
+    // the assembly intact until that operation is supported.
+    if !needs_filter(id) && number(data, "EnginePistons").unwrap_or(0) > 0 {
+        return None;
+    }
+    for (item, key) in ACCESSORIES {
+        if number(data, key) == Some(1) {
+            data.insert(key.into(), Tag::Byte(0));
+            if key == "EngineStarter"
+                && manual(id)
+                && number(data, "EngineCaught").unwrap_or(0) == 0
+            {
+                reset_start(data);
+            }
+            return Some(item);
+        }
+    }
+    if !needs_filter(id) || missing_filter(id, data) {
+        return None;
+    }
+    // Legacy engines lack a paid part and the pack has no filter recipe.
+    if !creative
+        && (number(data, "EngineOilFilter") != Some(1)
+            || number(data, "EngineOilFilterGiven").unwrap_or(0) != 0)
+    {
+        return None;
+    }
+    set_filter(data, false);
+    Some(FILTER)
+}
+
 pub(super) fn interact(
     host: &mut dyn ServerHost,
     player: PlayerRef,
@@ -234,55 +281,49 @@ pub(super) fn interact(
     held: &str,
     slot: u32,
     stack: Option<ItemStack>,
-) -> Result<(), Text> {
+) -> Result<bool, Text> {
     let fuel = amount(data)?;
     match held {
         BUCKET if fuel == 0 => store(data, CAPACITY),
         FILTER if missing_filter(id, data) => set_filter(data, true),
-        // The ratchet targets other attachments before the filter.
-        RATCHET
-            if needs_filter(id)
-                && !missing_filter(id, data)
-                && ["EngineStarter", "EngineMuffler", "EngineManifold"]
-                    .iter()
-                    .all(|key| number(data, key).unwrap_or(0) == 0) =>
-        {
-            if !player
+        RATCHET => {
+            let creative = player
                 .has_infinite_materials(host)
-                .ok_or_else(|| error("write"))?
-            {
-                // Legacy engines lack a paid part and the pack has no filter recipe.
-                if number(data, "EngineOilFilter") != Some(1)
-                    || number(data, "EngineOilFilterGiven").unwrap_or(0) != 0
-                {
-                    return Ok(());
-                }
-                let filter = mod_api::Identifier::parse(FILTER).map_err(|_| error("cargo"))?;
-                let stack = ItemStack::of(host.item_key(&filter).ok_or_else(|| error("cargo"))?);
+                .ok_or_else(|| error("write"))?;
+            let Some(item) = detach(id, data, creative) else {
+                return Ok(false);
+            };
+            if !creative {
+                let item = mod_api::Identifier::parse(item).map_err(|_| error("cargo"))?;
+                let stack = ItemStack::of(host.item_key(&item).ok_or_else(|| error("cargo"))?);
                 player.give_stack(host, stack).map_err(|_| error("write"))?;
             }
-            set_filter(data, false);
-            return Ok(());
-        }
-        STARTER if manual(id) && number(data, "EngineStarter").unwrap_or(0) == 0 => {
-            data.insert("EngineStarter".into(), Tag::Byte(1));
+            return Ok(true);
         }
         "" if manual(id) && fuel > 0 => {
             data.insert("EngineCaught".into(), Tag::Byte(1));
-            return Ok(());
+            return Ok(true);
         }
         "create:wrench" => {
             let reverse = number(data, "ScrollValue") != Some(1);
             data.insert("ScrollValue".into(), Tag::Int(i32::from(reverse)));
-            return Ok(());
+            return Ok(true);
         }
-        _ => return Ok(()),
+        _ => {
+            let Some((_, key)) = ACCESSORIES.into_iter().find(|&(item, _)| item == held) else {
+                return Ok(false);
+            };
+            if number(data, key).unwrap_or(0) != 0 {
+                return Ok(false);
+            }
+            data.insert(key.into(), Tag::Byte(1));
+        }
     }
     if player
         .has_infinite_materials(host)
         .ok_or_else(|| error("write"))?
     {
-        return Ok(());
+        return Ok(true);
     }
     let stack = stack.ok_or_else(|| error("write"))?;
     player
@@ -293,7 +334,7 @@ pub(super) fn interact(
         let empty = ItemStack::of(host.item_key(&bucket).ok_or_else(|| error("cargo"))?);
         player.give_stack(host, empty).map_err(|_| error("write"))?;
     }
-    Ok(())
+    Ok(true)
 }
 
 #[cfg(test)]

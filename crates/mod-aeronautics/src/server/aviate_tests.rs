@@ -7,9 +7,22 @@ const ENGINE: &str = "create_aviate:inline_engine";
 const FUEL: &str = "create_aviate:octanated_lava_bucket";
 const FILTER: &str = "create_aviate:oil_filter";
 const RATCHET: &str = "create_aviate:ratchet_wrench";
+const STARTER: &str = "create_aviate:redstone_starter";
 
 fn item_stack(w: &World, item: &str) -> ItemStack {
     ItemStack::of(ItemsHost::item_key(w, &api::Identifier::parse(item).unwrap()).unwrap())
+}
+
+fn hit_at_origin(vessel_id: u64, block: &str) -> VesselHit {
+    VesselHit {
+        vessel_id,
+        block_index: 0,
+        local: [0; 3],
+        local_point: [1., 0.5, 0.5],
+        hit_face: Some(Dir::East),
+        block_id: block.into(),
+        distance: 1.,
+    }
 }
 
 fn fixture(id: &str, item: &str) -> (World, PlayerRef, LevelRef, Pos) {
@@ -41,15 +54,7 @@ fn blades_follow_the_airframe_and_a_failed_save_never_returns_a_duplicate() {
     let (id, _) = assemble_at(&mut w, DIM, pos, None).unwrap();
     clear();
     load(&w);
-    let hit = VesselHit {
-        vessel_id: id,
-        block_index: 0,
-        local: [0; 3],
-        local_point: [1., 0.5, 0.5],
-        hit_face: Some(Dir::East),
-        block_id: HUB.into(),
-        distance: 1.,
-    };
+    let hit = hit_at_origin(id, HUB);
     let thrust = || {
         lock().vessels[&id].body.blocks[0]
             .machine
@@ -95,15 +100,7 @@ fn oil_filter_refit_and_ratchet_return_are_transactional_across_flight() {
     assert_eq!(sublevel::number(data, "TachyonRPM").unwrap_or(0), 0);
     assert_eq!(sublevel::number(data, "TachyonStart").unwrap_or(0), 0);
     let (id, _) = assemble_at(&mut w, DIM, pos, None).unwrap();
-    let hit = VesselHit {
-        vessel_id: id,
-        block_index: 0,
-        local: [0; 3],
-        local_point: [1., 0.5, 0.5],
-        hit_face: Some(Dir::East),
-        block_id: ENGINE.into(),
-        distance: 1.,
-    };
+    let hit = hit_at_origin(id, ENGINE);
     let ratchet = item_stack(&w, RATCHET);
     w.held = Some(ratchet.clone());
     w.refuse_save = true;
@@ -127,6 +124,86 @@ fn oil_filter_refit_and_ratchet_return_are_transactional_across_flight() {
         sublevel::number(&w.contents[&pos], "TachyonBurn20"),
         Some(13)
     );
+    clear();
+}
+
+#[test]
+fn ratchet_returns_one_accessory_in_priority_order_even_after_reload() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let (mut w, p, level, pos) = fixture(ENGINE, FILTER);
+    w.contents
+        .get_mut(&pos)
+        .unwrap()
+        .insert("EngineOilFilter".into(), Tag::Byte(0));
+    let manifold = "create_aviate:cooling_manifold";
+    let muffler = "create_aviate:engine_muffler";
+    for item in [STARTER, manifold, FILTER, muffler] {
+        w.held = Some(item_stack(&w, item));
+        assert!(aviate::ground(&mut w, p, level, pos, ENGINE, item, false));
+        assert!(w.held.is_none(), "{item}");
+    }
+    let (id, _) = assemble_at(&mut w, DIM, pos, None).unwrap();
+    let hit = hit_at_origin(id, ENGINE);
+    let revision = lock().vessels[&id].cargo[0].revision;
+    w.sent.clear();
+    w.held = Some(item_stack(&w, STARTER));
+    assert!(aviate::onboard(&mut w, p, DIM, &hit, STARTER, false));
+    assert_eq!(w.held, Some(item_stack(&w, STARTER)));
+    assert_eq!(lock().vessels[&id].cargo[0].revision, revision);
+    assert!(w.sent.is_empty());
+    w.held = Some(item_stack(&w, RATCHET));
+    for (i, expected) in [STARTER, muffler, manifold, FILTER].into_iter().enumerate() {
+        clear();
+        load(&w);
+        assert!(aviate::onboard(&mut w, p, DIM, &hit, RATCHET, false));
+        assert_eq!(w.returned.len(), i + 1);
+        assert_eq!(w.returned[i], item_stack(&w, expected));
+    }
+    disassemble_vessel(&mut w, id, None).unwrap();
+    for key in [
+        "EngineStarter",
+        "EngineMuffler",
+        "EngineManifold",
+        "EngineOilFilter",
+    ] {
+        assert_eq!(sublevel::number(&w.contents[&pos], key), Some(0));
+    }
+    clear();
+}
+
+#[test]
+fn radial_ratchet_respects_piston_priority_and_restores_hand_start() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let radial = "create_aviate:radial_engine";
+    let (mut w, p, level, pos) = fixture(radial, STARTER);
+    assert!(aviate::ground(
+        &mut w, p, level, pos, radial, STARTER, false
+    ));
+    assert!(w.held.is_none());
+    w.contents.get_mut(&pos).unwrap().extend([
+        ("EnginePistons".into(), Tag::Int(2)),
+        ("EngineCylinders".into(), Tag::Int(5)),
+        ("TachyonRPM".into(), Tag::Int(256)),
+        ("TachyonStart".into(), Tag::Int(77)),
+    ]);
+    w.held = Some(item_stack(&w, RATCHET));
+    let before = w.contents[&pos].clone();
+    assert!(aviate::ground(
+        &mut w, p, level, pos, radial, RATCHET, false
+    ));
+    assert!(w.returned.is_empty());
+    assert_eq!(w.contents[&pos], before);
+    w.contents.get_mut(&pos).unwrap().extend([
+        ("EnginePistons".into(), Tag::Int(0)),
+        ("EngineCylinders".into(), Tag::Int(3)),
+    ]);
+    assert!(aviate::ground(
+        &mut w, p, level, pos, radial, RATCHET, false
+    ));
+    assert_eq!(w.returned, [item_stack(&w, STARTER)]);
+    for key in ["EngineStarter", "TachyonStart", "TachyonRPM"] {
+        assert_eq!(sublevel::number(&w.contents[&pos], key).unwrap_or(0), 0);
+    }
     clear();
 }
 

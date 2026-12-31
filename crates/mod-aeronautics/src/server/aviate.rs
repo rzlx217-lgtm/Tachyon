@@ -158,12 +158,7 @@ pub(super) fn project(cell: &mut BlockCell, m: &mut Machine, data: &Compound) ->
 
 fn handles(id: &str, held: &str, sneaking: bool) -> bool {
     if aircraft::cylinders(id).is_some() {
-        return !sneaking
-            && match held {
-                engine::FILTER | engine::RATCHET => engine::needs_filter(id),
-                engine::BUCKET | "create:wrench" | engine::STARTER | "" => true,
-                _ => false,
-            };
+        return !sneaking && engine::handles(id, held);
     }
     aircraft::hub_limit(id).is_some()
         && (aircraft::blade_units(held, "small").is_some()
@@ -223,7 +218,7 @@ fn exchange(
     data: &mut Compound,
     id: &str,
     held: &str,
-) -> Result<(), Text> {
+) -> Result<bool, Text> {
     if player.may_build(host) != Some(true) {
         return Err(error("write"));
     }
@@ -278,7 +273,7 @@ fn exchange(
         let stack = ItemStack::from_nbt(host, &item).ok_or_else(|| error("cargo"))?;
         player.give_stack(host, stack).map_err(|_| error("write"))?;
     }
-    Ok(())
+    Ok(true)
 }
 
 pub(super) fn ground(
@@ -298,17 +293,19 @@ pub(super) fn ground(
             .block_entity(level, pos)
             .ok_or_else(|| error("cargo"))?;
         let mut data = entity.data(host).ok_or_else(|| error("cargo"))?;
-        exchange(host, player, &mut data, id, held)?;
+        if !exchange(host, player, &mut data, id, held)? {
+            return Ok(false);
+        }
         if entity.data(host).as_ref() != Some(&data) && entity.replace_data(host, data) != Ok(true)
         {
             return Err(error("write"));
         }
-        Ok(())
+        Ok(true)
     });
-    if let Err(msg) = result {
-        tell_error(host, player.uuid(), msg)
-    } else {
-        host.block_entity_sync(pos);
+    match result {
+        Ok(true) => host.block_entity_sync(pos),
+        Ok(false) => (),
+        Err(msg) => tell_error(host, player.uuid(), msg),
     }
     true
 }
@@ -428,7 +425,9 @@ pub(super) fn onboard(
             .get_mut(hit.block_index)
             .ok_or_else(|| error("cargo"))?;
         let mut data = cargo.data()?.unwrap_or_default();
-        exchange(host, player, &mut data, &cell.id, held)?;
+        if !exchange(host, player, &mut data, &cell.id, held)? {
+            return Ok(None);
+        }
         cargo.replace_data(&data)?;
         cargo.revision += 1;
         sublevel::project(cell, cargo)?;
@@ -436,10 +435,11 @@ pub(super) fn onboard(
         v.hull = None;
         let snap = v.snapshot(grabber_of(&next.grabs, hit.vessel_id));
         persist(host, &next)?;
-        Ok(snap)
+        Ok(Some(snap))
     });
     match result {
-        Ok(snap) => {
+        Ok(None) => (),
+        Ok(Some(snap)) => {
             *lock() = next;
             broadcast_msg(host, &ServerMsg::Snapshot(snap));
         }

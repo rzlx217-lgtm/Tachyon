@@ -6,7 +6,7 @@ use mod_api::{self as api, Compound, ConfigFileError, ConfigFiles, ConfigPath, L
 use std::cell::RefCell;
 
 const DIM: &str = "minecraft:overworld";
-const STATES: [&str; 170] = [
+const STATES: [&str; 171] = [
     "minecraft:air",
     "minecraft:stone",
     "minecraft:oak_planks",
@@ -177,6 +177,7 @@ const STATES: [&str; 170] = [
     "create:analog_lever[facing=east]",
     "create_aviate:propeller_mount[facing=east]",
     "create_aviate:inline_engine[facing=east]",
+    "create_aviate:radial_engine[facing=east]",
 ];
 
 fn state(i: u32) -> BlockState {
@@ -368,7 +369,7 @@ impl KeysHost for World {
         }
     }
 }
-const EXTRA_WHEEL_ITEMS: [(u32, &str); 8] = [
+const EXTRA_ITEMS: [(u32, &str); 16] = [
     (25, "offroad:small_tire"),
     (26, "offroad:large_tire"),
     (27, "offroad:monstrous_tire"),
@@ -377,6 +378,14 @@ const EXTRA_WHEEL_ITEMS: [(u32, &str); 8] = [
     (30, "create:large_water_wheel"),
     (31, "offroad:rockcutting_wheel"),
     (32, "create:mechanical_roller"),
+    (61, "create_aviate:wooden_propeller_blade"),
+    (62, "create_aviate:octanated_lava_bucket"),
+    (63, "minecraft:bucket"),
+    (64, "create_aviate:oil_filter"),
+    (65, "create_aviate:ratchet_wrench"),
+    (66, "create_aviate:redstone_starter"),
+    (67, "create_aviate:engine_muffler"),
+    (68, "create_aviate:cooling_manifold"),
 ];
 
 const FLUID_KEYS: [&str; 6] = [
@@ -409,14 +418,9 @@ impl KeysBackend for World {
             (34, "example:iron_plate"),
             (35, "create:golden_sheet"),
             (36, "create:iron_sheet"),
-            (61, "create_aviate:wooden_propeller_blade"),
-            (62, "create_aviate:octanated_lava_bucket"),
-            (63, "minecraft:bucket"),
-            (64, "create_aviate:oil_filter"),
-            (65, "create_aviate:ratchet_wrench"),
         ]
         .into_iter()
-        .chain(EXTRA_WHEEL_ITEMS)
+        .chain(EXTRA_ITEMS)
         {
             if key == api::__private::parts_installation::item_key(n) {
                 return id.into();
@@ -503,17 +507,6 @@ impl ItemsHost for World {
             "minecraft:coal_block" => Some(api::__private::parts_installation::item_key(13)),
             "minecraft:soul_sand" => Some(api::__private::parts_installation::item_key(14)),
             "offroad:tire" => Some(api::__private::parts_installation::item_key(8)),
-            "create_aviate:wooden_propeller_blade" => {
-                Some(api::__private::parts_installation::item_key(61))
-            }
-            "create_aviate:octanated_lava_bucket" => {
-                Some(api::__private::parts_installation::item_key(62))
-            }
-            "minecraft:bucket" => Some(api::__private::parts_installation::item_key(63)),
-            "create_aviate:oil_filter" => Some(api::__private::parts_installation::item_key(64)),
-            "create_aviate:ratchet_wrench" => {
-                Some(api::__private::parts_installation::item_key(65))
-            }
             "create:flywheel" => Some(api::__private::parts_installation::item_key(9)),
             "simulated:white_symmetric_sail" => {
                 Some(api::__private::parts_installation::item_key(7))
@@ -523,8 +516,8 @@ impl ItemsHost for World {
             crate::plunger::ITEM => Some(api::__private::parts_installation::item_key(3)),
             "minecraft:cobblestone" => Some(api::__private::parts_installation::item_key(4)),
             "minecraft:potato" => Some(api::__private::parts_installation::item_key(5)),
-            name => EXTRA_WHEEL_ITEMS.iter().find_map(|&(n, wheel)| {
-                (name == wheel).then(|| api::__private::parts_installation::item_key(n))
+            name => EXTRA_ITEMS.iter().find_map(|&(n, item)| {
+                (name == item).then(|| api::__private::parts_installation::item_key(n))
             }),
         }
     }

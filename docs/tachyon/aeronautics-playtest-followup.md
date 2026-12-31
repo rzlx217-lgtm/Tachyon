@@ -1,5 +1,9 @@
 # Aeronautics Playtest Follow-up Plan
 
+## M86: Aviate ratchet order
+
+Fit a manifold, starter and muffler to the engine with a player-fitted filter. Check one item is spent per part, a duplicate costs nothing and each ratchet use returns one part in order: starter, muffler, manifold, filter. Reconnect between uses and compare both inventories after landing. On a base radial engine, remove the starter and check that a fresh hand start is required if it has not caught. Additional piston removal, cooling and audio are outside this check.
+
 ## M85: Aviate oil filters
 
 On an inline engine, remove the factory filter in Creative and confirm the shaft stops without draining fuel. Fit a filter in Survival, try a duplicate, assemble, then detach it with a ratchet. Confirm exactly one filter is returned, including after a LAN reconnect and landing. Refit and check the starter ramps from rest. Repeat the missing-filter check on a started radial engine: power should continue. A legacy engine without a filter tag should remain powered and yield no free filter in Survival.
