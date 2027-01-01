@@ -10,6 +10,7 @@ mod engine;
 pub(super) mod hose;
 mod hose_selection;
 mod plumbing;
+pub(crate) use plumbing::player_destroyed;
 pub(crate) fn rotate_hoses(id: &str, data: &mut Compound, t: &Transform) {
     if hose::kind(id).is_some() {
         hose::rotate(data, t);
@@ -331,13 +332,18 @@ pub(super) fn ground(
     if !handles(id, held, sneaking) {
         return false;
     }
+    let mut detached = None;
     let result = host.transaction(|host, _| {
         let entity = host
             .block_entity(level, pos)
             .ok_or_else(|| error("cargo"))?;
         let mut data = entity.data(host).ok_or_else(|| error("cargo"))?;
+        let manifold = number(&data, "EngineManifold") == Some(1);
         if !exchange(host, player, &mut data, id, held)? {
             return Ok(false);
+        }
+        if manifold && number(&data, "EngineManifold") != Some(1) {
+            detached = plumbing::remove_manifold(host, player, level, None, pos, &mut data)?;
         }
         if entity.data(host).as_ref() != Some(&data) && entity.replace_data(host, data) != Ok(true)
         {
@@ -346,7 +352,12 @@ pub(super) fn ground(
         Ok(true)
     });
     match result {
-        Ok(true) => host.block_entity_sync(pos),
+        Ok(true) => {
+            host.block_entity_sync(pos);
+            if let Some(other) = detached {
+                host.block_entity_sync(other);
+            }
+        }
         Ok(false) => (),
         Err(msg) => tell_error(host, player.uuid(), msg),
     }
@@ -474,17 +485,21 @@ pub(super) fn onboard(
         let cell = v
             .body
             .blocks
-            .get_mut(hit.block_index)
+            .get(hit.block_index)
             .filter(|b| b.id == hit.block_id && b.local == hit.local)
             .ok_or_else(|| error("missing"))?;
-        let cargo = v
-            .cargo
-            .get_mut(hit.block_index)
-            .ok_or_else(|| error("cargo"))?;
+        let cargo = v.cargo.get(hit.block_index).ok_or_else(|| error("cargo"))?;
         let mut data = cargo.data()?.unwrap_or_default();
+        let manifold = number(&data, "EngineManifold") == Some(1);
         if !exchange(host, player, &mut data, &cell.id, held)? {
             return Ok(None);
         }
+        if manifold && number(&data, "EngineManifold") != Some(1) {
+            let level = host.level(dim).ok_or_else(|| error("missing"))?;
+            plumbing::remove_manifold(host, player, level, Some(v), hit.local, &mut data)?;
+        }
+        let cargo = &mut v.cargo[hit.block_index];
+        let cell = &mut v.body.blocks[hit.block_index];
         cargo.replace_data(&data)?;
         cargo.revision += 1;
         sublevel::project(cell, cargo)?;

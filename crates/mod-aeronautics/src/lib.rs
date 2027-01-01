@@ -785,6 +785,7 @@ impl Hooks for Mod {
         event: &mut mod_api::PlayerDestroyedBlockEvent,
     ) {
         server::dock::player_destroyed(host, event);
+        server::aviate::player_destroyed(host, event);
     }
 
     fn block_drops(&self, level: &dyn mod_api::LevelHost, event: &mut BlockDropsEvent<'_>) -> Flow {

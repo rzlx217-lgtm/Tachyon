@@ -40,7 +40,7 @@ fn accepts(data: &Compound, kind: Kind, port: u8) -> bool {
     }
 }
 
-fn key(port: u8) -> Option<&'static str> {
+pub(super) fn key(port: u8) -> Option<&'static str> {
     match port {
         INPUT => Some("TachyonHose0"),
         OUTPUT => Some("TachyonHose1"),

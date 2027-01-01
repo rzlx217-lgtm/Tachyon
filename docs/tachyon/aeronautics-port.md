@@ -2,11 +2,17 @@
 
 **1 Januari 2027 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 94 - pelepasan selang
+
+Saat pemain menghancurkan mesin, pengait atau radiator, server memeriksa tautan balik pada setiap ujung yang dimuat. Di Survival setiap sambungan yang terverifikasi menjatuhkan satu selang. Di Creative sambungan terlepas tanpa drop. Pelepasan manifold dengan ratchet mengembalikan manifold dan selang dalam satu transaksi.
+
+Ratchet sambil merunduk mempertahankan tautan bila chunk tujuan belum dimuat. Jika blok tujuan sudah hilang atau tautan balik tidak cocok, ratchet hanya menghapus catatan lokal tanpa memberikan item. Pembongkaran saat ujung lain tidak dimuat belum memiliki antrean pengembalian. Tes lokal lulus 577/577.
+
 ## Milestone 93 - selang radiator
 
 Satu ruas memakai satu fuel hose di Survival. Pemilihan ujung pertama tersimpan pada item. Klik ulang ujung itu atau gunakan sambil merunduk untuk membatalkan. Sambungan menghubungkan port 7 manifold dengan port 1 radiator, langsung atau lewat pengait. Pencarian memeriksa kedua arah hingga 16 ruas dan memasukkan radiator tujuan ke antrean pendinginan sebelum tetangga mesin.
 
-Tachyon menyimpan posisi relatif di kedua blok agar sambungan bisa dipindah dan diputar. Kedua ujung harus berada di dunia yang sama atau di kapal yang sama. Pengukuran jarak memakai pusat blok, maksimal 32 blok per ruas dan 7 blok dari mata pemain ke ujung yang diklik. Ratchet sambil merunduk melepas satu sambungan. Gambar selang, transfer cairan, pemotongan di tengah ruas, dan sambungan lintas kapal belum tersedia. Putuskan selang sebelum membongkar salah satu ujung.
+Tachyon menyimpan posisi relatif di kedua blok agar sambungan bisa dipindah dan diputar. Kedua ujung harus berada di dunia yang sama atau di kapal yang sama. Pengukuran jarak memakai pusat blok, maksimal 32 blok per ruas dan 7 blok dari mata pemain ke ujung yang diklik. Ratchet sambil merunduk melepas satu sambungan. Gambar selang, transfer cairan, pemotongan di tengah ruas, dan sambungan lintas kapal belum tersedia. Untuk menjamin pengembalian item, lepaskan selang selagi kedua ujung dimuat.
 
 Uji lokal 574/574 mencakup pembatalan, kegagalan penulisan, kapal dengan pengait, muat ulang, pendaratan, dan radiator lama tanpa entitas blok.
 

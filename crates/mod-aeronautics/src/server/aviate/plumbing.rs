@@ -119,6 +119,151 @@ impl End {
     }
 }
 
+fn hose_item(host: &dyn ServerHost) -> Result<ItemStack, Text> {
+    let key = host
+        .item_key(&mod_api::Identifier::parse(HOSE).map_err(|_| error("cargo"))?)
+        .ok_or_else(|| error("cargo"))?;
+    Ok(ItemStack::of(key))
+}
+
+/// A missing chunk or unreadable block entity is not evidence of a cut.
+/// A loaded replacement or nonreciprocal link is safe to forget locally,
+/// but can never be redeemed as another hose.
+fn peer_for_cut(
+    host: &dyn ServerHost,
+    level: LevelRef,
+    vessel: Option<&ActiveVessel>,
+    pos: Pos,
+    port: u8,
+    data: &mut Compound,
+) -> Result<Option<End>, Text> {
+    let Some((other, remote)) = hose::link(data, pos, port) else {
+        return Ok(None);
+    };
+    if let Some(mut peer) = End::load(host, level, vessel, other) {
+        if ports(peer.kind).contains(&remote)
+            && hose::disconnect((data, pos, port), (&mut peer.data, other, remote))
+        {
+            return Ok(Some(peer));
+        }
+    } else {
+        let kind = if let Some(v) = vessel {
+            v.body
+                .blocks
+                .iter()
+                .find(|b| b.local == other)
+                .and_then(|b| hose::kind(&b.id))
+        } else {
+            if !level.is_loaded(host, other) {
+                return Err(error("unloaded"));
+            }
+            let state = level
+                .block_state(host, other)
+                .and_then(|s| host.block_state_string(s))
+                .ok_or_else(|| error("unloaded"))?;
+            hose::kind(state.split('[').next().unwrap_or_default())
+        };
+        if kind.is_some() {
+            return Err(error("cargo"));
+        }
+    }
+    data.remove(&hose::key(port).ok_or_else(|| error("cargo"))?.into());
+    Ok(None)
+}
+
+/// Called inside the refit transaction, so the manifold, both links and
+/// the player's inventory roll back together on a refused write.
+pub(super) fn remove_manifold(
+    host: &mut dyn ServerHost,
+    player: PlayerRef,
+    level: LevelRef,
+    vessel: Option<&mut ActiveVessel>,
+    pos: Pos,
+    data: &mut Compound,
+) -> Result<Option<Pos>, Text> {
+    let Some(peer) = peer_for_cut(host, level, vessel.as_deref(), pos, 7, data)? else {
+        return Ok(None);
+    };
+    let other = peer.pos;
+    peer.store(host, level, vessel)?;
+    if !player
+        .has_infinite_materials(host)
+        .ok_or_else(|| error("write"))?
+    {
+        let stack = hose_item(host)?;
+        player.give_stack(host, stack).map_err(|_| error("write"))?;
+    }
+    Ok(Some(other))
+}
+
+fn ports(kind: Kind) -> &'static [u8] {
+    match kind {
+        Kind::Engine => &[7],
+        Kind::Radiator => &[1],
+        Kind::Hook => &[0, 1],
+    }
+}
+
+/// The player break event carries the old NBT after removal. A reciprocal
+/// link on a still-loaded peer is proof that this segment remains unpaid.
+pub(crate) fn player_destroyed(
+    host: &mut dyn ServerHost,
+    event: &mod_api::PlayerDestroyedBlockEvent,
+) {
+    let Some(old) = event.block_entity.as_ref() else {
+        return;
+    };
+    if ![0, 1, 7]
+        .into_iter()
+        .any(|port| hose::link(old, event.pos, port).is_some())
+    {
+        return;
+    }
+    let Some(kind) = host
+        .block_state_string(event.state)
+        .and_then(|s| hose::kind(s.split('[').next()?))
+    else {
+        return;
+    };
+    let Some(level) = host.level(host.dimension()) else {
+        return;
+    };
+    let survival = host
+        .players()
+        .acting_player()
+        .and_then(|p| p.has_infinite_materials(host))
+        == Some(false);
+    for &port in ports(kind) {
+        let Some((other, remote)) = hose::link(old, event.pos, port) else {
+            continue;
+        };
+        let Some(mut peer) = End::load(host, level, None, other) else {
+            continue;
+        };
+        if !ports(peer.kind).contains(&remote)
+            || !hose::disconnect(
+                (&mut old.clone(), event.pos, port),
+                (&mut peer.data, other, remote),
+            )
+        {
+            continue;
+        }
+        let result = host.transaction(|host, _| {
+            peer.store(host, level, None)?;
+            if survival {
+                let stack = hose_item(host)?;
+                level
+                    .pop_resource(host, event.pos, stack)
+                    .map_err(|_| error("write"))?;
+            }
+            Ok::<_, Text>(())
+        });
+        if result.is_ok() {
+            host.block_entity_sync(other);
+        }
+    }
+}
+
 fn change(
     host: &mut dyn ServerHost,
     player: PlayerRef,
@@ -212,31 +357,21 @@ fn change(
             )
             .map_err(|_| error("write"))?;
     } else {
-        let ports: &[u8] = match b.kind {
-            Kind::Engine => &[7],
-            Kind::Radiator => &[1],
-            Kind::Hook => &[0, 1],
-        };
-        let Some((port, (other, remote))) = ports
+        let Some(&port) = ports(b.kind)
             .iter()
-            .find_map(|&n| hose::link(&b.data, b.pos, n).map(|p| (n, p)))
+            .find(|&&n| hose::link(&b.data, b.pos, n).is_some())
         else {
             return Ok(None);
         };
-        let Some(start) = End::load(host, level, vessel.as_deref(), other) else {
-            return Ok(None);
+        let Some(start) = peer_for_cut(host, level, vessel.as_deref(), b.pos, port, &mut b.data)?
+        else {
+            b.store(host, level, vessel)?;
+            return Ok(Some(here.pos));
         };
         a = start;
-        if !hose::disconnect((&mut a.data, a.pos, remote), (&mut b.data, b.pos, port)) {
-            return Ok(None);
-        }
         if !creative {
-            let key = host
-                .item_key(&mod_api::Identifier::parse(HOSE).map_err(|_| error("cargo"))?)
-                .ok_or_else(|| error("cargo"))?;
-            player
-                .give_stack(host, ItemStack::of(key))
-                .map_err(|_| error("write"))?;
+            let stack = hose_item(host)?;
+            player.give_stack(host, stack).map_err(|_| error("write"))?;
         }
     }
     let other = a.pos;
@@ -289,7 +424,9 @@ pub(super) fn interact(
                 broadcast_msg(host, &ServerMsg::Snapshot(snap));
             } else {
                 host.block_entity_sync(pos);
-                host.block_entity_sync(other);
+                if other != pos {
+                    host.block_entity_sync(other);
+                }
             }
         }
         Err(msg) => tell_error(host, player.uuid(), msg),

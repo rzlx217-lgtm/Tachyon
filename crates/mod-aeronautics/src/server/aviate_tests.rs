@@ -13,6 +13,118 @@ const DIESEL_PISTON: &str = "createdieselgenerators:engine_piston";
 const HOSE: &str = "create_aviate:fuel_hose";
 
 #[test]
+fn ratchet_keeps_unloaded_hoses_but_clears_loaded_orphans_without_a_refund() {
+    use aviate::hose::{Kind, connect};
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    for (x, unloaded) in [(512, true), (511, false)] {
+        let (mut w, p, level, _) = fixture(ENGINE, RATCHET);
+        let pos = [508, 64, 5];
+        let mut engine = Compound::from([("EngineManifold".into(), Tag::Byte(1))]);
+        assert!(connect(
+            (&mut engine, pos, Kind::Engine, 7),
+            (&mut Compound::new(), [x, 64, 5], Kind::Radiator, 1)
+        ));
+        w.blocks.insert(pos, state(169));
+        w.contents.insert(pos, engine);
+        w.feet = Some([508., 64., 5.]);
+        assert!(aviate::ground(&mut w, p, level, pos, ENGINE, RATCHET, true));
+        assert_eq!(
+            aviate::hose::link(&w.contents[&pos], pos, 7).is_some(),
+            unloaded
+        );
+        assert!(w.returned.is_empty());
+        clear();
+    }
+}
+
+#[test]
+fn breaking_a_hook_unlinks_both_peers_and_returns_each_survival_hose_once() {
+    use aviate::hose::{Kind, connect};
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    for creative in [false, true] {
+        let (mut w, p, _, pos) = fixture(ENGINE, HOSE);
+        w.actor = Some(p);
+        w.creative = creative;
+        let hook = [4, 64, 5];
+        let rad = [7, 64, 5];
+        let mut engine = Compound::from([
+            ("EngineManifold".into(), Tag::Byte(1)),
+            ("EngineRadiators".into(), Tag::Int(1)),
+        ]);
+        let mut middle = Compound::new();
+        let mut radiator = Compound::new();
+        assert!(connect(
+            (&mut engine, pos, Kind::Engine, 7),
+            (&mut middle, hook, Kind::Hook, 1)
+        ));
+        assert!(connect(
+            (&mut middle, hook, Kind::Hook, 0),
+            (&mut radiator, rad, Kind::Radiator, 1)
+        ));
+        w.blocks.insert(rad, state(172));
+        w.contents.extend([(pos, engine), (rad, radiator)]);
+        let mut event = api::PlayerDestroyedBlockEvent {
+            pos: hook,
+            state: state(174),
+            block_entity: Some(middle),
+        };
+        for _ in 0..2 {
+            api::Hooks::player_destroyed_block(&crate::Mod, &mut w, &mut event);
+        }
+        assert_eq!(aviate::hose::link(&w.contents[&pos], pos, 7), None);
+        assert_eq!(aviate::hose::link(&w.contents[&rad], rad, 1), None);
+        assert!(!w.contents[&pos].contains_key(&"EngineRadiators".into()));
+        assert_eq!(w.drops.len(), if creative { 0 } else { 2 });
+        assert!(
+            w.drops.iter().all(|(at, stack)| *at == hook
+                && stack.item().id(&w) == HOSE
+                && stack.count() == 1)
+        );
+        clear();
+    }
+}
+
+#[test]
+fn ratchet_removing_a_connected_manifold_rolls_back_both_refunds_and_the_peer() {
+    use aviate::hose::{Kind, connect};
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let (mut w, p, level, pos) = fixture(ENGINE, RATCHET);
+    let rad = [7, 64, 5];
+    let mut engine = Compound::from([
+        ("EngineManifold".into(), Tag::Byte(1)),
+        ("EngineOil".into(), Tag::Compound(Compound::new())),
+    ]);
+    let mut radiator = Compound::new();
+    assert!(connect(
+        (&mut engine, pos, Kind::Engine, 7),
+        (&mut radiator, rad, Kind::Radiator, 1)
+    ));
+    w.blocks.insert(rad, state(172));
+    w.contents.extend([(pos, engine), (rad, radiator)]);
+    let before = w.contents.clone();
+    w.refuse_service = true;
+    assert!(aviate::ground(
+        &mut w, p, level, pos, ENGINE, RATCHET, false
+    ));
+    assert_eq!(w.contents, before);
+    assert!(w.returned.is_empty());
+    w.refuse_service = false;
+    assert!(aviate::ground(
+        &mut w, p, level, pos, ENGINE, RATCHET, false
+    ));
+    assert_eq!(
+        w.returned
+            .iter()
+            .map(|s| s.item().id(&w))
+            .collect::<Vec<_>>(),
+        ["create_aviate:cooling_manifold", HOSE]
+    );
+    assert!(aviate::hose::link(&w.contents[&rad], rad, 1).is_none());
+    assert!(aviate::hose::link(&w.contents[&pos], pos, 7).is_none());
+    clear();
+}
+
+#[test]
 fn hose_hook_aboard_rolls_back_failed_save_and_keeps_its_two_links_on_landing() {
     let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
     let (mut w, p, _, pos) = fixture(ENGINE, HOSE);

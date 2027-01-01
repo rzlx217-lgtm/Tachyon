@@ -1,5 +1,9 @@
 # Aeronautics Playtest Follow-up Plan
 
+## M94 - pembongkaran
+
+Hancurkan pengait di antara dua ruas saat keduanya dimuat. Harapkan dua selang di Survival dan nol di Creative. Ulangi dengan melepas manifold menggunakan ratchet. Periksa bahwa radiator dapat disambungkan kembali. Pada sambungan lintas chunk, uji bahwa ratchet tidak menghapus catatan ketika ujung lain belum dimuat.
+
 ## M93 - selang radiator
 
 Pasang manifold lalu pilih mesin dan pengait dengan fuel hose. Pilih pengait lagi, lalu radiator yang terpisah dari mesin. Pastikan dua item terpakai di Survival. Muat ulang kapal dan tunggu pemeriksaan pendinginan berikutnya. Lepas satu sambungan dengan ratchet sambil merunduk. Pastikan hanya satu item kembali dan radiator terputus dari mesin. Ulangi di Creative tanpa biaya atau pengembalian.
