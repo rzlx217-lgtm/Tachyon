@@ -1,14 +1,18 @@
 //! Aviate beta's post-start cough and throttle-lift pops. Keep this separate
 //! from Portable Engine effects. These particles are cosmetic, so use a local
 //! stream instead of advancing the world's gameplay random source.
+use super::mouths;
 use super::*;
 use mod_api::{LegacyRandom, ParticleOptions, RandomSource};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(in crate::server) struct Burst {
-    cough: bool,
-    pop: bool,
-    flare: bool,
+    /// Tick of the start-up cough, which walks around the mouths.
+    cough: Option<u8>,
+    pop: Option<u32>,
+    flare: Option<u32>,
+    engine: &'static str,
+    cylinders: u8,
 }
 
 fn counter(data: &mut Compound, key: &str, value: i32) -> bool {
@@ -47,10 +51,12 @@ pub(super) fn step(data: &mut Compound, running: bool, caught: bool, seed: i64) 
         pops = 30 + rng.next_int_bound(20).unwrap_or(0);
         peak = throttle;
     }
-    burst.cough = cough > 0;
-    burst.pop = pops > 0 && rng.next_float() < 0.45;
-    burst.flare =
-        throttle > 0.8 && pipe > 0.9 && rng.next_float() < ((pipe - 0.9) * 0.24).min(0.12);
+    burst.cough = (cough > 0).then(|| (14 - cough) as u8);
+    let pop = pops > 0 && rng.next_float() < 0.45;
+    let flare = throttle > 0.8 && pipe > 0.9 && rng.next_float() < ((pipe - 0.9) * 0.24).min(0.12);
+    let mut mouth = |fire: bool| fire.then(|| rng.next_int_bound(1 << 16).unwrap_or(0) as u32);
+    burst.pop = mouth(pop);
+    burst.flare = mouth(flare);
     let mut changed = counter(data, "TachyonSpitCough", cough - 1);
     changed |= counter(data, "TachyonSpitPops", pops - 1);
     let saved = Tag::Float(peak.to_bits());
@@ -70,14 +76,20 @@ pub(super) fn seed(host: &dyn ServerHost, level: Option<LevelRef>, pos: Pos) -> 
 
 impl Burst {
     pub(in crate::server) fn active(self) -> bool {
-        self.cough || self.pop || self.flare
+        self.cough.is_some() || self.pop.is_some() || self.flare.is_some()
     }
+    pub(super) fn fit(&mut self, engine: &'static str, cylinders: u8) {
+        self.engine = engine;
+        self.cylinders = cylinders;
+    }
+    /// `turn` carries grid directions into the world; the ground's is a no-op.
     pub(in crate::server) fn emit(
         self,
         host: &mut dyn ServerHost,
         level: LevelRef,
         center: Vec3,
-        face: Vec3,
+        facing: Vec3,
+        turn: impl Fn(Vec3) -> Vec3,
     ) {
         if !self.active() {
             return;
@@ -85,23 +97,31 @@ impl Burst {
         let Some(&key) = crate::fx::FLAME.get() else {
             return;
         };
-        let at = v_sub(center, v_scale(face, 0.55));
-        let speed = if self.pop {
-            0.13
-        } else if self.flare {
-            0.1
-        } else {
-            0.075
-        };
-        level.send_particles(
-            host,
-            &ParticleOptions::simple(key),
-            None,
-            at,
-            v_scale(face, -speed),
-            1.,
-            0,
-        );
+        let ports = u32::from(mouths::count(self.engine, self.cylinders));
+        if ports == 0 {
+            return;
+        }
+        // A cough lights about a seventh of the mouths each tick, in turn.
+        let cough = self.cough.into_iter().flat_map(|tick| {
+            let n = ports.div_ceil(7);
+            (0..n).map(move |i| (u32::from(tick) * n + i, 0.075))
+        });
+        let shots = cough
+            .chain(self.pop.map(|mouth| (mouth, 0.13)))
+            .chain(self.flare.map(|mouth| (mouth, 0.1)));
+        for (mouth, speed) in shots {
+            let mouth = (mouth % ports) as u8;
+            let (at, toward) = mouths::in_grid(self.engine, self.cylinders, mouth, facing);
+            level.send_particles(
+                host,
+                &ParticleOptions::simple(key),
+                None,
+                v_add(center, turn(at)),
+                v_scale(turn(toward), speed),
+                1.,
+                0,
+            );
+        }
     }
 }
 
@@ -121,7 +141,10 @@ mod tests {
         for (pipe, seed, expected) in [(1.0, 4096, false), (1.4, 4096, true), (5.0, 0, false)] {
             let mut data = at_speed();
             data.insert("EnginePipes".into(), Tag::Float(f32::to_bits(pipe)));
-            assert_eq!(step(&mut data, true, false, seed).1.flare, expected);
+            assert_eq!(
+                step(&mut data, true, false, seed).1.flare.is_some(),
+                expected
+            );
         }
     }
     #[test]
@@ -129,9 +152,9 @@ mod tests {
         let mut data = at_speed();
         for t in 0..16 {
             let (_, burst) = step(&mut data, true, t == 0, t);
-            assert_eq!(burst.cough, t < 14);
+            assert_eq!(burst.cough.is_some(), t < 14);
         }
-        assert!(step(&mut data, true, true, 16).1.cough);
+        assert!(step(&mut data, true, true, 16).1.cough.is_some());
         data.insert("EngineMuffler".into(), Tag::Byte(1));
         assert!(!step(&mut data, true, false, 17).1.active());
         data.remove(&"EngineMuffler".into());

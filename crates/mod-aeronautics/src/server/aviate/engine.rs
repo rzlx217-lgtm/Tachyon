@@ -4,6 +4,7 @@ use super::*;
 use create_kinetics::{Dir, Kind, Node, generators};
 mod cooling;
 mod exhaust;
+mod mouths;
 pub(in crate::server) use exhaust::Burst;
 mod radiators;
 pub(in crate::server) use radiators::CoolingGrid;
@@ -335,7 +336,10 @@ fn run(
     let changed = simulate(id, data, signal, overloaded, input)?;
     let running = !overloaded && output(data) != 0;
     let caught = before == duration(id) - 1 && number(data, "TachyonStart") == Some(duration(id));
-    let (updated, burst) = exhaust::step(data, running, caught, seed);
+    let (updated, mut burst) = exhaust::step(data, running, caught, seed);
+    if let Some(engine) = aircraft::ENGINES.into_iter().find(|&engine| engine == id) {
+        burst.fit(engine, cylinders(id, data)?);
+    }
     Ok((changed || updated, burst))
 }
 
@@ -418,6 +422,7 @@ pub(in crate::server) fn tick_world(
             level,
             pos.map(|x| f64::from(x) + 0.5),
             cell.facing.unit(),
+            |v| v,
         );
         aircraft::engine_node(
             face,

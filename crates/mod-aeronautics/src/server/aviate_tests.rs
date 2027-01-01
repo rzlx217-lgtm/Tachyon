@@ -294,6 +294,108 @@ fn hose_hook_aboard_rolls_back_failed_save_and_keeps_its_two_links_on_landing() 
 }
 
 #[test]
+fn start_up_cough_leaves_from_the_engines_own_mouths_on_ground_and_vessel() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let _ = crate::fx::FLAME.set(api::__private::parts_installation::particle_key(1));
+    let about_to_catch = || {
+        Compound::from([
+            ("TachyonStart".into(), Tag::Int(76)),
+            ("TachyonRPM".into(), Tag::Int(190)),
+            ("AnalogSignal".into(), Tag::Int(15)),
+            (
+                "EngineFuel".into(),
+                Tag::Compound(Compound::from([
+                    (
+                        "id".into(),
+                        Tag::String("create_aviate:octanated_lava".into()),
+                    ),
+                    ("amount".into(), Tag::Int(500)),
+                ])),
+            ),
+        ])
+    };
+    let near = |got: Vec3, want: Vec3| {
+        assert!(
+            (0..3).all(|i| (got[i] - want[i]).abs() < 1e-3),
+            "{got:?} {want:?}"
+        );
+    };
+    // Facing east, aft is -x and the inline engine's two sides are north and south.
+    let mouths = [[-0.44, 0.2, -0.34], [-0.44, 0.2, 0.34]];
+    let toward = [[-0.7095, -0.2099, -0.6727], [-0.7095, -0.2099, 0.6727]];
+    let (mut w, _, _, pos) = fixture(ENGINE, HOSE);
+    w.signal = 15;
+    let mut data = about_to_catch();
+    for _ in 0..2 {
+        aviate::tick_world(&mut w, pos, &mut data).unwrap();
+    }
+    assert_eq!(w.particles.len(), 2);
+    for (i, &(at, velocity, _, _)) in w.particles.iter().enumerate() {
+        near(at, v_add([3.5, 64.5, 5.5], mouths[i]));
+        near(velocity, v_scale(toward[i], 0.075));
+    }
+    w.contents.insert(pos, about_to_catch());
+    w.particles.clear();
+    let (id, _) = assemble_at(&mut w, DIM, pos, None).unwrap();
+    let mut v = lock().vessels.remove(&id).unwrap();
+    v.body.orientation = aeronautics_physics::quat_from_euler(0.6, 0.4, -0.3);
+    v.body.onboard.signals.insert([0; 3], 15);
+    sublevel::Batch::capture(&v)
+        .tick(&mut w, &mut v.body)
+        .unwrap()
+        .apply(&mut v);
+    assert_eq!(w.particles.len(), 1);
+    let (at, velocity, _, _) = w.particles[0];
+    near(at, v.body.local_to_world(v_add([0.5; 3], mouths[0])));
+    near(
+        velocity,
+        v_scale(
+            aeronautics_physics::quat_rotate(v.body.orientation, toward[0]),
+            0.075,
+        ),
+    );
+    clear();
+}
+
+#[test]
+fn every_cylinder_of_a_radial_has_its_own_mouth_around_the_crankcase() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let _ = crate::fx::FLAME.set(api::__private::parts_installation::particle_key(1));
+    let (mut w, _, _, pos) = fixture("create_aviate:radial_engine", HOSE);
+    w.signal = 15;
+    let mut data = Compound::from([
+        ("EngineCylinders".into(), Tag::Int(7)),
+        ("EngineStarter".into(), Tag::Byte(1)),
+        ("TachyonStart".into(), Tag::Int(76)),
+        ("TachyonRPM".into(), Tag::Int(190)),
+        (
+            "EngineFuel".into(),
+            Tag::Compound(Compound::from([
+                (
+                    "id".into(),
+                    Tag::String("create_aviate:octanated_lava".into()),
+                ),
+                ("amount".into(), Tag::Int(500)),
+            ])),
+        ),
+    ]);
+    for _ in 0..7 {
+        aviate::tick_world(&mut w, pos, &mut data).unwrap();
+    }
+    assert_eq!(w.particles.len(), 7);
+    for (i, &(at, ..)) in w.particles.iter().enumerate() {
+        // Seven distinct points on one ring in the plane across the shaft.
+        assert!(((at[1] - 64.5).hypot(at[2] - 5.5) - 0.75).abs() < 1e-3);
+        assert!(
+            w.particles[..i]
+                .iter()
+                .all(|&(other, ..)| v_len(v_sub(at, other)) > 0.5)
+        );
+    }
+    clear();
+}
+
+#[test]
 fn vessel_hoses_conserve_coolant_through_reload_and_landing() {
     use aviate::hose::{Kind, connect};
     let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);

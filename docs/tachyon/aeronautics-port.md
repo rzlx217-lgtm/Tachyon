@@ -2,6 +2,12 @@
 
 **1 Januari 2027 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 100 - mulut knalpot per silinder
+
+Semburan api mesin piston keluar dari mulut knalpot sesuai tata letaknya, bukan satu titik di depan belakang mesin. Inline dan Boxer punya satu mulut di tiap sisi. A-Bank, V-Bank, Radial, Rotary dan Large Radial punya satu mulut per silinder. Batuk saat starter selesai menyalakan sekitar sepertujuh mulut per tick secara bergiliran, sedangkan letupan dan semburan throttle penuh memilih mulut acak. Arah dan posisi mengikuti hadap mesin, termasuk kemiringan kapal.
+
+Posisi mulut adalah aturan per keluarga dari nilai yang dibulatkan berdasarkan mesin beta, bukan salinan tabel per model, sehingga bisa meleset beberapa persepuluh blok dari model. Asap knalpot saat mesin berjalan belum ada. Partikel tetap api bawaan.
+
 ## Milestone 99 - pengembalian selang dari ujung yang belum dimuat
 
 Saat blok ujung selang dihancurkan pemain sementara ujung lainnya berada di chunk yang belum dimuat, server mencatat antrean pengembalian di `vessels-v1.json`. Setelah chunk itu dimuat, antrean baru diselesaikan bila ujung tersebut masih menunjuk balik ke blok yang dihancurkan. Survival menjatuhkan satu selang di ujung yang baru dimuat, Creative hanya melepas tautannya. Catatan yang sudah basi dibuang tanpa item.

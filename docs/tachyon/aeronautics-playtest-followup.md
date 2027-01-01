@@ -1,5 +1,9 @@
 # Aeronautics Playtest Follow-up Plan
 
+## M100 - mulut knalpot
+
+Nyalakan satu mesin dari tiap keluarga tanpa muffler dan perhatikan semburan saat starter selesai. Bandingkan titik keluarnya dengan pipa pada model, terutama Radial 14 silinder ke atas, Large Radial dan mesin banked tiga blok. Ulangi di kapal miring dan dari klien LAN kedua. Posisi belum pernah dilihat di dalam game.
+
 ## M99 - selang dengan ujung di luar jarak muat
 
 Sambungkan dua port yang berjauhan melintasi batas chunk di Survival. Pergi sampai satu ujung keluar dari jarak simulasi, hancurkan ujung yang dekat, lalu simpan dan masuk ulang. Dekati ujung yang jauh. Harus jatuh tepat satu selang di sana dan port itu bisa disambungkan lagi. Ulangi di Creative tanpa drop. Belum pernah dijalankan dalam sesi bermain, termasuk kapan tepatnya item muncul setelah chunk dimuat.

@@ -579,7 +579,8 @@ impl Batch {
                     host,
                     level,
                     body.local_to_world(block.local.map(|i| f64::from(i) + 0.5)),
-                    aeronautics_physics::quat_rotate(body.orientation, block.facing.unit()),
+                    block.facing.unit(),
+                    |v| aeronautics_physics::quat_rotate(body.orientation, v),
                 );
             }
         }
