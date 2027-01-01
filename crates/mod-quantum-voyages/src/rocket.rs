@@ -41,6 +41,11 @@ pub fn relative_gravity(dimension: &str) -> Option<f64> {
     }
 }
 
+/// A return leg uses the ticket saved in the cockpit, even with no map in hand.
+pub fn return_route(dimension: &str) -> Option<(&'static str, i32)> {
+    Route::level(dimension).map(|r| (r.id(), 2 * r.cost()))
+}
+
 pub fn chart(id: &str) -> Option<(&'static str, i32)> {
     Route::chart(id).map(|r| (r.id(), 2 * r.cost()))
 }

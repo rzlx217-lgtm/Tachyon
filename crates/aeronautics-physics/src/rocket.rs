@@ -123,6 +123,36 @@ impl Environment {
         self.toward(body, engines, target)
     }
 
+    /// The attitude jets move the hull in the local orbital frame. The same
+    /// commands spend delta-v in Orbit::step. Opposed jets cancel the small
+    /// residual station gravity and brake drift when a stick is released.
+    pub fn translate(
+        self,
+        body: &RigidContraption,
+        engines: usize,
+        centre: Vec3,
+        input: PilotInput,
+    ) -> Option<Burn> {
+        let axes = [-input.yaw, input.vertical, -input.throttle];
+        let mut force = [0.; 3];
+        for (i, axis) in axes.into_iter().enumerate() {
+            let reach = if i == 1 { 12. } else { 64. };
+            let offset = body.position[i] - centre[i];
+            let target = (offset + f64::from(axis) * 8.).clamp(-reach, reach);
+            let rate = (target - offset).clamp(-8., 8.);
+            force[i] = ((rate - body.velocity[i]) * 2.).clamp(-5., 5.);
+        }
+        force[1] += self.gravity;
+        let demand = v_scale(force, body.mass.total_mass);
+        let magnitude = v_len(demand);
+        (engines > 0 && magnitude.is_finite() && magnitude > 0.001).then(|| {
+            Burn(v_scale(
+                demand,
+                (engines as f64 * ENGINE_NEWTONS / magnitude).min(1.),
+            ))
+        })
+    }
+
     /// Wait for a dimension handoff without descending into the launch site.
     pub fn hold(self, body: &RigidContraption, engines: usize, target: Vec3) -> Option<Burn> {
         let drift = v_sub(target, body.position);

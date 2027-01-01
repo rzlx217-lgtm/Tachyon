@@ -149,6 +149,7 @@ fn moon_round_trip_moves_one_ship_spends_once_and_preserves_the_last_cargo_slot_
     assert_eq!(w.blocks[&[8, 66, 8]], state(171));
     clear();
     load(&w);
+    w.held = None;
     let (id, _) = assemble_at(&mut w, MOON, [8, 67, 8], Some(7)).unwrap();
     climb(&mut w, id, DIM);
     enter(&mut w, DIM);
@@ -564,8 +565,10 @@ fn garuda_separates_real_recoverable_boosters_orbits_reloads_and_brings_the_core
     assert_eq!(w.feet, Some([8.5, 65., -18.5]));
     let nbt = &w.contents[&big_seat(b::BERTH)];
     assert_eq!(nbt[&"ReturnPad".into()], Tag::IntArray(BASE.to_vec()));
+    w.held = None;
     let (id, core_count) = assemble_at(&mut w, MOON, big_seat(b::BERTH), Some(7)).unwrap();
     assert!(core_count < count);
+    assert_eq!(panel(id).mode, crate::net::FlightMode::Pad);
     nav(&mut w, id, crate::net::ACTION_ASSIST);
     for tick in 0..1070 {
         step(&mut w, id, tick);
@@ -1033,6 +1036,57 @@ fn fly_to_orbit(w: &mut World) -> u64 {
     enter(w, b::ORBIT);
     assert!(!panel(id).assist);
     id
+}
+
+#[test]
+fn steering_moves_the_hull_during_ascent_and_orbit_then_brakes_in_place() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut w = truss();
+    let (id, _) = assemble_at(&mut w, DIM, CUSTOM_SEAT, Some(7)).unwrap();
+    nav(&mut w, id, crate::net::ACTION_LAUNCH);
+    let input = PilotInput {
+        throttle: 1.,
+        yaw: -1.,
+        ..Default::default()
+    };
+    let mut moved = false;
+    for t in 0..1070 {
+        lock().controls(7, DIM, id, input);
+        step(&mut w, id, t);
+        if w.transit.is_some() {
+            break;
+        }
+        let [x, z] = panel(id).offset;
+        moved |= x > 4. && z < -4.;
+    }
+    assert!(moved);
+    apron(&mut w, b::DOCK, 176);
+    enter(&mut w, b::ORBIT);
+    for t in 0..60 {
+        lock().controls(
+            7,
+            b::ORBIT,
+            id,
+            PilotInput {
+                vertical: 1.,
+                ..input
+            },
+        );
+        step(&mut w, id, t);
+    }
+    let p = panel(id);
+    assert!(
+        p.offset[0] > 5. && p.offset[1] < -5. && p.height > 5.,
+        "{p:?}"
+    );
+    assert!(p.orbit.unwrap().remaining < 360.);
+    for t in 60..160 {
+        lock().controls(7, b::ORBIT, id, PilotInput::default());
+        step(&mut w, id, t);
+    }
+    assert!(panel(id).offset[0] > 5.);
+    assert!(lock().vessels[&id].body.velocity[0].abs() < 0.05);
+    clear();
 }
 
 #[test]

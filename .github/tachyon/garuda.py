@@ -216,7 +216,13 @@ def run(q, p, path):
         status(r"STAGE II.*Manual.*890 blocks")
         p.photo("interstage")
         tap("y")
-        status(r"RECOVERY.*349 blocks.*8000 QE")
+        # The first /status can reach the server one tick before separation.
+        # Sample fresh telemetry instead of rereading the same stale chat entry.
+        def recovery():
+            p.send("chat /aero status")
+            return p.send("chat-log 6")["chat"]
+        q.until(recovery, lambda lines: re.search(r"RECOVERY.*349 blocks.*8000 QE", str(lines)),
+                "waiting for upper stack and recovering first stage", 25, 0.6)
         p.photo("lower-release")
     altitude(ORBIT, 120)
     p.send("look 178 18")
@@ -263,7 +269,8 @@ def run(q, p, path):
         p.send(f"chat /item replace block {q.coords(rack)} container.26 with minecraft:gold_ingot 17")
         boxes_at(BERTH, 5, True)
         p.photo("payload-swap")
-    p.hand(q.CHART)
+    # The paid return must work with an empty tank and no chart.
+    p.hand(None if tandem else q.CHART)
     p.click(at(BERTH, 0, 3, 3), HATCH)
     exact(at(BERTH, 0, height - split, 0), "minecraft:air")
     altitude(q.MOON, BERTH[1] + height - split - 8)

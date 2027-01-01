@@ -427,17 +427,20 @@ pub(super) fn prepare(
     let held = held_item_id(host, player);
     let available = fuel(&v.cargo)?;
     let stack = report.as_ref().and_then(|r| r.stack.as_ref());
-    if held.is_empty() && stack.is_some() {
-        return Err(message("chart"));
-    }
-    if held.is_empty() {
-        return if available > 0 {
-            Ok(())
+    let (route, cost) = if held.is_empty() {
+        if let Some(ticket) = q::return_route(&v.dimension) {
+            // Check the route and coordinates against the actual cockpit below.
+            ticket
+        } else if stack.is_some() {
+            return Err(message("chart"));
+        } else if available > 0 {
+            return Ok(());
         } else {
-            Err(message("empty"))
-        };
-    }
-    let (route, cost) = q::chart(&held).ok_or_else(|| message("chart"))?;
+            return Err(message("empty"));
+        }
+    } else {
+        q::chart(&held).ok_or_else(|| message("chart"))?
+    };
     // Only latched hardware or inert, glued cladding may cross a boundary. Never
     // move a stationary tether, bearing or an additional rider between levels.
     if height > q::MAX_HEIGHT || v.body.blocks.iter().any(|c| !flight_block(&c.id)) {

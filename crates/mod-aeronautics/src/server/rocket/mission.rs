@@ -263,6 +263,12 @@ pub(super) fn drive(v: &mut ActiveVessel, drive: &mut VesselDrive) {
         }
         if g.ticks > 10 {
             o.step(input, f.assisted);
+            if !f.assisted && !input.brake && !o.unsafe_path() {
+                drive.rocket =
+                    drive
+                        .environment
+                        .translate(&v.body, f.thrust, b::PARK.map(f64::from), input);
+            }
             f.power = (v_len(o.thrust) / 3.6).clamp(0., 1.);
             if f.assisted && o.aligned() {
                 f.transfer = true;
@@ -302,6 +308,20 @@ pub(super) fn drive(v: &mut ActiveVessel, drive: &mut VesselDrive) {
             .hold(&v.body, f.thrust, v_add(anchor, [0., 36., 0.]));
         f.power = neutral;
         return;
+    }
+    // Leave the booster stack on its rail. Once clear, WASD moves the
+    // gimbal target in metres, including while hovering on approach.
+    let mut target = anchor;
+    if !automatic && f.separation().is_none() && altitude > 6. {
+        let reach = if climb {
+            (altitude - 6.).min(32.)
+        } else {
+            ((altitude - 10.) * 0.5).clamp(0., 8.)
+        };
+        for (i, delta) in [-input.yaw, -input.throttle].into_iter().enumerate() {
+            f.trim[i] = (f.trim[i] + 0.30 * f64::from(delta)).clamp(-reach, reach);
+            target[i * 2] += f.trim[i];
+        }
     }
     if climb {
         if input.vertical > 0. {
@@ -351,11 +371,24 @@ pub(super) fn drive(v: &mut ActiveVessel, drive: &mut VesselDrive) {
                 drive.rocket = drive.environment.hold(
                     &v.body,
                     f.thrust,
-                    v_add(anchor, [0., f64::from(b::DESCENT), 0.]),
+                    v_add(target, [0., f64::from(b::DESCENT), 0.]),
                 );
                 return;
             }
         }
+    }
+    // Do not commit to the last metres over a neighbouring pad after a
+    // lateral manoeuvre or an abort. Cutoff still disables manual thrust.
+    if !climb
+        && altitude < 11.
+        && (automatic || f.power > 0.)
+        && (anchor[0] - v.body.position[0]).hypot(anchor[2] - v.body.position[2]) > 0.24
+    {
+        drive.rocket = drive
+            .environment
+            .hold(&v.body, f.thrust, v_add(anchor, [0., 9., 0.]));
+        f.power = neutral;
+        return;
     }
     if automatic {
         drive.rocket = if climb {
@@ -373,17 +406,10 @@ pub(super) fn drive(v: &mut ActiveVessel, drive: &mut VesselDrive) {
         return;
     }
     // A low-power vernier range around hover makes a one-tick tap meaningful.
-    // The pad corridor bounds lateral drift. It does not control vertical speed.
     let step =
         (0.45 * v.body.mass.total_mass / (ENGINE_NEWTONS * f.thrust.max(1) as f64)).min(0.0125);
     f.power = (f.power + f64::from(input.vertical) * step).clamp(0., 1.);
-    let mut target = anchor;
-    if !climb {
-        for (i, delta) in [-input.yaw, -input.throttle].into_iter().enumerate() {
-            f.trim[i] = (f.trim[i] + 0.04 * f64::from(delta)).clamp(-1., 1.);
-            target[i * 2] += f.trim[i] * (altitude / 6.).clamp(0., 1.);
-        }
-    }
+
     // When power is cut, only the environment and the colliders can act.
     // Bound the speed well before the ceiling, especially in low gravity.
     let ceiling = if climb {
