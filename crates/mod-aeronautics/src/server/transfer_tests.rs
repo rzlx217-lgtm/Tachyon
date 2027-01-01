@@ -265,6 +265,7 @@ struct World {
     refuse_receiver: bool,
     refuse_gimbal: bool,
     refuse_block: Option<Pos>,
+    all_loaded: bool,
     clip: Option<Pos>,
     damage: Vec<(u32, String, f32)>,
     discarded: Vec<u32>,
@@ -933,7 +934,7 @@ impl LevelsBackend for World {
         Some((-64, 384))
     }
     fn level_is_loaded(&self, _: LevelRef, pos: Pos) -> bool {
-        pos[0] < 512
+        self.all_loaded || pos[0] < 512
     }
     fn level_in_place(&self, _: LevelRef) -> bool {
         true

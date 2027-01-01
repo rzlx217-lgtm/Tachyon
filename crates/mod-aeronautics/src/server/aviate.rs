@@ -9,6 +9,7 @@ use mod_api::{BlockEntityPart, BlockPart, Compound, LevelRef, ModContainer, Tag}
 mod engine;
 pub(crate) mod hose;
 pub(crate) mod hose_flow;
+pub(super) mod hose_returns;
 pub(crate) mod hose_selection;
 pub(super) mod hose_tank;
 mod plumbing;

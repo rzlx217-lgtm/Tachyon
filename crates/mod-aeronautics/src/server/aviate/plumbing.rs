@@ -1,6 +1,7 @@
 //! A hose is paid for only after both endpoints validate. Coordinates are in
 //! exactly one grid. Do not search a world for a missing vessel endpoint.
 use super::hose::Kind;
+use super::hose_returns;
 use super::hose_selection::Selection;
 use super::*;
 
@@ -86,15 +87,15 @@ pub(super) fn handles(id: &str, held: &str, sneaking: bool) -> bool {
     hose::kind(id).is_some() && (matches!(held, HOSE | CUTTERS) || (held == RATCHET && sneaking))
 }
 
-struct End {
-    pos: Pos,
-    kind: Kind,
-    data: Compound,
+pub(super) struct End {
+    pub pos: Pos,
+    pub kind: Kind,
+    pub data: Compound,
     index: Option<usize>,
 }
 
 impl End {
-    fn load(
+    pub(super) fn load(
         host: &dyn ServerHost,
         level: LevelRef,
         vessel: Option<&ActiveVessel>,
@@ -126,7 +127,7 @@ impl End {
         })
     }
 
-    fn store(
+    pub(super) fn store(
         mut self,
         host: &mut dyn ServerHost,
         level: LevelRef,
@@ -166,7 +167,7 @@ impl End {
     }
 }
 
-fn hose_item(host: &dyn ServerHost) -> Result<ItemStack, Text> {
+pub(super) fn hose_item(host: &dyn ServerHost) -> Result<ItemStack, Text> {
     let key = host
         .item_key(&mod_api::Identifier::parse(HOSE).map_err(|_| error("cargo"))?)
         .ok_or_else(|| error("cargo"))?;
@@ -243,7 +244,7 @@ pub(super) fn remove_manifold(
     Ok(Some(other))
 }
 
-fn ports(kind: Kind) -> &'static [u8] {
+pub(super) fn ports(kind: Kind) -> &'static [u8] {
     match kind {
         Kind::Engine => &[7],
         Kind::Radiator => &[1],
@@ -285,6 +286,17 @@ pub(crate) fn player_destroyed(
             continue;
         };
         let Some(mut peer) = End::load(host, level, None, other) else {
+            if !level.is_loaded(host, other) {
+                let pending = hose_returns::Pending {
+                    dimension: host.dimension().to_owned(),
+                    peer: other,
+                    port: remote,
+                    origin: event.pos,
+                    origin_port: port,
+                    refund: survival,
+                };
+                hose_returns::queue(host, pending);
+            }
             continue;
         };
         if !ports(peer.kind).contains(&remote)
@@ -443,6 +455,8 @@ pub(super) fn interact(
         pos,
         port: 0,
     };
+    // Settle leftovers first, so a click cannot discard an unpaid link.
+    hose_returns::tick(host, level, &dimension);
     let mut next = vessel.map(|_| lock().clone());
     let result = host.transaction(|host, _| {
         let v = match (&mut next, vessel) {

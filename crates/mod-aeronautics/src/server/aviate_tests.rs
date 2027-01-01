@@ -85,6 +85,108 @@ fn breaking_a_hook_unlinks_both_peers_and_returns_each_survival_hose_once() {
 }
 
 #[test]
+fn hose_broken_with_its_far_end_unloaded_is_returned_once_when_it_loads() {
+    use aviate::hose::{Kind, connect};
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    // Survival settles on the level tick, Creative unlinks for free, and a
+    // ratchet click that beats the tick still finds the refund.
+    for (creative, ratchet) in [(false, false), (true, false), (false, true)] {
+        let (mut w, p, level, _) = fixture(ENGINE, RATCHET);
+        w.actor = Some(p);
+        w.creative = creative;
+        let origin = [508, 64, 5];
+        let far = [512, 64, 5];
+        let mut hook = Compound::new();
+        let mut radiator = Compound::new();
+        assert!(connect(
+            (&mut hook, origin, Kind::Hook, 0),
+            (&mut radiator, far, Kind::Radiator, 1)
+        ));
+        w.blocks.insert(far, state(172));
+        w.contents.insert(far, radiator.clone());
+        let mut event = api::PlayerDestroyedBlockEvent {
+            pos: origin,
+            state: state(174),
+            block_entity: Some(hook),
+        };
+        for _ in 0..2 {
+            api::Hooks::player_destroyed_block(&crate::Mod, &mut w, &mut event);
+        }
+        clear();
+        load(&w);
+        level_tick(&mut w, level);
+        assert_eq!(w.contents[&far], radiator);
+        assert!(w.drops.is_empty());
+        w.all_loaded = true;
+        w.refuse_save = true;
+        level_tick(&mut w, level);
+        assert_eq!(w.contents[&far], radiator);
+        assert!(w.drops.is_empty());
+        w.refuse_save = false;
+        if ratchet {
+            w.feet = Some([512., 64., 5.]);
+            assert!(aviate::ground(
+                &mut w,
+                p,
+                level,
+                far,
+                "create_aviate:radiator",
+                RATCHET,
+                true
+            ));
+        } else {
+            level_tick(&mut w, level);
+        }
+        assert_eq!(aviate::hose::link(&w.contents[&far], far, 1), None);
+        // A reload plus another break of the same stale record pays nothing.
+        clear();
+        load(&w);
+        level_tick(&mut w, level);
+        api::Hooks::player_destroyed_block(&crate::Mod, &mut w, &mut event);
+        level_tick(&mut w, level);
+        assert_eq!(w.drops.len(), usize::from(!creative));
+        assert!(
+            w.drops
+                .iter()
+                .all(|(at, stack)| *at == far && stack.item().id(&w) == HOSE && stack.count() == 1)
+        );
+        assert!(w.returned.is_empty());
+        clear();
+    }
+}
+
+#[test]
+fn queued_hose_return_is_dropped_when_the_far_end_no_longer_points_back() {
+    use aviate::hose::{Kind, connect};
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let (mut w, p, level, _) = fixture(ENGINE, RATCHET);
+    w.actor = Some(p);
+    let origin = [508, 64, 5];
+    let far = [512, 64, 5];
+    let mut hook = Compound::new();
+    assert!(connect(
+        (&mut hook, origin, Kind::Hook, 0),
+        (&mut Compound::new(), far, Kind::Radiator, 1)
+    ));
+    // The far end was rewired elsewhere: the broken block held a stale copy.
+    let elsewhere = Compound::from([("TachyonHose1".into(), Tag::IntArray(vec![3, 0, 0, 0]))]);
+    w.blocks.insert(far, state(172));
+    w.contents.insert(far, elsewhere.clone());
+    let mut event = api::PlayerDestroyedBlockEvent {
+        pos: origin,
+        state: state(174),
+        block_entity: Some(hook),
+    };
+    api::Hooks::player_destroyed_block(&crate::Mod, &mut w, &mut event);
+    w.all_loaded = true;
+    level_tick(&mut w, level);
+    assert_eq!(w.contents[&far], elsewhere);
+    assert!(w.drops.is_empty());
+    assert!(lock().hose_returns.is_empty());
+    clear();
+}
+
+#[test]
 fn ratchet_removing_a_connected_manifold_rolls_back_both_refunds_and_the_peer() {
     use aviate::hose::{Kind, connect};
     let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);

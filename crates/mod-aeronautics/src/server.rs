@@ -445,6 +445,8 @@ struct State {
     #[serde(skip)]
     glue_release: HashMap<u128, u64>,
     glued_boxes: HashMap<String, Vec<[Pos; 2]>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    hose_returns: Vec<aviate::hose_returns::Pending>,
     #[serde(skip)]
     loaded: bool,
 }
@@ -3857,6 +3859,7 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
         return;
     };
     let build_height = bottom..bottom.saturating_add(height);
+    aviate::hose_returns::tick(host, level, dimension);
     auger::ground::tick(host, level);
     burner::tick(host, level, dimension);
     gust::tick(host, level, dimension);

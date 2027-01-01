@@ -1,5 +1,9 @@
 # Aeronautics Playtest Follow-up Plan
 
+## M99 - selang dengan ujung di luar jarak muat
+
+Sambungkan dua port yang berjauhan melintasi batas chunk di Survival. Pergi sampai satu ujung keluar dari jarak simulasi, hancurkan ujung yang dekat, lalu simpan dan masuk ulang. Dekati ujung yang jauh. Harus jatuh tepat satu selang di sana dan port itu bisa disambungkan lagi. Ulangi di Creative tanpa drop. Belum pernah dijalankan dalam sesi bermain, termasuk kapan tepatnya item muncul setelah chunk dimuat.
+
 ## M98 - pratinjau jalur selang
 
 Klik radiator dengan fuel hose lalu bidik pengait. Bandingkan posisi garis kuning dengan selang setelah klik kedua. Coba di kapal miring dan di darat. Bidik radiator kedua, kapal lain atau port yang sudah terhubung. Garis harus hilang. Ganti item di tangan utama atau merunduk untuk menyembunyikan panduan.

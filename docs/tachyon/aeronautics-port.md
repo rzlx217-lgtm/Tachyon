@@ -2,6 +2,12 @@
 
 **1 Januari 2027 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 99 - pengembalian selang dari ujung yang belum dimuat
+
+Saat blok ujung selang dihancurkan pemain sementara ujung lainnya berada di chunk yang belum dimuat, server mencatat antrean pengembalian di `vessels-v1.json`. Setelah chunk itu dimuat, antrean baru diselesaikan bila ujung tersebut masih menunjuk balik ke blok yang dihancurkan. Survival menjatuhkan satu selang di ujung yang baru dimuat, Creative hanya melepas tautannya. Catatan yang sudah basi dibuang tanpa item.
+
+Penghapusan tautan, drop dan penghapusan antrean berada dalam satu transaksi. Penyimpanan yang ditolak membiarkan semuanya utuh dan dicoba lagi pada tick berikutnya. Klik selang atau ratchet menyelesaikan antrean lebih dulu. Pembongkaran oleh ledakan, piston atau perintah tetap tidak mengembalikan selang. Bila game berhenti mendadak setelah antrean tersimpan tetapi sebelum chunk tersimpan, selang bisa hilang, bukan terduplikasi.
+
 ## Milestone 98 - pratinjau jalur selang
 
 Klien membaca pilihan pertama dari fuel hose di tangan utama. Saat pemain membidik port pasangan dalam jarak 32 blok di grid yang sama, garis kuning mengikuti lengkung dan orientasi kapal. Pratinjau mengabaikan port yang sudah terlihat terhubung. Server memeriksa ulang kondisi aktual, termasuk keberadaan manifold yang belum tentu diketahui klien.
