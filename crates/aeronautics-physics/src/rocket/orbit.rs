@@ -10,7 +10,11 @@ pub const PARKING: f64 = 1200.;
 const MU: f64 = 9_810_000.;
 const DT: f64 = 0.05;
 const THRUST: f64 = 3.6;
-pub const BUDGET: f64 = 360.;
+/// Delta-v reserve in the orbital sandbox. The old value made a transfer feel
+/// like a menu teleport because a few short burns exhausted the flight almost
+/// immediately. This reserve supports a longer coast, correction burns and a
+/// deliberate return leg.
+pub const BUDGET: f64 = 900.;
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Orbit {
@@ -20,6 +24,9 @@ pub struct Orbit {
     pub goal: f64,
     pub warp: bool,
     pub thrust: Vec3,
+    /// Real-time ticks since orbital insertion, used for the visual handoff.
+    #[serde(default)]
+    pub age: u16,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -67,6 +74,7 @@ impl Orbit {
             goal: if outer { 2100. } else { 1600. },
             warp: false,
             thrust: [0.; 3],
+            age: 0,
         }
     }
 
@@ -160,11 +168,15 @@ impl Orbit {
     /// Velocity Verlet, with short fixed substeps during time acceleration.
     /// Applying any manual thrust returns to real time immediately.
     pub fn step(&mut self, input: PilotInput, assist: bool) {
+        self.age = self.age.saturating_add(1);
         let burn = self.command(input, assist);
         if v_len(burn) > 0.0001 {
             self.warp = false;
         }
-        let count = if self.warp { 8 } else { 1 };
+        // Warp is an acceleration of time, not a skip. Four fixed substeps keep
+        // the trajectory smooth and leave enough time to react to an unsafe
+        // periapsis or a plane-change burn.
+        let count = if self.warp { 4 } else { 1 };
         for _ in 0..count {
             if self.unsafe_path() {
                 self.thrust = [0.; 3];

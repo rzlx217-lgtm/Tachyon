@@ -171,5 +171,10 @@
   "create_quantum.beam_done": "Berkas partikel tertangkap. Kristal siap.",
   "create_quantum.rocket.bells": "Periksa empat nosel khusus di sekitar pendorong berat di X %s Y %s Z %s.",
   "create_quantum.rocket.seat_clearance": "Kursi di X %s Y %s Z %s perlu lantai dan dua blok kosong di atasnya.",
-  "create_quantum.rocket.survey": "Perakitan • Kokpit %s/1 • Tangki %s • Mesin %s • Ruang tekanan %s • Kursi %s/2"
+  "create_quantum.rocket.survey": "Perakitan • Kokpit %s/1 • Tangki %s • Mesin %s • Ruang tekanan %s • Kursi %s/2",
+  "block.create_quantum.fuel_manifold": "Manifold Bahan Bakar",
+  "block.create_quantum.reaction_control_unit": "Unit Kendali Reaksi",
+  "block.create_quantum.landing_leg": "Kaki Pendaratan",
+  "block.create_quantum.thermal_radiator": "Radiator Termal",
+  "block.create_quantum.navigation_beacon": "Beacon Navigasi"
 }

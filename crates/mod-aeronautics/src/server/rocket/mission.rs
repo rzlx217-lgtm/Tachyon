@@ -9,6 +9,7 @@ const STAGING_HOLD: f64 = 21.;
 pub(super) const UPPER_RELEASE: f64 = 26.;
 const INTERSTAGE_HOLD: f64 = 34.;
 const SAFE_VELOCITY: f64 = 3.;
+const ORBIT_MIN_TICKS: u16 = 240;
 
 #[derive(Clone, Serialize, Deserialize)]
 pub(super) struct Flight {
@@ -137,7 +138,10 @@ pub(in crate::server) fn action(id: u64, action: u8) {
         {
             f.stage_request = true;
         }
-        ACTION_STAGE if g.phase == Phase::Orbit && f.orbit.is_some_and(|o| o.aligned()) => {
+        ACTION_STAGE
+            if g.phase == Phase::Orbit
+                && f.orbit.is_some_and(|o| o.age >= ORBIT_MIN_TICKS && o.aligned()) =>
+        {
             f.transfer = true
         }
         ACTION_WARP
@@ -270,7 +274,7 @@ pub(super) fn drive(v: &mut ActiveVessel, drive: &mut VesselDrive) {
                         .translate(&v.body, f.thrust, b::PARK.map(f64::from), input);
             }
             f.power = (v_len(o.thrust) / 3.6).clamp(0., 1.);
-            if f.assisted && o.aligned() {
+            if f.assisted && o.age >= ORBIT_MIN_TICKS && o.aligned() {
                 f.transfer = true;
             }
             if input.brake || o.unsafe_path() {

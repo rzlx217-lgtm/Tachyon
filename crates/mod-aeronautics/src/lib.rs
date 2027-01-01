@@ -164,7 +164,12 @@ fn keyboard_controls(
         throttle: forward,
         yaw: strafe,
         pitch: axis(down("key.keyboard.i"), down("key.keyboard.k")),
-        roll: axis(down("key.keyboard.u"), down("key.keyboard.o")),
+        // U/O remain documented legacy bindings. Q/E are the familiar
+        // spacecraft roll pair and make a ninety-degree bank discoverable.
+        roll: axis(
+            down("key.keyboard.u") || down("key.keyboard.q"),
+            down("key.keyboard.o") || down("key.keyboard.e"),
+        ),
         vertical: axis(
             jump,
             down("key.keyboard.c") || down("key.keyboard.left.control"),
@@ -279,6 +284,14 @@ fn mouse_wraps_in_both_directions_and_keeps_keyboard_trim() {
     assert_eq!(steer(input, (0., 0.), [0., 40.]).pitch, -1.);
     input.brake = true;
     assert_eq!(merge_controls(keys, input).throttle, 0.);
+}
+
+#[test]
+fn q_and_e_are_spacecraft_roll_controls() {
+    let q = keyboard_controls(0., 0., false, |key| key == "key.keyboard.q");
+    let e = keyboard_controls(0., 0., false, |key| key == "key.keyboard.e");
+    assert_eq!(q.roll, 1.);
+    assert_eq!(e.roll, -1.);
 }
 
 #[test]
@@ -1168,7 +1181,12 @@ impl Hooks for Mod {
                     flight
                         .and_then(|p| p.orbit)
                         .map_or([PARKING, 0., 0.], |o| o.position),
-                    1.,
+                    flight.and_then(|p| p.orbit).map_or(1., |o| {
+                        // Fade the star field and planetary horizon in over
+                        // four seconds after the dimension handoff.
+                        let t = (f32::from(o.age) / 80.).clamp(0., 1.);
+                        t * t * (3. - 2. * t)
+                    }),
                     1.,
                 )
             } else if host.dimension() == HOME

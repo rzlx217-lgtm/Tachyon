@@ -276,6 +276,18 @@ impl Minimap {
             ..Self::default()
         };
     }
+
+    /// Start reading a new dimension without dropping the last composed frame.
+    ///
+    /// Dimension changes briefly leave the client with no chunks. Clearing the
+    /// image at that point made the HUD blink out for several frames. Keeping
+    /// the last frame until the first new tile is composed gives the overlay a
+    /// continuous hand-off while ensuring old tiles can never be reused.
+    pub fn transition(&mut self) {
+        self.tiles.clear();
+        self.composed = None;
+        self.changed = true;
+    }
     /// Fill and refresh tiles around chunk `center` within `radius` chunks,
     /// nearest first, until `budget` is spent. Returns the tiles scanned.
     pub fn update(
@@ -601,6 +613,26 @@ mod tests {
         );
         assert_eq!(n, 24);
         assert!(!map.tiles.contains_key(&(2, 2)));
+    }
+
+    #[test]
+    fn dimension_transition_keeps_the_last_frame_until_new_tiles_arrive() {
+        let mut map = Minimap {
+            image: vec![255; SIZE * SIZE * 4],
+            palette: Some(palette()),
+            ..Default::default()
+        };
+        map.transition();
+        assert!(map.tiles.is_empty());
+        assert!(map.image.iter().all(|&pixel| pixel == 255));
+        assert!(map.compose(View {
+            x: 0.,
+            z: 0.,
+            yaw: 0.,
+            rotate: false,
+            blocks_per_pixel: 1.,
+            round: false,
+        }));
     }
 
     #[test]

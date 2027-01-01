@@ -1125,7 +1125,7 @@ fn steering_moves_the_hull_during_ascent_and_orbit_then_brakes_in_place() {
         p.offset[0] > 5. && p.offset[1] < -5. && p.height > 5.,
         "{p:?}"
     );
-    assert!(p.orbit.unwrap().remaining < 360.);
+    assert!(p.orbit.unwrap().remaining < aeronautics_physics::rocket::orbit::BUDGET);
     for t in 60..160 {
         lock().controls(7, b::ORBIT, id, PilotInput::default());
         step(&mut w, id, t);

@@ -1,0 +1,12 @@
+{
+  "template": "minecraft:iron_block",
+  "item": true,
+  "properties": {
+    "hardness": 3,
+    "light": 0,
+    "explosion_resistance": 6,
+    "requires_tool": true,
+    "sounds": "minecraft:metal",
+    "push_reaction": "IMMOVEABLE"
+  }
+}

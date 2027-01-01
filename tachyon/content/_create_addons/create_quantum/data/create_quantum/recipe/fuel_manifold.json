@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "IFI",
+    "TCT",
+    "IFI"
+  ],
+  "key": {
+    "I": "create:iron_sheet",
+    "F": "create:fluid_pipe",
+    "T": "create:fluid_tank",
+    "C": "create:copper_sheet"
+  },
+  "result": {
+    "id": "create_quantum:fuel_manifold",
+    "count": 1
+  }
+}

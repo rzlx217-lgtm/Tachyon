@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "GGG",
+    "CRC",
+    "GGG"
+  ],
+  "key": {
+    "G": "minecraft:glass",
+    "C": "create:copper_sheet",
+    "R": "minecraft:redstone"
+  },
+  "result": {
+    "id": "create_quantum:navigation_beacon",
+    "count": 1
+  }
+}

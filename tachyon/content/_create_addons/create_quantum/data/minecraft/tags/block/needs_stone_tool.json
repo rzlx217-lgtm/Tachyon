@@ -25,6 +25,11 @@
     "create_quantum:cabin_glass",
     "create_quantum:boarding_hatch",
     "create_quantum:flight_computer",
-    "create_quantum:rocket_fairing"
+    "create_quantum:rocket_fairing",
+    "create_quantum:fuel_manifold",
+    "create_quantum:reaction_control_unit",
+    "create_quantum:landing_leg",
+    "create_quantum:thermal_radiator",
+    "create_quantum:navigation_beacon"
   ]
 }

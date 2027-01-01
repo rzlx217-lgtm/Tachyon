@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "I.I",
+    "IFI",
+    "I.I"
+  ],
+  "key": {
+    "I": "create:iron_sheet",
+    "F": "create:shaft"
+  },
+  "result": {
+    "id": "create_quantum:landing_leg",
+    "count": 1
+  }
+}

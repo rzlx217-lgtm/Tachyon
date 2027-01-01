@@ -4,6 +4,11 @@ pub const COMPUTER: &str = "create_quantum:flight_computer";
 pub const SEAT: &str = "create_quantum:crew_seat";
 pub const HEAVY: &str = "create_quantum:heavy_thruster";
 pub const BELL: &str = "create_quantum:engine_bell";
+pub const FUEL_MANIFOLD: &str = "create_quantum:fuel_manifold";
+pub const RCS: &str = "create_quantum:reaction_control_unit";
+pub const LANDING_LEG: &str = "create_quantum:landing_leg";
+pub const RADIATOR: &str = "create_quantum:thermal_radiator";
+pub const BEACON: &str = "create_quantum:navigation_beacon";
 pub fn engine(id: &str) -> bool {
     matches!(id, super::ENGINE | HEAVY)
 }
@@ -50,6 +55,11 @@ pub fn structural(id: &str) -> bool {
             | SEAT
             | HEAVY
             | BELL
+            | FUEL_MANIFOLD
+            | RCS
+            | LANDING_LEG
+            | RADIATOR
+            | BEACON
             | INTERSTAGE
             | RACK
     )

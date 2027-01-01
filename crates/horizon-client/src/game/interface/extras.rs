@@ -124,7 +124,7 @@ impl Game<'_> {
             return;
         };
         if self.extras.minimap_dim != Some(self.dim) {
-            self.extras.minimap.clear();
+            self.extras.minimap.transition();
             self.extras.minimap_dim = Some(self.dim);
         }
         let Some(p) = self.player.as_ref() else {

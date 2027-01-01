@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "ICI",
+    "RCR",
+    "ICI"
+  ],
+  "key": {
+    "I": "create:iron_sheet",
+    "C": "create:copper_sheet",
+    "R": "create:precision_mechanism"
+  },
+  "result": {
+    "id": "create_quantum:reaction_control_unit",
+    "count": 1
+  }
+}

@@ -67,6 +67,10 @@ Untuk Bulan, isi tiga tangki bawah dan dua tangki atas. Untuk asteroid, isi ketu
 5. Jika memakai booster, sisakan celah satu blok sepanjang sisinya. Hubungkan hanya dengan **Klem Pemisah Booster**, sejajarkan jalur bahan bakar, dan beri setiap booster mesin sendiri. Maksimum empat booster. Tangki, kokpit, kargo, pintu, dan komputer tetap di badan utama. Hindari sayap di atas jalur pulang booster.
 6. Klik komputer dengan tangan kosong. Periksa massa, dimensi, rasio dorong terhadap berat, sisa toleransi pusat massa, muatan dan harga perjalanan. Baris **Pembantu rakit** merangkum jumlah mesin, ruang tekanan, tangki dan pintu, lalu menunjukkan rasio dorong terhadap berat. Jika rasionya di bawah 200%, tambah mesin atau kurangi muatan. Klik dengan kunci pas Create untuk mengisi satu tangki setiap kali. Jika penggerak kehabisan energi, biarkan poros mengisinya lagi. Untuk Garuda, komputer ada di X 0, Y 2, Z 3, pintu tepat di atasnya, dan kargo ada di kedua sisi pintu.
 
+### Perangkat airframe tambahan
+
+Paket ini juga menyediakan lima blok pendukung baru untuk rakitan yang lebih teknis. **Manifold Bahan Bakar** merapikan jalur tangki dan ruang tekanan. **Unit Kendali Reaksi** menjadi rumah vernier dan kendali sikap. **Kaki Pendaratan** memperlebar tumpuan saat turun. **Radiator Termal** menandai panel pendingin di sisi badan. **Beacon Navigasi** memberi titik referensi bercahaya pada dek dan menara. Blok-blok ini punya resep Create sendiri dan dapat masuk ke badan yang direkatkan, tetapi Unit Kendali Reaksi dan radiator hanya menambah massa, bukan menggantikan mesin atau ruang tekanan.
+
 ### Memadukan bahan bangunan lain
 
 Pada roket besar, Anda boleh mengganti bagian dinding dengan blok biasa. Gunakan **Super Glue** Create untuk mengikatnya ke bagian yang ikut terbang. Kaca, kaca film, kaca berwarna, blok besi, tembaga, kuarsa, beton, terakota, papan, dan beberapa casing Create bisa dipakai. Komputer menghitung massa setiap bahan. Misalnya satu panel bermassa 12 kg, kaca 50 kg, dan blok besi 450 kg. Tempel di sisi yang seimbang. Hindari merekatkan lantai, menara peluncuran, peti biasa, atau mesin Create yang tidak termasuk rangka roket.
@@ -107,7 +111,7 @@ Pasang satu atau dua **Kursi Kru** di atas lantai tingkat yang membawa kokpit. S
 
 ### Penerbangan manual melalui orbit
 
-Klik pintu atau kokpit dengan **Peta Bulan** atau **Peta Asteroid**. Anda kini duduk di kabin. Gunakan **F5** untuk melihat roket dari luar. **G** menyalakan atau mematikan bantuan kapan saja. Mode awal manual. Perintah `/aero status` menyalin bacaan penerbangan ke obrolan.
+Klik pintu atau kokpit dengan **Peta Bulan** atau **Peta Asteroid**. Anda kini duduk di kabin. Gunakan **F5** untuk melihat roket dari luar. **G** menyalakan atau mematikan bantuan kapan saja. Mode awal manual. Perintah `/aero status` menyalin bacaan penerbangan ke obrolan. **Q/E** melakukan roll kiri/kanan untuk memiringkan badan sampai 90 derajat. **U/O** tetap tersedia sebagai pasangan roll lama. Lepaskan tombol untuk membiarkan pegas stabilisasi meredam putaran secara bertahap.
 
 | Fase | Kendali dan sasaran |
 | --- | --- |

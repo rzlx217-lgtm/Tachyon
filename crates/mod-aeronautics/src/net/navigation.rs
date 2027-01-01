@@ -68,6 +68,7 @@ impl FlightPanel {
             push_f64(out, o.remaining);
             push_f64(out, o.goal);
             out.push(u8::from(o.warp));
+            out.extend_from_slice(&o.age.to_le_bytes());
         }
     }
 
@@ -103,6 +104,7 @@ impl FlightPanel {
             let remaining = r.f64()?;
             let goal = r.f64()?;
             let warp = r.u8()?;
+            let age = r.u16()?;
             if warp > 1
                 || !matches!(goal, 1600. | 2100.)
                 || !(0. ..=BUDGET).contains(&remaining)
@@ -121,6 +123,7 @@ impl FlightPanel {
                 remaining,
                 goal,
                 warp: warp == 1,
+                age,
             })
         } else {
             None

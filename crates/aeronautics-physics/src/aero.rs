@@ -560,7 +560,10 @@ pub(crate) fn step_driven(
     }
 
     // Sail control torque already depends on speed, area and arm above.
-    let authority = 1.0 + (helms as f64) * 0.35;
+    // Rocket-sized frames need a stronger attitude response than a small
+    // Create airship. Keep the response bounded, while allowing a held roll
+    // input to bank through 90 degrees instead of being pulled upright.
+    let authority = 1.0 + (helms as f64) * 0.45;
     let mut target = [
         f64::from(input.pitch) * 1.4 * authority,
         f64::from(input.yaw) * 1.6 * authority,
@@ -571,9 +574,9 @@ pub(crate) fn step_driven(
     let righting = v_cross([0.0, 1.0, 0.0], up_local);
     // Align body +Y back toward world +Y when pitch/roll aren't actively held.
     let righting_strength = if input.pitch.abs() < 0.05 && input.roll.abs() < 0.05 {
-        2.6
+        1.8
     } else {
-        0.7
+        0.18
     };
     // Only the controller requests an acceleration. Keep forces at actual
     // propeller and wing sockets free to twist an asymmetric hull.

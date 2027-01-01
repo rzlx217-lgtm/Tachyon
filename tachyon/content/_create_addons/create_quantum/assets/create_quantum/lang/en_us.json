@@ -171,5 +171,10 @@
   "create_quantum.beam_done": "Beam captured. Crystal ready.",
   "create_quantum.rocket.bells": "Check four dedicated nozzles around the heavy thruster at X %s Y %s Z %s.",
   "create_quantum.rocket.seat_clearance": "Seat at X %s Y %s Z %s needs a floor and two clear blocks overhead.",
-  "create_quantum.rocket.survey": "Assembly • Cockpit %s/1 • Tanks %s • Engines %s • Chambers %s • Seats %s/2"
+  "create_quantum.rocket.survey": "Assembly • Cockpit %s/1 • Tanks %s • Engines %s • Chambers %s • Seats %s/2",
+  "block.create_quantum.fuel_manifold": "Fuel Manifold",
+  "block.create_quantum.reaction_control_unit": "Reaction Control Unit",
+  "block.create_quantum.landing_leg": "Landing Leg",
+  "block.create_quantum.thermal_radiator": "Thermal Radiator",
+  "block.create_quantum.navigation_beacon": "Navigation Beacon"
 }
