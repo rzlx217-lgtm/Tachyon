@@ -1,12 +1,14 @@
 # Port Create Aeronautics (`simulated` + `aeronautics` + `offroad`) — Handoff & Progress Ledger
 
-**31 Desember 2026 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
+**1 Januari 2027 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
 ## Milestone 88 - drop refit engine Aviate
 
 BlockDropsEvent sekarang membaca block entity engine Aviate sebelum handle menjadi stale dan mengembalikan setiap aksesori yang benar-benar terpasang bersama drop engine normal. Redstone starter, muffler, cooling manifold dan filter oli tidak lagi hilang saat engine dihancurkan. Nilai NBT selain `1` diabaikan, sehingga data rusak tidak mencetak item tambahan. Posisi, gerak, pickup delay dan metadata drop mengikuti drop engine yang sudah dibuat vanilla.
 
-Verifikasi baru mencakup urutan empat aksesori dan pengabaian nilai malformed. Seluruh 535 tes pustaka `mod-aeronautics` lulus serial secara offline pada 1 Januari 2027. Suara muffler, simulasi pendinginan manifold dan playtest LAN masih terbuka.
+Perbaikan M88 mengikuti aturan ratchet Survival. Filter bawaan dan filter pada keluarga tanpa dudukan tidak menghasilkan item. Piston tambahan kembali per tahap sesuai riwayat pemasangan. Bila Diesel tidak terpasang, jumlahnya digabung ke piston Aviate. Loot yang sudah berisi sebagian komponen hanya ditambah sejumlah selisih. Uji regresi lokal lulus 537/537, termasuk pemrosesan ulang daftar loot yang sama. Ledakan tanpa data entitas blok tidak tercakup.
+
+Verifikasi awal mencakup urutan empat aksesori dan pengabaian nilai malformed. Seluruh 535 tes pustaka `mod-aeronautics` lulus serial secara offline pada 1 Januari 2027. Suara muffler, simulasi pendinginan manifold dan playtest LAN masih terbuka.
 
 ## Milestone 89 — pemetaan cooling manifold
 

@@ -19,58 +19,97 @@ const ACCESSORIES: [(&str, &str); 3] = [
 const FUEL: &str = "create_aviate:octanated_lava";
 const CAPACITY: i32 = 1000;
 
-/// Returns refit parts that must be restored alongside the normal engine loot.
-fn installed_drops(data: &Compound) -> Vec<(&'static str, u32)> {
-    let mut result = Vec::new();
-    for (item, key) in ACCESSORIES {
-        if number(data, key) == Some(1) {
-            result.push((item, 1));
+fn refund_key(
+    item: &str,
+    key: impl Fn(&str) -> Option<mod_api::ItemKey>,
+) -> Option<mod_api::ItemKey> {
+    match (key(item), item) {
+        (None, DIESEL_PISTON) => key(PISTON),
+        (key, _) => key,
+    }
+}
+
+// Unwind the same steps as the Survival ratchet on the event's owned snapshot.
+// Invalid cylinder metadata must not prevent recovery of unrelated parts.
+fn installed_drops(id: &str, mut data: Compound) -> Vec<(&'static str, u32)> {
+    let mut parts = Vec::new();
+    while number(&data, "EnginePistons").unwrap_or(0) > 0 && !needs_filter(id) {
+        let Some(part) = detach(id, &mut data, false) else {
+            break;
+        };
+        parts.push(part);
+    }
+    data.remove(&"EnginePistons".into());
+    while let Some(part) = detach(id, &mut data, false) {
+        parts.push(part);
+    }
+    parts
+}
+
+fn append_parts(
+    drops: &mut Vec<mod_api::ItemDrop>,
+    position: [f64; 3],
+    parts: Vec<(&str, u32)>,
+    key: impl Fn(&str) -> Option<mod_api::ItemKey>,
+) {
+    // Two piston families may resolve to the same item in a smaller pack.
+    let mut totals = Vec::new();
+    for (item, count) in parts {
+        let Some(item) = refund_key(item, &key) else {
+            continue;
+        };
+        if let Some((_, total)) = totals.iter_mut().find(|(k, _)| *k == item) {
+            *total += count;
+        } else {
+            totals.push((item, count));
         }
     }
-    if number(data, "EngineOilFilter") == Some(1) {
-        result.push((FILTER, 1));
+    for (item, count) in totals {
+        let remaining = drops
+            .iter()
+            .filter(|d| d.stack.item() == item)
+            .fold(count, |left, d| left.saturating_sub(d.stack.count()));
+        if remaining == 0 {
+            continue;
+        }
+        let Some(stack) = ItemStack::new(item, remaining) else {
+            continue;
+        };
+        let drop = match drops.first() {
+            Some(template) => {
+                let mut drop = template.clone();
+                drop.stack = stack;
+                drop
+            }
+            None => mod_api::ItemDrop::new(stack, position, [0.; 3], 10),
+        };
+        drops.push(drop);
     }
-    result
 }
 
 pub(super) fn block_drops(
     level: &dyn mod_api::LevelHost,
     event: &mut mod_api::BlockDropsEvent<'_>,
 ) {
-    let Some(id) = level.state_block(event.state) else {
+    let Some(entity) = event.block_entity else {
         return;
     };
-    if aircraft::cylinders(id).is_none() {
-        return;
-    }
-    let Some(entity) = event.block_entity else {
+    let Some(id) = level
+        .state_block(event.state)
+        .filter(|id| aircraft::cylinders(id).is_some())
+    else {
         return;
     };
     let Some(data) = level.block_entity_data(entity) else {
         return;
     };
-    let template = event.drops.first().cloned();
-    let position = [
-        f64::from(event.pos.x) + 0.5,
-        f64::from(event.pos.y) + 0.5,
-        f64::from(event.pos.z) + 0.5,
-    ];
-    for (item, count) in installed_drops(&data) {
-        let Some(key) = mod_api::__private::item_key(item) else {
-            continue;
-        };
-        let Some(stack) = mod_api::ItemStack::new(key, count) else {
-            continue;
-        };
-        let drop = template.clone().map_or_else(
-            || mod_api::ItemDrop::new(stack.clone(), position, [0.; 3], 10),
-            |mut drop| {
-                drop.stack = stack.clone();
-                drop
-            },
-        );
-        event.drops.push(drop);
-    }
+    let position = [event.pos.x, event.pos.y, event.pos.z].map(|v| f64::from(v) + 0.5);
+    append_parts(
+        event.drops,
+        position,
+        installed_drops(id, data),
+        mod_api::__private::item_key,
+    );
 }
 
 fn amount(data: &Compound) -> Result<i32, Text> {
@@ -388,7 +427,7 @@ fn detach(id: &str, data: &mut Compound, creative: bool) -> Option<(&'static str
         });
     }
     for (item, key) in ACCESSORIES {
-        if number(data, key) == Some(1) {
+        if matches!(data.get(&key.into()), Some(Tag::Byte(1) | Tag::Int(1))) {
             data.insert(key.into(), Tag::Byte(0));
             if key == "EngineStarter"
                 && manual(id)
@@ -404,8 +443,13 @@ fn detach(id: &str, data: &mut Compound, creative: bool) -> Option<(&'static str
     }
     // Legacy engines lack a paid part and the pack has no filter recipe.
     if !creative
-        && (number(data, "EngineOilFilter") != Some(1)
-            || number(data, "EngineOilFilterGiven").unwrap_or(0) != 0)
+        && (!matches!(
+            data.get(&"EngineOilFilter".into()),
+            Some(Tag::Byte(1) | Tag::Int(1))
+        ) || !matches!(
+            data.get(&"EngineOilFilterGiven".into()),
+            None | Some(Tag::Int(0) | Tag::Byte(0))
+        ))
     {
         return None;
     }
@@ -446,11 +490,9 @@ pub(super) fn interact(
                 return Ok(false);
             };
             if !creative {
-                let key = |name| host.item_key(&mod_api::Identifier::parse(name).ok()?);
-                let item = match (key(item), item) {
-                    (None, DIESEL_PISTON) => key(PISTON),
-                    (key, _) => key,
-                }
+                let item = refund_key(item, |name| {
+                    host.item_key(&mod_api::Identifier::parse(name).ok()?)
+                })
                 .ok_or_else(|| error("cargo"))?;
                 let stack = ItemStack::new(item, count).ok_or_else(|| error("cargo"))?;
                 player.give_stack(host, stack).map_err(|_| error("write"))?;
@@ -553,7 +595,7 @@ mod tests {
             ("EngineOilFilter".into(), Tag::Byte(1)),
         ]);
         assert_eq!(
-            installed_drops(&data),
+            installed_drops(INLINE, data),
             vec![
                 ("create_aviate:redstone_starter", 1),
                 ("create_aviate:engine_muffler", 1),
@@ -566,15 +608,48 @@ mod tests {
     #[test]
     fn installed_parts_ignore_unfitted_and_malformed_values() {
         let data = Compound::from([
-            ("EngineStarter".into(), Tag::Int(2)),
+            ("EngineStarter".into(), Tag::Float(1.5f32.to_bits())),
             ("EngineMuffler".into(), Tag::Byte(0)),
             ("EngineManifold".into(), Tag::String("yes".into())),
             ("EngineOilFilter".into(), Tag::Byte(1)),
         ]);
         assert_eq!(
-            installed_drops(&data),
+            installed_drops(INLINE, data),
             vec![("create_aviate:oil_filter", 1)]
         );
+    }
+
+    #[test]
+    fn breaking_an_engine_never_refunds_a_factory_or_inapplicable_filter() {
+        let mut data = Compound::from([
+            ("EngineOilFilter".into(), Tag::Byte(1)),
+            ("EngineOilFilterGiven".into(), Tag::Byte(1)),
+        ]);
+        assert!(installed_drops(INLINE, data.clone()).is_empty());
+        data.insert("EngineOilFilterGiven".into(), Tag::Byte(0));
+        assert!(installed_drops("create_aviate:radial_engine", data).is_empty());
+    }
+
+    #[test]
+    fn mixed_break_refunds_preserve_existing_loot_and_merge_missing_diesel() {
+        use mod_api::__private::parts_installation::item_key;
+        let id = "create_aviate:radial_engine";
+        let mut data = Compound::new();
+        for item in [PISTON, DIESEL_PISTON, PISTON] {
+            assert_eq!(piston_step(id, &mut data, Some(2), Some(item)), Some(2));
+        }
+        let parts = installed_drops(id, data);
+        assert_eq!(parts, [(PISTON, 2), (DIESEL_PISTON, 2), (PISTON, 2)]);
+        let original = mod_api::ItemDrop::new(ItemStack::of(item_key(5)), [2.; 3], [0.2; 3], 15)
+            .with_target(Some(7));
+        let mut drops = vec![original.clone()];
+        let resolve = |id: &str| (id == PISTON).then(|| item_key(6));
+        for _ in 0..2 {
+            append_parts(&mut drops, [0.; 3], parts.clone(), resolve);
+        }
+        let mut expected = original.clone();
+        expected.stack = ItemStack::new(item_key(6), 6).unwrap();
+        assert_eq!(drops, [original, expected]);
     }
 
     #[test]
