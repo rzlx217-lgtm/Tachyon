@@ -236,6 +236,7 @@ impl Game<'_> {
                     let direction = match part {
                         Part::GrindstoneDrain(facing) => facing.name(),
                         Part::GrindstoneWheel(Axis::X) => "x",
+                        Part::GrindstoneWheel(Axis::Y) => "y",
                         Part::GrindstoneWheel(Axis::Z) => "z",
                         _ => continue,
                     };
@@ -317,10 +318,10 @@ mod tests {
             p,
             part_of(DRAIN, |k| (k == "facing").then_some("east")).unwrap(),
         );
-        owner
-            .index
-            .parts
-            .insert(wheel, Part::GrindstoneWheel(Axis::Z));
+        owner.index.parts.insert(
+            wheel,
+            part_of(WHEEL, |k| (k == "axis").then_some("y")).unwrap(),
+        );
         owner
             .shown
             .speeds

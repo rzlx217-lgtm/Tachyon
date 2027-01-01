@@ -151,8 +151,7 @@ fn part_of<'a>(name: &str, property: impl Fn(&str) -> Option<&'a str>) -> Option
         return (facing.axis() != Axis::Y).then_some(Part::GrindstoneDrain(facing));
     }
     if name == grindstone::WHEEL {
-        let axis = Axis::parse(property("axis")?)?;
-        return (axis != Axis::Y).then_some(Part::GrindstoneWheel(axis));
+        return Some(Part::GrindstoneWheel(Axis::parse(property("axis")?)?));
     }
     if name == slicer::ID {
         return Some(Part::Slicer);

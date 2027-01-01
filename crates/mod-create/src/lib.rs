@@ -134,22 +134,52 @@ pub fn register_grindstone_outlet(outlet: GrindstoneOutlet) {
     GRINDSTONE_OUTLET.get_or_init(|| outlet);
 }
 
-/// Report a mechanical grindstone wheel by horizontal axis or its drain by
+/// Report a mechanical grindstone wheel by axis or its drain by
 /// horizontal facing. Returns (RPM, broken). Unknown directions are ignored.
 pub fn report_grindstone(dimension: &'static str, pos: [i32; 3], direction: &str) -> (f32, bool) {
+    let Some(node) = grindstone_node(direction) else {
+        return (0., false);
+    };
+    report_kinetic_node(dimension, pos, node)
+}
+
+fn grindstone_node(direction: &str) -> Option<Node> {
     let kind = match direction {
         "x" => Kind::Shaft(Axis::X),
+        "y" => Kind::Shaft(Axis::Y),
         "z" => Kind::Shaft(Axis::Z),
         "east" => Kind::shafts(&[Dir::East]),
         "west" => Kind::shafts(&[Dir::West]),
         "north" => Kind::shafts(&[Dir::North]),
         "south" => Kind::shafts(&[Dir::South]),
-        _ => return (0.0, false),
+        _ => return None,
     };
     let mut node = Node::passive(kind);
     // Enchantment Industry 2.4.2 registers both blocks at 4 SU per RPM.
     node.impact = 4.0;
-    report_kinetic_node(dimension, pos, node)
+    Some(node)
+}
+
+#[test]
+fn vertical_grindstone_drives_the_shaft_above_without_turning_a_side_shaft() {
+    let dim = "test:vertical_grindstone";
+    let mut table = Networks::default();
+    table.report(
+        dim,
+        [0; 3],
+        Node {
+            generated: 24.,
+            capacity: 12.,
+            ..Node::passive(Kind::Motor(Dir::Up))
+        },
+    );
+    table.report(dim, [0, 1, 0], grindstone_node("y").unwrap());
+    report_shaft(&mut table, dim, [0, 2, 0], Axis::Y, 0.);
+    report_shaft(&mut table, dim, [1, 1, 0], Axis::X, 0.);
+    table.advance();
+    assert_eq!(report_shaft(&mut table, dim, [0, 2, 0], Axis::Y, 0.), 24.);
+    assert_eq!(report_shaft(&mut table, dim, [1, 1, 0], Axis::X, 0.), 0.);
+    assert_eq!(table.network_at(dim, [0, 1, 0]).unwrap().stress, 96.);
 }
 
 /// Slice & Dice 4.3.4: SlicerBlock is an ICogWheel with a vertical axis,
