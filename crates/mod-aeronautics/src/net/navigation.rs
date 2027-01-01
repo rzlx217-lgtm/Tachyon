@@ -69,6 +69,7 @@ impl FlightPanel {
             push_f64(out, o.goal);
             out.push(u8::from(o.warp));
             out.extend_from_slice(&o.age.to_le_bytes());
+            push_f64(out, o.bank);
         }
     }
 
@@ -105,9 +106,12 @@ impl FlightPanel {
             let goal = r.f64()?;
             let warp = r.u8()?;
             let age = r.u16()?;
+            let bank = r.f64()?;
             if warp > 1
                 || !matches!(goal, 1600. | 2100.)
                 || !(0. ..=BUDGET).contains(&remaining)
+                || !bank.is_finite()
+                || bank.abs() > std::f64::consts::PI
                 || !position
                     .iter()
                     .chain(&velocity)
@@ -124,6 +128,7 @@ impl FlightPanel {
                 goal,
                 warp: warp == 1,
                 age,
+                bank,
             })
         } else {
             None

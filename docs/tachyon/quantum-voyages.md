@@ -69,7 +69,7 @@ Untuk Bulan, isi tiga tangki bawah dan dua tangki atas. Untuk asteroid, isi ketu
 
 ### Perangkat airframe tambahan
 
-Paket ini juga menyediakan lima blok pendukung baru untuk rakitan yang lebih teknis. **Manifold Bahan Bakar** merapikan jalur tangki dan ruang tekanan. **Unit Kendali Reaksi** menjadi rumah vernier dan kendali sikap. **Kaki Pendaratan** memperlebar tumpuan saat turun. **Radiator Termal** menandai panel pendingin di sisi badan. **Beacon Navigasi** memberi titik referensi bercahaya pada dek dan menara. Blok-blok ini punya resep Create sendiri dan dapat masuk ke badan yang direkatkan, tetapi Unit Kendali Reaksi dan radiator hanya menambah massa, bukan menggantikan mesin atau ruang tekanan.
+Paket ini juga menyediakan lima blok pendukung baru untuk rakitan yang lebih teknis. **Manifold Bahan Bakar** merapikan jalur tangki dan ruang tekanan. **Unit Kendali Reaksi** menjadi rumah vernier dan kendali sikap. Setiap unit memberi 20% tambahan laju bank orbital, hingga empat unit. **Kaki Pendaratan** memperlebar tumpuan saat turun dan menaikkan batas sentuh lunak 0,75 m/dtk per kaki, maksimal empat kaki. **Radiator Termal** menandai panel pendingin di sisi badan. **Beacon Navigasi** memberi titik referensi bercahaya pada dek dan menara. Blok-blok ini punya resep Create sendiri dan dapat masuk ke badan yang direkatkan. Unit Kendali Reaksi dan radiator tidak menggantikan mesin atau ruang tekanan.
 
 ### Memadukan bahan bangunan lain
 
@@ -126,7 +126,7 @@ Klik pintu atau kokpit dengan **Peta Bulan** atau **Peta Asteroid**. Anda kini d
 
 Perhatikan nyala di tiap nosel aktif saat menambah gas. Suara mesin mengikuti dorongan. Di ruang hampa pilot masih mendengarnya di kabin, sedangkan pengamat jauh tidak mendengar suara merambat. Roket bertingkat memerlukan peta agar urutan pemisahan dan lokasi pulang dapat ditetapkan.
 
-**Latihan orbit pertama.** Pada ketinggian awal 200 m, tahan W sampai titik tertinggi lintasan (**Ap**) mendekati 600 m untuk Bulan atau 1.100 m untuk asteroid. Lepaskan dan tekan R. Saat mendekati Ap, matikan percepatan waktu dan dorong maju lagi agar titik terendah (**Pe**) naik. Gunakan S bila Ap terlalu tinggi. Pertahankan kemiringan di bawah 8°. Garis emas putus-putus menunjukkan sasaran, garis pucat menunjukkan lintasan saat ini. Setiap lintasan membawa cadangan manuver Δv 360 m/dtk. Nilai ini terpisah dari QE untuk transfer.
+**Latihan orbit pertama.** Pada ketinggian awal 200 m, tahan W sampai titik tertinggi lintasan (**Ap**) mendekati 600 m untuk Bulan atau 1.100 m untuk asteroid. Lepaskan dan tekan R. Saat mendekati Ap, matikan percepatan waktu dan dorong maju lagi agar titik terendah (**Pe**) naik. Gunakan S bila Ap terlalu tinggi. Pertahankan kemiringan di bawah 8°. Garis emas putus-putus menunjukkan sasaran, garis pucat menunjukkan lintasan saat ini. Setiap lintasan membawa cadangan manuver Δv 900 m/dtk. Nilai ini terpisah dari QE untuk transfer.
 
 **Di tujuan**, landasan besar berada di X 8, Y 64, Z −24. Ikuti jalan terang menuju relai dan area penjelajahan. Untuk pulang bersama kargo, klik pintu atau kokpit dengan **tangan kosong** atau peta yang sama. Tiket di kokpit mencakup perjalanan pulang meski tangki 0 QE. Gunakan Spasi untuk berangkat atau G untuk bantuan. Pertahankan kokpit, lantai dan ruang kosong di lokasi asal. Inti bisa kembali tanpa booster. Booster yang sudah mendarat tersambung lagi saat inti kembali ke susunan semula.
 

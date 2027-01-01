@@ -27,6 +27,10 @@ pub struct Orbit {
     /// Real-time ticks since orbital insertion, used for the visual handoff.
     #[serde(default)]
     pub age: u16,
+    /// Manual bank angle in the local orbital frame. Holding roll rotates the
+    /// thrust axes gradually instead of only changing a HUD value.
+    #[serde(default)]
+    pub bank: f64,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -75,6 +79,7 @@ impl Orbit {
             warp: false,
             thrust: [0.; 3],
             age: 0,
+            bank: 0.,
         }
     }
 
@@ -130,14 +135,17 @@ impl Orbit {
         let forward = v_cross(pole, u);
         if !assist {
             let input = input.clamped();
+            let (sin_bank, cos_bank) = self.bank.sin_cos();
+            let bank_radial = v_add(v_scale(u, cos_bank), v_scale(pole, sin_bank));
+            let bank_pole = v_add(v_scale(pole, cos_bank), v_scale(u, -sin_bank));
             return limited(
                 v_scale(
                     v_add(
                         v_add(
                             v_scale(forward, f64::from(input.throttle)),
-                            v_scale(u, f64::from(input.vertical)),
+                            v_scale(bank_radial, f64::from(input.vertical)),
                         ),
-                        v_scale(pole, f64::from(input.yaw)),
+                        v_scale(bank_pole, f64::from(input.yaw)),
                     ),
                     THRUST,
                 ),
@@ -168,7 +176,21 @@ impl Orbit {
     /// Velocity Verlet, with short fixed substeps during time acceleration.
     /// Applying any manual thrust returns to real time immediately.
     pub fn step(&mut self, input: PilotInput, assist: bool) {
+        self.step_with_authority(input, assist, 1.);
+    }
+
+    /// Advance the orbit with an optional reaction-control authority bonus.
+    /// The bonus changes how quickly the vehicle can bank, while delta-v and
+    /// the orbital integrator remain unchanged.
+    pub fn step_with_authority(&mut self, input: PilotInput, assist: bool, authority: f64) {
         self.age = self.age.saturating_add(1);
+        let authority = authority.clamp(0.25, 3.);
+        if assist {
+            self.bank *= 0.92;
+        } else {
+            self.bank = (self.bank + f64::from(input.roll) * 0.035 * authority)
+                .clamp(-std::f64::consts::PI, std::f64::consts::PI);
+        }
         let burn = self.command(input, assist);
         if v_len(burn) > 0.0001 {
             self.warp = false;
@@ -258,6 +280,41 @@ mod tests {
             assert!(s.track().inclination > 8.);
             assert!(!s.aligned());
         }
+    }
+
+    #[test]
+    fn manual_roll_builds_a_real_bank_angle_and_assist_recentres_it() {
+        let mut orbit = Orbit::new(false);
+        for _ in 0..45 {
+            orbit.step(
+                PilotInput {
+                    roll: 1.,
+                    ..Default::default()
+                },
+                false,
+            );
+        }
+        assert!((orbit.bank - 1.575).abs() < 0.02);
+        for _ in 0..40 {
+            orbit.step(PilotInput::default(), true);
+        }
+        assert!(orbit.bank.abs() < 0.08);
+    }
+
+    #[test]
+    fn reaction_control_authority_changes_bank_rate_without_changing_budget() {
+        let mut base = Orbit::new(false);
+        let mut rcs = base;
+        let input = PilotInput {
+            roll: 1.,
+            ..Default::default()
+        };
+        for _ in 0..20 {
+            base.step_with_authority(input, false, 1.);
+            rcs.step_with_authority(input, false, 2.);
+        }
+        assert!((rcs.bank - 2. * base.bank).abs() < 1e-9);
+        assert_eq!(base.remaining, rcs.remaining);
     }
 
     #[test]

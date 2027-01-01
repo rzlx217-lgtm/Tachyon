@@ -266,7 +266,14 @@ pub(super) fn drive(v: &mut ActiveVessel, drive: &mut VesselDrive) {
             f.hold_orbit = false;
         }
         if g.ticks > 10 {
-            o.step(input, f.assisted);
+            let rcs = v
+                .body
+                .blocks
+                .iter()
+                .filter(|b| b.id == b::RCS)
+                .count();
+            let authority = 1. + 0.2 * rcs.min(4) as f64;
+            o.step_with_authority(input, f.assisted, authority);
             if !f.assisted && !input.brake && !o.unsafe_path() {
                 drive.rocket =
                     drive
@@ -585,11 +592,23 @@ pub(super) fn tick(
             tell_error(host, g.owner, message("blocked"));
         }
         Phase::Descent if grounded => {
+            let landing_legs = lock()
+                .vessels
+                .get(&id)
+                .map(|v| {
+                    v.body
+                        .blocks
+                        .iter()
+                        .filter(|b| b.id == b::LANDING_LEG)
+                        .count()
+                })
+                .unwrap_or(0);
             if touchdown(host, level, id, g)
                 && !f.divert
                 && let Some(p) = host.player(g.owner)
             {
-                let key = if f.contact_speed <= SAFE_VELOCITY {
+                let safe_velocity = SAFE_VELOCITY + 0.75 * landing_legs.min(4) as f64;
+                let key = if f.contact_speed <= safe_velocity {
                     "soft"
                 } else {
                     "hard"
