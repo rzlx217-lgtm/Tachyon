@@ -1154,6 +1154,40 @@ pub(crate) fn draw_deck(dim: &str, event: &mut mod_api::RenderLevelStageEvent<'_
     crate::cabin::draw(event, |p| to_world(pos, ori, com, p));
 }
 
+/// Only the current crew sees the transition. Spectators on the ground
+/// retain their chunks, weather and clouds, including on an integrated server.
+pub fn terrain_fade(dimension: &str) -> f32 {
+    use mod_quantum_voyages::rocket::{HOME, blueprint::ORBIT};
+    let Some(id) = local_pilot_vessel_id().or_else(local_passenger_vessel_id) else {
+        return 0.;
+    };
+    let map = vessels();
+    let Some(v) = map.get(&id).filter(|v| v.snapshot.dimension == dimension) else {
+        return 0.;
+    };
+    let Some(f) = v.rocket.and_then(|r| r.flight) else {
+        return 0.;
+    };
+    match dimension {
+        HOME => atmosphere(f.height),
+        ORBIT => 1.,
+        _ => 0.,
+    }
+}
+
+pub(crate) fn atmosphere(height: f32) -> f32 {
+    let t = ((height - 20.) / 40.).clamp(0., 1.);
+    t * t * (3. - 2. * t)
+}
+
+#[test]
+fn ascent_departs_terrain_progressively_before_the_orbital_boundary() {
+    assert_eq!(atmosphere(18.), 0.);
+    assert_eq!(atmosphere(40.), 0.5);
+    assert_eq!(atmosphere(60.), 1.);
+    assert_eq!(atmosphere(144.), 1.);
+}
+
 pub(crate) fn rocket_camera(dimension: &str) -> Option<f32> {
     let id = local_pilot_vessel_id().or_else(local_passenger_vessel_id)?;
     let map = vessels();

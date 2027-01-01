@@ -4338,7 +4338,6 @@ impl State {
             let size = mod_aeronautics::touch::orbit_size(batch.width, batch.height);
             let (x, y) = corners.place(HCorner::TopRight, size + 4., size + 4.);
             set_last_mini_rect(Some([x, y, size + 4., size + 4.]));
-            host.fill(batch, [x, y, size + 4., size + 4.], 0xff46525a);
             mod_aeronautics::touch::orbit_map(x + 2., y + 2., size, |points, color| {
                 host.quad(batch, points, color)
             });

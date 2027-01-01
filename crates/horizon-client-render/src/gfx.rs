@@ -7871,7 +7871,11 @@ impl Renderer {
         // still switch GPU culling off.
         let radius = (frame.detail_distance / 16.0) as i32;
         let displaced = self.executor.is_some_and(|c| c.displacement);
-        let mut gpu_frame = self.gpu_culling.is_some()
+        // Section coverage belongs to the CPU instance stream. Keep the
+        // resident GPU records intact for the first ordinary frame back.
+        let planet = frame.world_primitives.terrain_fade.clamp(0., 1.);
+        let mut gpu_frame = planet == 0.
+            && self.gpu_culling.is_some()
             && !msaa_on
             && !frame.title
             && !pack_terrain
@@ -7966,9 +7970,9 @@ impl Renderer {
         let now = std::time::Instant::now();
         let mut visible_lods = std::mem::take(&mut self.visible_lods);
         visible_lods.clear();
-        if frame.title {
+        if frame.title || planet >= 1. {
             visible.clear();
-        } else {
+        } else if planet == 0. {
             visible_lods.extend(
                 self.lods
                     .iter()
@@ -8120,7 +8124,7 @@ impl Renderer {
                 .iter()
                 .map(|v| {
                     let code = fade_code(sections.get(v.slot), &v.key);
-                    section_instance(v.origin, code, visibility(v.key))
+                    section_instance(v.origin, code, visibility(v.key) * (1. - planet))
                 })
                 .chain(visible_lods.iter().map(|v| lod::instance(v.origin, v.fade)))
                 .chain(

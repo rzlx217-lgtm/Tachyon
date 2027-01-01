@@ -19,37 +19,100 @@ fn row(draw: &dyn DrawContext, available: f32, groups: &[&str]) -> String {
     line
 }
 
-/// Add a restrained holographic frame to the flight instruments. The corner
-/// brackets and scan line make the panel read as an active instrument without
-/// obscuring the telemetry underneath it.
-fn hologram(draw: &mut dyn DrawContext, [x, y, w, h]: [f32; 4], pulse: f32, color: u32) {
-    let corner = 7.0_f32.min((w - 8.).max(1.) / 2.);
-    let right = x + w - corner;
-    let bottom = y + h - corner;
-    for (px, py, sx, sy) in [
-        (x + 2., y + 2., 1., 0.),
-        (x + 2., y + 2., 0., 1.),
-        (right - 2., y + 2., -1., 0.),
-        (right - 2., y + 2., 0., 1.),
-        (x + 2., bottom - 2., 1., 0.),
-        (x + 2., bottom - 2., 0., -1.),
-        (right - 2., bottom - 2., -1., 0.),
-        (right - 2., bottom - 2., 0., -1.),
-    ] {
-        let width = if sx != 0. { corner } else { 1. };
-        let height = if sy != 0. { corner } else { 1. };
-        draw.fill(
-            [
-                px.min(px + sx * (width - 1.)),
-                py.min(py + sy * (height - 1.)),
-                width,
-                height,
-            ],
-            color,
+const ICE: u32 = 0xff_58ecff;
+
+fn sweep() -> f32 {
+    static EPOCH: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    (EPOCH
+        .get_or_init(std::time::Instant::now)
+        .elapsed()
+        .as_secs_f32()
+        * 0.32)
+        .fract()
+}
+
+/// A floating glass combiner with a moving reflection and two folded wings.
+/// The telemetry stays on a stable baseline while the projection animates.
+fn hologram(draw: &mut dyn DrawContext, [x, y, w, h]: [f32; 4], accent: u32) {
+    let edge = x + w;
+    let bottom = y + h;
+    let phase = sweep();
+    draw.fill([x, y, w, h], 0x65_001e31);
+    draw.quad(
+        [
+            [x + 5., y],
+            [edge - 5., y],
+            [edge - 1., bottom],
+            [x + 1., bottom],
+        ],
+        0xb3_031628,
+    );
+    for (left, sign) in [(x, 1.), (edge, -1.)] {
+        let at = |dx: f32, dy: f32| [left + dx * sign, y + dy];
+        draw.quad([at(0., 0.), at(5., 0.), at(1., h), at(0., h)], 0x72_008faf);
+        draw.quad(
+            [at(0., 0.), at(2., 0.), at(5., h * 0.56), at(4., h * 0.56)],
+            accent,
         );
+        for i in 0..4 {
+            let dy = h - 4. - i as f32 * 3.;
+            draw.quad(
+                [at(0., dy), at(3., dy - 1.), at(3., dy), at(0., dy + 1.)],
+                ICE,
+            );
+        }
     }
-    let sweep = (w - 12.).max(1.) * pulse.clamp(0., 1.);
-    draw.fill([x + 6. + sweep, y + 4., 1., (h - 8.).max(1.)], 0x5A_54E8F2);
+    let p = x + 5. + phase * (w - 17.);
+    draw.quad(
+        [[p, y], [p + 6., y], [p + 2., bottom], [p - 4., bottom]],
+        0x0f_a4faff,
+    );
+    draw.fill([x + 5., y, w - 10., 1.], ICE);
+    draw.fill([x + 5., bottom - 1., w - 10., 1.], ICE);
+    draw.fill([x + w * 0.36, bottom - 2., w * 0.28, 1.], 0x88_39dbff);
+}
+
+/// A pair of projected flight scales frames the hull without covering it.
+/// The chevrons show vertical speed and lateral drift. No extra text competes
+/// with coordinates, tablet controls or the navigation display.
+fn scales(draw: &mut dyn DrawContext, vertical: f32, lateral: f32, mobile: bool) {
+    let [w, h] = draw.size();
+    if w < 290. || h < 174. {
+        return;
+    }
+    let y = h * 0.53;
+    let dx = (w * 0.16).min(h * 0.29);
+    let r = (h * 0.145).min(52.);
+    for (sign, value) in [(-1., vertical / 12.), (1., lateral / 16.)] {
+        let x = w * 0.5 + sign * dx;
+        if mobile && (x < w * 0.27 || x > w * 0.65) {
+            continue;
+        }
+        let at = |d: f32, t: f32| [x + sign * (d + t * t * 8.), y + t * r];
+        for i in -10..10 {
+            let t = i as f32 * 0.1;
+            let end = t + 0.1;
+            draw.quad(
+                [at(-1., t), at(7., t), at(7., end), at(-1., end)],
+                0x48_00253a,
+            );
+            let len = if i % 5 == 0 { 6. } else { 2. };
+            draw.quad(
+                [at(0., t), at(len, t), at(len, t + 0.027), at(0., t + 0.027)],
+                ICE,
+            );
+        }
+        let t = -value.clamp(-1., 1.);
+        draw.quad(
+            [at(-6., t - 0.11), at(0., t), at(-6., t + 0.11), at(-4., t)],
+            0xff_ffbe62,
+        );
+        draw.quad(
+            [at(0., -1.), at(9., -1.09), at(9., -1.02), at(0., -0.97)],
+            ICE,
+        );
+        draw.quad([at(0., 1.), at(9., 1.09), at(9., 1.02), at(0., 0.97)], ICE);
+    }
 }
 
 /// The sealed rocket cabin has no propeller drive or burner. Keep the pilot's
@@ -98,15 +161,8 @@ fn rocket_panel(
     } else {
         0xFF_C4985C
     };
-    crate::ui::draw_box(draw, [x, y, w, h], 0xE5_14191D, 0xFF_57616A);
-    hologram(
-        draw,
-        [x, y, w, h],
-        (r.remaining as f32 / r.capacity.max(1) as f32 + t.altitude as f32 * 0.001)
-            .abs()
-            .fract(),
-        0xFF_47D7E8,
-    );
+    hologram(draw, layout.rect, if low { accent } else { ICE });
+    scales(draw, t.vertical_speed as f32, 0., mobile);
     let left = x + 7.;
     let span = w - 14.;
     let text = row(draw, span, &[&fuel, &mode, &lift]);

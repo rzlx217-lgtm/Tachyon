@@ -476,17 +476,8 @@ pub fn orbit_map(left: f32, top: f32, w: f32, mut quad: impl FnMut([[f32; 2]; 4]
     const MUTED: u32 = 0xffb4c0c7;
     const AMBER: u32 = 0xffe9b56c;
     const TEXT: u32 = 0xffe5e8e7;
-    const DARK: u32 = 0xec0d1317;
+    const DARK: u32 = 0xd0061f34;
     let tr = o.track();
-    draw(
-        [
-            [left, top],
-            [left + w, top],
-            [left + w, top + w],
-            [left, top + w],
-        ],
-        DARK,
-    );
     let mid = [left + w * 0.5, top + w * 0.5];
     let scale = (w * 0.43) as f64 / o.goal.max(tr.apoapsis.min(3400.)).max(tr.radius);
     let circle = |t: f64, r: f64| {
@@ -514,6 +505,43 @@ pub fn orbit_map(left: f32, top: f32, w: f32, mut quad: impl FnMut([[f32; 2]; 4]
             );
         }
     };
+    let polar = |a: f32, r: f32| [mid[0] + w * r * a.cos(), mid[1] + w * r * a.sin()];
+    for n in 0..96 {
+        let a = n as f32 * std::f32::consts::TAU / 96.;
+        let b = (n + 1) as f32 * std::f32::consts::TAU / 96.;
+        draw(
+            [
+                mid,
+                polar(a, 0.47),
+                polar((a + b) * 0.5, 0.47),
+                polar(b, 0.47),
+            ],
+            DARK,
+        );
+        if n % 24 < 21 {
+            draw(
+                [
+                    polar(a, 0.47),
+                    polar(a, 0.481),
+                    polar(b, 0.481),
+                    polar(b, 0.47),
+                ],
+                0xca_42d9ff,
+            );
+        }
+        if n % 3 == 0 {
+            let len = if n % 12 == 0 { 0.44 } else { 0.46 };
+            draw(
+                [
+                    polar(a, len),
+                    polar(a, 0.49),
+                    polar(a + 0.014, 0.49),
+                    polar(a + 0.014, len),
+                ],
+                0xff_a6f6ff,
+            );
+        }
+    }
     let segments = 128;
     let step = std::f64::consts::TAU / f64::from(segments);
     for i in 0..segments {
@@ -529,7 +557,7 @@ pub fn orbit_map(left: f32, top: f32, w: f32, mut quad: impl FnMut([[f32; 2]; 4]
                     circle(t + step, RADIUS),
                     circle(t + step * 2., RADIUS),
                 ],
-                0xff_304555,
+                0xff_106783,
             );
         }
         if let Some(p) = tr.point(t) {

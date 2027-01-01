@@ -30,7 +30,7 @@ pub(super) fn draw(host: &dyn ClientHost, event: &mut RenderLevelStageEvent<'_>)
         Route::Belt => &BELT,
     }
     .get_or_init(|| build(route));
-    paint(event, scene, |p| p);
+    paint(event, scene, 1.);
 }
 
 /// A spherical Earth in a local horizon frame. Cache the geodetic mesh, not
@@ -82,9 +82,15 @@ pub(super) fn earth_pipeline() -> RenderPipeline {
 
 /// Plane through the centre of a unit sphere. Its bounds follow the tangent
 /// rays, with a little room for antialiasing. UV carries the local frame.
-fn earth_plane(eye: Point, distance: f64, tilt: f64, longitude: f64) -> PipelineQuad {
+fn earth_plane(
+    eye: Point,
+    distance: f64,
+    tilt: f64,
+    longitude: f64,
+    coverage: f32,
+) -> PipelineQuad {
     let (v, h) = tilt.sin_cos();
-    let half = 1.02 * distance / (distance * distance - 1.).sqrt();
+    let half = 1.08 * distance / (distance * distance - 1.).sqrt();
     let point = |x: f64, y: f64| {
         [
             eye[0] + x,
@@ -100,7 +106,7 @@ fn earth_plane(eye: Point, distance: f64, tilt: f64, longitude: f64) -> Pipeline
             point(half, half),
         ],
         [[tilt as f32, longitude as f32]; 4],
-        0xffff_ffff,
+        opacity(0xffff_ffff, coverage),
     )
 }
 
@@ -109,6 +115,8 @@ pub fn orbital_sky(
     event: &mut RenderLevelStageEvent<'_>,
     position: Point,
     radius: f64,
+    coverage: f32,
+    climb: f64,
 ) {
     if event.stage != RenderLevelStage::AfterSky {
         return;
@@ -121,12 +129,14 @@ pub fn orbital_sky(
         return;
     }
     let longitude = z.atan2(x);
-    let tilt = -0.67 - y / distance;
+    // The horizon starts below the observer and drops away as the
+    // orbital frame rotates to the initial parking attitude.
+    let tilt = -1.53 + 0.86 * climb - y / distance;
     let stars = SKY.get_or_init(starfield);
-    paint(event, stars, |p| p);
+    paint(event, stars, coverage);
     let eye = event.view.camera;
     if let Ok(pipeline) = host.render_assets().render_pipeline(earth_id()) {
-        let plane = earth_plane(eye, distance / radius, tilt, longitude);
+        let plane = earth_plane(eye, distance / radius, tilt, longitude, coverage);
         if event.draw.pipeline_quads(pipeline, &[plane]).is_ok() {
             return;
         }
@@ -158,6 +168,7 @@ pub fn orbital_sky(
         .take(remaining as usize)
     {
         batch[n] = *q;
+        batch[n].color = opacity(q.color, coverage);
         batch[n].corners = q.corners.map(transform);
         n += 1;
         if n == batch.len() {
@@ -172,11 +183,12 @@ pub fn orbital_sky(
     }
 }
 
-fn paint(
-    event: &mut RenderLevelStageEvent<'_>,
-    scene: &[WorldQuad],
-    transform: impl Fn(Point) -> Point,
-) {
+fn opacity(color: u32, coverage: f32) -> u32 {
+    let alpha = ((color >> 24) as f32 * coverage.clamp(0., 1.)).round() as u32;
+    (color & 0x00ff_ffff) | (alpha << 24)
+}
+
+fn paint(event: &mut RenderLevelStageEvent<'_>, scene: &[WorldQuad], coverage: f32) {
     let usage = event.draw.usage();
     if usage.quad_capacity.saturating_sub(usage.quads) < scene.len() as u32 {
         return;
@@ -187,8 +199,8 @@ fn paint(
     for tiles in scene.chunks(batch.len()) {
         for (out, tile) in batch.iter_mut().zip(tiles) {
             *out = *tile;
+            out.color = opacity(tile.color, coverage);
             for corner in &mut out.corners {
-                *corner = transform(*corner);
                 for i in 0..3 {
                     corner[i] += eye[i];
                 }

@@ -224,6 +224,8 @@ def run(q, p, path):
         q.until(recovery, lambda lines: re.search(r"RECOVERY.*349 blocks.*8000 QE", str(lines)),
                 "waiting for upper stack and recovering first stage", 25, 0.6)
         p.photo("lower-release")
+    altitude(q.HOME, deck + 76)
+    p.landscape("climb")
     altitude(ORBIT, 120)
     p.send("look 178 18")
     status(fr"ORBIT.*Manual.*{orbital} blocks")

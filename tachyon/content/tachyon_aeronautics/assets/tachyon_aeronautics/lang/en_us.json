@@ -184,7 +184,7 @@
   "tachyon_aeronautics.pilot.assist_toggle": "G  Take over    B  Recover",
   "tachyon_aeronautics.pilot.launch_keys": "Space  Start clock    G  Assist",
   "tachyon_aeronautics.pilot.abort_keys": "B  Abort    F5  External camera",
-  "tachyon_aeronautics.pilot.throttle_keys": "Space/C  Thrust    Z  Cut    B  Abort",
+  "tachyon_aeronautics.pilot.throttle_keys": "WASD  Steer  Space/C  Thrust  Z  Cut  B  Abort",
   "tachyon_aeronautics.pilot.release_keys": "Y  Separate boosters    G  Assist",
   "tachyon_aeronautics.pilot.approach_keys": "C  Start descent    G  Assist",
   "tachyon_aeronautics.pilot.landing_keys": "Space/C  Thrust    WASD  Trim",

@@ -24,6 +24,9 @@ pub(super) fn shader() -> String {
 /// seen through walls: no depth test.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Batch<'a> {
+    /// Coverage of a replacement planetary surface in the main view.
+    /// Zero keeps ordinary terrain, one hides both sections and distant tiles.
+    pub terrain_fade: f32,
     pub quads: &'a [Vertex],
     pub quads_through: &'a [Vertex],
     pub lines: &'a [[f32; 8]],

@@ -6,9 +6,8 @@ use aeronautics_physics::{StepTelemetry, rocket::orbit::RADIUS};
 use mod_api::DrawContext;
 
 const TEXT: u32 = 0xff_e5e8e7;
-const MUTED: u32 = 0xff_b4c0c7;
+const MUTED: u32 = 0xff_a4d9ea;
 const AMBER: u32 = 0xff_e9b56c;
-const DARK: u32 = 0xec_0d1317;
 const LINE: u32 = 0xff_46525a;
 
 fn guidance(f: FlightPanel) -> &'static str {
@@ -93,17 +92,16 @@ pub(super) fn panel(
         let line = row(draw, span, values);
         draw.text(&line, [x + 6., y + inset + i as f32 * pitch], color, false);
     };
-    crate::ui::draw_box(draw, [x, y, w, h], DARK, LINE);
     super::hologram(
         draw,
-        [x, y, w, h],
-        (f.seconds as f32 / 20.).fract(),
+        layout.rect,
         if f.mode == FlightMode::Abort {
-            0xFF_F49469
+            ink
         } else {
-            0xFF_54E8F2
+            super::ICE
         },
     );
+    super::scales(draw, t.vertical_speed as f32, f.offset[0], mobile);
     let control = if mobile {
         assist
     } else {
@@ -114,7 +112,7 @@ pub(super) fn panel(
     } else {
         format!("{} QE", r.remaining)
     };
-    write(draw, 0, &[&mode, &control, &energy], TEXT);
+    write(draw, 0, &[&mode, &control, &energy], super::ICE);
     if let Some(o) = f.orbit {
         let state = o.track();
         let apsis = |alt: f64| {
@@ -198,6 +196,12 @@ pub(super) fn panel(
         (o.remaining / aeronautics_physics::rocket::orbit::BUDGET) as f32
     });
     draw.fill([strip[0], strip[1], span * value, 2.], ink);
+    for n in 1..24 {
+        draw.fill(
+            [strip[0] + span * n as f32 / 24., strip[1], 0.85, 2.],
+            0xb0_041b28,
+        );
+    }
     if f.orbit.is_none() {
         draw.fill(
             [

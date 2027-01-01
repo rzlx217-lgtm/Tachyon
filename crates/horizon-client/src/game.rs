@@ -9252,7 +9252,22 @@ impl Game<'_> {
         }
         self.outline_fill(&outline, camera, &mut entities);
         pr.lap("pr_screen_end");
-        let weather = if !title && self.can_have_weather() && self.settings.horizon.weather {
+        let terrain_fade = if title {
+            0.
+        } else {
+            let dimension = self
+                .remote
+                .as_ref()
+                .map(|r| r.level.as_str())
+                .filter(|l| !l.is_empty())
+                .unwrap_or_else(|| self.dim.id());
+            mod_aeronautics::solid::terrain_fade(dimension)
+        };
+        let weather = if terrain_fade < 1.
+            && !title
+            && self.can_have_weather()
+            && self.settings.horizon.weather
+        {
             horizon_client::spans::time("weather", || self.weather_geometry(camera, alpha))
         } else {
             Vec::new()
@@ -9366,7 +9381,8 @@ impl Game<'_> {
             hud: &hud,
             glint_alpha: self.glint_frame.alpha,
             glint_ticks: self.glint_frame.scroll_ticks(),
-            clouds: (!title
+            clouds: (terrain_fade < 1.
+                && !title
                 && self.overworld_skybox()
                 && horizon_client::clouds::visible(&self.settings.clouds, sky.cloud_color[3]))
             .then(|| self.gui.atlas.sprites.get("horizon/white"))
@@ -9399,7 +9415,10 @@ impl Game<'_> {
             },
             additive: &additive,
             see_through: &see_through,
-            world_primitives: world_geometry.batch_with(&self.pack.render.mod_pipelines),
+            world_primitives: horizon_client::gfx::world_primitives::Batch {
+                terrain_fade,
+                ..world_geometry.batch_with(&self.pack.render.mod_pipelines)
+            },
             shadow_only: &shadow_only,
             celestial: if self.settings.horizon.sky || title {
                 &celestial

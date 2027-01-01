@@ -1163,20 +1163,25 @@ impl Hooks for Mod {
             let flight = solid::local_pilot_vessel_id()
                 .or_else(solid::local_passenger_vessel_id)
                 .and_then(solid::flight);
-            let position = if host.dimension() == ORBIT {
-                flight
-                    .and_then(|p| p.orbit)
-                    .map_or([PARKING, 0., 0.], |o| o.position)
+            let (position, coverage, climb) = if host.dimension() == ORBIT {
+                (
+                    flight
+                        .and_then(|p| p.orbit)
+                        .map_or([PARKING, 0., 0.], |o| o.position),
+                    1.,
+                    1.,
+                )
             } else if host.dimension() == HOME
                 && let Some(f) = flight
-                && f.height > 48.
+                && f.height > 20.
             {
-                let t = ((f.height as f64 - 48.) / (CLIMB as f64 - 48.)).clamp(0., 1.);
-                [RADIUS + 20. + (PARKING - RADIUS - 20.) * t, 0., 0.]
+                let t = ((f.height as f64 - 20.) / (CLIMB as f64 - 20.)).clamp(0., 1.);
+                let altitude = 5. + (PARKING - RADIUS - 5.) * t * t;
+                ([RADIUS + altitude, 0., 0.], solid::atmosphere(f.height), t)
             } else {
                 return;
             };
-            mod_quantum_voyages::orbital_sky(host, event, position, RADIUS);
+            mod_quantum_voyages::orbital_sky(host, event, position, RADIUS, coverage, climb);
         }
     }
 

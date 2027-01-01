@@ -371,6 +371,7 @@ impl WorldGeometry {
     /// builder names the pipeline set the queued slots belong to.
     pub fn batch(&self) -> Batch<'_> {
         Batch {
+            terrain_fade: 0.,
             lines: &self.lines[0],
             lines_through: &self.lines[1],
             quads: &self.quads[0],

@@ -186,7 +186,7 @@
   "tachyon_aeronautics.pilot.assist_toggle": "G  Ambil alih    B  Darurat",
   "tachyon_aeronautics.pilot.launch_keys": "Spasi  Hitung mundur    G  Bantuan",
   "tachyon_aeronautics.pilot.abort_keys": "B  Batal    F5  Kamera luar",
-  "tachyon_aeronautics.pilot.throttle_keys": "Spasi/C  Gas    Z  Matikan    B  Batal",
+  "tachyon_aeronautics.pilot.throttle_keys": "WASD  Arah  Spasi/C  Gas  Z  Mati  B  Batal",
   "tachyon_aeronautics.pilot.release_keys": "Y  Lepas booster    G  Bantuan",
   "tachyon_aeronautics.pilot.approach_keys": "C  Mulai turun    G  Bantuan",
   "tachyon_aeronautics.pilot.landing_keys": "Spasi/C  Gas    WASD  Koreksi",

@@ -57,7 +57,7 @@ def check(folder, flight):
     phases = ['armed', 'countdown', 'separation', 'orbit', 'transfer', 'orbit-home', 'approach']
     if flight == 'modular-rocket':
         phases.extend(['interstage', 'lower-release'])
-    checks = [earth(folder / 'earth.png')]
+    checks = [earth(folder / 'earth.png'), earth(folder / 'climb.png')]
     checks.extend(coordinates(folder / f'{name}.png') for name in phases)
     return all(checks)
 
