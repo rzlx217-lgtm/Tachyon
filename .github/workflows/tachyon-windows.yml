@@ -68,8 +68,9 @@ jobs:
         with:
           path: .tachyon/resources
           key: xos-resources-26.3-${{ hashFiles('research-lock.json', 'crates/horizon-prepare/**', 'mods/horizon/src/test/java/dev/horizonlab/parity/**') }}
+          restore-keys: |
+            xos-resources-26.3-
           enableCrossOsArchive: true
-          fail-on-cache-miss: true
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
