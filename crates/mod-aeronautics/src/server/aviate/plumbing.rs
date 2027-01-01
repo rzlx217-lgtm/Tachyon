@@ -28,6 +28,24 @@ impl BlockPart for Connector {
 }
 #[mod_api::horizon_part]
 impl BlockEntityPart for Connector {
+    fn block_entity_ticks(
+        &self,
+        _: &dyn mod_api::Host,
+        event: &mut mod_api::BlockEntityTicksEvent<'_>,
+    ) {
+        event.ticks = true;
+    }
+    fn block_entity_tick(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut mod_api::BlockEntityTickEvent<'_>,
+    ) {
+        *event.reply = if super::hose_flow::ground(host, event.pos, &mut event.entity.nbt) {
+            mod_api::BlockEntityTickReply::Changed
+        } else {
+            mod_api::BlockEntityTickReply::Unchanged
+        };
+    }
     fn block_entity_update_tag(
         &self,
         event: &mut mod_api::BlockEntityUpdateTagEvent<'_>,
@@ -59,6 +77,7 @@ pub(super) fn register(r: &mut dyn mod_api::Registrar) {
             "create_aviate:radiator",
         ])
         .build();
+    r.block_entity_capability_before_game(&mod_api::FLUIDS, &kind, super::hose_tank::provide);
     r.block_entity_part(&kind, Connector)
         .expect("Aviate hose hosts");
 }

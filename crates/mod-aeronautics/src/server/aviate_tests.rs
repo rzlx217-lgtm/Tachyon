@@ -192,6 +192,105 @@ fn hose_hook_aboard_rolls_back_failed_save_and_keeps_its_two_links_on_landing() 
 }
 
 #[test]
+fn vessel_hoses_conserve_coolant_through_reload_and_landing() {
+    use aviate::hose::{Kind, connect};
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let (mut w, _, _, pos) = fixture(ENGINE, HOSE);
+    let hook = [4, 64, 5];
+    let radiator = [5, 64, 5];
+    let water = |amount| {
+        Tag::Compound(Compound::from([
+            ("id".into(), Tag::String("minecraft:water".into())),
+            ("amount".into(), Tag::Int(amount)),
+        ]))
+    };
+    let mut source = Compound::from([("TachyonHoseTank".into(), water(250))]);
+    let mut middle = Compound::new();
+    let mut engine = Compound::from([
+        ("EngineManifold".into(), Tag::Byte(1)),
+        ("EngineCoolant".into(), water(390)),
+    ]);
+    assert!(connect(
+        (&mut source, radiator, Kind::Radiator, 1),
+        (&mut middle, hook, Kind::Hook, 0),
+    ));
+    assert!(connect(
+        (&mut middle, hook, Kind::Hook, 1),
+        (&mut engine, pos, Kind::Engine, 7),
+    ));
+    w.blocks
+        .extend([(hook, state(174)), (radiator, state(172))]);
+    w.contents
+        .extend([(radiator, source), (hook, middle), (pos, engine)]);
+    lock().glued_boxes.insert(DIM.into(), vec![[pos, radiator]]);
+    let (id, count) = assemble_at(&mut w, DIM, pos, None).unwrap();
+    assert_eq!(count, 3);
+
+    let amounts = |source: &Compound, middle: &Compound, engine: &Compound| {
+        let values = [
+            (source, "TachyonHoseTank"),
+            (middle, "TachyonHoseTank"),
+            (engine, "EngineCoolant"),
+        ]
+        .map(|(data, key)| {
+            let Tag::Compound(tank) = &data[&key.into()] else {
+                panic!("missing {key}")
+            };
+            assert_eq!(tank[&"id".into()], Tag::String("minecraft:water".into()));
+            sublevel::number(tank, "amount").unwrap()
+        });
+        assert_eq!(values.iter().sum::<i32>(), 640);
+        values
+    };
+    let aboard = |v: &ActiveVessel| {
+        let data = |x| {
+            let i = v
+                .body
+                .blocks
+                .iter()
+                .position(|b| b.local == [x, 0, 0])
+                .unwrap();
+            v.cargo[i].data().unwrap().unwrap()
+        };
+        amounts(&data(2), &data(1), &data(0))
+    };
+    let tick = |w: &mut World, v: &mut ActiveVessel| {
+        sublevel::Batch::capture(v)
+            .tick(w, &mut v.body)
+            .unwrap()
+            .apply(v);
+        aboard(v)
+    };
+    // The first 81 mB cannot cross both links in one tick. On the next
+    // tick the hook has only 19 mB of free space before its own debit.
+    let mut v = lock().vessels.remove(&id).unwrap();
+    assert_eq!(tick(&mut w, &mut v), [169, 81, 390]);
+    assert_eq!(tick(&mut w, &mut v), [150, 19, 471]);
+    lock().vessels.insert(id, v);
+    save(&w);
+    clear();
+    load(&w);
+    let mut v = lock().vessels.remove(&id).unwrap();
+    assert_eq!(aboard(&v), [150, 19, 471]);
+    assert_eq!(tick(&mut w, &mut v), [69, 81, 490]);
+    // The manifold accepts just 10 mB, then the hook fills and flow stalls.
+    assert_eq!(tick(&mut w, &mut v), [50, 90, 500]);
+    assert_eq!(tick(&mut w, &mut v), [40, 100, 500]);
+    assert_eq!(tick(&mut w, &mut v), [40, 100, 500]);
+    lock().vessels.insert(id, v);
+    disassemble_vessel(&mut w, id, None).unwrap();
+    assert_eq!(
+        amounts(
+            &w.contents[&radiator],
+            &w.contents[&hook],
+            &w.contents[&pos]
+        ),
+        [40, 100, 500]
+    );
+    clear();
+}
+
+#[test]
 fn manifold_hose_rejects_unpaid_or_partial_connections_then_drives_cooling() {
     let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
     let (mut w, p, level, pos) = fixture(ENGINE, HOSE);

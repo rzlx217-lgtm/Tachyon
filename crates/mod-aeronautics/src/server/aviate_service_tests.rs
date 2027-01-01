@@ -293,3 +293,125 @@ fn service_preserves_invalid_stacks_and_rejects_component_loss() {
     assert!(provide(&mut w, at).is_none());
     clear();
 }
+
+const RAD: Pos = [5, 64, 5];
+const TANK: &str = "TachyonHoseTank";
+
+fn connected_radiator() -> (World, api::BlockSide) {
+    use aviate::hose::{Kind, connect};
+    let (mut w, mut at) = setup(INLINE);
+    at.pos = RAD;
+    w.level_set_block(at.level, RAD, state(172), BlockUpdateFlags::CLIENTS)
+        .unwrap();
+    let mut engine = Compound::from([("EngineManifold".into(), Tag::Byte(1))]);
+    let mut rad = Compound::new();
+    assert!(connect(
+        (&mut engine, POS, Kind::Engine, 7),
+        (&mut rad, RAD, Kind::Radiator, 1)
+    ));
+    w.contents.insert(POS, engine);
+    w.contents.insert(RAD, rad);
+    (w, at)
+}
+
+fn transfer(w: &mut World) -> bool {
+    let mut data = w.contents.remove(&RAD).unwrap();
+    let moved = aviate::hose_flow::ground(w, RAD, &mut data);
+    w.contents.insert(RAD, data);
+    moved
+}
+
+#[test]
+fn radiator_feeds_only_available_manifold_space_and_keeps_remainder() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let (mut w, at) = connected_radiator();
+    let p = aviate::hose_tank::provide(&mut w, at).unwrap();
+    let water = fluid(&w, WATER);
+    w.transaction(|h, tx| {
+        assert_eq!(p.insert_any(h, tx, &water, 650), 500);
+        Ok::<_, ()>(())
+    })
+    .unwrap();
+    assert!(transfer(&mut w));
+    assert_eq!(w.contents[&POS][&"EngineCoolant".into()], saved(WATER, 81));
+    assert_eq!(p.amount(&mut w, 0), 419);
+    w.contents
+        .get_mut(&POS)
+        .unwrap()
+        .insert("EngineCoolant".into(), saved(WATER, 493));
+    assert!(transfer(&mut w));
+    assert_eq!(w.contents[&POS][&"EngineCoolant".into()], saved(WATER, 500));
+    assert_eq!(p.amount(&mut w, 0), 412);
+    assert!(!transfer(&mut w));
+    assert_eq!(w.contents[&RAD][&TANK.into()], saved(WATER, 412));
+    clear();
+}
+
+#[test]
+fn failed_hose_deliveries_leave_both_endpoints_unchanged() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let (mut w, _) = connected_radiator();
+    let rejected = |w: &mut World, stack: Tag| {
+        w.contents.get_mut(&RAD).unwrap().insert(TANK.into(), stack);
+        let before = w.contents.clone();
+        assert!(!transfer(w));
+        assert_eq!(w.contents, before);
+    };
+    rejected(&mut w, saved(FUEL, 100));
+    rejected(&mut w, saved(WATER, 501));
+    rejected(&mut w, saved("test:missing", 20));
+    w.refuse_service = true;
+    rejected(&mut w, saved(OIL, 70));
+    w.refuse_service = false;
+    assert!(transfer(&mut w));
+    assert_eq!(w.contents[&POS][&"EngineOil".into()], saved(OIL, 70));
+    assert!(!w.contents[&RAD].contains_key(&TANK.into()));
+    w.contents
+        .get_mut(&POS)
+        .unwrap()
+        .insert("EngineCoolant".into(), saved(WATER, 1));
+    rejected(&mut w, saved("create_aviate:antifreeze", 30));
+    w.contents
+        .get_mut(&POS)
+        .unwrap()
+        .remove(&"TachyonHose7".into());
+    rejected(&mut w, saved(WATER, 100));
+    w.contents.remove(&POS);
+    rejected(&mut w, saved(WATER, 100));
+    clear();
+}
+
+#[test]
+fn connector_port_rolls_back_extraction_and_expires_on_replacement() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let (mut w, at) = connected_radiator();
+    let p = aviate::hose_tank::provide(&mut w, at).unwrap();
+    let oil = fluid(&w, OIL);
+    let flowing = fluid(&w, "create_aviate:flowing_castor_oil");
+    let water = fluid(&w, WATER);
+    w.transaction(|h, tx| {
+        assert_eq!(p.insert_any(h, tx, &flowing, 110), 110);
+        assert_eq!(p.insert_any(h, tx, &water, 10), 0);
+        Ok::<_, ()>(())
+    })
+    .unwrap();
+    let before = w.contents[&RAD].clone();
+    assert!(
+        w.transaction(|h, tx| {
+            assert_eq!(p.extract_any(h, tx, &oil, 70), 70);
+            assert_eq!(p.amount(h, 0), 40);
+            Err::<(), _>(())
+        })
+        .is_err()
+    );
+    assert_eq!(w.contents[&RAD], before);
+    w.level_set_block(at.level, RAD, state(169), BlockUpdateFlags::CLIENTS)
+        .unwrap();
+    assert_eq!(p.size(&mut w), 0);
+    w.transaction(|h, tx| {
+        assert_eq!(p.insert_any(h, tx, &oil, 1), 0);
+        Ok::<_, ()>(())
+    })
+    .unwrap();
+    clear();
+}

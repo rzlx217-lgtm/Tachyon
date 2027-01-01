@@ -346,8 +346,8 @@ pub(in crate::server) fn tick_vessel(
     hoses: &HashMap<Pos, (hose::Kind, CargoBlock)>,
     body: &RigidContraption,
     cell: &BlockCell,
-    mut cargo: CargoBlock,
-) -> Result<(Option<CargoBlock>, Burst), Text> {
+    cargo: &mut CargoBlock,
+) -> Result<(bool, Burst), Text> {
     let signal = body.onboard.signals.get(&cell.local).copied().unwrap_or(0);
     let solution = &body.onboard.solution;
     let overloaded = solution
@@ -366,10 +366,10 @@ pub(in crate::server) fn tick_vessel(
         exhaust::seed(host, level, cell.local),
     )?;
     if !changed {
-        return Ok((None, burst));
+        return Ok((false, burst));
     }
     cargo.replace_data(&data)?;
-    Ok((Some(cargo), burst))
+    Ok((true, burst))
 }
 
 pub(in crate::server) fn tick_world(

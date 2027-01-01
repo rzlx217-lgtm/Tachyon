@@ -1,5 +1,11 @@
 # Aeronautics Playtest Follow-up Plan
 
+## M96 - pasokan melalui selang
+
+Dengan mesin mati dan manifold kosong, isi radiator dengan 500 mB air lalu matikan pompa. Sambungkan langsung ke manifold. Setelah satu tick, ukur 419 mB di radiator dan 81 mB di mesin. Setelah tujuh tick, mesin harus berisi 500 mB. Coba lagi dengan 493 mB di mesin. Radiator hanya boleh kehilangan 7 mB. Ulangi dengan antifreeze di radiator dan air di mesin untuk memastikan keduanya tidak bercampur.
+
+Di kapal, pasang satu pengait di antara radiator dan manifold. Simpan dan muat ulang saat masih ada cairan di pengait. Setelah mendarat, periksa jumlah total di ketiga tangki dengan mesin tetap mati.
+
 ## M95 - tampilan selang
 
 Buat jalur radiator melalui pengait di seberang batas chunk. Periksa dari klien kedua setelah masuk LAN. Pindah sampai satu ujung keluar dari jarak muat lalu kembali. Kedua ruas harus kembali tanpa duplikat. Rakit kapal dan miringkan badan, lalu lepas selang tanpa mengubah bentuk kapal. Periksa bahwa titik sambungan mengikuti blok dan ruas yang dilepas langsung hilang. Coba juga sambungan vertikal dan periksa baling-baling tetap berputar.

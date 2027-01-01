@@ -45,11 +45,12 @@ Gunakan [Horizon Quests](crates/horizon-quests) untuk melihat tugas dan mengambi
 - **M91** menghitung panas mesin dari beban, aliran udara dan radiator. Pengujian lokal mencatat 558 tes Aeronautics, 188 tes fisika dan 210 tes Create lulus. Dua tes lain berstatus `ignored`.
 - **Mod prioritas M4** mendukung resep gem pengalaman saat Ars Nouveau aktif. Mechanical Grindstone menyimpan pembayaran XP agar tidak terulang setelah muat ulang.
 - **M92–M94** menambahkan semburan knalpot, muffler dan sambungan radiator. Pemain bisa mengambil selang kembali saat membongkar ujung yang terhubung.
-- **M95** menampilkan selang di darat dan di kapal. Lengkung selang mengikuti jarak dan kemiringan kapal. Sebanyak 588 tes lokal Aeronautics lulus. Tampilan di LAN perlu diuji langsung. Aliran cairan melalui selang belum tersedia.
+- **M95** menampilkan selang di darat dan di kapal. Lengkung selang mengikuti jarak dan kemiringan kapal. Tampilan di LAN perlu diuji langsung.
+- **M96** mengalirkan oli atau cairan pendingin dari radiator ke manifold mesin hingga 81 mB per ruas per tick. Tangki radiator menampung 500 mB dan setiap pengait menampung 100 mB.
 
 ### Sneak peek
 
-- **Radiator jarak jauh.** Pegang fuel hose, klik mesin dengan manifold lalu klik radiator. Gunakan pengait untuk menyusun beberapa ruas. Klik sambil merunduk dengan ratchet untuk melepas satu ruas.
+- **Radiator jarak jauh.** Pegang fuel hose, klik mesin dengan manifold lalu klik radiator. Pompa air ke radiator dan amati tangki mesin terisi. Gunakan pengait untuk menyusun beberapa ruas. Klik sambil merunduk dengan ratchet untuk melepas satu ruas.
 
 - **Uji terbang di udara dingin.** Air dalam manifold bisa membeku. Coba antifreeze atau pertahankan sinyal starter selama 600 tick untuk mencairkannya.
 - **Uji beban baling-baling.** Mesin yang terlalu panas kehilangan kapasitas secara bertahap. RPM yang diminta tetap sama, tetapi poros bisa berhenti jika bebannya terlalu besar.

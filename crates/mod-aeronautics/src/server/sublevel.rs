@@ -531,7 +531,7 @@ impl Batch {
         rays: &super::optics::VesselRays,
         pointers: &[super::optics::PointerReading],
     ) -> Result<Self, Text> {
-        if self.records.is_empty() {
+        if self.records.is_empty() && self.hoses.is_empty() {
             return Ok(self);
         }
         let mut shots = Vec::new();
@@ -655,7 +655,7 @@ impl Batch {
     }
 
     fn prepare(
-        self,
+        mut self,
         host: &mut dyn ServerHost,
         body: &mut RigidContraption,
         shots: &mut Vec<super::cannon::Discharge>,
@@ -668,6 +668,13 @@ impl Batch {
         let mut cooling_grid: Option<super::aviate::CoolingGrid> = None;
         let mut records = std::collections::BTreeMap::new();
         let mut updates = Vec::new();
+        let filled = super::aviate::hose_flow::vessel(
+            host,
+            body,
+            &self.hoses,
+            &mut self.records,
+            &mut updates,
+        )?;
         for (index, cargo) in self.records {
             let cell = &body.blocks[index];
             if cell.id == super::cannon::BLOCK {
@@ -730,6 +737,7 @@ impl Batch {
                 continue;
             }
             if aeronautics_physics::aviate::cylinders(&cell.id).is_some() {
+                let mut cargo = cargo;
                 let (update, burst) = super::aviate::tick_vessel(
                     host,
                     host.level(&self.dimension),
@@ -737,13 +745,13 @@ impl Batch {
                     &self.hoses,
                     body,
                     cell,
-                    cargo,
+                    &mut cargo,
                 )?;
                 if burst.active() {
                     exhaust.push((index, burst));
                 }
-                if let Some(update) = update {
-                    updates.push((index, update));
+                if update || filled.contains(&index) {
+                    updates.push((index, cargo));
                 }
                 continue;
             }

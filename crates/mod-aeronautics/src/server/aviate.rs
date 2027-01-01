@@ -8,7 +8,9 @@ use aeronautics_physics::{
 use mod_api::{BlockEntityPart, BlockPart, Compound, LevelRef, ModContainer, Tag};
 mod engine;
 pub(crate) mod hose;
+pub(super) mod hose_flow;
 mod hose_selection;
+pub(super) mod hose_tank;
 mod plumbing;
 pub(crate) use plumbing::player_destroyed;
 pub(crate) fn rotate_hoses(id: &str, data: &mut Compound, t: &Transform) {

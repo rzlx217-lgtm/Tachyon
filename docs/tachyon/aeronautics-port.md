@@ -2,6 +2,12 @@
 
 **1 Januari 2027 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 96 - pasokan cairan melalui selang
+
+Pompa Create dapat mengisi dan menguras tangki radiator (500 mB) dan pengait (100 mB) di darat. Port keluaran 1 mengirim hingga 81 mB per tick ke masukan pengait 0 atau manifold 7. Manifold menerima oli dan pendingin yang sesuai. Bahan bakar tetap masuk lewat tangki bahan bakar mesin. Selang yang putus, tangki rusak atau penuh, dan jenis cairan yang berbeda menghentikan pengiriman.
+
+Di darat, sumber baru berkurang setelah blok tujuan menerima perubahan. Di kapal, semua ruas memakai isi awal tick sehingga cairan baru tiba di pengait bisa diteruskan pada tick berikutnya. Simpanan lama tanpa `TachyonHoseTank` dimulai dengan tangki konektor kosong.
+
 ## Milestone 95 - tampilan selang
 
 Klien menggambar satu lengkung per sambungan timbal balik. Di darat, data visual hanya berisi posisi relatif dan status manifold. Di kapal, paket 37 mengirim pasangan indeks blok. Paket 36 tetap memuat data putaran dan baling-baling. Saat kapal miring, titik sambungan dan lengkungan mengikuti orientasi kapal.

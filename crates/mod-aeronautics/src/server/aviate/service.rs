@@ -99,6 +99,12 @@ impl Port {
 
     fn tank(&self, host: &dyn ServerHost, index: usize) -> Option<Tank> {
         let (engine, data) = self.read(host)?;
+        Tank::read(host, engine, data, index)
+    }
+}
+
+impl Tank {
+    fn read(host: &dyn ServerHost, engine: &str, data: Compound, index: usize) -> Option<Self> {
         let capacity = match index {
             FUEL => 1000,
             OIL if engine == "create_aviate:rotary_engine" => 1000,
@@ -171,38 +177,8 @@ impl ResourceHandler<FluidResource> for Port {
         let Some(mut tank) = self.tank(host, index) else {
             return 0;
         };
-        let moved = amount.min(tank.capacity - tank.amount);
-        if moved == 0 || tank.fluid.is_some_and(|stored| stored != key) {
-            return 0;
-        }
-        let id = key.id(host);
-        let marker = match index {
-            OIL => Some("TachyonTaggedOil"),
-            COOLANT => Some("TachyonTaggedCoolant"),
-            _ => None,
-        };
-        if let Some(marker) = marker {
-            if matches!(
-                id.as_str(),
-                "minecraft:water"
-                    | "create_aviate:castor_oil"
-                    | "create_aviate:antifreeze"
-                    | "create_aviate:profreeze"
-            ) {
-                tank.data.remove(&marker.into());
-            } else {
-                tank.data
-                    .insert(marker.into(), Tag::String(id.as_str().into()));
-            }
-        }
-        tank.data.insert(
-            FIELDS[index].into(),
-            Tag::Compound(Compound::from([
-                ("id".into(), Tag::String(id.as_str().into())),
-                ("amount".into(), Tag::Int((tank.amount + moved) as i32)),
-            ])),
-        );
-        if self.holder.replace_data(host, tank.data) == Ok(true) {
+        let moved = tank.fill(host, index, key, amount);
+        if moved > 0 && self.holder.replace_data(host, tank.data) == Ok(true) {
             moved
         } else {
             0
@@ -219,4 +195,70 @@ impl ResourceHandler<FluidResource> for Port {
     ) -> u32 {
         0
     }
+}
+
+impl Tank {
+    fn fill(&mut self, host: &dyn ServerHost, index: usize, key: FluidKey, amount: u32) -> u32 {
+        let moved = amount.min(self.capacity - self.amount);
+        if moved == 0 || self.fluid.is_some_and(|stored| stored != key) {
+            return 0;
+        }
+        let id = key.id(host);
+        let marker = match index {
+            OIL => Some("TachyonTaggedOil"),
+            COOLANT => Some("TachyonTaggedCoolant"),
+            _ => None,
+        };
+        if let Some(marker) = marker {
+            if matches!(
+                id.as_str(),
+                "minecraft:water"
+                    | "create_aviate:castor_oil"
+                    | "create_aviate:antifreeze"
+                    | "create_aviate:profreeze"
+            ) {
+                self.data.remove(&marker.into());
+            } else {
+                self.data
+                    .insert(marker.into(), Tag::String(id.as_str().into()));
+            }
+        }
+        self.data.insert(
+            FIELDS[index].into(),
+            Tag::Compound(Compound::from([
+                ("id".into(), Tag::String(id.as_str().into())),
+                ("amount".into(), Tag::Int((self.amount + moved) as i32)),
+            ])),
+        );
+        self.amount += moved;
+        self.fluid = Some(key);
+        moved
+    }
+}
+
+/// The manifold's service inlet routes oil and coolant, never engine fuel.
+pub(super) fn fill_manifold(
+    host: &dyn ServerHost,
+    engine: &str,
+    data: &mut Compound,
+    id: &str,
+    amount: u32,
+) -> u32 {
+    if !manifold(data) {
+        return 0;
+    }
+    for index in [OIL, COOLANT] {
+        let Some(key) = accepted(host, index, id) else {
+            continue;
+        };
+        let Some(mut tank) = Tank::read(host, engine, data.clone(), index) else {
+            return 0;
+        };
+        let moved = tank.fill(host, index, key, amount);
+        if moved > 0 {
+            *data = tank.data;
+        }
+        return moved;
+    }
+    0
 }
