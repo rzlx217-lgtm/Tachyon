@@ -33,6 +33,7 @@ mod drill;
 mod fan;
 mod fluids;
 mod girder;
+mod grindstone;
 mod hose;
 pub(crate) mod kinetic;
 mod link;
@@ -145,6 +146,14 @@ impl Kinds {
 
 /// The part a block state is: Kinetica's blocks by name and properties.
 fn part_of<'a>(name: &str, property: impl Fn(&str) -> Option<&'a str>) -> Option<Part> {
+    if name == grindstone::DRAIN {
+        let facing = Dir::parse(property("facing")?)?;
+        return (facing.axis() != Axis::Y).then_some(Part::GrindstoneDrain(facing));
+    }
+    if name == grindstone::WHEEL {
+        let axis = Axis::parse(property("axis")?)?;
+        return (axis != Axis::Y).then_some(Part::GrindstoneWheel(axis));
+    }
     if name == slicer::ID {
         return Some(Part::Slicer);
     }
@@ -491,6 +500,7 @@ struct Owner {
     mills: HashMap<[i32; 3], millstone::Mill>,
     /// A mounted tool belongs to the head, even when the depot is empty.
     slicers: HashMap<[i32; 3], slicer::Head>,
+    grindstones: HashMap<[i32; 3], grindstone::Drain>,
     slicer_rules: Option<slicer::Settings>,
     /// What the basins hold.
     basins: HashMap<[i32; 3], basin::Basin>,
@@ -621,6 +631,7 @@ impl Owner {
             serde_json::from_value(value["mills"].clone()).unwrap_or_default();
         self.mills = mills.into_iter().collect();
         self.slicers = slicer::read(&value["slicers"]);
+        self.grindstones = grindstone::read(&value["grindstones"]);
         let basins: Vec<([i32; 3], basin::Basin)> =
             serde_json::from_value(value["basins"].clone()).unwrap_or_default();
         self.basins = basins.into_iter().collect();
@@ -696,6 +707,12 @@ impl Owner {
             .filter(|(_, head)| head.has_state())
             .collect();
         slicers.sort_by_key(|(p, _)| **p);
+        let mut grindstones: Vec<_> = self
+            .grindstones
+            .iter()
+            .filter(|(_, drain)| !drain.is_empty())
+            .collect();
+        grindstones.sort_by_key(|(p, _)| **p);
         let mut basins: Vec<(&[i32; 3], &basin::Basin)> =
             self.basins.iter().filter(|(_, b)| !b.is_empty()).collect();
         basins.sort_by_key(|(p, _)| **p);
@@ -757,6 +774,7 @@ impl Owner {
             "controllers": controllers,
             "mills": mills,
             "slicers": slicers,
+            "grindstones": grindstones,
             "basins": basins,
             "arms": arms,
             "burners": burners,
@@ -1488,6 +1506,7 @@ fn create_pieces(part: Part) -> Vec<(&'static str, Dir, f32, usize, Dir)> {
     const HALF: &str = "create:block/shaft_half";
     const SHAFT: &str = "create:block/shaft";
     match part {
+        Part::GrindstoneDrain(_) | Part::GrindstoneWheel(_) => Vec::new(),
         // ChainDriveBlock's and ChainGearshiftBlock's ShaftRenderer.
         Part::Shaft(a)
         | Part::PoweredShaft(a)
@@ -1669,6 +1688,7 @@ fn kinetica_pieces(part: Part) -> Vec<(&'static str, Dir, f32, usize)> {
     // Out of a casing's face a hair, not in it.
     const CASED: &str = "kinetica:block/shaft_half_cased";
     match part {
+        Part::GrindstoneDrain(_) | Part::GrindstoneWheel(_) => Vec::new(),
         Part::Shaft(a) | Part::PoweredShaft(a) => {
             vec![("kinetica:block/shaft", positive(a), 1.0, 0)]
         }
@@ -1764,6 +1784,7 @@ fn takes_use(part: Part) -> bool {
             | Part::SpeedController(_)
             | Part::Millstone
             | Part::Slicer
+            | Part::GrindstoneDrain(_)
             | Part::Depot
             | Part::Deployer { .. }
             | Part::Tank
@@ -1939,7 +1960,8 @@ impl Game<'_> {
             }
             // A millstone, a depot or a basin broken drops what it held.
             let mut drops: Vec<([i32; 3], ItemStack)> = Vec::new();
-            if owner.remove_slicers(&removed, &mut drops) {
+            let removed_drain = owner.remove_grindstones(&removed, &mut drops);
+            if owner.remove_slicers(&removed, &mut drops) || removed_drain {
                 owner.save(&root, dimension);
             }
             for p in &removed {
@@ -2159,9 +2181,10 @@ impl Game<'_> {
         });
         self.tachyon_arms();
         let slicer_changed = self.tachyon_slicers();
+        let grindstone_changed = self.tachyon_grindstones();
         let send = OWNERS.with_borrow_mut(|owners| {
             let owner = owners.entry(dimension).or_default();
-            let mut send = send || slicer_changed;
+            let mut send = send || slicer_changed || grindstone_changed;
             let random = &mut self.world.random;
             // The millstones turning grind; a press turning works the depot
             // under it. What the depots hold shows on them.
@@ -2370,6 +2393,20 @@ impl Game<'_> {
             for (p, d) in &owner.deployers {
                 if let Some(h) = &d.held {
                     held.insert(*p, vec![(h.item.clone(), h.count)]);
+                }
+            }
+            for (p, drain) in &owner.grindstones {
+                if matches!(owner.index.parts.get(p), Some(Part::GrindstoneDrain(_))) {
+                    let mut contents = Vec::new();
+                    if let Some(feed) = drain.input() {
+                        contents.push((feed.id.clone(), feed.amount));
+                    }
+                    if let Some(tank) = drain.fluid() {
+                        contents.push((fluids::stack_name(&tank.id), tank.amount));
+                    }
+                    if !contents.is_empty() {
+                        held.insert(*p, contents);
+                    }
                 }
             }
             for (p, head) in &owner.slicers {
@@ -2685,6 +2722,9 @@ impl Game<'_> {
         if part == Some(Part::Slicer) {
             return self.tachyon_use_slicer(pos);
         }
+        if matches!(part, Some(Part::GrindstoneDrain(_))) {
+            return self.tachyon_use_grindstone(pos);
+        }
         if matches!(part, Some(Part::Burner | Part::LitBurner)) {
             return self.tachyon_use_burner(pos, part == Some(Part::LitBurner));
         }
@@ -2926,6 +2966,21 @@ impl Game<'_> {
         let shown_held =
             || CLIENT.with_borrow(|c| c.shown.held.get(&pos).cloned().unwrap_or_default());
         match part {
+            Part::GrindstoneDrain(_) => {
+                let occupied = if is_remote {
+                    shown_held().iter().any(|(id, _)| !fluids::is_fluid(id))
+                } else {
+                    OWNERS.with_borrow(|owners| {
+                        owners
+                            .get(dimension)
+                            .and_then(|o| o.grindstones.get(&pos))
+                            .is_some_and(|d| d.input().is_some())
+                    })
+                };
+                held.map_or(occupied, |stack| {
+                    !occupied && self.grindstone_accepts(stack)
+                })
+            }
             Part::Slicer => held.map_or_else(
                 || {
                     if is_remote {
@@ -4604,6 +4659,8 @@ impl Game<'_> {
             Part::CreativeTank => ("creative_fluid_tank", "Creative Fluid Tank"),
             Part::Press(_) => ("mechanical_press", "Mechanical Press"),
             Part::Slicer => ("slicer", "sliceanddice:slicer"),
+            Part::GrindstoneDrain(_) => ("grindstone_drain", grindstone::DRAIN),
+            Part::GrindstoneWheel(_) => ("mechanical_grindstone", grindstone::WHEEL),
             Part::Depot => ("depot", "Depot"),
             Part::Mixer => ("mechanical_mixer", "Mechanical Mixer"),
             Part::Arm => ("mechanical_arm", "Mechanical Arm"),
@@ -4628,6 +4685,11 @@ impl Game<'_> {
             .map(|s| s.name.clone());
         let what = match name.as_deref().and_then(|n| n.strip_prefix("create:")) {
             _ if part == Part::Slicer => self.tachyon_tr("block.sliceanddice.slicer", english),
+            _ if matches!(part, Part::GrindstoneDrain(_) | Part::GrindstoneWheel(_)) => self
+                .tachyon_tr(
+                    &format!("block.create_enchantment_industry.{block}"),
+                    english,
+                ),
             Some(create) => self.tachyon_tr(&format!("block.create.{create}"), english),
             None => self.tachyon_tr(&format!("block.kinetica.{block}"), english),
         };

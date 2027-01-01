@@ -274,6 +274,10 @@ pub enum Part {
     Press(Axis),
     /// Slice & Dice: a small cog about Y with neither shaft exposed.
     Slicer,
+    /// Enchantment Industry's drain has a shaft only on its facing side.
+    GrindstoneDrain(Dir),
+    /// The mechanical grindstone wheel has a through shaft.
+    GrindstoneWheel(Axis),
     /// A depot: a tray for one stack, which doesn't turn.
     Depot,
     /// A mechanical mixer, turned by a shaft from above; its whisk mixes in
@@ -329,7 +333,9 @@ impl Part {
             | Part::ChainDrive(a)
             | Part::ChainGearshift(a)
             | Part::Flywheel(a)
+            | Part::GrindstoneWheel(a)
             | Part::CrushingWheel(a) => d.axis() == a,
+            Part::GrindstoneDrain(facing) => d == facing,
             Part::Gearbox(a) => d.axis() != a,
             Part::Motor(out) | Part::Crank(out) | Part::Clock(out, _) => d == out,
             Part::Millstone | Part::Arm => d == Dir::Down,
@@ -396,6 +402,8 @@ impl Part {
             Part::HosePulley(_) => 4.0,
             Part::Press(_) => 8.0,
             Part::Mixer | Part::Slicer => 4.0,
+            // CEIBlocks registers setImpact(4.0) for each block.
+            Part::GrindstoneDrain(_) | Part::GrindstoneWheel(_) => 4.0,
             Part::Arm => 2.0,
             Part::Fan(_) => 2.0,
             Part::CrushingWheel(_) => 8.0,
@@ -1226,6 +1234,37 @@ mod tests {
         let reversed = solve(&shift, &sources, &on, &HashMap::new());
         assert_eq!(reversed.speeds[&[2, 0, 0]][0], -32.0);
         assert_eq!(reversed.speeds[&[1, 0, 0]], [32.0, -32.0]);
+    }
+
+    #[test]
+    fn grindstone_drain_only_accepts_rotation_on_its_facing_side() {
+        let drain = Part::GrindstoneDrain(Dir::West);
+        let p = parts(&[
+            ([0, 0, 0], Part::Motor(Dir::East)),
+            ([1, 0, 0], drain),
+            ([2, 0, 0], Part::Shaft(Axis::X)),
+        ]);
+        let s = solve1(&p, &[([0, 0, 0], 32.0)]);
+        assert_eq!(s.speeds[&[1, 0, 0]], [32.0; 2]);
+        assert_eq!(s.stress[&[0, 0, 0]].load, 128.0);
+        assert!(!s.speeds.contains_key(&[2, 0, 0]));
+        for side in Dir::ALL {
+            assert_eq!(drain.shaft_toward(side), side == Dir::West);
+        }
+    }
+
+    #[test]
+    fn grindstone_wheel_passes_rotation_along_its_axis_and_loads_the_network() {
+        let p = parts(&[
+            ([0, 0, 0], Part::Motor(Dir::South)),
+            ([0, 0, 1], Part::GrindstoneWheel(Axis::Z)),
+            ([0, 0, 2], Part::Shaft(Axis::Z)),
+            ([1, 0, 1], Part::Shaft(Axis::X)),
+        ]);
+        let s = solve1(&p, &[([0, 0, 0], -16.0)]);
+        assert_eq!(s.speeds[&[0, 0, 2]], [-16.0; 2]);
+        assert_eq!(s.stress[&[0, 0, 0]].load, 64.0);
+        assert!(!s.speeds.contains_key(&[1, 0, 1]));
     }
 
     #[test]

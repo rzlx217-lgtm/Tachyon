@@ -1,9 +1,13 @@
 //! Enchantment Industry 2.4.2 Mechanical Grindstone. The host supplies a
-//! plain item stack, the drain tank and shaft observations each server tick.
+//! plain item stack, the drain tank and shaft observations each server tick,
+//! or uses [Drain] to own and persist the entire machine.
 use super::Recipes;
 use crate::industry::{Mode, Output, ProcessError, Product, Recipe};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
+
+mod drain;
+pub use drain::Drain;
 
 #[derive(Debug, Clone, Copy)]
 pub struct GrindstoneDrive {
@@ -59,7 +63,7 @@ const RETURN_DURATION: f32 = 20.0;
 
 // A paid return stroke cannot carry an outstanding conversion. Only the host
 // owns the feed and tank, so their contents never come from this snapshot.
-#[derive(Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "phase", rename_all = "snake_case", deny_unknown_fields)]
 enum Snapshot {
     Idle {},
@@ -76,10 +80,35 @@ enum Snapshot {
     },
 }
 
+impl Snapshot {
+    fn validate(&self) -> Result<(), &'static str> {
+        match self {
+            Self::Returning { remaining }
+                if !(*remaining > 0.0 && *remaining <= RETURN_DURATION) =>
+            {
+                Err("invalid grindstone return time")
+            }
+            Self::Grinding {
+                duration,
+                remaining,
+                result,
+                ..
+            } if !(0.0..=*duration as f32).contains(remaining) || result.amount == 0 => {
+                Err("invalid grindstone batch")
+            }
+            _ => Ok(()),
+        }
+    }
+}
+
 impl Grindstone {
     /// Save together with the host's input and tank from this same tick.
     pub fn save(&self) -> Result<Vec<u8>, serde_json::Error> {
-        let state = if self.returning > 0.0 {
+        serde_json::to_vec(&self.snapshot())
+    }
+
+    fn snapshot(&self) -> Snapshot {
+        if self.returning > 0.0 {
             Snapshot::Returning {
                 remaining: self.returning,
             }
@@ -95,8 +124,7 @@ impl Grindstone {
             }
         } else {
             Snapshot::Idle {}
-        };
-        serde_json::to_vec(&state)
+        }
     }
 
     /// Restore progress only for a live matching recipe and the same plain
@@ -109,17 +137,22 @@ impl Grindstone {
         item_tag: impl Fn(&str, &str) -> bool,
     ) -> Result<Self, String> {
         let state: Snapshot = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+        state.validate()?;
+        Ok(Self::restore(state, recipes, Some(input), item_tag))
+    }
+
+    fn restore(
+        state: Snapshot,
+        recipes: &Recipes,
+        input: Option<&Product>,
+        item_tag: impl Fn(&str, &str) -> bool,
+    ) -> Self {
         match state {
-            Snapshot::Idle {} => Ok(Self::default()),
-            Snapshot::Returning { remaining } => {
-                if !(remaining > 0.0 && remaining <= RETURN_DURATION) {
-                    return Err("invalid grindstone return time".into());
-                }
-                Ok(Self {
-                    batch: None,
-                    returning: remaining,
-                })
-            }
+            Snapshot::Idle {} => Self::default(),
+            Snapshot::Returning { remaining } => Self {
+                batch: None,
+                returning: remaining,
+            },
             Snapshot::Grinding {
                 item,
                 ingredient,
@@ -128,29 +161,26 @@ impl Grindstone {
                 result,
                 remaining,
             } => {
-                if !(0.0..=duration as f32).contains(&remaining) || result.amount == 0 {
-                    return Err("invalid grindstone batch".into());
-                }
-                if input.amount == 0 || input.id != item {
-                    return Ok(Self::default());
+                if input.is_none_or(|input| input.amount == 0 || input.id != item) {
+                    return Self::default();
                 }
                 let Some(recipe) = recipes.selected_machine(Mode::Grinding, &item, item_tag) else {
-                    return Ok(Self::default());
+                    return Self::default();
                 };
                 if recipe.input() != (ingredient.as_str(), tagged)
                     || recipe.ticks().unwrap_or(0) != duration
                     || recipe.products()[0] != result
                 {
-                    return Ok(Self::default());
+                    return Self::default();
                 }
-                Ok(Self {
+                Self {
                     batch: Some(Batch {
                         recipe: Arc::clone(recipe),
                         item,
                         remaining,
                     }),
                     returning: 0.0,
-                })
+                }
             }
         }
     }
@@ -166,6 +196,17 @@ impl Grindstone {
         tank: &mut Output,
         item_tag: impl Fn(&str, &str) -> bool,
     ) -> GrindTick {
+        self.tick_slot(recipes, drive, Some(input), tank, item_tag)
+    }
+
+    fn tick_slot(
+        &mut self,
+        recipes: &Recipes,
+        drive: GrindstoneDrive,
+        input: Option<&mut Product>,
+        tank: &mut Output,
+        item_tag: impl Fn(&str, &str) -> bool,
+    ) -> GrindTick {
         let step = drive.step();
         if self.returning > 0.0 {
             let Some(step) = step else {
@@ -174,10 +215,11 @@ impl Grindstone {
             self.returning -= step;
             return GrindTick::Returning;
         }
-        let Some(recipe) = recipes
-            .selected_machine(Mode::Grinding, &input.id, &item_tag)
-            .filter(|_| input.amount > 0)
-        else {
+        let Some(input) = input.filter(|input| input.amount > 0) else {
+            self.batch = None;
+            return GrindTick::Idle;
+        };
+        let Some(recipe) = recipes.selected_machine(Mode::Grinding, &input.id, &item_tag) else {
             self.batch = None;
             return GrindTick::Idle;
         };
@@ -358,6 +400,137 @@ mod tests {
         assert_eq!(tank.contents.unwrap().amount, 7);
     }
 
+    fn round_trip(drain: &Drain) -> Drain {
+        serde_json::from_slice(&serde_json::to_vec(drain).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn drain_accepts_one_valid_stack_at_a_time() {
+        let (_, mut feed, _) = fixture();
+        let mut drain = Drain::default();
+        for (id, amount) in [
+            ("test:x", 0),
+            ("test:x", 65),
+            ("bad", 1),
+            ("test:../x", 1),
+            ("minecraft:air", 1),
+        ] {
+            assert!(!drain.insert(Product {
+                id: id.into(),
+                amount
+            }));
+        }
+        assert!(drain.is_empty());
+        feed.amount = 64;
+        assert!(drain.insert(feed.clone()));
+        assert!(!drain.insert(feed.clone()));
+        assert_eq!(drain.take(), Some(feed));
+        assert!(drain.is_empty());
+    }
+
+    #[test]
+    fn drain_rebinds_saved_progress_once_and_restarts_on_identical_live_reload() {
+        let (mut rig, feed, _) = fixture();
+        let mut data: serde_json::Value = serde_json::from_slice(NUGGET).unwrap();
+        data["processing_time"] = 6.into();
+        data["ingredients"][0] = serde_json::json!({"tag":"test:nuggets"});
+        let bytes = serde_json::to_vec(&data).unwrap();
+        let mut drain = Drain::default();
+        assert!(drain.insert(feed.clone()));
+        let tick = |d: &mut Drain, recipes: &Recipes| {
+            d.tick(recipes, drive(24.0, -24.0), |tag, id| {
+                tag == "test:nuggets" && id == feed.id
+            })
+        };
+        for _ in 0..2 {
+            rig.recipes.load(PATH, &bytes, |_| true).unwrap();
+            assert_eq!(tick(&mut drain, &rig.recipes), GrindTick::Grinding);
+        }
+        let mut saved = round_trip(&round_trip(&drain));
+        let mut removed = round_trip(&drain);
+        for d in [&mut drain, &mut removed] {
+            assert_eq!(d.take().as_ref(), Some(&feed));
+            assert!(d.insert(feed.clone()));
+            assert_eq!(tick(d, &rig.recipes), GrindTick::Grinding);
+            assert_eq!(tick(d, &rig.recipes), GrindTick::Converted);
+        }
+        assert_eq!(tick(&mut saved, &rig.recipes), GrindTick::Converted);
+        assert_eq!(saved.input().unwrap().amount, 1);
+        assert_eq!(saved.fluid().unwrap().amount, 3);
+    }
+
+    #[test]
+    fn blocked_drain_retries_atomically_and_empty_return_survives_reload() {
+        let (mut rig, mut feed, _) = fixture();
+        let mut data: serde_json::Value = serde_json::from_slice(NUGGET).unwrap();
+        data["results"][0]["amount"] = 501.into();
+        rig.recipes
+            .load(PATH, &serde_json::to_vec(&data).unwrap(), |_| true)
+            .unwrap();
+        let mut drain = Drain::default();
+        feed.amount = 3;
+        assert!(drain.insert(feed));
+        let tick = |d: &mut Drain| d.tick(&rig.recipes, drive(480.0, -480.0), |_, _| false);
+        assert_eq!(tick(&mut drain), GrindTick::Converted);
+        assert_eq!(tick(&mut drain), GrindTick::Returning);
+        assert_eq!(
+            tick(&mut drain),
+            GrindTick::Blocked(ProcessError::BlockedOutput)
+        );
+        drain = round_trip(&drain);
+        assert_eq!(drain.input().unwrap().amount, 2);
+        assert_eq!(drain.fluid().unwrap().amount, 501);
+        assert_eq!(drain.drain("test:other", 501), 0);
+        let xp = "create_enchantment_industry:experience";
+        assert_eq!(drain.drain(xp, 2), 2);
+        assert_eq!(tick(&mut drain), GrindTick::Converted);
+        drain = round_trip(&drain);
+        assert_eq!(drain.take().unwrap().amount, 1);
+        assert_eq!(drain.drain(xp, u32::MAX), 1_000);
+        assert!(!drain.is_empty());
+        drain = round_trip(&drain);
+        assert_eq!(
+            drain.tick(&rig.recipes, drive(0.0, 0.0), |_, _| false),
+            GrindTick::Paused
+        );
+        assert!(!drain.is_empty());
+        assert_eq!(tick(&mut drain), GrindTick::Returning);
+        assert!(drain.is_empty());
+    }
+
+    #[test]
+    fn drain_rejects_incomplete_or_inconsistent_saves_before_ticking() {
+        use serde_json::json;
+        let (rig, feed, _) = fixture();
+        let mut drain = Drain::default();
+        assert!(drain.insert(feed));
+        assert_eq!(
+            drain.tick(&rig.recipes, drive(0.0, 0.0), |_, _| false),
+            GrindTick::Paused
+        );
+        let saved = serde_json::to_value(&drain).unwrap();
+        for (path, value) in [
+            ("/input", json!(null)),
+            ("/input/amount", json!(65)),
+            ("/input/id", json!("test:other")),
+            ("/fluid", json!({"id":"test:xp","amount":1001})),
+            ("/fluid", json!({"id":"test:xp","amount":0})),
+            ("/fluid", json!({"id":"bad","amount":1})),
+            ("/machine/remaining", json!(1)),
+            ("/machine/ingredient", json!("test:other")),
+            ("/machine/result/id", json!("bad")),
+            ("/machine/result/amount", json!(0)),
+            ("/machine", json!({"phase":"returning","remaining":0})),
+        ] {
+            let mut bad = saved.clone();
+            *bad.pointer_mut(path).unwrap() = value;
+            assert!(serde_json::from_value::<Drain>(bad).is_err(), "{path}");
+        }
+        let mut incomplete = saved;
+        incomplete.as_object_mut().unwrap().remove("fluid");
+        assert!(serde_json::from_value::<Drain>(incomplete).is_err());
+    }
+
     #[test]
     fn ars_nouveau_gems_only_grind_when_the_mod_is_enabled() {
         for (file, item, amount) in [
@@ -383,21 +556,15 @@ mod tests {
                         == "create_enchantment_industry")
                     .unwrap()
             );
-            let mut machine = Grindstone::default();
-            let mut feed = Product {
+            let mut drain = Drain::default();
+            assert!(drain.insert(Product {
                 id: item.into(),
                 amount: 1,
-            };
-            let mut tank = Output {
-                contents: None,
-                capacity: 64,
-            };
+            }));
             let shafts = drive(48.0, -96.0);
-            assert_eq!(
-                machine.tick(&recipes, shafts, &mut feed, &mut tank, |_, _| false),
-                GrindTick::Idle
-            );
-            assert_eq!(feed.amount, 1);
+            assert_eq!(drain.tick(&recipes, shafts, |_, _| false), GrindTick::Idle);
+            assert_eq!(drain.input().unwrap().amount, 1);
+            drain = round_trip(&drain);
             assert!(
                 recipes
                     .load(&path, data.as_bytes(), |id| {
@@ -406,13 +573,13 @@ mod tests {
                     .unwrap()
             );
             assert_eq!(
-                machine.tick(&recipes, shafts, &mut feed, &mut tank, |_, _| false),
+                drain.tick(&recipes, shafts, |_, _| false),
                 GrindTick::Converted
             );
-            assert_eq!(feed.amount, 0);
+            assert!(drain.input().is_none());
             assert_eq!(
-                tank.contents,
-                Some(Product {
+                drain.fluid(),
+                Some(&Product {
                     id: "create_enchantment_industry:experience".into(),
                     amount,
                 })

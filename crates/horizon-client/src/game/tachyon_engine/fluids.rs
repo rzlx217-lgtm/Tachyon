@@ -183,6 +183,7 @@ pub(super) fn connects(neighbour: Option<Part>, d: Dir) -> bool {
             | Part::Tank
             | Part::CreativeTank
             | Part::Spout
+            | Part::GrindstoneDrain(_)
             | Part::Drain
             | Part::Basin,
         ) => true,
@@ -291,7 +292,14 @@ pub(super) fn ends_constrained(
 ) -> Vec<(End, Option<String>)> {
     let first = add(pump, side);
     match parts.get(&first) {
-        Some(Part::Tank | Part::CreativeTank | Part::Spout | Part::Drain | Part::Basin) => {
+        Some(
+            Part::Tank
+            | Part::CreativeTank
+            | Part::Spout
+            | Part::Drain
+            | Part::GrindstoneDrain(_)
+            | Part::Basin,
+        ) => {
             return vec![(End::Holder(first), None)];
         }
         Some(Part::HosePulley(f)) if super::hose::counter_clockwise(*f) == side.opposite() => {
@@ -333,7 +341,14 @@ pub(super) fn ends_constrained(
                         queue.push_back((q, distance + 1, merged));
                     }
                 }
-                Some(Part::Tank | Part::CreativeTank | Part::Spout | Part::Drain | Part::Basin) => {
+                Some(
+                    Part::Tank
+                    | Part::CreativeTank
+                    | Part::Spout
+                    | Part::Drain
+                    | Part::GrindstoneDrain(_)
+                    | Part::Basin,
+                ) => {
                     push_end(End::Holder(q), &filter);
                 }
                 Some(Part::HosePulley(f)) if super::hose::counter_clockwise(*f) == d.opposite() => {
@@ -486,6 +501,7 @@ impl super::super::Game<'_> {
                         | Part::Tank
                         | Part::CreativeTank
                         | Part::Spout
+                        | Part::GrindstoneDrain(_)
                         | Part::Drain
                         | Part::Basin
                         | Part::HosePulley(_) => *part,
@@ -579,6 +595,12 @@ impl super::super::Game<'_> {
         match end {
             End::Holder(p) => super::OWNERS.with_borrow(|owners| {
                 let o = owners.get(dimension)?;
+                if matches!(parts.get(&p), Some(Part::GrindstoneDrain(_))) {
+                    let xp = o.grindstones.get(&p)?.fluid()?;
+                    return filter
+                        .is_none_or(|id| id == xp.id)
+                        .then(|| (xp.id.clone(), xp.amount));
+                }
                 if parts.get(&p) == Some(&Part::Basin) {
                     let b = o.basins.get(&p)?;
                     let h = b.outputs.iter().find(|h| is_fluid(&h.item))?;
@@ -649,6 +671,13 @@ impl super::super::Game<'_> {
                 return;
             };
             match end {
+                End::Holder(p) if matches!(parts.get(&p), Some(Part::GrindstoneDrain(_))) => {
+                    if let Some(drain) = o.grindstones.get_mut(&p)
+                        && let Some(id) = drain.fluid().map(|p| p.id.clone())
+                    {
+                        drain.drain(&id, amount);
+                    }
+                }
                 End::Holder(p) if parts.get(&p) == Some(&Part::Basin) => {
                     if let Some(b) = o.basins.get_mut(&p) {
                         b.take_fluid(amount);
@@ -687,7 +716,7 @@ impl super::super::Game<'_> {
                     return 0;
                 };
                 let part = parts.get(&p).copied();
-                if part == Some(Part::CreativeTank) {
+                if matches!(part, Some(Part::CreativeTank | Part::GrindstoneDrain(_))) {
                     return 0;
                 }
                 // A running boiler uses up the water it takes (`steam.rs`).
@@ -1425,6 +1454,24 @@ mod tests {
         assert!(connects(Some(Part::Pump(Dir::East)), Dir::West));
         assert!(!connects(Some(Part::Pump(Dir::Up)), Dir::West));
         assert!(!connects(Some(Part::Depot), Dir::West));
+    }
+
+    #[test]
+    fn grindstone_drain_is_a_pipe_endpoint_instead_of_an_open_end() {
+        let parts = HashMap::from([
+            ([0, 0, 0], Part::GrindstoneDrain(Dir::North)),
+            ([1, 0, 0], pipe(&[Dir::West, Dir::East])),
+            ([2, 0, 0], Part::Pump(Dir::East)),
+            ([3, 0, 0], Part::GrindstoneDrain(Dir::South)),
+        ]);
+        assert_eq!(
+            ends(&parts, [2, 0, 0], Dir::West),
+            vec![End::Holder([0, 0, 0])]
+        );
+        assert_eq!(
+            ends(&parts, [2, 0, 0], Dir::East),
+            vec![End::Holder([3, 0, 0])]
+        );
     }
 
     #[test]

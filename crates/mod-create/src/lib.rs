@@ -125,6 +125,24 @@ pub fn kinetic_overstressed(dimension: &str, pos: [i32; 3]) -> bool {
         .is_some_and(|network| network.overstressed)
 }
 
+/// Report a mechanical grindstone wheel by horizontal axis or its drain by
+/// horizontal facing. Returns (RPM, broken). Unknown directions are ignored.
+pub fn report_grindstone(dimension: &'static str, pos: [i32; 3], direction: &str) -> (f32, bool) {
+    let kind = match direction {
+        "x" => Kind::Shaft(Axis::X),
+        "z" => Kind::Shaft(Axis::Z),
+        "east" => Kind::shafts(&[Dir::East]),
+        "west" => Kind::shafts(&[Dir::West]),
+        "north" => Kind::shafts(&[Dir::North]),
+        "south" => Kind::shafts(&[Dir::South]),
+        _ => return (0.0, false),
+    };
+    let mut node = Node::passive(kind);
+    // Enchantment Industry 2.4.2 registers both blocks at 4 SU per RPM.
+    node.impact = 4.0;
+    report_kinetic_node(dimension, pos, node)
+}
+
 /// Slice & Dice 4.3.4: SlicerBlock is an ICogWheel with a vertical axis,
 /// hasShaftTowards always returns false, and SDBlocks registers impact 4.
 pub fn report_slicer(dimension: &'static str, pos: [i32; 3]) -> (f32, bool) {
