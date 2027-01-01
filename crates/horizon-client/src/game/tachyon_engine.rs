@@ -2889,6 +2889,9 @@ impl Game<'_> {
             });
             return moved;
         }
+        if part == Some(Part::Drain) && self.held().is_some_and(|s| &*s.item == grindstone::WHEEL) {
+            return false;
+        }
         if matches!(part, Some(Part::Millstone | Part::Depot | Part::Drain)) {
             let mut mill = OWNERS.with_borrow_mut(|owners| {
                 let owner = owners.entry(dimension).or_default();
@@ -3160,6 +3163,9 @@ impl Game<'_> {
                 })
             }
             Part::Depot | Part::Drain => {
+                if part == Part::Drain && held.is_some_and(|s| &*s.item == grindstone::WHEEL) {
+                    return false;
+                }
                 let has_item = if is_remote {
                     !shown_held().is_empty()
                 } else {

@@ -1,6 +1,8 @@
 //! Mechanical Grindstone. The drain owns the feed, tank and paid stroke.
 //! Rotation is read from the same solved network as the other Create machines.
 use super::{Axis, Game, ItemStack, OWNERS, Owner, Part};
+use horizon_client::containers::BlockEntity;
+use horizon_core::nbt::{Compound, Tag};
 use std::collections::HashMap;
 pub(super) use tachyon_mod_support::machines::grindstone::Drain;
 use tachyon_mod_support::{
@@ -11,6 +13,23 @@ use tachyon_mod_support::{
 pub(super) const DRAIN: &str = "create_enchantment_industry:grindstone_drain";
 pub(super) const WHEEL: &str = "create_enchantment_industry:mechanical_grindstone";
 type Pos = [i32; 3];
+
+fn empty_native_drain(data: &Compound) -> bool {
+    if data.contains_key(&"HeldItem".into())
+        || data.contains_key(&"HeldFluid".into())
+        || !matches!(
+            data.get(&"ProcessingTicks".into()),
+            None | Some(Tag::Int(0))
+        )
+    {
+        return false;
+    }
+    let Some(Tag::List(tanks)) = data.get(&"fluids".into()) else {
+        return false;
+    };
+    matches!(tanks.as_slice(), [Tag::Compound(tank)]
+        if matches!(tank.get(&"Amount".into()), Some(Tag::Int(0))))
+}
 
 fn outlet(dimension: &str, pos: Pos, accept: &mut dyn FnMut(&str, u32) -> u32) {
     OWNERS.with(|owners| {
@@ -98,6 +117,70 @@ impl Owner {
 }
 
 impl Game<'_> {
+    /// MechanicalGrindStoneItem.PlaceContext replaces the clicked item drain
+    /// instead of placing the wheel next to it. The server owns the conversion.
+    pub(in crate::game) fn tachyon_upgrade_drain(
+        &mut self,
+        stack: &ItemStack,
+        pos: Pos,
+    ) -> Option<bool> {
+        if &*stack.item != WHEEL || self.native_block(pos) != "create:item_drain" {
+            return None;
+        }
+        if self.remote.is_some()
+            || !self.may_build()
+            || self.block_action_restricted(pos)
+            || stack.count == 0
+            || stack.damage != 0
+            || stack.extra.is_some()
+        {
+            return Some(false);
+        }
+        let dimension = self.dim.id();
+        let [x, y, z] = pos;
+        if crate::tachyon_native_mods::create_active() {
+            let Some(BlockEntity::Mod(entity)) = self.world.block_entities.get(&(x, y, z)) else {
+                return Some(false);
+            };
+            if entity.id() != "create:item_drain"
+                || entity.items.iter().any(Option::is_some)
+                || !empty_native_drain(&entity.nbt)
+            {
+                return Some(false);
+            }
+        }
+        let occupied = OWNERS.with_borrow_mut(|owners| {
+            let owner = owners.entry(dimension).or_default();
+            owner.load(&self.save.root, dimension);
+            owner.mills.get(&pos).is_some_and(|m| !m.is_empty())
+                || owner.tanks.get(&pos).is_some_and(|t| t.amount != 0)
+                || owner.grindstones.get(&pos).is_some_and(|d| !d.is_empty())
+        });
+        if occupied {
+            return Some(false);
+        }
+        let registry = self.pack.assets.registry;
+        let Some(mut state) = registry
+            .default_state(DRAIN)
+            .and_then(|id| registry.state(id))
+            .cloned()
+        else {
+            return Some(false);
+        };
+        let facing = super::hose::horizontal(self.yaw).opposite();
+        state
+            .properties
+            .insert("facing".into(), facing.name().into());
+        let Some(id) = registry.id(&state) else {
+            return Some(false);
+        };
+        if !self.native_set_block(dimension, pos, id, 3) {
+            return Some(false);
+        }
+        self.consume_held();
+        Some(true)
+    }
+
     pub(super) fn grindstone_accepts(&self, stack: &ItemStack) -> bool {
         let Some(input) = feed(stack) else {
             return false;
@@ -194,6 +277,27 @@ mod tests {
     use super::super::part_of;
     use super::*;
     use tachyon_mod_support::machines::Recipes;
+
+    #[test]
+    fn grindstone_upgrade_refuses_stored_or_in_flight_drain_contents() {
+        let mut data = Compound::new();
+        assert!(!empty_native_drain(&data));
+        let tank = |amount| {
+            Tag::List(vec![Tag::Compound(Compound::from([(
+                "Amount".into(),
+                Tag::Int(amount),
+            )]))])
+        };
+        data.insert("fluids".into(), tank(1));
+        assert!(!empty_native_drain(&data));
+        data.insert("fluids".into(), tank(0));
+        assert!(empty_native_drain(&data));
+        for field in ["HeldItem", "HeldFluid", "ProcessingTicks"] {
+            data.insert(field.into(), Tag::Int(1));
+            assert!(!empty_native_drain(&data));
+            data.remove(&field.into());
+        }
+    }
 
     #[test]
     fn grindstone_world_save_keeps_paid_xp_and_drops_only_unprocessed_gems() {

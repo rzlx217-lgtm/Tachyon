@@ -60,7 +60,7 @@ Resep XP bawaan memiliki durasi nol sehingga satu nugget langsung menghasilkan 3
 
 **M4, 1 Januari 2027 (#14).** [Integrasi dunia](../../crates/horizon-client/src/game/tachyon_engine/grindstone.rs) mengenali `grindstone_drain` dan `mechanical_grindstone` milik Enchantment Industry. Klik drain dengan tumpukan biasa yang punya resep aktif untuk memasukkannya. Klik dengan tangan kosong untuk mengambil sisanya. Kedua blok memakai 4 SU per RPM. Drain membuka poros pada sisi hadapnya dan roda pada kedua ujung sumbunya. Tangki keluaran berkapasitas tetap 1.000 mB. Pompa bawaan Tachyon dan pompa Create native dapat mengambil cairan dari drain. Pompa native mengurangi isi sesuai jumlah yang diterima tujuan. Menghancurkan drain mengembalikan sisa bahan, tetapi cairan dalam tangki hilang. Kosongkan tangki sebelum membongkar.
 
-Integrasi ini mengandalkan blok dari paket pemain. Pemasangan otomatis pasangan blok, penghapusan enchantment dari perlengkapan, animasi khusus, dan uji langsung di dunia serta LAN masih terbuka. Ars Nouveau tetap opsional.
+Integrasi ini mengandalkan blok dari paket pemain. Gunakan Mechanical Grindstone pada Item Drain Create yang kosong untuk mengubahnya menjadi Grindstone Drain yang menghadap pemain. Pengubahan ditolak selama ada bahan atau cairan tersimpan. Roda di atasnya dipasang terpisah. Penghapusan enchantment dari perlengkapan, animasi khusus, dan uji langsung di dunia serta LAN masih terbuka. Ars Nouveau tetap opsional.
 
 **M4 dan Experience Lantern.** [Pengendali `ExperienceLantern`](../../crates/tachyon-mod-support/src/machines/lantern.rs) mengikuti `ExperienceLanternBlockEntity` Enchantment Industry 2.4.2. Pada waktu dunia kelipatan 10, lampu mengambil hingga 50 poin XP per pemain hidup selain penonton, lalu mengumpulkan orb sesuai urutan dari host. Setiap poin menghasilkan 1 mB. Jika kapasitas bawaan 1.000 mB hampir penuh, sisa XP tetap berada pada pemain atau orb. Terang lampu mengikuti persentase isi tangki dalam rentang 0 hingga 15. Pengendali dapat memindahkan XP cair dari tangki Mechanical Grindstone dan menyalurkannya ke tangki keluaran. Saat memuat ulang isi lampu, host menyediakan kapasitas dan laju aktif.
 
@@ -207,7 +207,7 @@ Skrip [check_tachyon_priorities.py](../../tools/check_tachyon_priorities.py) mem
 
 ### M4 · Mechanical Grindstone
 
-1. Siapkan drain menghadap timur dengan roda bersumbu X tepat di atasnya. Beri kedua poros putaran berlawanan pada 24 dan −48 RPM. Pastikan putaran searah menghentikan proses.
+1. Berdiri di timur Item Drain dan menghadap barat. Gunakan Mechanical Grindstone pada drain kosong. Periksa drain sekarang menghadap timur dan pemain survival hanya memakai satu item. Pasang roda bersumbu X tepat di atasnya. Beri kedua poros putaran berlawanan pada 24 dan −48 RPM. Pastikan putaran searah menghentikan proses.
 2. Dengan Ars aktif, masukkan dua greater experience gem. Hentikan poros setelah konversi pertama, lalu simpan dan muat ulang. Periksa ada satu gem dan 12 mB XP. Ambil gem sisa dengan tangan kosong.
 3. Sambungkan pompa menuju tangki penuh. Pastikan 12 mB tetap ada. Beri ruang 3 mB pada tangki berisi XP. Setelah pemompaan, drain harus menyisakan 9 mB.
 4. Nonaktifkan Ars lalu muat ulang. Kedua resep gem harus nonaktif dan resep nugget Create tetap tersedia.

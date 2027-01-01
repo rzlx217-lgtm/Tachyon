@@ -408,6 +408,17 @@ impl Game<'_> {
         let (Some(stack), Some(info)) = (stack, info) else {
             return Ok(false);
         };
+        if let Some(hit) = block_hit
+            && let Some(upgraded) = self.tachyon_upgrade_drain(&stack, hit.pos)
+        {
+            if upgraded {
+                self.swing_arm();
+                self.award_stat("used", &stack.item, 1);
+            } else {
+                self.use_failed = true;
+            }
+            return Ok(true);
+        }
         if !crate::tachyon_native_mods::create_active()
             && let Some(hit) = block_hit
         {
