@@ -1,4 +1,4 @@
-﻿//! Aviate's routed ground fill port. The engine's own NBT is the only storage.
+//! Aviate's routed ground fill port. The engine's own NBT is the only storage.
 use super::aircraft;
 use mod_api::{
     BlockEntityRef, BlockSide, Compound, FluidKey, FluidResource, FluidStack, ResourceHandler,
@@ -175,10 +175,30 @@ impl ResourceHandler<FluidResource> for Port {
         if moved == 0 || tank.fluid.is_some_and(|stored| stored != key) {
             return 0;
         }
+        let id = key.id(host);
+        let marker = match index {
+            OIL => Some("TachyonTaggedOil"),
+            COOLANT => Some("TachyonTaggedCoolant"),
+            _ => None,
+        };
+        if let Some(marker) = marker {
+            if matches!(
+                id.as_str(),
+                "minecraft:water"
+                    | "create_aviate:castor_oil"
+                    | "create_aviate:antifreeze"
+                    | "create_aviate:profreeze"
+            ) {
+                tank.data.remove(&marker.into());
+            } else {
+                tank.data
+                    .insert(marker.into(), Tag::String(id.as_str().into()));
+            }
+        }
         tank.data.insert(
             FIELDS[index].into(),
             Tag::Compound(Compound::from([
-                ("id".into(), Tag::String(key.id(host).as_str().into())),
+                ("id".into(), Tag::String(id.as_str().into())),
                 ("amount".into(), Tag::Int((tank.amount + moved) as i32)),
             ])),
         );

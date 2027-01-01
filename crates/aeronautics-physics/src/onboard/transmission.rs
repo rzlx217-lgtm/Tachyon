@@ -45,6 +45,7 @@ fn node(cell: &BlockCell, signal: u8, machine: &Machine, terminals: (bool, bool)
             facing,
             machine.generated as i32,
             cylinders,
+            machine.engine_power.unwrap_or(1.),
         ));
     }
     if id == crate::aviate::MOTOR {
@@ -313,6 +314,22 @@ pub(super) fn solve(
 mod tests {
     use super::*;
     use crate::{Facing::*, onboard::evaluate_onboard};
+
+    #[test]
+    fn piston_heat_limits_capacity_without_changing_governed_speed() {
+        let cell = BlockCell::new([0; 3], "create_aviate:inline_engine", East);
+        let mut machine = Machine {
+            generated: 96.,
+            target: Some(4),
+            ..Default::default()
+        };
+        let cold = node(&cell, 15, &machine, (false, false)).unwrap();
+        machine.engine_power = Some(0.5);
+        let hot = node(&cell, 15, &machine, (false, false)).unwrap();
+        assert_eq!(cold.capacity, 600.);
+        assert_eq!(hot.capacity, 300.);
+        assert_eq!(cold.generated, hot.generated);
+    }
 
     #[test]
     fn borehead_transmits_perpendicular_to_the_drill_and_never_drives_a_tire() {

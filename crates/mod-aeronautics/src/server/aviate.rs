@@ -8,7 +8,9 @@ use aeronautics_physics::{
 use mod_api::{BlockEntityPart, BlockPart, Compound, LevelRef, ModContainer, Tag};
 mod engine;
 pub(super) mod service;
-pub(super) use engine::tick_vessel;
+#[cfg(test)]
+pub(super) use engine::tick_world;
+pub(super) use engine::{CoolingGrid, tick_vessel};
 
 pub(crate) fn block_drops(
     level: &dyn mod_api::LevelHost,
@@ -25,9 +27,14 @@ impl BlockEntityPart for Equipment {
     fn block_entity(
         &self,
         _: mod_api::LevelSide<'_>,
-        _: &mut mod_api::BlockEntityEvent<'_>,
+        event: &mut mod_api::BlockEntityEvent<'_>,
     ) -> Option<Compound> {
-        Some(Compound::new())
+        let mut data = Compound::new();
+        if aircraft::cylinders(event.block).is_some() {
+            // A missing sump denotes a pre-service save. New engines start dry.
+            data.insert("EngineOil".into(), Tag::Compound(Compound::new()));
+        }
+        Some(data)
     }
     fn block_entity_ticks(
         &self,
@@ -161,6 +168,14 @@ pub(super) fn project(cell: &mut BlockCell, m: &mut Machine, data: &Compound) ->
             Rotor::from_blades(&items.iter().filter_map(units).collect::<Vec<_>>(), pitch);
         rotor.layout.rear = rear;
         m.rotor = Some(rotor);
+    } else if matches!(
+        cell.id.as_str(),
+        "create_aviate:reinforced_wing"
+            | "create_aviate:symmetric_wing"
+            | "create_aviate:copycat_reinforced_wing"
+            | "create_aviate:copycat_symmetric_wing"
+    ) {
+        m.wing_radiator = number(data, "WingRadiatorEdge").is_some_and(|edge| edge >= 0);
     }
     Ok(())
 }

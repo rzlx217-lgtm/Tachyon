@@ -630,6 +630,7 @@ impl Batch {
         cakes: &mut super::portable_engine::Cakes,
     ) -> Result<Vec<(usize, CargoBlock)>, Text> {
         let mut level = mod_create::sublevel::Sublevel::default();
+        let mut cooling_grid: Option<super::aviate::CoolingGrid> = None;
         let mut records = std::collections::BTreeMap::new();
         let mut updates = Vec::new();
         for (index, cargo) in self.records {
@@ -694,16 +695,14 @@ impl Batch {
                 continue;
             }
             if aeronautics_physics::aviate::cylinders(&cell.id).is_some() {
-                let signal = body.onboard.signals.get(&cell.local).copied().unwrap_or(0);
-                let solution = &body.onboard.solution;
-                let overloaded = solution
-                    .network_of
-                    .get(&cell.local)
-                    .and_then(|i| solution.networks.get(*i))
-                    .is_some_and(|n| n.overstressed);
-                if let Some(update) =
-                    super::aviate::tick_vessel(cargo, &cell.id, signal, overloaded)?
-                {
+                if let Some(update) = super::aviate::tick_vessel(
+                    host,
+                    host.level(&self.dimension),
+                    &mut cooling_grid,
+                    body,
+                    cell,
+                    cargo,
+                )? {
                     updates.push((index, update));
                 }
                 continue;

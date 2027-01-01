@@ -34,7 +34,12 @@ pub fn engine_rpm(signal: u8) -> i32 {
     ][usize::from(signal.min(15))]
 }
 
-pub fn engine_node(facing: create_kinetics::Dir, rpm: i32, cylinders: u8) -> create_kinetics::Node {
+pub fn engine_node(
+    facing: create_kinetics::Dir,
+    rpm: i32,
+    cylinders: u8,
+    power: f32,
+) -> create_kinetics::Node {
     use create_kinetics::{Kind, Node, generators};
     let n = f32::from(cylinders);
     let rpm = rpm.clamp(-256, 256);
@@ -45,7 +50,7 @@ pub fn engine_node(facing: create_kinetics::Dir, rpm: i32, cylinders: u8) -> cre
     };
     Node {
         generated: generators::motor_speed(rpm, facing),
-        capacity,
+        capacity: capacity * power.clamp(0., 1.),
         ..Node::passive(Kind::Motor(facing))
     }
 }

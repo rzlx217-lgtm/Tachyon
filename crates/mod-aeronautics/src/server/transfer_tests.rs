@@ -6,7 +6,7 @@ use mod_api::{self as api, Compound, ConfigFileError, ConfigFiles, ConfigPath, L
 use std::cell::RefCell;
 
 const DIM: &str = "minecraft:overworld";
-const STATES: [&str; 172] = [
+const STATES: [&str; 174] = [
     "minecraft:air",
     "minecraft:stone",
     "minecraft:oak_planks",
@@ -179,6 +179,8 @@ const STATES: [&str; 172] = [
     "create_aviate:inline_engine[facing=east]",
     "create_aviate:radial_engine[facing=east]",
     "create_aviate:rotary_engine[facing=east]",
+    "create_aviate:radiator[facing=south]",
+    "create_aviate:wing_radiator",
 ];
 
 fn state(i: u32) -> BlockState {
@@ -364,7 +366,11 @@ api::impl_host_areas!(
 );
 impl KeysHost for World {
     fn block_key(&self, id: &str) -> Option<api::BlockKey> {
-        if id == dock::HEAD {
+        if id == "create_aviate:radiator" {
+            Some(state(172).block())
+        } else if id == "create_aviate:wing_radiator" {
+            Some(state(173).block())
+        } else if id == dock::HEAD {
             // This host numbers block states independently of their properties.
             Some(state(70).block())
         } else {
@@ -830,6 +836,9 @@ impl PlayersBackend for World {
     }
 }
 impl LevelsBackend for World {
+    fn level_biome_at(&self, _: LevelRef, _: Pos) -> Option<String> {
+        None
+    }
     fn level_should_tick_blocks_at(&self, _: LevelRef, pos: Pos) -> Option<bool> {
         Some(pos[0] < 512)
     }

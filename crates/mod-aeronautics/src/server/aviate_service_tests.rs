@@ -36,6 +36,69 @@ fn saved(id: &str, amount: i32) -> Tag {
 }
 
 #[test]
+fn serviced_engine_cools_on_its_own_grid_after_lift_and_landing() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let (mut w, at) = setup(INLINE);
+    let p = provide(&mut w, at).unwrap();
+    w.contents.insert(
+        POS,
+        Compound::from([
+            ("EngineManifold".into(), Tag::Byte(1)),
+            ("EngineHeat".into(), Tag::Float(125_f32.to_bits())),
+            ("EngineOil".into(), Tag::Compound(Compound::new())),
+            ("TachyonStart".into(), Tag::Int(77)),
+            ("TachyonRPM".into(), Tag::Int(256)),
+            ("TachyonCoolantDebt".into(), Tag::Float(0.95_f32.to_bits())),
+        ]),
+    );
+    let fuel = fluid(&w, FUEL);
+    let oil = fluid(&w, OIL);
+    let brine = fluid(&w, "test:brine");
+    w.transaction(|h, tx| {
+        assert_eq!(p.insert_any(h, tx, &fuel, 700), 700);
+        assert_eq!(p.insert_any(h, tx, &oil, 10), 10);
+        assert_eq!(p.insert_any(h, tx, &brine, 90), 90);
+        Ok::<_, ()>(())
+    })
+    .unwrap();
+    let adjacent = [3, 64, 6];
+    w.blocks.extend([
+        (adjacent, state(172)),
+        ([4, 64, 6], state(172)),
+        ([6, 64, 6], state(172)),
+        ([15, 68, 5], state(173)),
+        ([16, 64, 5], state(173)),
+    ]);
+    w.signal = 15;
+    let mut data = w.contents.remove(&POS).unwrap();
+    assert_eq!(aviate::tick_world(&mut w, POS, &mut data), Some(true));
+    assert_eq!(sublevel::number(&data, "EngineRadiators"), Some(3));
+    assert_eq!(data[&"EngineCoolant".into()], saved("test:brine", 89));
+    assert_eq!(data[&"EngineFuel".into()], saved(FUEL, 697));
+    w.contents.insert(POS, data);
+    lock().glued_boxes.insert(DIM.into(), vec![[POS, adjacent]]);
+    let (id, count) = assemble_at(&mut w, DIM, POS, None).unwrap();
+    assert_eq!(count, 2);
+    clear();
+    load(&w);
+    let mut v = lock().vessels.remove(&id).unwrap();
+    // The local origin is due for its next sample on tick 40.
+    w.clock = Some(40);
+    sublevel::Batch::capture(&v)
+        .tick(&mut w, &mut v.body)
+        .unwrap()
+        .apply(&mut v);
+    lock().vessels.insert(id, v);
+    disassemble_vessel(&mut w, id, None).unwrap();
+    let landed = &w.contents[&POS];
+    assert_eq!(sublevel::number(landed, "EngineRadiators"), Some(1));
+    assert_eq!(landed[&"EngineFuel".into()], saved(FUEL, 697));
+    assert!(landed.contains_key(&"TachyonOilDebt".into()));
+    assert_eq!(landed[&"EngineCoolant".into()], saved("test:brine", 89));
+    clear();
+}
+
+#[test]
 fn service_routes_partial_fills_and_rolls_back_nested_transactions() {
     let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
     let (mut w, at) = setup(INLINE);

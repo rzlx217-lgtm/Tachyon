@@ -2,6 +2,14 @@
 
 **1 Januari 2027 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 91 - panas dan pelumasan mesin piston
+
+Mesin di darat dan di kapal memakai perhitungan yang sama untuk panas mesin, panas knalpot, tekanan oli, penguapan dan pembekuan. Ambang panas 120 °C mengurangi kapasitas beban dalam langkah 25% hingga tersisa 25%. Target RPM tetap mengikuti sinyal. Mesin yang terlalu lama dipaksa di atas 150 °C akan macet sampai suhu turun di bawah 40 °C.
+
+Mesin baru perlu oli. Demi kompatibilitas, mesin lama tanpa tag `EngineOil` tetap mendapat pelumasan tanpa batas sampai pengisian pertama. Tangki kosong eksplisit menghentikan pembakaran. Saat kapal dirakit, cadangan cairan, suhu, sisa pecahan konsumsi dan penghitung panas ikut tersimpan di kargo.
+
+Server mengambil suhu dasar biome dari level dan mengurangi 0,1 °C per blok di atas Y=64. Kecepatan mesin di kapal memperhitungkan gerak putar. Pemeriksaan lingkungan tiap 40 tick mencakup 24 posisi unik pada sambungan radiator langsung dan radiator sayap dalam jangkauan 12 blok mendatar serta 4 blok vertikal. Grid kapal terpisah dari dunia. Sambungan selang virtual dan pemasangan sisipan sayap lewat interaksi pemain masih terbuka.
+
 ## Milestone 90 - pengisian mesin piston Aviate di darat
 
 Mesin mengekspos tiga tangki melalui kapabilitas `FLUIDS`. Bahan bakar menampung 1.000 mB octanated lava. Tangki oli menampung 250 mB castor oil atau 1.000 mB untuk rotary. Manifold membuka akses ke 500 mB air, antifreeze atau profreeze. Melepas manifold menyimpan isi tangki. Port hanya menerima pengisian dan menolak pencampuran.
@@ -20,7 +28,7 @@ Verifikasi awal mencakup urutan empat aksesori dan pengabaian nilai malformed. S
 
 Pembacaan `create_aviate-0.1.0-beta.jar` menetapkan kontrak berikut sebelum simulasi ditambahkan. `EngineManifold` mengaktifkan `EngineCooling.setLiquid(true)`. State cooling menyimpan `EngineCoolant`, `EngineHeat`, `EnginePipes`, `EngineSeized`, `EngineFrozen`, `EngineOilPressure` dan `EngineRadiators`. Tangki coolant berkapasitas 500 mB. Jalur manifold mencari hose sampai radiator, sedangkan `powerLeft()` tetap penuh sampai 120 °C lalu turun bertahap dengan batas 25%.
 
-Milestone ini masih berada pada tahap desain karena registri Tachyon belum memiliki blok radiator, hose chain dan handler coolant Aviate. Engine tetap mempertahankan output saat ini sampai jalur pengisian dan pembacaan radiator tersedia. Muffler juga belum diberi efek tambahan karena jalur exhaust particles dan suara Aviate belum terpisah dari renderer yang ada.
+Importer membaca blok radiator dan cairan dari JAR Aviate milik pemain. M90 menambahkan port pengisian dan M91 menjalankan simulasi pendinginan. Selang virtual serta efek knalpot memerlukan penanganan terpisah.
 
 ## Milestone 87 — piston tambahan Aviate
 

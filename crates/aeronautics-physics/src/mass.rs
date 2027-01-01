@@ -12,6 +12,10 @@ pub struct Machine {
     /// Aviate equipment projected from block entity data, rebuilt on load.
     pub rotor: Option<crate::aviate::Rotor>,
     pub motor_curve: Option<[u8; 16]>,
+    /// Remaining piston-engine capacity after thermal derating.
+    pub engine_power: Option<f32>,
+    /// Projected from the edge insert on a reinforced Aviate wing.
+    pub wing_radiator: bool,
     /// Contact normal and strength available to a comparator, never a direct power source.
     pub torsion_reading: Option<([i32; 3], u8)>,
     pub properties: Vec<(String, String)>,

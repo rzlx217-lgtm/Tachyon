@@ -14,7 +14,7 @@
 
 Tachyon adalah fork [Horizon](https://github.com/horizon-rust/horizon) berbasis Rust dan wgpu. Di modpack [Aether & Gears](docs/tachyon/rencana-modpack.md), kamu bisa menggerakkan mesin dengan kincir air, merakit kapal udara dengan Honey Glue, lalu mengatur baling-balingnya lewat jaringan kinetik Create.
 
-> **Status pengembangan - 1 Januari 2027:** branch `tachyon-aeronautics-kinetics` berada pada **Milestone 88**. Fokus aktifnya adalah parity Aeronautics/Aviate, pengujian server kapal, dan integrasi bertahap mod prioritas. Sneak peek di bawah masih dapat berubah sebelum masuk rilis.
+> **1 Januari 2027 · Milestone 91** di branch `tachyon-aeronautics-kinetics`. Mesin piston Aviate kini memerlukan oli saat baru dipasang. Suhu, tekanan oli, dan isi tangki ikut berpindah saat kapal dirakit atau didaratkan. Fitur di branch ini masih dalam pengujian.
 
 Gunakan [Horizon Quests](crates/horizon-quests) untuk melihat tugas dan mengambil hadiah. Tandai lokasi pabrik atau tempat pendaratan di [Megamap](tachyon/content/megamap) agar mudah ditemukan lagi.
 
@@ -41,12 +41,15 @@ Gunakan [Horizon Quests](crates/horizon-quests) untuk melihat tugas dan mengambi
 
 ### Proses yang sedang berjalan
 
-- **M88 Aviate refit drops:** BlockDropsEvent memulihkan starter, muffler, cooling manifold dan filter oli yang benar-benar terpasang saat engine dihancurkan, tanpa menggandakan drop engine normal.
-- **Verifikasi parity:** setiap perubahan server diuji di jalur darat dan onboard, lalu dijalankan melalui suite `mod-aeronautics` serial dan CI desktop/Android ARM64.
-- **Mod prioritas M4:** resep gem pengalaman Ars Nouveau tetap opsional; saat Ars aktif, Mechanical Grindstone menghasilkan XP yang benar tanpa menggandakan pembayaran setelah reload.
-- **Tahap berikutnya:** memetakan cooling manifold ke coolant, hose dan radiator, memperluas playtest mesin Create/Aeronautics, lalu memvalidasi multiplayer LAN.
+- **M90** membuka tiga tangki mesin Aviate untuk pompa Create. Pasang manifold untuk mengisi air, antifreeze atau profreeze.
+- **M91** menghitung panas mesin dari beban, aliran udara dan radiator. Pengujian lokal mencatat 558 tes Aeronautics, 188 tes fisika dan 210 tes Create lulus. Dua tes lain berstatus `ignored`.
+- **Mod prioritas M4** mendukung resep gem pengalaman saat Ars Nouveau aktif. Mechanical Grindstone menyimpan pembayaran XP agar tidak terulang setelah muat ulang.
+- **Berikutnya** kami menguji efek muffler, sambungan selang ke radiator, dan perilaku mesin di LAN.
 
 ### Sneak peek
+
+- **Uji terbang di udara dingin.** Air dalam manifold bisa membeku. Coba antifreeze atau pertahankan sinyal starter selama 600 tick untuk mencairkannya.
+- **Uji beban baling-baling.** Mesin yang terlalu panas kehilangan kapasitas secara bertahap. RPM yang diminta tetap sama, tetapi poros bisa berhenti jika bebannya terlalu besar.
 
 - **Engine Aviate yang dapat dipulihkan:** aksesori refit tetap ikut keluar saat engine dihancurkan, sementara piston bertahap dapat dibongkar kembali tanpa kehilangan jenis item.
 - **Kapal yang makin mekanis:** poros Create, baling-baling, roda, rem, sensor redstone, Steam Vent, rope winch, spring dan docking connector sudah menjadi fondasi kendaraan yang dapat dirakit ulang.

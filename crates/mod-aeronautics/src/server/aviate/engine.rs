@@ -2,6 +2,9 @@
 //! the same block entity, so moving the engine cannot refill or restart it.
 use super::*;
 use create_kinetics::{Dir, Kind, Node, generators};
+mod cooling;
+mod radiators;
+pub(in crate::server) use radiators::CoolingGrid;
 
 const BUCKET: &str = "create_aviate:octanated_lava_bucket";
 const FILTER: &str = "create_aviate:oil_filter";
@@ -206,7 +209,9 @@ fn output(data: &Compound) -> i32 {
 
 pub(super) fn project(id: &str, m: &mut Machine, data: &Compound) -> Result<(), Text> {
     m.target = Some(i32::from(cylinders(id, data)?));
-    m.generated = if amount(data)? > 0 && !missing_filter(id, data) {
+    m.engine_power = Some(cooling::power_left(data));
+    m.generated = if amount(data)? > 0 && !missing_filter(id, data) && cooling::allows_running(data)
+    {
         output(data) as f32
     } else {
         0.
@@ -247,7 +252,12 @@ fn advance(id: &str, data: &mut Compound, signal: u8, overloaded: bool) -> Resul
     let mut elapsed = number(data, "TachyonStart").unwrap_or(0).clamp(0, total);
     let mut remainder = number(data, "TachyonBurn20").unwrap_or(0).clamp(0, 19);
     let mut changed = false;
-    if signal == 0 || fuel == 0 || !ready || missing_filter(id, data) {
+    if signal == 0
+        || fuel == 0
+        || !ready
+        || missing_filter(id, data)
+        || !cooling::allows_running(data)
+    {
         elapsed = 0;
     } else if !overloaded {
         elapsed = (elapsed + 1).min(total);
@@ -285,21 +295,61 @@ fn advance(id: &str, data: &mut Compound, signal: u8, overloaded: bool) -> Resul
     Ok(changed)
 }
 
-pub(in crate::server) fn tick_vessel(
-    mut cargo: CargoBlock,
+fn simulate(
     id: &str,
+    data: &mut Compound,
     signal: u8,
     overloaded: bool,
+    mut input: cooling::Inputs,
+) -> Result<bool, Text> {
+    let fuel = amount(data)?;
+    let n = cylinders(id, data)?;
+    let signal = signal.min(15);
+    input.rpm = output(data) as f32;
+    input.throttle = f32::from(signal) / 15.;
+    input.fuel_burn = f32::from(n) * f32::from(signal) / 20.;
+    input.running = !overloaded
+        && input.rpm != 0.
+        && signal > 0
+        && fuel > 0
+        && !missing_filter(id, data)
+        && cooling::allows_running(data)
+        && (!manual(id)
+            || number(data, "EngineStarter").unwrap_or(0) != 0
+            || number(data, "EngineCaught").unwrap_or(0) != 0);
+    let changed = cooling::tick(id, data, input);
+    Ok(advance(id, data, signal, overloaded)? || changed)
+}
+
+pub(in crate::server) fn tick_vessel(
+    host: &dyn ServerHost,
+    level: Option<LevelRef>,
+    grid: &mut Option<CoolingGrid>,
+    body: &RigidContraption,
+    cell: &BlockCell,
+    mut cargo: CargoBlock,
 ) -> Result<Option<CargoBlock>, Text> {
+    let signal = body.onboard.signals.get(&cell.local).copied().unwrap_or(0);
+    let solution = &body.onboard.solution;
+    let overloaded = solution
+        .network_of
+        .get(&cell.local)
+        .and_then(|i| solution.networks.get(*i))
+        .is_some_and(|n| n.overstressed);
     let mut data = cargo.data()?.unwrap_or_default();
-    if !advance(id, &mut data, signal, overloaded)? {
+    let input = radiators::vessel(host, level, grid, body, cell, &data);
+    if !simulate(&cell.id, &mut data, signal, overloaded, input)? {
         return Ok(None);
     }
     cargo.replace_data(&data)?;
     Ok(Some(cargo))
 }
 
-pub(super) fn tick_world(host: &mut dyn ServerHost, pos: Pos, data: &mut Compound) -> Option<bool> {
+pub(in crate::server) fn tick_world(
+    host: &mut dyn ServerHost,
+    pos: Pos,
+    data: &mut Compound,
+) -> Option<bool> {
     let dim = host.dimension();
     let level = host.level(dim)?;
     let state = host.block_state_string(level.block_state(host, pos)?)?;
@@ -325,8 +375,14 @@ pub(super) fn tick_world(host: &mut dyn ServerHost, pos: Pos, data: &mut Compoun
     } else {
         let signal = level.best_neighbor_signal(host, pos)?.clamp(0, 15) as u8;
         let overloaded = mod_create::kinetic_overstressed(dim, pos);
-        changed = advance(&id, data, signal, overloaded).ok()?;
-        aircraft::engine_node(face, output(data), cylinders(&id, data).ok()?)
+        let input = radiators::ground(host, level, pos, face, data);
+        changed = simulate(&id, data, signal, overloaded, input).ok()?;
+        aircraft::engine_node(
+            face,
+            output(data),
+            cylinders(&id, data).ok()?,
+            cooling::power_left(data),
+        )
     };
     mod_create::report_kinetic_node(dim, pos, node);
     Some(changed)
@@ -429,6 +485,12 @@ fn detach(id: &str, data: &mut Compound, creative: bool) -> Option<(&'static str
     for (item, key) in ACCESSORIES {
         if matches!(data.get(&key.into()), Some(Tag::Byte(1) | Tag::Int(1))) {
             data.insert(key.into(), Tag::Byte(0));
+            if key == "EngineManifold" {
+                data.remove(&"EngineFrozen".into());
+                data.remove(&"EngineRadiators".into());
+                data.remove(&"TachyonThawing".into());
+                data.remove(&"TachyonSlush".into());
+            }
             if key == "EngineStarter"
                 && manual(id)
                 && number(data, "EngineCaught").unwrap_or(0) == 0
@@ -516,6 +578,9 @@ pub(super) fn interact(
                 return Ok(false);
             }
             data.insert(key.into(), Tag::Byte(1));
+            if key == "EngineManifold" {
+                data.remove(&"EngineRadiators".into());
+            }
         }
     }
     if creative {
@@ -537,6 +602,72 @@ pub(super) fn interact(
 mod tests {
     use super::*;
     const INLINE: &str = "create_aviate:inline_engine";
+
+    #[test]
+    fn last_drop_stops_a_hot_engine_before_it_can_burn_more_fuel() {
+        let mut data = Compound::from([
+            (
+                "EngineOil".into(),
+                Tag::Compound(Compound::from([
+                    ("id".into(), Tag::String("create_aviate:castor_oil".into())),
+                    ("amount".into(), Tag::Int(1)),
+                ])),
+            ),
+            ("TachyonOilDebt".into(), Tag::Float(0.999_f32.to_bits())),
+            ("EngineHeat".into(), Tag::Float(145_f32.to_bits())),
+            ("TachyonRPM".into(), Tag::Int(256)),
+            ("TachyonStart".into(), Tag::Int(77)),
+        ]);
+        store(&mut data, 100);
+        let mut m = Machine::default();
+        project(INLINE, &mut m, &data).unwrap();
+        assert_eq!(m.generated, 256.);
+        assert_eq!(m.engine_power, Some(0.5));
+        let air = cooling::Inputs {
+            ambient: 20.,
+            ..Default::default()
+        };
+        assert!(simulate(INLINE, &mut data, 15, false, air).unwrap());
+        assert_eq!(output(&data), 0);
+        assert_eq!(amount(&data).unwrap(), 100);
+        assert_eq!(data[&"EngineOil".into()], Tag::Compound(Compound::new()));
+        simulate(INLINE, &mut data, 15, false, air).unwrap();
+        project(INLINE, &mut m, &data).unwrap();
+        assert_eq!(m.generated, 0.);
+        assert_eq!(amount(&data).unwrap(), 100);
+    }
+
+    #[test]
+    fn frozen_jacket_blocks_fuel_until_the_manifold_is_removed() {
+        let mut data = Compound::from([
+            ("EngineManifold".into(), Tag::Byte(1)),
+            (
+                "EngineCoolant".into(),
+                Tag::Compound(Compound::from([
+                    ("id".into(), Tag::String("minecraft:water".into())),
+                    ("amount".into(), Tag::Int(500)),
+                ])),
+            ),
+        ]);
+        store(&mut data, 100);
+        let air = cooling::Inputs {
+            ambient: -12.,
+            radiators: 2,
+            ..Default::default()
+        };
+        simulate(INLINE, &mut data, 15, false, air).unwrap();
+        assert_eq!(number(&data, "EngineFrozen"), Some(1));
+        assert_eq!(amount(&data).unwrap(), 100);
+        assert_eq!(
+            detach(INLINE, &mut data, false),
+            Some(("create_aviate:cooling_manifold", 1))
+        );
+        assert!(cooling::allows_running(&data));
+        assert!(data.contains_key(&"EngineCoolant".into()));
+        simulate(INLINE, &mut data, 15, false, air).unwrap();
+        assert_eq!(number(&data, "EngineRadiators"), Some(0));
+        assert_eq!(amount(&data).unwrap(), 97);
+    }
 
     #[test]
     fn piston_steps_stay_in_the_same_row_and_block_configuration() {

@@ -1,5 +1,12 @@
 # Aeronautics Playtest Follow-up Plan
 
+## M91 - panas dan pelumasan
+
+1. Isi bahan bakar pada mesin baru lalu nyalakan redstone. Bahan bakar harus tetap utuh sampai mesin mendapat oli. Coba juga mesin lama tanpa tag oli.
+2. Pasang manifold, isi air dan sambungkan dua radiator. Bawa satu radiator saat merakit kapal. Setelah 40 tick, hanya radiator yang ikut terbang yang boleh dihitung.
+3. Bandingkan mesin panas dengan mesin dingin pada sinyal yang sama. Periksa kapasitas beban, RPM, tekanan oli dan sisa cairan. Matikan mesin, muat ulang lalu daratkan kapal. Panas harus turun secara bertahap.
+4. Di lingkungan dingin, bandingkan air dan antifreeze. Setelah air membeku, pertahankan sinyal selama 600 tick untuk mencairkannya. Periksa juga pelepasan manifold saat beku.
+
 ## M90 - pengisian tiga tangki
 
 Isi bahan bakar dan oli pada mesin kosong. Pasang manifold, isi air hingga 500 mB lalu coba tambahkan antifreeze. Campuran harus ditolak. Lepas manifold lalu pasang lagi dan periksa bahwa air tetap ada. Setelah perakitan kapal, port di posisi lama harus menolak transfer. Muat ulang dan daratkan kapal, lalu periksa isi ketiga tangki dengan mesin mati.
@@ -10,7 +17,7 @@ Pasang starter, muffler, cooling manifold dan filter oli pada engine Aviate, lal
 
 ## M89 - Aviate cooling contract
 
-Siapkan dulu fixture radiator, hose chain dan coolant sebelum mengaktifkan perubahan output engine. Kontrak JAR memakai tangki coolant 500 mB, temperatur nominal 20 °C, redline 120 °C dan `powerLeft()` bertingkat sampai batas 25%. Uji manifold tanpa coolant, coolant penuh, radiator yang terputus, save/reload dan landing. Pastikan suhu, seizure dan fuel burn tidak berubah pada engine lama yang belum memiliki `EngineManifold`. Uji muffler terpisah untuk memastikan cough dan flame startup ditekan tanpa mengubah RPM.
+Bandingkan pendinginan udara tanpa manifold, manifold kosong, dan manifold dengan 500 mB cairan. Pada suhu di atas 120 °C periksa penurunan kapasitas hingga batas 25%. Uji selang dan muffler secara terpisah setelah jalur masing-masing tersedia.
 
 ## M87 — Aviate additional pistons
 
