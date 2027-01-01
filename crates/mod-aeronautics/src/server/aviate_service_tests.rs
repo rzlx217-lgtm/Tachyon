@@ -62,6 +62,7 @@ fn serviced_engine_cools_on_its_own_grid_after_lift_and_landing() {
     })
     .unwrap();
     let adjacent = [3, 64, 6];
+    // A pre-hose save has a plain radiator without a block entity.
     w.blocks.extend([
         (adjacent, state(172)),
         ([4, 64, 6], state(172)),

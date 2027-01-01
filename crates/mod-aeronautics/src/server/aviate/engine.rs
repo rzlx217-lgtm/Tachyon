@@ -343,6 +343,7 @@ pub(in crate::server) fn tick_vessel(
     host: &dyn ServerHost,
     level: Option<LevelRef>,
     grid: &mut Option<CoolingGrid>,
+    hoses: &HashMap<Pos, (hose::Kind, CargoBlock)>,
     body: &RigidContraption,
     cell: &BlockCell,
     mut cargo: CargoBlock,
@@ -355,7 +356,7 @@ pub(in crate::server) fn tick_vessel(
         .and_then(|i| solution.networks.get(*i))
         .is_some_and(|n| n.overstressed);
     let mut data = cargo.data()?.unwrap_or_default();
-    let input = radiators::vessel(host, level, grid, body, cell, &data);
+    let input = radiators::vessel(host, level, grid, hoses, body, cell, &data);
     let (changed, burst) = run(
         &cell.id,
         &mut data,

@@ -1,6 +1,7 @@
 //! Local block coordinates and saved entities belong to one vessel. Rebuild the
 //! physics view from cargo on assembly and load, including pre-kinetics saves.
 use super::{ActiveVessel, CargoBlock, CreateState, RigidContraption, Text, error};
+use super::{HashMap, Pos};
 use aeronautics_physics::math::quat_rotate_inv;
 use aeronautics_physics::{BlockCell, mass::Machine};
 use create_kinetics::rules::windmill;
@@ -351,6 +352,7 @@ pub(super) fn restore(
             || aeronautics_physics::aviate::hub_limit(&cell.id).is_some()
             || cell.id == aeronautics_physics::aviate::MOTOR
             || aeronautics_physics::aviate::cylinders(&cell.id).is_some()
+            || super::aviate::hose_host(&cell.id)
             || super::portable_engine::handles(&cell.id)
             || cell.id == super::ballast::TANK)
             && saved.data()?.is_none()
@@ -436,6 +438,7 @@ pub(super) fn sample_water(body: &mut RigidContraption, host: &dyn ServerHost, l
 /// any record discards the entire tick, including both sides of item transfers.
 #[derive(Default)]
 pub(super) struct Batch {
+    hoses: HashMap<Pos, (super::aviate::hose::Kind, CargoBlock)>,
     dimension: String,
     link_level: u8,
     records: Vec<(usize, CargoBlock)>,
@@ -445,6 +448,7 @@ pub(super) struct Batch {
 
 impl Batch {
     pub(super) fn capture(v: &ActiveVessel) -> Self {
+        let mut hoses = HashMap::new();
         let mut cakes = super::portable_engine::Cakes::default();
         let records = v
             .body
@@ -452,6 +456,11 @@ impl Batch {
             .iter()
             .enumerate()
             .filter_map(|(i, cell)| {
+                use super::aviate::hose::{self, Kind};
+                if let Some(kind @ (Kind::Hook | Kind::Radiator)) = hose::kind(&cell.id) {
+                    hoses.insert(cell.local, (kind, v.cargo[i].clone()));
+                    return None;
+                }
                 if cell.id == "minecraft:cake" {
                     cakes.capture(v, i);
                 }
@@ -478,6 +487,7 @@ impl Batch {
             })
             .collect();
         Self {
+            hoses,
             dimension: v.dimension.clone(),
             link_level: super::link_level_of(&v.dimension),
             records,
@@ -635,6 +645,7 @@ impl Batch {
         }
         cakes.play(host, &dimension);
         Ok(Self {
+            hoses: HashMap::new(),
             dimension,
             cakes,
             link_level,
@@ -723,6 +734,7 @@ impl Batch {
                     host,
                     host.level(&self.dimension),
                     &mut cooling_grid,
+                    &self.hoses,
                     body,
                     cell,
                     cargo,

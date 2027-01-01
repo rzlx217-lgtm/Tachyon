@@ -6,7 +6,7 @@ use mod_api::{self as api, Compound, ConfigFileError, ConfigFiles, ConfigPath, L
 use std::cell::RefCell;
 
 const DIM: &str = "minecraft:overworld";
-const STATES: [&str; 174] = [
+const STATES: [&str; 175] = [
     "minecraft:air",
     "minecraft:stone",
     "minecraft:oak_planks",
@@ -181,6 +181,7 @@ const STATES: [&str; 174] = [
     "create_aviate:rotary_engine[facing=east]",
     "create_aviate:radiator[facing=south]",
     "create_aviate:wing_radiator",
+    "create_aviate:wire_hook[facing=south]",
 ];
 
 fn state(i: u32) -> BlockState {
@@ -378,7 +379,7 @@ impl KeysHost for World {
         }
     }
 }
-const EXTRA_ITEMS: [(u32, &str); 18] = [
+const EXTRA_ITEMS: [(u32, &str); 19] = [
     (25, "offroad:small_tire"),
     (26, "offroad:large_tire"),
     (27, "offroad:monstrous_tire"),
@@ -397,6 +398,7 @@ const EXTRA_ITEMS: [(u32, &str); 18] = [
     (68, "create_aviate:cooling_manifold"),
     (69, "create_aviate:engine_piston"),
     (70, "createdieselgenerators:engine_piston"),
+    (71, "create_aviate:fuel_hose"),
 ];
 
 const FLUID_KEYS: [&str; 15] = [
@@ -967,7 +969,8 @@ impl BlockStatesBackend for World {
                 .chain(90..=93)
                 .chain(99..=140)
                 .chain([148, 149])
-                .chain(160..=171)
+                .chain(160..=172)
+                .chain([174])
                 .any(|i| s == state(i)),
         )
     }

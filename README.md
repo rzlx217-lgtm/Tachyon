@@ -14,7 +14,7 @@
 
 Tachyon adalah fork [Horizon](https://github.com/horizon-rust/horizon) berbasis Rust dan wgpu. Di modpack [Aether & Gears](docs/tachyon/rencana-modpack.md), kamu bisa menggerakkan mesin dengan kincir air, merakit kapal udara dengan Honey Glue, lalu mengatur baling-balingnya lewat jaringan kinetik Create.
 
-> **1 Januari 2027 · Milestone 91** di branch `tachyon-aeronautics-kinetics`. Mesin piston Aviate kini memerlukan oli saat baru dipasang. Suhu, tekanan oli, dan isi tangki ikut berpindah saat kapal dirakit atau didaratkan. Fitur di branch ini masih dalam pengujian.
+> **1 Januari 2027 · Milestone 93** di branch `tachyon-aeronautics-kinetics`. Mesin piston Aviate kini bisa memakai radiator jarak jauh melalui selang dan pengait. Suhu, tekanan oli, dan isi tangki ikut berpindah saat kapal dirakit atau didaratkan. Fitur di branch ini masih dalam pengujian.
 
 Gunakan [Horizon Quests](crates/horizon-quests) untuk melihat tugas dan mengambil hadiah. Tandai lokasi pabrik atau tempat pendaratan di [Megamap](tachyon/content/megamap) agar mudah ditemukan lagi.
 
@@ -44,9 +44,11 @@ Gunakan [Horizon Quests](crates/horizon-quests) untuk melihat tugas dan mengambi
 - **M90** membuka tiga tangki mesin Aviate untuk pompa Create. Pasang manifold untuk mengisi air, antifreeze atau profreeze.
 - **M91** menghitung panas mesin dari beban, aliran udara dan radiator. Pengujian lokal mencatat 558 tes Aeronautics, 188 tes fisika dan 210 tes Create lulus. Dua tes lain berstatus `ignored`.
 - **Mod prioritas M4** mendukung resep gem pengalaman saat Ars Nouveau aktif. Mechanical Grindstone menyimpan pembayaran XP agar tidak terulang setelah muat ulang.
-- **Berikutnya** kami menguji efek muffler, sambungan selang ke radiator, dan perilaku mesin di LAN.
+- **M92–M93** menambahkan semburan knalpot, muffler dan sambungan radiator lewat selang. Sebanyak 574 tes lokal Aeronautics lulus. Visual selang, aliran cairan melalui selang dan playtest LAN masih terbuka.
 
 ### Sneak peek
+
+- **Radiator jarak jauh.** Pegang fuel hose, klik mesin dengan manifold lalu klik radiator. Gunakan pengait untuk menyusun beberapa ruas. Klik sambil merunduk dengan ratchet untuk melepas satu ruas.
 
 - **Uji terbang di udara dingin.** Air dalam manifold bisa membeku. Coba antifreeze atau pertahankan sinyal starter selama 600 tick untuk mencairkannya.
 - **Uji beban baling-baling.** Mesin yang terlalu panas kehilangan kapasitas secara bertahap. RPM yang diminta tetap sama, tetapi poros bisa berhenti jika bebannya terlalu besar.

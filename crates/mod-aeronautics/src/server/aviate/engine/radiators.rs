@@ -11,7 +11,13 @@ fn translate(p: Pos, d: Pos, steps: i32) -> Pos {
     [0, 1, 2].map(|i| p[i].saturating_add(d[i] * steps))
 }
 
-fn connected(origin: Pos, face: Dir, blocks: i32, mut radiator: impl FnMut(Pos) -> bool) -> u8 {
+fn connected(
+    origin: Pos,
+    face: Dir,
+    blocks: i32,
+    piped: Option<Pos>,
+    mut radiator: impl FnMut(Pos) -> bool,
+) -> u8 {
     // Direction.values() order matters when the queue reaches the visit limit.
     let neighbors = |pos| {
         [
@@ -26,6 +32,7 @@ fn connected(origin: Pos, face: Dir, blocks: i32, mut radiator: impl FnMut(Pos) 
     };
     let mut seen = HashSet::new();
     let mut queue = VecDeque::new();
+    queue.extend(piped);
     for i in 0..blocks.clamp(1, 3) {
         let cell = translate(origin, face.opposite().normal(), i);
         seen.insert(cell);
@@ -118,7 +125,12 @@ pub(super) fn ground(
                     .flatten()
             };
             let radiator = host.block_key(RADIATOR);
-            let mut n = connected(pos, face, blocks, |p| {
+            let piped = hose::piped(pos, data, |p| {
+                let state = host.block_state_string(block(p)?)?;
+                let kind = hose::kind(state.split('[').next()?)?;
+                Some((kind, host.block_entity(level, p)?.data(host)?))
+            });
+            let mut n = connected(pos, face, blocks, piped, |p| {
                 block(p)
                     .map(|s| s.block())
                     .is_some_and(|b| Some(b) == radiator)
@@ -183,6 +195,7 @@ pub(super) fn vessel(
     host: &dyn ServerHost,
     level: Option<LevelRef>,
     grid: &mut Option<CoolingGrid>,
+    hoses: &HashMap<Pos, (hose::Kind, CargoBlock)>,
     body: &RigidContraption,
     cell: &BlockCell,
     data: &Compound,
@@ -208,7 +221,11 @@ pub(super) fn vessel(
                 .count()
                 .min(255) as u8;
             let face = Dir::from_name(cell.facing.as_str()).unwrap_or(Dir::North);
-            wings.saturating_add(connected(cell.local, face, blocks, |p| {
+            let piped = hose::piped(cell.local, data, |p| {
+                let (kind, cargo) = hoses.get(&p)?;
+                Some((*kind, cargo.data().ok()??))
+            });
+            wings.saturating_add(connected(cell.local, face, blocks, piped, |p| {
                 grid.radiators.contains(&p)
             }))
         },
@@ -225,14 +242,20 @@ mod tests {
     #[test]
     fn connected_counts_each_loaded_radiator_once_and_stops_at_air() {
         let grid = [[0, 0, 1], [1, 0, 1], [1, 0, 0], [3, 0, 0], [-1, 1, 0]];
-        assert_eq!(connected([0; 3], Dir::East, 1, |p| grid.contains(&p)), 3);
-        assert_eq!(connected([0; 3], Dir::East, 2, |p| grid.contains(&p)), 4);
+        assert_eq!(
+            connected([0; 3], Dir::East, 1, None, |p| grid.contains(&p)),
+            3
+        );
+        assert_eq!(
+            connected([0; 3], Dir::East, 2, None, |p| grid.contains(&p)),
+            4
+        );
     }
     #[test]
     fn twenty_four_distinct_probes_exclude_the_engine_itself() {
         let mut visited = HashSet::new();
         assert_eq!(
-            connected([0; 3], Dir::South, 2, |p| {
+            connected([0; 3], Dir::South, 2, None, |p| {
                 assert!(visited.insert(p));
                 true
             }),

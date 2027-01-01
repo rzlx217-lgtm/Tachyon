@@ -10,6 +10,131 @@ const RATCHET: &str = "create_aviate:ratchet_wrench";
 const STARTER: &str = "create_aviate:redstone_starter";
 const PISTON: &str = "create_aviate:engine_piston";
 const DIESEL_PISTON: &str = "createdieselgenerators:engine_piston";
+const HOSE: &str = "create_aviate:fuel_hose";
+
+#[test]
+fn hose_hook_aboard_rolls_back_failed_save_and_keeps_its_two_links_on_landing() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let (mut w, p, _, pos) = fixture(ENGINE, HOSE);
+    w.feet = Some([4.5, 63., 5.5]);
+    let hook = [4, 64, 5];
+    let radiator = [5, 64, 5];
+    w.blocks
+        .extend([(hook, state(174)), (radiator, state(172))]);
+    w.contents
+        .extend([(hook, Compound::new()), (radiator, Compound::new())]);
+    w.contents
+        .get_mut(&pos)
+        .unwrap()
+        .insert("EngineManifold".into(), Tag::Byte(1));
+    lock().glued_boxes.insert(DIM.into(), vec![[pos, radiator]]);
+    let (id, n) = assemble_at(&mut w, DIM, pos, None).unwrap();
+    assert_eq!(n, 3);
+    let click = |w: &mut World, local: Pos| {
+        let hit = {
+            let s = lock();
+            let v = &s.vessels[&id];
+            let index = v.body.blocks.iter().position(|b| b.local == local).unwrap();
+            VesselHit {
+                local,
+                block_index: index,
+                ..hit_at_origin(id, &v.body.blocks[index].id)
+            }
+        };
+        assert!(aviate::onboard(w, p, DIM, &hit, HOSE, false));
+    };
+    w.held = ItemStack::new(item_stack(&w, HOSE).item(), 2);
+    click(&mut w, [0; 3]);
+    let selected = w.held.clone();
+    w.refuse_save = true;
+    click(&mut w, [1, 0, 0]);
+    assert_eq!(w.held, selected);
+    w.refuse_save = false;
+    click(&mut w, [1, 0, 0]);
+    assert_eq!(w.held.as_ref().unwrap().count(), 1);
+    click(&mut w, [1, 0, 0]);
+    click(&mut w, [2, 0, 0]);
+    assert!(w.held.is_none());
+    clear();
+    load(&w);
+    let mut v = lock().vessels.remove(&id).unwrap();
+    sublevel::Batch::capture(&v)
+        .tick(&mut w, &mut v.body)
+        .unwrap()
+        .apply(&mut v);
+    lock().vessels.insert(id, v);
+    disassemble_vessel(&mut w, id, None).unwrap();
+    assert_eq!(
+        sublevel::number(&w.contents[&pos], "EngineRadiators"),
+        Some(1)
+    );
+    assert_eq!(
+        aviate::hose::link(&w.contents[&hook], hook, 1),
+        Some((pos, 7))
+    );
+    assert_eq!(
+        aviate::hose::link(&w.contents[&hook], hook, 0),
+        Some((radiator, 1))
+    );
+    clear();
+}
+
+#[test]
+fn manifold_hose_rejects_unpaid_or_partial_connections_then_drives_cooling() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let (mut w, p, level, pos) = fixture(ENGINE, HOSE);
+    w.feet = Some([3.5, 63., 5.5]);
+    let rad = [8, 64, 5];
+    w.blocks.insert(rad, state(172));
+    w.contents.insert(rad, Compound::new());
+    w.contents.get_mut(&pos).unwrap().extend([
+        ("EngineManifold".into(), Tag::Byte(1)),
+        ("EngineOil".into(), Tag::Compound(Compound::new())),
+    ]);
+    let original = w.held.clone();
+    let click = |w: &mut World, point, sneak| {
+        assert!(aviate::ground(
+            w,
+            p,
+            level,
+            point,
+            if point == pos {
+                ENGINE
+            } else {
+                "create_aviate:radiator"
+            },
+            HOSE,
+            sneak
+        ));
+    };
+    click(&mut w, rad, false);
+    assert_ne!(w.held, original);
+    click(&mut w, pos, true);
+    assert_eq!(w.held, original);
+    click(&mut w, rad, false);
+    let selected = w.held.clone();
+    let before = w.contents.clone();
+    w.refuse_service = true;
+    click(&mut w, pos, false);
+    assert_eq!(w.held, selected);
+    assert_eq!(w.contents, before);
+    w.refuse_service = false;
+    click(&mut w, pos, false);
+    assert!(w.held.is_none());
+    let mut data = w.contents.remove(&pos).unwrap();
+    aviate::tick_world(&mut w, pos, &mut data).unwrap();
+    assert_eq!(sublevel::number(&data, "EngineRadiators"), Some(1));
+    w.contents.insert(pos, data);
+    w.held = Some(item_stack(&w, RATCHET));
+    for _ in 0..2 {
+        assert!(aviate::ground(&mut w, p, level, pos, ENGINE, RATCHET, true));
+    }
+    assert_eq!(w.returned.len(), 1);
+    assert_eq!(w.returned[0].item().id(&w), HOSE);
+    assert_eq!(aviate::hose::link(&w.contents[&rad], rad, 1), None);
+    assert_eq!(aviate::hose::link(&w.contents[&pos], pos, 7), None);
+    clear();
+}
 
 fn item_stack(w: &World, item: &str) -> ItemStack {
     ItemStack::of(ItemsHost::item_key(w, &api::Identifier::parse(item).unwrap()).unwrap())

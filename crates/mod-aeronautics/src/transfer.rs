@@ -67,8 +67,15 @@ impl Cell {
         let data = match host.block_entity(level, pos) {
             Some(entity) => Some(entity.data(host).ok_or_else(|| error("cargo"))?),
             None if host.block_states().has_block_entity(state) == Some(false) => None,
-            // Burners in pre-volume saves had no entity. Only this block can
-            // safely reconstruct its old state from the block and heat map.
+            // Radiators and hooks were plain blocks before hose support.
+            // Never reconstruct an engine's inventories from its block state.
+            None if host.block_state_string(state).is_some_and(|s| {
+                crate::server::aviate::hose_host(s.split('[').next().unwrap_or_default())
+            }) =>
+            {
+                Some(Compound::new())
+            }
+            // Burners in pre-volume saves had no entity.
             None if host
                 .block_state_string(state)
                 .is_some_and(|s| s.split('[').next() == Some(crate::server::burner::BLOCK)) =>
@@ -152,6 +159,11 @@ impl CargoBlock {
         }
         let mut data = self.data()?;
         if let Some(nbt) = &mut data {
+            super::server::aviate::rotate_hoses(
+                self.state.split('[').next().unwrap_or_default(),
+                nbt,
+                transform,
+            );
             super::server::sensors::rotate(
                 self.state.split('[').next().unwrap_or_default(),
                 nbt,

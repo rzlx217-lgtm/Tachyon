@@ -1,5 +1,9 @@
 # Aeronautics Playtest Follow-up Plan
 
+## M93 - selang radiator
+
+Pasang manifold lalu pilih mesin dan pengait dengan fuel hose. Pilih pengait lagi, lalu radiator yang terpisah dari mesin. Pastikan dua item terpakai di Survival. Muat ulang kapal dan tunggu pemeriksaan pendinginan berikutnya. Lepas satu sambungan dengan ratchet sambil merunduk. Pastikan hanya satu item kembali dan radiator terputus dari mesin. Ulangi di Creative tanpa biaya atau pengembalian.
+
 ## M92 - knalpot dan muffler
 
 Nyalakan dua mesin yang identik, satu dengan muffler. Bandingkan semburan api ketika starter selesai lalu turunkan sinyal dari 15 ke 5 setelah knalpot panas. Mesin dengan muffler harus tetap memberikan RPM yang sama tanpa semburan. Ulangi pada kapal yang miring dan amati posisi partikel dari klien LAN kedua.

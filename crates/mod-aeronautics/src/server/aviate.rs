@@ -7,6 +7,14 @@ use aeronautics_physics::{
 };
 use mod_api::{BlockEntityPart, BlockPart, Compound, LevelRef, ModContainer, Tag};
 mod engine;
+pub(super) mod hose;
+mod hose_selection;
+mod plumbing;
+pub(crate) fn rotate_hoses(id: &str, data: &mut Compound, t: &Transform) {
+    if hose::kind(id).is_some() {
+        hose::rotate(data, t);
+    }
+}
 pub(super) mod service;
 #[cfg(test)]
 pub(super) use engine::tick_world;
@@ -20,6 +28,12 @@ pub(crate) fn block_drops(
 }
 
 struct Equipment;
+pub(crate) fn hose_host(id: &str) -> bool {
+    matches!(
+        hose::kind(id),
+        Some(hose::Kind::Hook | hose::Kind::Radiator)
+    )
+}
 #[mod_api::horizon_part]
 impl BlockPart for Equipment {}
 #[mod_api::horizon_part]
@@ -57,6 +71,7 @@ impl BlockEntityPart for Equipment {
 }
 
 pub(crate) fn register(r: &mut dyn mod_api::Registrar) {
+    plumbing::register(r);
     let mut equipment = aircraft::ENGINES.to_vec();
     equipment.extend([HUB, LARGE_HUB, MOTOR]);
     let kind = r
@@ -309,6 +324,10 @@ pub(super) fn ground(
     held: &str,
     sneaking: bool,
 ) -> bool {
+    if plumbing::handles(id, held, sneaking) {
+        plumbing::interact(host, player, level, None, pos, held, sneaking);
+        return true;
+    }
     if !handles(id, held, sneaking) {
         return false;
     }
@@ -428,6 +447,20 @@ pub(super) fn onboard(
     held: &str,
     sneaking: bool,
 ) -> bool {
+    if plumbing::handles(&hit.block_id, held, sneaking) {
+        if let Some(level) = host.level(dim) {
+            plumbing::interact(
+                host,
+                player,
+                level,
+                Some(hit.vessel_id),
+                hit.local,
+                held,
+                sneaking,
+            );
+        }
+        return true;
+    }
     if !handles(&hit.block_id, held, sneaking) {
         return false;
     }
