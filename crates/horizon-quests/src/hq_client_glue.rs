@@ -13,8 +13,8 @@ use super::hq_net::{self as net, ToClient, ToServer};
 use super::hq_net_glue;
 use mod_api::{
     ClientHost, Config, ConfigFile, ConfigKind, ConfigPath, Corner, Corners, DrawContext, Host,
-    Identifier, ItemKey, ItemStack, KeyRegistration, ModEvent, PayloadBytes, Registrar, ScreenView,
-    Text,
+    HostSide, Identifier, InteractionResult, ItemKey, ItemStack, KeyRegistration, PayloadBytes,
+    Registrar, RightClickItemEvent, ScreenView, Text,
 };
 use std::collections::{HashMap, HashSet};
 use std::sync::{LazyLock, Mutex};
@@ -64,6 +64,8 @@ struct ClientState {
     receiver: net::Receiver,
     rect: [f32; 4],
     close_requested: bool,
+    /// The Quest Book was used: the next tick opens the book.
+    open_requested: bool,
     /// Window ticks since the last `Hello` went unanswered; None once the
     /// server answered (or before anything was asked).
     waited: Option<u32>,
@@ -94,6 +96,7 @@ impl ClientState {
             receiver: net::Receiver::new(net::CLIENT_MAX_PARTS),
             rect: [0.0, 0.0, 800.0, 600.0],
             close_requested: false,
+            open_requested: false,
             waited: None,
             toasts: book_ui::Toasts::default(),
             settings_read: false,
@@ -278,6 +281,21 @@ fn write_tracked(host: &dyn ClientHost, quest: Option<&str>) {
     }
 }
 
+/// A right-click no block or entity took, with an item in hand: the Quest
+/// Book opens the book. A chest, a lever or a machine in front of the player
+/// comes first, as with any item. Returns whether the click was the book's.
+pub(super) fn right_click_item(host: &HostSide<'_>, event: &mut RightClickItemEvent<'_>) -> bool {
+    let HostSide::Client(host) = host else {
+        return false;
+    };
+    if event.click.stack.item().id(&**host) != meta::BOOK_ITEM {
+        return false;
+    }
+    *event.cancellation_result = InteractionResult::Success;
+    with(|s| s.open_requested = true);
+    true
+}
+
 /// Every client tick: the open key and the Quest Book, outgoing net frames,
 /// a close a click asked for. Out of a world, the last world's pack and
 /// requests are forgotten, so another server's book starts from nothing.
@@ -306,14 +324,8 @@ pub(super) fn tick(host: &mut dyn ClientHost) {
             open_book(host);
         }
     }
-    // A right-click with the Quest Book is ours alone (the server never
-    // hears of it) and opens the book as the key does.
-    host.claim_items(meta::ID, &[meta::BOOK_ITEM.to_owned()]);
-    let used = host
-        .poll(meta::ID)
-        .into_iter()
-        .any(|event| matches!(event, ModEvent::UseStart(..)));
-    if used && !ours(host) {
+    // A right-click with the Quest Book opens the book as the key does.
+    if with(|s| std::mem::take(&mut s.open_requested)) && !ours(host) {
         open_book(host);
     }
     if with(|s| std::mem::take(&mut s.close_requested)) {

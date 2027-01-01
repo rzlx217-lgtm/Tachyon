@@ -46,10 +46,11 @@ use mod_api::{
     ConfigReloadingEvent, ConfigUnloadingEvent, Flow, FurnaceExtractEvent, Hooks, Host, HostSide,
     ItemCraftedEvent, MobKilledEvent, PlayerAdvancementDoneEvent, PlayerInventoryChangedEvent,
     PlayerLevelChangeEvent, PlayerLoggedInEvent, PlayerLoggedOutEvent, RegisterCommandsEvent,
-    RegisterConfigsEvent, Registrar, RegistrationContext, RenderGuiPostEvent, RunModCommandEvent,
-    ScreenCharTypedPreEvent, ScreenKeyPressedPreEvent, ScreenMouseButtonPressedPreEvent,
-    ScreenMouseButtonReleasedPreEvent, ScreenMouseDraggedPreEvent, ScreenMouseScrolledPreEvent,
-    ScreenRenderPostEvent, ServerHost, ServerStartedEvent, ServerStoppedEvent, ServerTickEvent,
+    RegisterConfigsEvent, Registrar, RegistrationContext, RenderGuiPostEvent, RightClickItemEvent,
+    RunModCommandEvent, ScreenCharTypedPreEvent, ScreenKeyPressedPreEvent,
+    ScreenMouseButtonPressedPreEvent, ScreenMouseButtonReleasedPreEvent,
+    ScreenMouseDraggedPreEvent, ScreenMouseScrolledPreEvent, ScreenRenderPostEvent, ServerHost,
+    ServerStartedEvent, ServerStoppedEvent, ServerTickEvent,
 };
 
 #[derive(Default)]
@@ -172,6 +173,10 @@ impl Hooks for Mod {
 
     fn client_tick_post(&self, host: &mut dyn ClientHost, _event: &mut ClientTickPostEvent) {
         client::tick(host);
+    }
+
+    fn right_click_item(&self, host: HostSide<'_>, event: &mut RightClickItemEvent<'_>) -> Flow {
+        flow(client::right_click_item(&host, event))
     }
 
     fn render_gui_post(&self, host: &dyn ClientHost, event: &mut RenderGuiPostEvent<'_>) {
