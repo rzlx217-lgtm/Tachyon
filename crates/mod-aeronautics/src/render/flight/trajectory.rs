@@ -112,6 +112,19 @@ pub(super) fn panel(
     } else {
         format!("{} QE", r.remaining)
     };
+    let hardware = format!(
+        "{} {}  {} {}  {} {}  {} {}  {} {}",
+        tr("rcs"),
+        f.rcs,
+        tr("legs"),
+        f.landing_legs,
+        tr("manifold"),
+        f.manifolds,
+        tr("radiator"),
+        f.radiators,
+        tr("beacon"),
+        f.beacons,
+    );
     write(draw, 0, &[&mode, &control, &energy], super::ICE);
     if let Some(o) = f.orbit {
         let state = o.track();
@@ -166,7 +179,7 @@ pub(super) fn panel(
                 ],
                 MUTED,
             );
-            write(draw, 4, &[&cue(guidance(f))], ink);
+            write(draw, 4, &[&cue(guidance(f)), &hardware], ink);
         }
     } else {
         let fast = t.vertical_speed < -3. && f.height < 8.;

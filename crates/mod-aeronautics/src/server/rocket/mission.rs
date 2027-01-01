@@ -212,6 +212,35 @@ pub(super) fn panel(v: &ActiveVessel) -> Option<FlightPanel> {
         boosters: f.boosters,
         throttle: (f.power * 100.).round() as u8,
         hover: (hover(&v.body, f.thrust, environment(v)) * 100.).round() as u8,
+        rcs: v.body.blocks.iter().filter(|b| b.id == b::RCS).count().min(16) as u8,
+        landing_legs: v
+            .body
+            .blocks
+            .iter()
+            .filter(|b| b.id == b::LANDING_LEG)
+            .count()
+            .min(16) as u8,
+        manifolds: v
+            .body
+            .blocks
+            .iter()
+            .filter(|b| b.id == b::FUEL_MANIFOLD)
+            .count()
+            .min(16) as u8,
+        radiators: v
+            .body
+            .blocks
+            .iter()
+            .filter(|b| b.id == b::RADIATOR)
+            .count()
+            .min(16) as u8,
+        beacons: v
+            .body
+            .blocks
+            .iter()
+            .filter(|b| b.id == b::BEACON)
+            .count()
+            .min(16) as u8,
         height: h as f32,
         offset: [x as f32, z as f32],
         orbit: f.orbit,

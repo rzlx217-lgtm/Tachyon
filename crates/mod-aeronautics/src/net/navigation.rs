@@ -43,6 +43,11 @@ pub struct FlightPanel {
     pub boosters: u8,
     pub throttle: u8,
     pub hover: u8,
+    pub rcs: u8,
+    pub landing_legs: u8,
+    pub manifolds: u8,
+    pub radiators: u8,
+    pub beacons: u8,
     pub height: f32,
     pub offset: [f32; 2],
     pub orbit: Option<Orbit>,
@@ -57,6 +62,11 @@ impl FlightPanel {
             self.boosters,
             self.throttle,
             self.hover,
+            self.rcs,
+            self.landing_legs,
+            self.manifolds,
+            self.radiators,
+            self.beacons,
         ]);
         for n in [self.height, self.offset[0], self.offset[1]] {
             out.extend_from_slice(&n.to_le_bytes());
@@ -85,6 +95,11 @@ impl FlightPanel {
         let boosters = r.u8()?;
         let throttle = r.u8()?;
         let hover = r.u8()?;
+        let rcs = r.u8()?;
+        let landing_legs = r.u8()?;
+        let manifolds = r.u8()?;
+        let radiators = r.u8()?;
+        let beacons = r.u8()?;
         let height = r.f32()?;
         let offset = [r.f32()?, r.f32()?];
         if assist > 1
@@ -92,6 +107,11 @@ impl FlightPanel {
             || boosters > 4
             || throttle > 100
             || hover > 100
+            || rcs > 16
+            || landing_legs > 16
+            || manifolds > 16
+            || radiators > 16
+            || beacons > 16
             || [height, offset[0], offset[1]]
                 .iter()
                 .any(|x| !x.is_finite() || x.abs() > 4096.)
@@ -140,6 +160,11 @@ impl FlightPanel {
             boosters,
             throttle,
             hover,
+            rcs,
+            landing_legs,
+            manifolds,
+            radiators,
+            beacons,
             height,
             offset,
             orbit,
@@ -156,6 +181,11 @@ fn nav_packet_has_no_partial_or_non_finite_states() {
         boosters: 0,
         throttle: 30,
         hover: 42,
+        rcs: 2,
+        landing_legs: 4,
+        manifolds: 1,
+        radiators: 2,
+        beacons: 1,
         height: 1200.,
         offset: [0.; 2],
         orbit: Some(Orbit::new(false)),

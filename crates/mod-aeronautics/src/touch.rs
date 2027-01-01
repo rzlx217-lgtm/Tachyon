@@ -666,6 +666,11 @@ mod tests {
             boosters: 0,
             throttle: 0,
             hover: 0,
+            rcs: 0,
+            landing_legs: 0,
+            manifolds: 0,
+            radiators: 0,
+            beacons: 0,
             height: 0.,
             offset: [0.; 2],
             orbit: (mode == FlightMode::Orbit)
