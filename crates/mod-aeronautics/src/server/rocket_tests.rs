@@ -1219,7 +1219,7 @@ fn hand_flown_truss_can_raise_both_apses_transfer_and_brake_to_a_soft_landing() 
         orbit_input(&mut w, id, 1.);
     }
     assert!(orbit().aligned() && !orbit().warp);
-    assert!(orbit().remaining < 355.);
+    assert!(orbit().remaining < aeronautics_physics::rocket::orbit::BUDGET);
     nav(&mut w, id, ACTION_STAGE);
     orbit_input(&mut w, id, 0.);
     apron(&mut w, b::BERTH, 176);
