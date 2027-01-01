@@ -125,6 +125,15 @@ pub fn kinetic_overstressed(dimension: &str, pos: [i32; 3]) -> bool {
         .is_some_and(|network| network.overstressed)
 }
 
+/// A stationary drain offers its contents to the consumer and debits only
+/// what was accepted. Returning zero from the consumer is a read-only probe.
+pub type GrindstoneOutlet = fn(&str, [i32; 3], &mut dyn FnMut(&str, u32) -> u32);
+static GRINDSTONE_OUTLET: std::sync::OnceLock<GrindstoneOutlet> = std::sync::OnceLock::new();
+
+pub fn register_grindstone_outlet(outlet: GrindstoneOutlet) {
+    GRINDSTONE_OUTLET.get_or_init(|| outlet);
+}
+
 /// Report a mechanical grindstone wheel by horizontal axis or its drain by
 /// horizontal facing. Returns (RPM, broken). Unknown directions are ignored.
 pub fn report_grindstone(dimension: &'static str, pos: [i32; 3], direction: &str) -> (f32, bool) {

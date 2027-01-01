@@ -1385,6 +1385,13 @@ impl Host for Adapter<'_> {
             .unwrap_or(0);
         (want - moved) as i32
     }
+    fn grindstone_outlet(&self, pos: [i32; 3]) -> Option<crate::GrindstoneOutlet> {
+        if !matches!(self, Adapter::Server(_)) {
+            return None;
+        }
+        let outlet = *crate::GRINDSTONE_OUTLET.get()?;
+        (self.block(pos) == "create_enchantment_industry:grindstone_drain").then_some(outlet)
+    }
     /// Drains up to `amount` of whatever the first filled tank of the block at `pos` holds, seen from `face`.
     fn fluid_extract(
         &mut self,
@@ -1418,6 +1425,24 @@ impl Host for Adapter<'_> {
         face: Direction,
     ) -> Option<Vec<NativeFluidTank>> {
         let host = self.base()?;
+        if dimension == self.dimension()
+            && let Some(outlet) = self.grindstone_outlet(pos)
+        {
+            let mut tank = NativeFluidTank {
+                tank: 0,
+                fluid: None,
+                amount: 0,
+                capacity: 1000,
+                can_fill: false,
+                can_drain: true,
+            };
+            outlet(dimension, pos, &mut |id, amount| {
+                tank.fluid = Some(id.to_owned());
+                tank.amount = amount as i32;
+                0
+            });
+            return Some(vec![tank]);
+        }
         let mut adapter = Adapter::Base(host);
         let mut event = CustomFluidTanksEvent {
             pos,

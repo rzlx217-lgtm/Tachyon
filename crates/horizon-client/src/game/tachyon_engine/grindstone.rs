@@ -12,6 +12,30 @@ pub(super) const DRAIN: &str = "create_enchantment_industry:grindstone_drain";
 pub(super) const WHEEL: &str = "create_enchantment_industry:mechanical_grindstone";
 type Pos = [i32; 3];
 
+fn outlet(dimension: &str, pos: Pos, accept: &mut dyn FnMut(&str, u32) -> u32) {
+    OWNERS.with(|owners| {
+        let Ok(mut owners) = owners.try_borrow_mut() else {
+            return;
+        };
+        let Some(owner) = owners.get_mut(dimension) else {
+            return;
+        };
+        if !matches!(owner.index.parts.get(&pos), Some(Part::GrindstoneDrain(_))) {
+            return;
+        }
+        let Some(drain) = owner.grindstones.get_mut(&pos) else {
+            return;
+        };
+        let Some(fluid) = drain.fluid() else { return };
+        let moved = accept(&fluid.id, fluid.amount).min(fluid.amount);
+        if moved > 0 {
+            let id = fluid.id.clone();
+            drain.drain(&id, moved);
+            owner.mills_changed = true;
+        }
+    });
+}
+
 pub(super) fn read(value: &serde_json::Value) -> HashMap<Pos, Drain> {
     value
         .as_array()
@@ -124,6 +148,7 @@ impl Game<'_> {
             };
             let mut changed = false;
             if native {
+                mod_create::register_grindstone_outlet(outlet);
                 for (&p, part) in &owner.index.parts {
                     let direction = match part {
                         Part::GrindstoneDrain(facing) => facing.name(),

@@ -159,24 +159,47 @@ fn transfer(host: &mut dyn Host, pos: Pos, state: &mut State) {
             continue;
         }
         let dimension = host.dimension();
+        if let Some(outlet) = host.grindstone_outlet(source.handler) {
+            // This is an output-only tank. Recheck the live source after
+            // routing and let it retain anything the destinations refused.
+            outlet(dimension, source.handler, &mut |id, available| {
+                if id != fluid {
+                    return 0;
+                }
+                let limit = available.min(total as u32) as i32;
+                deliver(host, &targets, &given, id, limit) as u32
+            });
+            continue;
+        }
         let Some((taken, amount)) = host.fluid_extract(dimension, source.handler, face, total)
         else {
             continue;
         };
-        let mut remaining = amount;
-        for (target, share) in targets.iter().zip(&given) {
-            let share = (*share).min(remaining);
-            if share <= 0 {
-                continue;
-            }
-            let rest = host.fluid_insert(target.handler, direction(target.face), &taken, share);
-            remaining -= share - rest;
-        }
+        let remaining = amount - deliver(host, &targets, &given, &taken, amount);
         if remaining > 0 {
             // What no target took goes back where it came from.
             host.fluid_insert(source.handler, face, &taken, remaining);
         }
     }
+}
+
+fn deliver(
+    host: &mut dyn Host,
+    targets: &[&Endpoint],
+    shares: &[i32],
+    fluid: &str,
+    amount: i32,
+) -> i32 {
+    let mut remaining = amount;
+    for (target, share) in targets.iter().zip(shares) {
+        let share = (*share).min(remaining);
+        if share <= 0 {
+            continue;
+        }
+        let rest = host.fluid_insert(target.handler, direction(target.face), fluid, share);
+        remaining -= share - rest.clamp(0, share);
+    }
+    amount - remaining
 }
 
 fn flow(host: &mut dyn Host, pos: Pos, facing: Dir, rpm: f32) {
@@ -358,6 +381,11 @@ mod tests {
     const SOURCE: Pos = [-1, 0, 0];
     const FUEL: &str = "create_aviate:octanated_lava";
     const OIL: &str = "create_aviate:castor_oil";
+    const XP: &str = "create_enchantment_industry:experience";
+
+    thread_local! {
+        static STORED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    }
 
     struct Network {
         source: &'static str,
@@ -372,6 +400,15 @@ mod tests {
         fn block(&self, _: Pos) -> String {
             "test:selective_tank".into()
         }
+        fn grindstone_outlet(&self, pos: Pos) -> Option<crate::GrindstoneOutlet> {
+            if pos != SOURCE || self.source != XP {
+                return None;
+            }
+            Some(|_, _, accept| {
+                let before = STORED.get();
+                STORED.set(before - accept(XP, before));
+            })
+        }
         fn fluid_tanks_for(
             &mut self,
             _: &str,
@@ -380,7 +417,7 @@ mod tests {
             probe: &str,
         ) -> Option<Vec<NativeFluidTank>> {
             let source = pos == SOURCE;
-            let accepts = matches!((pos, probe), ([1, 0, 0], FUEL) | ([1, 0, 1], OIL));
+            let accepts = matches!((pos, probe), ([1, 0, 0], FUEL | XP) | ([1, 0, 1], OIL | XP));
             Some(vec![NativeFluidTank {
                 tank: 0,
                 fluid: source.then(|| self.source.into()),
@@ -402,19 +439,25 @@ mod tests {
         }
         fn fluid_insert(&mut self, pos: Pos, _: Direction, fluid: &str, amount: i32) -> i32 {
             assert_eq!(fluid, self.source);
+            if fluid == XP {
+                assert_ne!(pos, SOURCE);
+                let room = if pos[2] == 0 { 0 } else { 3 - self.received[1] };
+                let accepted = amount.min(room);
+                self.received[pos[2] as usize] += accepted;
+                return amount - accepted;
+            }
             self.received[pos[2] as usize] += amount;
             0
         }
     }
 
-    #[test]
-    fn pump_routes_by_offered_fluid_before_draining_the_source() {
+    fn network_state() -> State {
         let endpoint = |handler, face| Endpoint {
             handler,
             face,
             pressure: 64.0,
         };
-        let mut state = State {
+        State {
             facing: Dir::East,
             speed: 64.0,
             solved: 0,
@@ -433,7 +476,27 @@ mod tests {
             warmup: 0,
             filtered: false,
             by_fluid: HashMap::new(),
+        }
+    }
+
+    #[test]
+    fn grindstone_pump_debits_only_accepted_xp_when_targets_refuse() {
+        let mut state = network_state();
+        let mut network = Network {
+            source: XP,
+            remaining: 20,
+            received: [0; 2],
         };
+        STORED.set(12);
+        transfer(&mut network, [0; 3], &mut state);
+        assert_eq!((STORED.get(), network.received), (9, [0, 3]));
+        transfer(&mut network, [0; 3], &mut state);
+        assert_eq!((STORED.get(), network.received), (9, [0, 3]));
+    }
+
+    #[test]
+    fn pump_routes_by_offered_fluid_before_draining_the_source() {
+        let mut state = network_state();
         for (source, remaining, received) in [
             (FUEL, 0, [20, 0]),
             (OIL, 0, [0, 20]),

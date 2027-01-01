@@ -1201,6 +1201,10 @@ pub trait Host {
     fn fill(&self, batch: &mut HudBatch, rect: [f32; 4], argb: u32) {
         gap("fill");
     }
+    /// Only the stationary server adapter has access to world-owned drains.
+    fn grindstone_outlet(&self, _pos: [i32; 3]) -> Option<crate::GrindstoneOutlet> {
+        None
+    }
     fn fluid_extract(
         &mut self,
         dimension: &str,

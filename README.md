@@ -43,7 +43,7 @@ Gunakan [Horizon Quests](crates/horizon-quests) untuk melihat tugas dan mengambi
 
 - **M90** membuka tiga tangki mesin Aviate untuk pompa Create. Pasang manifold untuk mengisi air, antifreeze atau profreeze.
 - **M91** menghitung panas mesin dari beban, aliran udara dan radiator. Pengujian lokal mencatat 558 tes Aeronautics, 188 tes fisika dan 210 tes Create lulus. Dua tes lain berstatus `ignored`.
-- **Mod prioritas M4** mendukung resep gem pengalaman saat Ars Nouveau aktif. Mechanical Grindstone menyimpan pembayaran XP agar tidak terulang setelah muat ulang.
+- **Mod prioritas M4** menghubungkan Mechanical Grindstone ke poros, tangki 1.000 mB dan pompa. Saat Ars Nouveau aktif, kedua jenis gem menghasilkan 3 atau 12 mB XP. Mesin menyimpan sisa bahan dan kemajuan agar XP tidak dibayarkan dua kali setelah muat ulang. [Langkah uji di dunia](docs/tachyon/mod-prioritas.md#skenario-uji-dunia-yang-masih-perlu-dijalankan).
 - **M92–M94** menambahkan semburan knalpot, muffler dan sambungan radiator. Pemain bisa mengambil selang kembali saat membongkar ujung yang terhubung.
 - **M95** menampilkan selang di darat dan di kapal. Lengkung selang mengikuti jarak dan kemiringan kapal. Tampilan di LAN perlu diuji langsung.
 - **M96** mengalirkan oli atau cairan pendingin dari radiator ke manifold mesin hingga 81 mB per ruas per tick. Tangki radiator menampung 500 mB dan setiap pengait menampung 100 mB.
