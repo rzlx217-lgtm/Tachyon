@@ -1,5 +1,9 @@
 # Aeronautics Playtest Follow-up Plan
 
+## M88 - Aviate refit drops
+
+Pasang starter, muffler, cooling manifold dan filter oli pada engine Aviate, lalu hancurkan engine dalam Survival. Pastikan drop engine normal tetap muncul bersama tepat satu item untuk setiap aksesori yang terpasang. Ulangi setelah save/reload dan setelah engine pernah dipindahkan ke kapal lalu didaratkan. Hapus satu aksesori sebelum break untuk memastikan hanya state NBT aktif yang dikembalikan. Data engine lama tanpa filter tag tidak boleh menghasilkan filter gratis. Test ini mencakup fixture server dan pemeriksaan inventory, tetapi suara, pendinginan dan LAN masih perlu diuji terpisah.
+
 ## M87 — Aviate additional pistons
 
 On a radial, rotary or large radial engine, fit the next model with one or more Aviate engine pistons. Confirm that only the matching row and block configuration changes, the exact piston count is consumed and a duplicate or incomplete stack leaves the engine unchanged. Assemble, reconnect and land between checks. Remove pistons with the ratchet before removing the starter, manifold or muffler, and compare the returned count with the cylinder change. Repeat with a Diesel Generators piston when that registry is present and with only the Aviate piston when it is absent. Creative must keep its held stack and return no items. Refit with both piston families and confirm each step refunds its own family in reverse order after reload and landing, while old saves without that marker use Diesel and fall back to Aviate when unavailable. Force a failed save on ground and aboard and confirm that both NBT and inventory roll back. The current server fixtures do not cover sound, cooling simulation, block-break drops or a live LAN session.

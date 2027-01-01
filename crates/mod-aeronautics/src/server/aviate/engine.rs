@@ -19,6 +19,60 @@ const ACCESSORIES: [(&str, &str); 3] = [
 const FUEL: &str = "create_aviate:octanated_lava";
 const CAPACITY: i32 = 1000;
 
+/// Returns refit parts that must be restored alongside the normal engine loot.
+fn installed_drops(data: &Compound) -> Vec<(&'static str, u32)> {
+    let mut result = Vec::new();
+    for (item, key) in ACCESSORIES {
+        if number(data, key) == Some(1) {
+            result.push((item, 1));
+        }
+    }
+    if number(data, "EngineOilFilter") == Some(1) {
+        result.push((FILTER, 1));
+    }
+    result
+}
+
+pub(super) fn block_drops(
+    level: &dyn mod_api::LevelHost,
+    event: &mut mod_api::BlockDropsEvent<'_>,
+) {
+    let Some(id) = level.state_block(event.state) else {
+        return;
+    };
+    if aircraft::cylinders(id).is_none() {
+        return;
+    }
+    let Some(entity) = event.block_entity else {
+        return;
+    };
+    let Some(data) = level.block_entity_data(entity) else {
+        return;
+    };
+    let template = event.drops.first().cloned();
+    let position = [
+        f64::from(event.pos.x) + 0.5,
+        f64::from(event.pos.y) + 0.5,
+        f64::from(event.pos.z) + 0.5,
+    ];
+    for (item, count) in installed_drops(&data) {
+        let Some(key) = mod_api::__private::item_key(item) else {
+            continue;
+        };
+        let Some(stack) = mod_api::ItemStack::new(key, count) else {
+            continue;
+        };
+        let drop = template.clone().map_or_else(
+            || mod_api::ItemDrop::new(stack.clone(), position, [0.; 3], 10),
+            |mut drop| {
+                drop.stack = stack.clone();
+                drop
+            },
+        );
+        event.drops.push(drop);
+    }
+}
+
 fn amount(data: &Compound) -> Result<i32, Text> {
     let Some(tank) = data.get(&"EngineFuel".into()) else {
         return Ok(0);
@@ -487,6 +541,39 @@ mod tests {
                 Some(PISTON),
             ),
             None
+        );
+    }
+
+    #[test]
+    fn installed_parts_are_restored_in_refit_order() {
+        let data = Compound::from([
+            ("EngineStarter".into(), Tag::Byte(1)),
+            ("EngineMuffler".into(), Tag::Byte(1)),
+            ("EngineManifold".into(), Tag::Byte(1)),
+            ("EngineOilFilter".into(), Tag::Byte(1)),
+        ]);
+        assert_eq!(
+            installed_drops(&data),
+            vec![
+                ("create_aviate:redstone_starter", 1),
+                ("create_aviate:engine_muffler", 1),
+                ("create_aviate:cooling_manifold", 1),
+                ("create_aviate:oil_filter", 1),
+            ]
+        );
+    }
+
+    #[test]
+    fn installed_parts_ignore_unfitted_and_malformed_values() {
+        let data = Compound::from([
+            ("EngineStarter".into(), Tag::Int(2)),
+            ("EngineMuffler".into(), Tag::Byte(0)),
+            ("EngineManifold".into(), Tag::String("yes".into())),
+            ("EngineOilFilter".into(), Tag::Byte(1)),
+        ]);
+        assert_eq!(
+            installed_drops(&data),
+            vec![("create_aviate:oil_filter", 1)]
         );
     }
 

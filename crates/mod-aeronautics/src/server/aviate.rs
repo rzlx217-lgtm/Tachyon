@@ -9,6 +9,13 @@ use mod_api::{BlockEntityPart, BlockPart, Compound, LevelRef, ModContainer, Tag}
 mod engine;
 pub(super) use engine::tick_vessel;
 
+pub(crate) fn block_drops(
+    level: &dyn mod_api::LevelHost,
+    event: &mut mod_api::BlockDropsEvent<'_>,
+) {
+    engine::block_drops(level, event);
+}
+
 struct Equipment;
 #[mod_api::horizon_part]
 impl BlockPart for Equipment {}

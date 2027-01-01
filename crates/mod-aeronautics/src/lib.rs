@@ -35,12 +35,13 @@ use std::sync::{Arc, LazyLock, Mutex};
 
 use aeronautics_physics::PilotInput;
 use mod_api::{
-    ClientHost, ClientTickPostEvent, Flow, Hooks, HostSide, IPayloadContext, IPayloadHandler,
-    InputKeyEvent, KeyAction, MouseScrollingEvent, MovementInputEvent, PayloadBytes,
-    PayloadContextError, PayloadDirection, PayloadHandleError, PayloadId, PlayerLoggedInEvent,
-    PlayerLoggedOutEvent, RegisterCommandsEvent, Registrar, RegistrationContext,
-    RenderGuiPostEvent, RightClickBlockEvent, RightClickItemEvent, RunModCommandEvent, ServerHost,
-    ServerStoppedEvent, ServerStoppingEvent, SubmitCustomGeometryEvent,
+    BlockDropsEvent, ClientHost, ClientTickPostEvent, Flow, Hooks, HostSide, IPayloadContext,
+    IPayloadHandler, InputKeyEvent, KeyAction, MouseScrollingEvent, MovementInputEvent,
+    PayloadBytes, PayloadContextError, PayloadDirection, PayloadHandleError, PayloadId,
+    PlayerLoggedInEvent, PlayerLoggedOutEvent, RegisterCommandsEvent, Registrar,
+    RegistrationContext, RenderGuiPostEvent, RightClickBlockEvent, RightClickItemEvent,
+    RunModCommandEvent, ServerHost, ServerStoppedEvent, ServerStoppingEvent,
+    SubmitCustomGeometryEvent,
 };
 
 pub const ID: &str = "tachyon_aeronautics";
@@ -784,6 +785,11 @@ impl Hooks for Mod {
         event: &mut mod_api::PlayerDestroyedBlockEvent,
     ) {
         server::dock::player_destroyed(host, event);
+    }
+
+    fn block_drops(&self, level: &dyn mod_api::LevelHost, event: &mut BlockDropsEvent<'_>) -> Flow {
+        server::aviate::block_drops(level, event);
+        Flow::Continue
     }
 
     fn left_click_block(
