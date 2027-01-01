@@ -712,15 +712,19 @@ def heavy_lift():
         for side, face in m.parts[0]["faces"].items():
             face["cullface"] = side
         m.save(name)
-    # Leave a real passage in the hatch. The four rails keep a solid frame for
-    # the outside shell while the centre is open for the boarding animation and
-    # player collision. Recessed graphite gives the aperture depth.
+    # The opening runs from floor to ceiling so two modules can be stacked.
+    # Mirror the jambs and crop UVs on narrow returns, never tile a whole door.
     m = Model()
-    for bounds in ((0, 0, 0, 4, 16, 16), (12, 0, 0, 16, 16, 16),
-                   (4, 12, 0, 12, 16, 16), (4, 0, 0, 12, 4, 16)):
-        m.box(bounds, "boarding_hatch", "aluminium")
-    m.box((4, 4, 0, 12, 12, 1), "graphite")
-    m.box((4, 4, 15, 12, 12, 16), "graphite")
+    for x, lip in ((0, 1.5), (14.5, 14)):
+        m.box((x, 0, 1, x+1.5, 16, 15), "aluminium", crop=True)
+        m.box((lip, 0, 3, lip+0.5, 16, 13), "graphite", crop=True)
+        for z in (0, 15):
+            m.box((x, 0, z, x+1.5, 16, z+1), "graphite", crop=True)
+            for y in (1, 11):
+                m.box((lip, y, z, lip+0.5, y+4, z+1), "apron_light", crop=True)
+        for z in (1, 13):
+            for y in (2, 12):
+                m.box((lip, y, z, lip+0.5, y+2, z+2), "engine_mount", crop=True)
     m.save("boarding_hatch")
     m = Model()
     for z in range(0, 16, 2):
@@ -799,6 +803,72 @@ def stack_hardware():
     m.save("payload_rack")
 
 
+def expansion():
+    # Copper winding, enamel insulation and channel lighting.
+    im, d = metal((132, 65, 37), rolled=True, seed=72)
+    for y in range(0, 64, 4):
+        d.line((0, y, 63, y), (66, 34, 22))
+        d.line((0, y+1, 63, y+1), (236, 154, 86))
+    store(im, "block/winding")
+    im, d = metal((22, 129, 166), seed=73)
+    for y in range(64):
+        d.line((0, y, 63, y), tint((48, 179, 220), 64*cos(y*tau/16)))
+    store(im, "block/ion")
+    im, d = metal((36, 52, 63), seed=74)
+    for x in (6, 55):
+        d.line((x, 0, x, 63), (174, 98, 43), 4)
+        d.line((x+1, 0, x+1, 63), AMBER)
+    for y in range(8, 64, 9):
+        d.line((12, y, 51, y), DARK, 2)
+        d.line((13, y+1, 50, y+1), (72, 86, 99))
+    store(im, "block/seat_padding")
+    im = Image.new("RGBA", (64, 64))
+    d = ImageDraw.Draw(im)
+    d.ellipse((5, 5, 58, 58), outline=(30, 105, 136), width=2)
+    d.arc((1, 18, 62, 45), 170, 338, (107, 248, 255), 2)
+    d.polygon([(37, 2), (53, 22), (43, 48), (22, 62), (11, 39), (18, 16)], (21, 68, 106), WHITE)
+    d.polygon([(37, 4), (38, 25), (14, 39), (20, 17)], (98, 240, 248))
+    d.polygon([(38, 25), (51, 22), (23, 59)], (38, 156, 202))
+    d.line((20, 17, 37, 5, 38, 25, 15, 39), WHITE, 2)
+    d.arc((1, 18, 62, 45), 350, 170, AMBER, 2)
+    store(im, "item/accelerated_crystal")
+
+    m = Model()
+    m.box((2, 0, 2, 14, 2, 14), "graphite")
+    m.box((3, 2, 3, 13, 4, 13), "aluminium")
+    m.box((2, 4, 2, 14, 6, 13), "seat_padding")
+    m.box((2, 6, 12, 14, 14, 15), "seat_padding", "graphite")
+    m.box((4, 14, 12, 12, 16, 15), "graphite")
+    for x in (1, 13):
+        m.box((x, 4, 5, x+2, 8, 11), "graphite", crop=True)
+        m.box((x, 8, 4, x+2, 9, 12), "winding", "aluminium")
+        m.box((x, 9, 4, x+2, 9.5, 6), "ion")
+    m.save("crew_seat")
+
+    for name, width in (("heavy_thruster", 16), ("engine_bell", 14)):
+        m = Model()
+        m.box((0, 13, 0, 16, 16, 16), "engine_mount", "thrust_frame")
+        m.drum(10, 13, 10, "winding")
+        m.drum(8, 10, 8, "ion", "graphite")
+        for y, radius in ((6, width-6), (4, width-4), (2, width-2), (0, width)):
+            m.drum(y, y+2, radius, "graphite" if y else "aluminium", "graphite", "throat")
+        for x in (1, 13):
+            for z in (1, 13):
+                m.box((x, 7, z, x+2, 13, z+2), "winding", "aluminium", crop=True)
+        m.save(name)
+
+    m = Model()
+    for y in (0, 14):
+        m.box((0, y, 0, 16, y+2, 16), "graphite", "engine_mount")
+    m.drum(2, 14, 12, "ion")
+    for y in (3, 6, 9, 12):
+        m.drum(y, y+1.5, 15, "winding", "graphite")
+    for x in (0, 13):
+        for z in (0, 13):
+            m.box((x, 2, z, x+3, 14, z+3), "aluminium", crop=True)
+    m.save("accelerator_coil")
+
+
 if __name__ == "__main__":
     machines()
     deck()
@@ -809,3 +879,4 @@ if __name__ == "__main__":
     models()
     heavy_lift()
     stack_hardware()
+    expansion()

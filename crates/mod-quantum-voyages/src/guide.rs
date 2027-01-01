@@ -23,6 +23,26 @@ pub(super) fn register(r: &mut dyn Registrar) {
     }
     for (id, hint) in [
         (
+            crate::rocket::blueprint::SEAT,
+            Hint(&["create_quantum.tip.crew_seat"]),
+        ),
+        (
+            crate::rocket::blueprint::HEAVY,
+            Hint(&["create_quantum.tip.heavy_thruster"]),
+        ),
+        (
+            crate::rocket::blueprint::BELL,
+            Hint(&["create_quantum.tip.engine_bell"]),
+        ),
+        (
+            "create_quantum:accelerator_coil",
+            Hint(&["create_quantum.tip.accelerator_coil"]),
+        ),
+        (
+            "create_quantum:accelerated_crystal",
+            Hint(&["create_quantum.tip.accelerated_crystal"]),
+        ),
+        (
             DRIVE,
             Hint(&["create_quantum.tip.drive", "create_quantum.tip.socket"]),
         ),

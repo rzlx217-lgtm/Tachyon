@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "L  ",
+    "LLL",
+    "IFI"
+  ],
+  "key": {
+    "I": "create:iron_sheet",
+    "L": "minecraft:leather",
+    "F": "create_quantum:thrust_frame"
+  },
+  "result": {
+    "id": "create_quantum:crew_seat",
+    "count": 1
+  }
+}

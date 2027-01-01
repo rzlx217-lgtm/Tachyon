@@ -1,7 +1,7 @@
 //! Crew stations are supported by the actual deck below the nose computer.
 use mod_quantum_voyages::rocket::{
     COCKPIT,
-    blueprint::{FRAME, GLASS},
+    blueprint::{FRAME, GLASS, SEAT},
 };
 type Pos = [i32; 3];
 pub(crate) const CHAIRS: [Pos; 2] = [[-1, -9, 0], [1, -9, 0]];
@@ -10,20 +10,41 @@ pub(crate) fn feet<'a>(
     blocks: impl Iterator<Item = (Pos, &'a str)>,
     seat: Pos,
 ) -> Option<[f64; 3]> {
-    if seat != [0; 3] && !CHAIRS.contains(&seat) {
-        return None;
-    }
+    // A player-installed chair replaces the legacy virtual seats. The
+    // actual local coordinates survive staging, travel and client replay.
+    let mut installed = false;
+    let mut assigned = false;
+    let mut clear = true;
     let mut mask = 0u8;
     for (p, id) in blocks {
+        if id == SEAT {
+            installed = true;
+            assigned |= p == seat;
+            if matches!(p, [-1 | 1, -8, 0]) {
+                continue;
+            }
+        }
         match p {
             [0, 0, 0] if id == COCKPIT => mask |= 1,
             [-1..=1, -9, 0] if id == FRAME => mask |= 2 << (p[0] + 1),
             [0, -7, -2 | 2] if id == GLASS => mask |= 16,
-            [-1..=1, -8..=-6, 0] => return None,
+            [-1..=1, -8..=-6, 0] => clear = false,
             _ => {}
         }
     }
-    (mask == 31).then_some([seat[0] as f64 + 0.5, -7.61, 0.5])
+    if seat != [0; 3] {
+        if installed {
+            return (assigned && mask & 1 != 0).then_some([
+                seat[0] as f64 + 0.5,
+                seat[1] as f64 + 0.39,
+                seat[2] as f64 + 0.5,
+            ]);
+        }
+        if !CHAIRS.contains(&seat) {
+            return None;
+        }
+    }
+    (clear && mask == 31).then_some([seat[0] as f64 + 0.5, -7.61, 0.5])
 }
 
 pub(crate) fn local(s: &crate::net::VesselSnapshot, seat: Pos) -> Option<[f64; 3]> {
@@ -41,6 +62,7 @@ pub(crate) fn pilot(s: &crate::net::VesselSnapshot) -> [f64; 3] {
 /// Cabin fittings follow the interpolated hull, including pitch and roll.
 pub(crate) fn draw(
     event: &mut mod_api::RenderLevelStageEvent<'_>,
+    installed: bool,
     world: impl Fn([f64; 3]) -> [f64; 3],
 ) {
     use mod_api::{WorldDepth, WorldQuad};
@@ -64,6 +86,9 @@ pub(crate) fn draw(
         let _ = event.draw.quads(&faces);
     };
     for x in [-0.5, 0.5, 1.5] {
+        if installed && x != 0.5 {
+            continue;
+        }
         slab([x - 0.36, -8., 0.16], [0.72, 0.38, 0.68], 0xff35414b);
         slab([x - 0.32, -7.62, 0.81], [0.64, 0.96, 0.12], 0xff202831);
     }

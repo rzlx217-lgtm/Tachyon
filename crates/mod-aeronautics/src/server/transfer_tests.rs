@@ -6,7 +6,7 @@ use mod_api::{self as api, Compound, ConfigFileError, ConfigFiles, ConfigPath, L
 use std::cell::RefCell;
 
 const DIM: &str = "minecraft:overworld";
-const STATES: [&str; 191] = [
+const STATES: [&str; 194] = [
     "minecraft:air",
     "minecraft:stone",
     "minecraft:oak_planks",
@@ -198,6 +198,9 @@ const STATES: [&str; 191] = [
     "create_quantum:payload_rack",
     "minecraft:shulker_box[facing=up]",
     "minecraft:black_shulker_box[facing=up]",
+    "create_quantum:crew_seat",
+    "create_quantum:heavy_thruster",
+    "create_quantum:engine_bell",
 ];
 
 fn state(i: u32) -> BlockState {

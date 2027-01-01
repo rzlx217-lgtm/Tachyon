@@ -31,8 +31,9 @@ fn pipeline_fragment(input: PipelineInput) -> vec4<f32> {
     let closest = ray * dot(centre, ray) - centre;
     let disc = 1.0 - dot(closest, closest);
     let aa = max(0.5 * fwidth(disc), 0.00001);
-    let limb = max(0.0, 1.0 - abs(disc) * 10.0);
-    let air = vec3<f32>(0.15, 0.56, 1.0);
+    let limb = max(0.0, 1.0 - abs(disc) * 14.0);
+    let sunward = clamp(0.84 - ray.x * 0.85 + ray.y * 0.22, 0.15, 1.0);
+    let air = vec3<f32>(0.15, 0.56, 1.0) * sunward;
     if disc < -aa {
         return vec4<f32>(air, input.color.a * limb * limb * 0.78);
     }
@@ -66,7 +67,7 @@ fn pipeline_fragment(input: PipelineInput) -> vec4<f32> {
     let haze = pow(1.0 - min(incidence, 1.0), 3.0);
     let day = mix(weather, vec3<f32>(145.0, 202.0, 242.0), haze);
     let sun = dot(ground, vec3<f32>(-0.84, 0.41, 0.33));
-    let light = sqrt(max(0.0, sun));
+    let light = sqrt(max(0.0, sun + 0.08) / 1.08) * smoothstep(-0.08, 0.03, sun);
     let rgb = mix(vec3<f32>(6.0, 11.0, 17.0), day, light);
     let surface_light = pow(rgb / 255.0, vec3<f32>(2.2));
     let edge = smoothstep(-aa, aa, disc);

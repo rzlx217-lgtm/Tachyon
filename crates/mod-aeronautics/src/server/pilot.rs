@@ -12,7 +12,7 @@ impl ActiveVessel {
         )
     }
     fn seat_at(&self, seat: Pos) -> bool {
-        if crate::cabin::CHAIRS.contains(&seat) && self.cabin(seat).is_some() {
+        if seat != [0; 3] && self.cabin(seat).is_some() {
             return true;
         }
         self.body
@@ -81,7 +81,27 @@ impl State {
             }) {
                 return None;
             }
-            let seat = crate::cabin::CHAIRS
+            if self
+                .passengers
+                .values()
+                .filter(|&&(ship, _)| ship == id)
+                .count()
+                >= 2
+            {
+                return None;
+            }
+            let mut seats: Vec<_> = v
+                .body
+                .blocks
+                .iter()
+                .filter(|b| b.id == mod_quantum_voyages::rocket::blueprint::SEAT)
+                .map(|b| b.local)
+                .collect();
+            if seats.is_empty() {
+                seats.extend(crate::cabin::CHAIRS);
+            }
+            seats.sort_unstable();
+            let seat = seats
                 .into_iter()
                 .find(|&p| !self.passengers.values().any(|&r| r == (id, p)))?;
             Some((id, seat, v.body.local_to_world(v.cabin(seat)?)))

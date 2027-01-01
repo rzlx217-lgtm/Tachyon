@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "CRC",
+    "GFG",
+    "CRC"
+  ],
+  "key": {
+    "C": "create:copper_sheet",
+    "R": "minecraft:redstone",
+    "F": "create:fluid_pipe",
+    "G": "minecraft:glass"
+  },
+  "result": {
+    "id": "create_quantum:accelerator_coil",
+    "count": 2
+  }
+}

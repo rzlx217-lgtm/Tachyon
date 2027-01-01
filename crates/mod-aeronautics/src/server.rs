@@ -812,7 +812,7 @@ pub(crate) fn assemble_at(
     origin: Pos,
     pilot_uuid: Option<u128>,
 ) -> Result<(u64, usize), Text> {
-    assemble_with_options(host, dimension, origin, pilot_uuid, None, false)
+    assemble_with_options(host, dimension, origin, pilot_uuid, None, None)
 }
 
 /// Assemble from a quantum hatch while keeping the pilot at the entrance until
@@ -822,8 +822,16 @@ pub(crate) fn assemble_boarding_at(
     dimension: &str,
     origin: Pos,
     pilot_uuid: u128,
+    entrance: Pos,
 ) -> Result<(u64, usize), Text> {
-    assemble_with_options(host, dimension, origin, Some(pilot_uuid), None, true)
+    assemble_with_options(
+        host,
+        dimension,
+        origin,
+        Some(pilot_uuid),
+        None,
+        Some(entrance),
+    )
 }
 
 // Keep the test helper contract stable. Boarding callers use
@@ -836,7 +844,7 @@ fn assemble(
     pilot_uuid: Option<u128>,
     bearing: Option<swivel::Mount>,
 ) -> Result<(u64, usize), Text> {
-    assemble_with_options(host, dimension, origin, pilot_uuid, bearing, false)
+    assemble_with_options(host, dimension, origin, pilot_uuid, bearing, None)
 }
 
 fn scan_structure(
@@ -1001,7 +1009,7 @@ fn assemble_with_options(
     origin: Pos,
     pilot_uuid: Option<u128>,
     bearing: Option<swivel::Mount>,
-    defer_local_pilot: bool,
+    entrance: Option<Pos>,
 ) -> Result<(u64, usize), Text> {
     let level = host
         .level(dimension)
@@ -1193,12 +1201,15 @@ fn assemble_with_options(
         last_broadcast_tick: 0,
         last_broadcast_grab: None,
     };
-    if defer_local_pilot && let Some(uuid) = pilot_uuid {
+    if let (Some(entrance), Some(uuid)) = (entrance, pilot_uuid) {
         let hatch = vessel
             .body
             .blocks
             .iter()
-            .find(|c| c.id == mod_quantum_voyages::rocket::blueprint::HATCH)
+            .find(|c| {
+                c.id == mod_quantum_voyages::rocket::blueprint::HATCH
+                    && mod_quantum_voyages::rocket::blueprint::at(origin, c.local) == entrance
+            })
             .map(|c| {
                 vessel
                     .body
@@ -1270,7 +1281,7 @@ fn assemble_with_options(
         );
     }
     if let Some(uuid) = pilot_uuid
-        && !defer_local_pilot
+        && entrance.is_none()
     {
         send_to_player(host, uuid, &ServerMsg::SetLocalPilot(id));
     }

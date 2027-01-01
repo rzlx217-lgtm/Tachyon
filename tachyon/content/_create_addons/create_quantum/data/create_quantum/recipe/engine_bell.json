@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "CFC",
+    "I I",
+    "B B"
+  ],
+  "key": {
+    "C": "create:copper_sheet",
+    "F": "create:fluid_pipe",
+    "I": "create:iron_sheet",
+    "B": "create_quantum:heat_shield"
+  },
+  "result": {
+    "id": "create_quantum:engine_bell",
+    "count": 4
+  }
+}

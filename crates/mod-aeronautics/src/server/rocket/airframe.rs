@@ -8,10 +8,21 @@ pub(super) const CHAMBER_GAIN: usize = 4;
 /// Keep a substantial launch reserve so the smallest engine cannot carry an
 /// oversized hull at a barely-positive lift ratio. This is also the value used
 /// by the ground validator, so the readout and the actual flight agree.
-pub(super) const MIN_TWR: f64 = 2.0;
+pub(super) const MIN_TWR: f64 = 2.1;
+const HEAVY_GAIN: usize = 12;
+const OUTLETS: [Pos; 4] = [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]];
+
+fn units(id: &str) -> usize {
+    if id == b::HEAVY {
+        HEAVY_GAIN
+    } else {
+        CHAMBER_GAIN
+    }
+}
 
 pub(super) fn mass_limit(thrust: usize) -> f64 {
-    thrust as f64 * ENGINE_NEWTONS / (aeronautics_physics::GRAVITY * MIN_TWR)
+    let reserve = if thrust == 1 { 3.0 } else { MIN_TWR };
+    thrust as f64 * ENGINE_NEWTONS / (aeronautics_physics::GRAVITY * reserve)
 }
 
 #[derive(Clone, Debug)]
@@ -77,7 +88,7 @@ pub(super) fn power(cells: &[BlockCell]) -> usize {
     let low = cells.iter().map(|b| b.local[1]).min().unwrap_or(0);
     let count = cells
         .iter()
-        .filter(|b| b.id == ENGINE && b.local[1] == low)
+        .filter(|b| b::engine(&b.id) && b.local[1] == low)
         .count();
     if !cells.iter().any(|b| b.id == b::CHAMBER) {
         return count;
@@ -89,10 +100,10 @@ pub(super) fn power(cells: &[BlockCell]) -> usize {
         .collect();
     cells
         .iter()
-        .filter(|c| c.id == ENGINE && c.local[1] == low)
+        .filter(|c| b::engine(&c.id) && c.local[1] == low)
         .map(|c| {
             if chambers.contains(&b::at(c.local, [0, 1, 0])) {
-                CHAMBER_GAIN
+                units(&c.id)
             } else {
                 1
             }
@@ -107,16 +118,20 @@ fn balance(cells: &[BlockCell]) -> Result<(usize, i32), Text> {
     let mut centre = [0.; 3];
     let mut n = 0;
     let low = cells.iter().map(|c| c.local[1]).min().unwrap_or(0);
-    for jet in cells.iter().filter(|b| b.id == ENGINE && b.local[1] == low) {
-        n += 1;
+    for jet in cells
+        .iter()
+        .filter(|b| b::engine(&b.id) && b.local[1] == low)
+    {
+        let weight = units(&jet.id);
+        n += weight;
         for (a, b) in centre.iter_mut().zip(jet.local) {
-            *a += f64::from(b) + 0.5;
+            *a += (f64::from(b) + 0.5) * weight as f64;
         }
     }
     if n == 0 {
         return Err(message("no_engine"));
     }
-    let thrust = CHAMBER_GAIN * n;
+    let thrust = n;
     let capacity = mass_limit(thrust);
     if mass.total_mass > capacity {
         return Err(reading(
@@ -216,7 +231,7 @@ fn inline_stage(cells: &[BlockCell], main: &[usize], cut: i32) -> Result<(Stack,
     if !rest.contains(&[0, cut, 0])
         || upper
             .iter()
-            .any(|c| c.id == ENGINE && !rest.contains(&b::at(c.local, [0, -1, 0])))
+            .any(|c| b::engine(&c.id) && !rest.contains(&b::at(c.local, [0, -1, 0])))
     {
         return Err(message("ring"));
     }
@@ -233,7 +248,7 @@ fn inline_stage(cells: &[BlockCell], main: &[usize], cut: i32) -> Result<(Stack,
     balance(&lower)?;
     let offset = lower
         .iter()
-        .find(|c| c.id == ENGINE)
+        .find(|c| b::engine(&c.id))
         .ok_or_else(|| message("no_engine"))?
         .local;
     let lift_mass =
@@ -288,7 +303,11 @@ pub(super) fn inspect(cells: &[BlockCell]) -> Result<Report, Text> {
             || y > -3
             || cells.iter().any(|c| {
                 (c.local[1] == y) != (c.id == b::INTERSTAGE)
-                    || (c.local[1] < y && (c.id == CARGO || c.id == b::RACK || b::payload(&c.id)))
+                    || (c.local[1] < y
+                        && (c.id == CARGO
+                            || c.id == b::SEAT
+                            || c.id == b::RACK
+                            || b::payload(&c.id)))
                     || (c.local[1] > y && c.id == b::JOINT)
             }))
     {
@@ -308,10 +327,30 @@ pub(super) fn inspect(cells: &[BlockCell]) -> Result<Report, Text> {
         } else {
             cut.unwrap_or(low) + 1
         };
-        if c.id == ENGINE && (p[1] != deck || id(&b::at(p, [0, 1, 0])) != Some(b::CHAMBER)) {
+        if (c.id == b::HEAVY && OUTLETS.iter().any(|&d| id(&b::at(p, d)) != Some(b::BELL)))
+            || (c.id == b::BELL
+                && (p[1] != deck
+                    || OUTLETS
+                        .iter()
+                        .filter(|&&d| id(&b::at(p, d)) == Some(b::HEAVY))
+                        .count()
+                        != 1))
+        {
+            return Err(reading("bells", &p));
+        }
+        if c.id == b::SEAT
+            && (!lower(c) || cut.is_none())
+            && (!grid.contains_key(&b::at(p, [0, -1, 0]))
+                || [1, 2]
+                    .iter()
+                    .any(|&dy| grid.contains_key(&b::at(p, [0, dy, 0]))))
+        {
+            return Err(reading("seat_clearance", &p));
+        }
+        if b::engine(&c.id) && (p[1] != deck || id(&b::at(p, [0, 1, 0])) != Some(b::CHAMBER)) {
             return Err(reading("chamber", &[p[0], p[1], p[2]]));
         }
-        if c.id == b::CHAMBER && id(&b::at(p, [0, -1, 0])) != Some(ENGINE) {
+        if c.id == b::CHAMBER && !id(&b::at(p, [0, -1, 0])).is_some_and(b::engine) {
             return Err(reading("nozzle", &[p[0], p[1], p[2]]));
         }
         if c.id == b::JOINT {
@@ -377,7 +416,13 @@ pub(super) fn inspect(cells: &[BlockCell]) -> Result<Report, Text> {
             || indices.iter().any(|&i| {
                 matches!(
                     cells[i].id.as_str(),
-                    TANK | CARGO | COCKPIT | b::HATCH | b::COMPUTER | b::RACK | b::INTERSTAGE
+                    TANK | CARGO
+                        | COCKPIT
+                        | b::SEAT
+                        | b::HATCH
+                        | b::COMPUTER
+                        | b::RACK
+                        | b::INTERSTAGE
                 ) || b::payload(&cells[i].id)
                     || !lower(&cells[i])
             })
@@ -405,7 +450,7 @@ pub(super) fn inspect(cells: &[BlockCell]) -> Result<Report, Text> {
         balance(&side)?;
         let jet = side
             .iter()
-            .find(|c| c.id == ENGINE)
+            .find(|c| b::engine(&c.id))
             .ok_or_else(|| message("no_engine"))?;
         stages.push(Stage {
             cells: indices,

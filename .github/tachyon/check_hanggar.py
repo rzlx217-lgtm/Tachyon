@@ -17,6 +17,9 @@ TEST = r"""
     const text=id=>byId(id).textContent;
     try{
         check(text('verdict')==='Rancangan layak'&&text('metrics').includes('23.773'),'empty Cakra');
+        const testJet=[{s:'X',x:0,y:1,z:0},{s:'E',x:2,y:1,z:0}];
+        check(shape(testJet).units===4&&shape(testJet).mass===560,'mixed heavy engine deck');
+        check(['crew_seat','engine_bell','heavy_thruster'].every(id=>code(id)&&data.models[id].length>4),'new 3D parts');
         click('stage');
         const part=byId('flightPart');
         check(!byId('stagePanel').hidden&&part.options.length===5,'assembled and separated views');

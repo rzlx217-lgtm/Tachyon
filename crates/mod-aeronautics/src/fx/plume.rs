@@ -13,9 +13,10 @@ const QUADS: usize = SIDES * BANDS;
 
 /// An upper stage stays cold until the engine deck below separates.
 pub(crate) fn nozzles(blocks: &[crate::net::RenderBlock]) -> Arc<[Vec3]> {
-    let engines = blocks
-        .iter()
-        .filter(|b| b.block_id == mod_quantum_voyages::rocket::ENGINE);
+    let engines = blocks.iter().filter(|b| {
+        mod_quantum_voyages::rocket::blueprint::engine(&b.block_id)
+            || b.block_id == mod_quantum_voyages::rocket::blueprint::BELL
+    });
     let Some(base) = engines.clone().map(|b| b.local[1]).min() else {
         return Arc::default();
     };

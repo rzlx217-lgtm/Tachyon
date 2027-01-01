@@ -5,6 +5,20 @@ use std::collections::BTreeMap;
 const AT: Pos = [1, 70, 0];
 
 #[test]
+fn accelerator_needs_a_closed_ring_and_one_full_cell_of_energy() {
+    let ring = |hole| {
+        accelerator(AT, |p| {
+            assert_eq!(p[1], 70);
+            assert!(p != AT && (0..=2).contains(&p[0]) && (-1..=1).contains(&p[2]));
+            p != hole
+        })
+    };
+    assert!(beam_energy(2 * CELL, ring([0, 70, -1])).is_err());
+    assert!(beam_energy(CELL - 1, ring(AT)).is_err());
+    assert_eq!(beam_energy(CELL + 128, ring(AT)).unwrap(), 128);
+}
+
+#[test]
 fn create_rotation_respects_axis_direction_and_real_stress() {
     let simulate = |axis, capacity| {
         let input = Node {

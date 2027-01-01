@@ -234,6 +234,9 @@ pub fn classify(id: &str) -> BlockMass {
         | "create_quantum:heat_shield"
         | "create_quantum:thrust_frame"
         | "create_quantum:cabin_glass"
+        | "create_quantum:crew_seat"
+        | "create_quantum:heavy_thruster"
+        | "create_quantum:engine_bell"
         | "create_quantum:pressure_chamber"
         | "create_quantum:interstage"
         | "create_quantum:payload_rack"
@@ -246,6 +249,9 @@ pub fn classify(id: &str) -> BlockMass {
                 "create_quantum:booster_clamp" => 45.,
                 "create_quantum:interstage" => 60.,
                 "create_quantum:payload_rack" => 32.,
+                "create_quantum:crew_seat" => 35.,
+                "create_quantum:heavy_thruster" => 480.,
+                "create_quantum:engine_bell" => 90.,
                 _ => 240.,
             },
             drag_area: 0.12,

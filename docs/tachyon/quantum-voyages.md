@@ -61,7 +61,7 @@ Untuk Bulan, isi tiga tangki bawah dan dua tangki atas. Untuk asteroid, isi ketu
 ### Cara membangun
 
 1. Pilih bidang datar, misalnya 21 × 21 untuk Garuda. Buat lantai padat di bawah mesin dan tempat booster kembali. Letakkan **Penggerak Kuantum** dengan poros horizontal, lalu **Landasan Peluncuran** tepat di atasnya. Anggap landasan sebagai X 0, Y 0, Z 0. Pada denah, atas berarti utara atau Z negatif.
-2. Susun semua **Mesin Roket Kuantum** tingkat pertama pada Y 1. Pusat bidang mesin boleh kosong. Di Y 2, tempatkan **Ruang Tekanan** tepat di atas setiap mesin. Setiap mesin dengan ruang tekanan menyediakan 96 kN dan diberi cadangan lepas landas 2,0 T/W, sehingga rating rakitnya sekitar 4.890 kg. Mesin tanpa ruang tekanan hanya memiliki rating sekitar 1.220 kg. Sisakan jalur kosong ke langit setidaknya 52 blok di atas bagian tertinggi.
+2. Susun semua **Mesin Roket Kuantum** tingkat pertama pada Y 1. Pusat bidang mesin boleh kosong. Di Y 2, tempatkan **Ruang Tekanan** tepat di atas setiap mesin. Satu mesin biasa dengan ruang tekanan menyediakan 96 kN, cukup untuk sekitar 4.660 kg pada T/W 2,1. Satu mesin ringan tanpa ruang tekanan hanya mengangkat sekitar 815 kg. Sisakan jalur kosong ke langit setidaknya 52 blok di atas bagian tertinggi.
 3. Hubungkan ruang tekanan ke **Tangki Bahan Bakar Kuantum** dengan **Rangka Penyalur Bahan Bakar**. Tangki boleh saling menempel. Rangka, ruang tekanan, tangki, dan klem bisa mengalirkan bahan bakar. Panel dan kaca hanya membentuk badan. Setelah booster dilepas, mesin utama harus tetap terhubung ke tangki.
 4. Buat badan berongga menggunakan **Panel Badan Roket**. Pasang **Ubin Pelindung Panas** di bagian bawah dan **Kaca Kabin** di sekitar kabin. Pasang **Pelapis Aerodinamis** di sisi luar untuk meruncingkan bahu atau hidung. Taruh **satu Kokpit Roket** tepat di sumbu landasan minimal di Y 3. Kosongkan dua blok tepat di atas kokpit untuk pilot. Jika hidungnya lebih tinggi, teruskan rangka di samping ruang ini. Buat akses dari permukaan dengan **Pintu Masuk Roket** dan pasang **Komputer Penerbangan** agar mudah dicapai dari tanah.
 5. Jika memakai booster, sisakan celah satu blok sepanjang sisinya. Hubungkan hanya dengan **Klem Pemisah Booster**, sejajarkan jalur bahan bakar, dan beri setiap booster mesin sendiri. Maksimum empat booster. Tangki, kokpit, kargo, pintu, dan komputer tetap di badan utama. Hindari sayap di atas jalur pulang booster.
@@ -93,6 +93,18 @@ Jika merancang kabin sendiri, gunakan kokpit sebagai acuan. Letakkan tiga rangka
 
 Minimap kanan atas membesar saat masuk orbit. Jika pendaratan ditolak, periksa ruang keluar, landasan dan cincin antartahap. Jangan membangun ulang roket di tempat pendaratan selama misi. Setelah jalur aman, tekan **G** untuk mencoba lagi atau **B** untuk kembali ke titik keberangkatan.
 
+### Membangun akselerator dan mesin besar
+
+1. Pasang **Penggerak Kuantum** menghadap ke atas. Hubungkan poros Create dari bawah. Susun delapan **Kumparan Akselerator** mengelilinginya pada ketinggian yang sama. Bentuknya persegi 3 × 3 dengan penggerak di tengah, termasuk empat sudut.
+2. Klik pusat dengan tangan kosong. Periksa jumlah kumparan 8/8 dan energi minimal 4.000 QE. Pegang **satu** serpihan kecubung lalu klik pusat untuk menghasilkan **Kristal Terakselerasi**. Cincin yang tidak lengkap tidak menghabiskan bahan atau energi.
+3. Gunakan kristal untuk membuat **Pendorong Berat**. Di lantai mesin, pasang satu **Nosel Samping** pada masing-masing sisi utara, selatan, barat dan timur inti. Setiap nosel hanya boleh terhubung ke satu inti. Letakkan **Ruang Tekanan** tepat di atas inti dan hubungkan ke tangki. Lima saluran buang menghasilkan total 288 kN, setara sekitar 13.980 kg pada T/W 2,1. Periksa keseimbangan ulang jika memadukan dua ukuran mesin.
+
+### Memasang kursi dan pintu
+
+Tumpuk dua **Pintu Masuk Roket** pada arah yang sama. Sisakan jalan setinggi dua blok di kedua sisi, sejajar sumbu Z. Anda dapat berjalan melewati rangka. Klik dengan peta untuk masuk ke posisi pilot melalui pintu yang dipilih. Perpindahan terakhir ke kokpit masih dibantu.
+
+Pasang satu atau dua **Kursi Kru** di atas lantai tingkat yang membawa kokpit. Sisakan dua blok udara di atas setiap kursi. Setelah pilot naik, dekati pintu dan gunakan **Masuk** sebelum peluncuran. Jika ada kursi fisik, hanya kursi tersebut yang bisa ditempati penumpang. Desain lama tanpa kursi tetap memakai dua kursi bawaan jika susunan dek cocok.
+
 ### Penerbangan manual melalui orbit
 
 Klik pintu atau kokpit dengan **Peta Bulan** atau **Peta Asteroid**. Anda kini duduk di kabin. Gunakan **F5** untuk melihat roket dari luar. **G** menyalakan atau mematikan bantuan kapan saja. Mode awal manual. Perintah `/aero status` menyalin bacaan penerbangan ke obrolan.
@@ -100,19 +112,19 @@ Klik pintu atau kokpit dengan **Peta Bulan** atau **Peta Asteroid**. Anda kini d
 | Fase | Kendali dan sasaran |
 | --- | --- |
 | Landasan | Tekan **Spasi** sekali untuk hitung mundur delapan detik. **B** membatalkan peluncuran. |
-| Menanjak | **Spasi** menaikkan gas, **C** menurunkannya, **Z** mematikan dorongan. Garis putih menunjukkan gas untuk melayang. |
+| Menanjak | **Spasi** menaikkan gas, **C** menurunkannya, **Z** mematikan dorongan. Setelah pemisahan selesai dan melewati 6 m, **WASD** mengarahkan roket hingga 32 m dari sumbu landasan. Garis putih menunjukkan gas untuk melayang. |
 | Booster samping | Jika ada booster, tekan **Y** mulai 12 m. Roket menunggu di sekitar 21 m hingga dipisah. Booster kembali sendiri. Tambah gas bila perlu. |
 | Tingkat bawah | Jika ada Cincin Antartahap, tekan **Y** mulai 26 m. Di sekitar 34 m roket menunggu pemisahan. Tingkat atas melayang di sekitar 36 m sampai tingkat bawah kembali. Terus naik sampai 144 m dari Bumi atau 64 m dari Bulan dan sabuk asteroid untuk memasuki orbit parkir. |
-| Orbit | **W** menambah laju, **S** melawan laju. **Spasi / C** memberi dorongan radial keluar / masuk. **A / D** mengubah bidang orbit. **R** mempercepat gerak orbit 8× saat meluncur bebas. Dorongan mengembalikan laju waktu ke 1×. |
+| Orbit | **W** menambah laju, **S** melawan laju. **Spasi / C** memberi dorongan radial keluar / masuk. **A / D** mengubah bidang orbit. Badan roket ikut bergerak di sekitar titik parkir hingga 64 m per sumbu mendatar dan 12 m vertikal. Lepas tombol untuk mengerem gerak lokal. Lintasan orbit tetap berjalan. **R** mempercepat gerak orbit 8× saat meluncur bebas. Dorongan mengembalikan laju waktu ke 1×. |
 | Transfer | Tekan **Y** saat panel mengizinkan transfer. **B** mengalihkan roket kembali ke tempat keberangkatan. Jalur yang tidak aman atau cadangan Δv yang habis juga memicu pengalihan. |
-| Pendekatan | Tunggu roket melayang 28 m di atas landasan tujuan. Tekan **C** sebentar untuk mulai turun. **WASD** mengoreksi posisi hingga satu blok. |
+| Pendekatan | Tunggu roket melayang 28 m di atas landasan tujuan. Tekan **C** sebentar untuk mulai turun. **WASD** menggeser posisi hingga 8 m per sumbu saat melayang. Di dekat tanah roket kembali sejajar dengan landasan. |
 | Menyentuh tanah | Ketuk **Spasi** untuk mengerem sebelum menyentuh tanah. Usahakan laju turun maksimal 3 m/dtk. **B** mengaktifkan bantuan pendaratan. Saat berhenti, roket kembali menjadi blok dan Anda turun ke lantai di sampingnya. |
 
 Perhatikan nyala di tiap nosel aktif saat menambah gas. Suara mesin mengikuti dorongan. Di ruang hampa pilot masih mendengarnya di kabin, sedangkan pengamat jauh tidak mendengar suara merambat. Roket bertingkat memerlukan peta agar urutan pemisahan dan lokasi pulang dapat ditetapkan.
 
 **Latihan orbit pertama.** Pada ketinggian awal 200 m, tahan W sampai titik tertinggi lintasan (**Ap**) mendekati 600 m untuk Bulan atau 1.100 m untuk asteroid. Lepaskan dan tekan R. Saat mendekati Ap, matikan percepatan waktu dan dorong maju lagi agar titik terendah (**Pe**) naik. Gunakan S bila Ap terlalu tinggi. Pertahankan kemiringan di bawah 8°. Garis emas putus-putus menunjukkan sasaran, garis pucat menunjukkan lintasan saat ini. Setiap lintasan membawa cadangan manuver Δv 360 m/dtk. Nilai ini terpisah dari QE untuk transfer.
 
-**Di tujuan**, landasan besar berada di X 8, Y 64, Z −24. Ikuti jalan terang menuju relai dan area penjelajahan. Untuk pulang bersama kargo, gunakan peta yang sama pada pintu lagi. Pertahankan kokpit, lantai dan ruang kosong di lokasi asal. Inti bisa kembali tanpa booster. Booster yang sudah mendarat tersambung lagi saat inti kembali ke susunan semula.
+**Di tujuan**, landasan besar berada di X 8, Y 64, Z −24. Ikuti jalan terang menuju relai dan area penjelajahan. Untuk pulang bersama kargo, klik pintu atau kokpit dengan **tangan kosong** atau peta yang sama. Tiket di kokpit mencakup perjalanan pulang meski tangki 0 QE. Gunakan Spasi untuk berangkat atau G untuk bantuan. Pertahankan kokpit, lantai dan ruang kosong di lokasi asal. Inti bisa kembali tanpa booster. Booster yang sudah mendarat tersambung lagi saat inti kembali ke susunan semula.
 
 Pada layar sentuh, **Mulai**, **Bantu**, **Pisah** dan **Loncat** mengikuti fase misi. Seret stik kiri maju atau mundur untuk Pro / Retro dan ke samping untuk mengubah bidang orbit. Geser jari kanan pada pengatur dorongan untuk manuver radial. Lepaskan kedua jari untuk meluncur bebas.
 
@@ -132,7 +144,7 @@ Roket dapat diterbangkan dengan tangan kosong untuk menjelajahi satu dimensi. Un
 3. Untuk menambah ruang penyimpanan, pasang **Modul Kargo** di sisi tangki. Buka modul untuk mengisi 27 slot. Pasang **Sirip Pendaratan** pada sisi mesin agar kakinya lebih lebar. Tahan tombol mengendap saat memasang blok pada wadah.
 4. Isi sel kosong pada Penggerak Kuantum. Klik setiap tangki kosong dengan satu sel terisi. Sel kosong kembali ke tangan. Klik dengan tangan kosong untuk membaca muatan, atau pakai sel kosong pada tangki penuh untuk mengambil kembali 4.000 QE.
 5. Untuk rute terpandu, berdiri di sisi roket dan klik kanan kokpit dengan **Peta Bulan** atau **Peta Asteroid** di tangan utama. Mesin menyala selama 1,5 detik sebelum roket naik. Tekan **B** saat menanjak untuk membatalkan. Mesin fisika Aeronautics mengangkat roket dan pilot sejauh 24 blok sebelum perpindahan dimensi.
-6. Setelah berpindah, pilot berdiri di sisi landasan. Roket turun 14 blok dengan kendali otomatis dan kembali menjadi blok yang bisa dibuka. Tunggu sampai pendaratan selesai. Simpan barang di kargo, kemudian gunakan peta tujuan yang sama pada kokpit untuk pulang. Biaya pulang sudah tercakup. Pertahankan kokpit dan landasan asal sampai roket kembali.
+6. Setelah berpindah, pilot berdiri di sisi landasan. Roket turun 14 blok dengan kendali otomatis dan kembali menjadi blok yang bisa dibuka. Tunggu sampai pendaratan selesai. Simpan barang di kargo, kemudian klik kokpit dengan tangan kosong atau peta tujuan yang sama untuk pulang. Biaya pulang sudah tercakup. Pertahankan kokpit dan landasan asal sampai roket kembali.
 7. Dalam keadaan darurat, gunakan relai atau mengendap sambil memakai peta ke udara untuk pulang sendiri. **Roket dan kargo tetap di tempatnya.** Gunakan penggerak di Dunia Utama untuk kembali mengambilnya.
 
 Contoh susunan untuk dua tujuan, dilihat dari samping. Dua sirip lain dapat dipasang di depan dan belakang mesin.
@@ -153,7 +165,7 @@ Penggerak hanya menyuplai kekurangan energi. Jika masih tersisa 3.200 QE setelah
 
 ### Kendali manual Aeronautics
 
-Klik kanan kokpit dengan tangan kosong. Sediakan bahan bakar di tangki. Tekan **F5** untuk melihat roket dari luar. Jarak kamera mengikuti panjang badan roket. Panel kokpit menampilkan mode terbang, sisa QE, daya angkat, kecepatan vertikal, dan ketinggian. Garis kuning di bawah panel menunjukkan proporsi bahan bakar semua tangki. Di udara, pengendali mempertahankan ketinggian selama ada energi. Biaya per tick mengikuti gaya dorong. Penggunaan manual mengurangi muatan yang tersedia untuk penerbangan terpandu.
+Di Dunia Utama, klik kanan kokpit dengan tangan kosong. Sediakan bahan bakar di tangki. Tekan **F5** untuk melihat roket dari luar. Jarak kamera mengikuti panjang badan roket. Panel kokpit menampilkan mode terbang, sisa QE, daya angkat, kecepatan vertikal, dan ketinggian. Garis kuning di bawah panel menunjukkan proporsi bahan bakar semua tangki. Di udara, pengendali mempertahankan ketinggian selama ada energi. Biaya per tick mengikuti gaya dorong. Penggunaan manual mengurangi muatan yang tersedia untuk penerbangan terpandu.
 
 | Tombol bawaan | Fungsi |
 | --- | --- |
@@ -165,7 +177,7 @@ Klik kanan kokpit dengan tangan kosong. Sediakan bahan bakar di tangki. Tekan **
 | X | Kembalikan roket menjadi blok saat sudah mendarat. Pilot turun di sisi landasan |
 | V atau Shift | Tinggalkan kemudi. Hindari turun saat masih di udara |
 
-Rute langsung roket ringan memakai satu kokpit paling atas dan komponen ringan dalam ruang 3 × 3 × 10 dengan satu pilot. Dengan memasang satu ruang tekanan, Anda beralih ke aturan roket besar dan penerbangan orbit. Pada roket ringan semua mesin sejajar di lapisan terbawah. Setiap mesin ringan mengangkat sampai sekitar 1.220 kg dengan cadangan T/W 2,0. Untuk mempertahankan rute ringan, gunakan hanya komponen ringan. Rangka besar boleh membawa pelapis biasa yang direkatkan.
+Rute langsung roket ringan memakai satu kokpit paling atas dan komponen ringan dalam ruang 3 × 3 × 10 dengan satu pilot. Dengan memasang satu ruang tekanan, Anda beralih ke aturan roket besar dan penerbangan orbit. Pada roket ringan semua mesin sejajar di lapisan terbawah. Mesin ringan tunggal mengangkat hingga 815 kg dengan T/W 3,0. Rakitan beberapa mesin memakai cadangan T/W 2,1. Untuk mempertahankan rute ringan, gunakan hanya komponen ringan. Rangka besar boleh membawa pelapis biasa yang direkatkan.
 
 ## Perjalanan dengan Penggerak Kuantum
 
@@ -220,13 +232,17 @@ Lihat ke selatan sedikit di atas cakrawala. Planet biru terlihat dari Bulan, sed
 | 2 Klem Pemisah Booster | `.I. / FPF / .R.` | I Iron Sheet, F Rangka Penyalur Bahan Bakar, P piston, R Serbuk Redstone |
 | 4 Cincin Antartahap | `IFI / APA / IFI` | I Iron Sheet, F Rangka Penyalur Bahan Bakar, A Klem Pemisah Booster, P Precision Mechanism |
 | 2 Rak Muatan | `III / F.F / ASA` | I Iron Sheet, F Rangka Penyalur Bahan Bakar, A Andesite Alloy, S Shaft |
+| Kursi Kru | `L.. / LLL / IFI` | L kulit, I Iron Sheet, F rangka |
+| Kumparan Akselerator ×2 | `CRC / GFG / CRC` | C Copper Sheet, R redstone, G kaca, F Fluid Pipe |
+| Pendorong Berat | `IPI / EXE / CBC` | I Iron Sheet, P Precision Mechanism, E mesin roket, X kristal terakselerasi, C Copper Sheet, B perisai panas |
+| Nosel Samping ×4 | `CFC / I.I / B.B` | C Copper Sheet, F Fluid Pipe, I Iron Sheet, B perisai panas |
 | Pintu Masuk Roket | `.I. / GDG / .I.` | I Iron Sheet, G Kaca Kabin, D pintu besi |
 | Komputer Penerbangan | `GCG / EPE / IRI` | G Kaca Kabin, C kompas, E Electron Tube, P Precision Mechanism, I Iron Sheet, R repeater |
 
 ## Batas dan pemecahan masalah
 
-- Roket besar memakai fisika Aeronautics di dekat landasan dan simulasi orbit tiga dimensi berskala kecil di ruang orbit. Peralihan antarwilayah menggunakan transfer kuantum. Pilot masih dibatasi koridor landasan saat lepas landas dan mendarat. Pendaratan keras dicatat, tanpa merusak kapal. Versi ini belum memodelkan tata surya berskala nyata, suhu masuk atmosfer, oksigen, atau pakaian astronaut.
-- Satu roket membawa satu pilot. Tunggu sampai roket sebelumnya mengosongkan landasan dan ruang orbit. Jika sambungan terputus di orbit, buka kembali dunia dengan pemain yang sama. Gunakan B untuk kembali ke tempat keberangkatan.
+- Roket besar memakai fisika Aeronautics di dekat landasan dan simulasi orbit tiga dimensi berskala kecil di ruang orbit. Peralihan antarwilayah menggunakan transfer kuantum. Roket mengikuti sumbu landasan selama pemisahan dan penyelarasan akhir. Permukaan Bumi mengikuti ketinggian dan lintasan secara langsung. Bentuk benuanya prosedural dan tidak menyalin peta dunia pemain. Pendaratan keras dicatat, tanpa merusak kapal. Versi ini belum memodelkan tata surya berskala nyata, suhu masuk atmosfer, oksigen, atau pakaian astronaut.
+- Satu roket membawa satu pilot dan hingga dua penumpang. Tunggu sampai roket sebelumnya mengosongkan landasan dan ruang orbit. Jika sambungan terputus di orbit, buka kembali dunia dengan pemain yang sama. Gunakan B untuk kembali ke tempat keberangkatan.
 - Buka tab **Bahan** di Hanggar untuk melihat jumlah setiap blok dan resep. Angka energi dihitung untuk rancangan saat itu. Periksa kembali setelah menambah kargo atau mengubah mesin.
 - Jika roket ditolak, periksa jalur di atas setiap modul dan akses ke landasan. Kosongkan area pusat di X 8, Y 65, Z 8 di tujuan. Roket lain yang sudah mendarat dapat menghalangi jalur. Pendaratan tidak mengganti blok yang menghalangi. Jangan tinggalkan kemudi sewaktu meluncur.
 - Koordinat pemindai menunjuk lokasi endapan yang dibentuk generator. Setelah lokasi ditambang, pindah sekurangnya 64 blok untuk mencari gugus lain.
@@ -260,6 +276,6 @@ Job `large-rocket` merakit Garuda-36, mencoba peluncuran dengan saluran rusak, m
 
 Untuk mengulang pengujian dari repositori di Windows, jalankan `python -B .github/tachyon/quantum.py dist/Tachyon.exe PATH_RESOURCES hasil-uji --jar PATH_JAR_CREATE --aero-jar PATH_JAR_AERONAUTICS`. Sesuaikan jalur ke artefak, resource, dan kedua JAR milik Anda. Gunakan `--rockets-only` untuk menguji roket ringan atau `--large` untuk Garuda-36. Gunakan `--modular` untuk Cakra-42. Folder sementara tempat dunia uji disimpan ditampilkan saat mulai.
 
-Ketiga job penerbangan memeriksa apakah dua baris koordinat terbaca di samping atau di bawah panel pada tangkapan layar 960 × 540. Untuk Garuda dan Cakra, tes juga memeriksa detail permukaan Bumi di orbit.
+Ketiga job penerbangan memeriksa apakah dua baris koordinat terbaca di samping atau di bawah panel pada tangkapan layar 960 × 540. Untuk Garuda dan Cakra, tes juga memeriksa detail permukaan Bumi saat menanjak dan di orbit.
 
 Job `lan-returns` (`--lan`) menjalankan dua klien dengan folder terpisah. Tamu dan host memakai satu Penggerak Kuantum dari posisi berbeda, bertemu di Bulan dan pulang bergantian melalui relai. Pada perjalanan kedua, tamu berganti titik berangkat, keluar di Bulan lalu masuk lagi setelah host pulang. Tes memeriksa posisi saat masuk ulang, gravitasi dan titik pulang masing-masing pemain, serta empat segmen muatan penggerak. Laporan `Quantum-Voyages-lan-returns` mencakup tangkapan layar `lan-rejoin.png`. Jalankan hanya di jaringan tepercaya karena dunia sementara terbuka untuk LAN dengan perintah tamu aktif.

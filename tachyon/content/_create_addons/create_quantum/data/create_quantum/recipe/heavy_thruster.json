@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "IPI",
+    "EXE",
+    "CBC"
+  ],
+  "key": {
+    "I": "create:iron_sheet",
+    "P": "create:precision_mechanism",
+    "E": "create_quantum:rocket_engine",
+    "X": "create_quantum:accelerated_crystal",
+    "C": "create:copper_sheet",
+    "B": "create_quantum:heat_shield"
+  },
+  "result": {
+    "id": "create_quantum:heavy_thruster",
+    "count": 1
+  }
+}

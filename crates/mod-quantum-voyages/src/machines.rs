@@ -19,6 +19,9 @@ pub(super) const MOTOR: &str = "create_quantum:quantum_motor";
 pub(super) const EMPTY: &str = "create_quantum:quantum_cell";
 pub(super) const CHARGED: &str = "create_quantum:charged_cell";
 
+const COIL: &str = "create_quantum:accelerator_coil";
+const SHARD: &str = "minecraft:amethyst_shard";
+const CRYSTAL: &str = "create_quantum:accelerated_crystal";
 // Keep fractions from slow wheels and reduction gears without accumulating float error.
 const SCALE: i32 = 256;
 const CELL: i32 = crate::rocket::CELL_QE * SCALE;
@@ -43,6 +46,28 @@ pub(super) fn register(r: &mut dyn Registrar, report: ReportNode) {
         r.block_entity_part(&kind, Connected { machine, report })
             .expect("quantum block entity");
     }
+}
+
+/// A closed beam line surrounds the drive in the horizontal plane.
+/// Inspect on use, so removing even one corner invalidates the next shot
+/// without a ticking block entity on every coil.
+fn accelerator(pos: Pos, mut coil: impl FnMut(Pos) -> bool) -> i32 {
+    let mut count = 0;
+    for dx in -1..=1 {
+        for dz in -1..=1 {
+            if (dx != 0 || dz != 0) && coil([pos[0] + dx, pos[1], pos[2] + dz]) {
+                count += 1;
+            }
+        }
+    }
+    count
+}
+
+fn beam_energy(energy: i32, coils: i32) -> Result<i32, Failure> {
+    if coils != 8 {
+        return Err(Failure::Message("create_quantum.ring_open"));
+    }
+    spend(energy, CELL)
 }
 
 impl Machine {
@@ -107,7 +132,27 @@ impl Machine {
         let level = player.level(host).ok_or(Failure::Unavailable)?;
         let entity = host.block_entity(level, pos).ok_or(Failure::Unavailable)?;
         let energy = self.read(&entity.data(host).ok_or(Failure::Unavailable)?);
+        let coils = if self == Self::Drive && matches!(held, SHARD | "create:wrench" | "") {
+            accelerator(pos, |p| {
+                level
+                    .block_state(host, p)
+                    .and_then(|s| host.block_state_string(s))
+                    .is_some_and(|s| s.split('[').next() == Some(COIL))
+            })
+        } else {
+            0
+        };
         if held.is_empty() || held == "create:wrench" {
+            if coils > 0 {
+                let _ = player.action_bar(
+                    host,
+                    Text::translate(
+                        "create_quantum.beam_status",
+                        vec![number(coils), number(energy / SCALE)],
+                    ),
+                );
+                return Ok(());
+            }
             let key = match self {
                 Self::Drive => "create_quantum.drive",
                 Self::Motor => "create_quantum.motor",
@@ -123,6 +168,7 @@ impl Machine {
             });
         }
         let (next, replacement) = match (self, held) {
+            (Self::Drive, SHARD) => (beam_energy(energy, coils)?, CRYSTAL),
             (Self::Drive, EMPTY) => (spend(energy, CELL)?, CHARGED),
             (Self::Motor, CHARGED) if energy == 0 => (CELL, EMPTY),
             (Self::Motor, CHARGED) => return Err(Failure::Message("create_quantum.busy")),
@@ -142,7 +188,9 @@ impl Machine {
         );
         let _ = player.action_bar(
             host,
-            text(if self == Self::Drive {
+            text(if replacement == CRYSTAL {
+                "create_quantum.beam_done"
+            } else if self == Self::Drive {
                 "create_quantum.charged"
             } else {
                 "create_quantum.running"
@@ -218,7 +266,16 @@ impl BlockPart for Connected {
             return None;
         }
         let held = click.stack.map(|s| s.item().id(host)).unwrap_or_default();
-        if !matches!(held.as_str(), "" | "create:wrench" | EMPTY | CHARGED)
+        if held == SHARD
+            && self.machine == Machine::Drive
+            && click.stack.is_some_and(|s| s.count() != 1)
+        {
+            let player = host.player(click.player)?;
+            let _ = player.action_bar(host, text("create_quantum.single_shard"));
+            return Some(InteractionResult::Fail);
+        }
+        if !(held == SHARD && self.machine == Machine::Drive)
+            && !matches!(held.as_str(), "" | "create:wrench" | EMPTY | CHARGED)
             && Route::chart(&held).is_none()
         {
             return None;

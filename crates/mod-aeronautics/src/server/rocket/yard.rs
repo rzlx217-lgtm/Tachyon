@@ -19,6 +19,23 @@ fn visit(
     let dimension = host.dimension();
     let glue = mod_create::read_super_glue(host).map_err(|_| error("save"))?;
     let mut cells = scan_structure(host, level, dimension, pos, &lock(), &glue)?;
+    // Survey even an unfinished structure, before the first fatal check.
+    if id == b::COMPUTER && held.is_empty() {
+        let count = |id: &str| cells.iter().filter(|c| c.id == id).count() as i32;
+        let _ = player.tell(
+            host,
+            reading(
+                "survey",
+                &[
+                    count(COCKPIT),
+                    count(TANK),
+                    count(ENGINE) + count(b::HEAVY),
+                    count(b::CHAMBER),
+                    count(b::SEAT),
+                ],
+            ),
+        );
+    }
     let seat = cells
         .iter()
         .find(|c| c.id == COCKPIT)
@@ -27,7 +44,7 @@ fn visit(
     let origin = b::at(pos, seat);
     if id == b::HATCH {
         let (vessel, _) =
-            crate::server::assemble_boarding_at(host, dimension, origin, player.uuid())?;
+            crate::server::assemble_boarding_at(host, dimension, origin, player.uuid(), pos)?;
         // The player starts at the hatch and is moved through the passage by
         // the vessel tick before the local helm packet is sent.
         if let Err(reason) = begin_boarding(host, vessel) {
@@ -99,7 +116,7 @@ fn visit(
             * q::relative_gravity(dimension).unwrap_or(1.))
         * 100.)
         .floor() as i32;
-    let engines = cells.iter().filter(|c| c.id == ENGINE).count() as i32;
+    let engines = cells.iter().filter(|c| b::engine(&c.id)).count() as i32;
     let chambers = cells.iter().filter(|c| c.id == b::CHAMBER).count() as i32;
     let hatches = cells.iter().filter(|c| c.id == b::HATCH).count() as i32;
     for line in [
@@ -116,7 +133,10 @@ fn visit(
         reading(
             "thrust",
             &[
-                report.thrust as i32 / 4,
+                cells
+                    .iter()
+                    .filter(|c| b::engine(&c.id) && c.local[1] == 1 - height)
+                    .count() as i32,
                 twr,
                 report.margin_mm,
                 report.area as i32,

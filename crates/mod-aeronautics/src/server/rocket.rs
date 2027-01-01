@@ -173,17 +173,17 @@ fn spend(cargo: &mut [CargoBlock], mut due: i32) -> Result<(), Text> {
 fn foot(blocks: &[BlockCell]) -> Result<i32, Text> {
     let lowest = blocks.iter().map(|b| b.local[1]).min().unwrap_or(0);
     if lowest >= -1
-        || !blocks.iter().any(|b| b.id == ENGINE)
+        || !blocks.iter().any(|b| b::engine(&b.id))
         || (!airframe::advanced(blocks)
             && !blocks
                 .iter()
-                .any(|b| b.id == ENGINE && b.local == [0, lowest, 0]))
+                .any(|b| b::engine(&b.id) && b.local == [0, lowest, 0]))
         || !blocks.iter().any(|b| b.id == TANK)
         || blocks.iter().filter(|b| b.id == COCKPIT).count() != 1
         || (!blocks.iter().any(|c| c.id == b::INTERSTAGE)
             && blocks
                 .iter()
-                .any(|b| b.id == ENGINE && b.local[1] != lowest))
+                .any(|b| b::engine(&b.id) && b.local[1] != lowest))
     {
         return Err(message("layout"));
     }
@@ -371,7 +371,7 @@ fn berth(
     for p in std::iter::once(pad).chain(
         body.blocks
             .iter()
-            .filter(|c| c.id == ENGINE)
+            .filter(|c| b::engine(&c.id))
             .map(|c| b::at(pad, [c.local[0], 0, c.local[2]])),
     ) {
         if block(host, level, p).as_deref() != Some(b::INTERSTAGE) {
@@ -721,7 +721,8 @@ fn travel(host: &mut dyn ServerHost, id: u64, g: &Guidance) -> Result<(), Text> 
     {
         let mut s = lock();
         if s.passengers.values().any(|&(ship, seat)| {
-            ship == id && (g.flight.is_none() || !crate::cabin::CHAIRS.contains(&seat))
+            ship == id
+                && (g.flight.is_none() || s.vessels.get(&id).and_then(|v| v.cabin(seat)).is_none())
         }) || s.grabs.values().any(|grab| grab.vessel_id == id)
             || s.pilots.get(&g.owner) != Some(&id)
         {
@@ -1189,7 +1190,11 @@ pub(super) fn tick(host: &mut dyn ServerHost, level: LevelRef, id: u64, tick: u6
         }
         let mut jets = Vec::new();
         if v.firing && tick.is_multiple_of(4) && v.dimension == HOME {
-            let engines = v.body.blocks.iter().filter(|b| b.id == ENGINE);
+            let engines = v
+                .body
+                .blocks
+                .iter()
+                .filter(|b| b::engine(&b.id) || b.id == b::BELL);
             let base = engines.clone().map(|c| c.local[1]).min();
             for c in engines.filter(|c| Some(c.local[1]) == base).take(8) {
                 let [x, y, z] = c.local.map(f64::from);

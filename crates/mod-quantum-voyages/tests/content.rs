@@ -270,6 +270,9 @@ fn survival_progression_has_no_missing_or_circular_ingredients() {
         "heat_shield",
         "thrust_frame",
         "pressure_chamber",
+        "crew_seat",
+        "accelerator_coil",
+        "engine_bell",
         "booster_clamp",
         "interstage",
         "payload_rack",
@@ -283,6 +286,11 @@ fn survival_progression_has_no_missing_or_circular_ingredients() {
     ] {
         assert!(available.contains(&format!("create_quantum:{item}")));
     }
+    assert!(!available.contains("create_quantum:heavy_thruster"));
+    // The accelerator consumes a shard and stored drive energy outside crafting.
+    available.insert("create_quantum:accelerated_crystal".into());
+    craft(&mut available);
+    assert!(available.contains("create_quantum:heavy_thruster"));
     assert!(!available.contains("create_quantum:belt_chart"));
     available.insert("create_quantum:lunar_prism".into());
     craft(&mut available);

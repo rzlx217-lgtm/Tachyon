@@ -1,6 +1,12 @@
 //! Flight hardware and envelope. Airframes are discovered in the world.
 pub type Pos = [i32; 3];
 pub const COMPUTER: &str = "create_quantum:flight_computer";
+pub const SEAT: &str = "create_quantum:crew_seat";
+pub const HEAVY: &str = "create_quantum:heavy_thruster";
+pub const BELL: &str = "create_quantum:engine_bell";
+pub fn engine(id: &str) -> bool {
+    matches!(id, super::ENGINE | HEAVY)
+}
 pub const HATCH: &str = "create_quantum:boarding_hatch";
 pub const CHAMBER: &str = "create_quantum:pressure_chamber";
 pub const PANEL: &str = "create_quantum:hull_panel";
@@ -41,6 +47,9 @@ pub fn structural(id: &str) -> bool {
             | CHAMBER
             | COMPUTER
             | HATCH
+            | SEAT
+            | HEAVY
+            | BELL
             | INTERSTAGE
             | RACK
     )

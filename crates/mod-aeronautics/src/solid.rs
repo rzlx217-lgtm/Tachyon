@@ -1055,8 +1055,8 @@ fn local_seat(v: &ClientVessel) -> Option<[i32; 3]> {
 }
 
 fn rider_feet(v: &ClientVessel, seat: [i32; 3]) -> Option<Vec3> {
-    if v.cabin {
-        return Some([seat[0] as f64 + 0.5, -7.61, 0.5]);
+    if let Some(feet) = crate::cabin::local(&v.snapshot, seat) {
+        return Some(feet);
     }
     let snap = &v.snapshot;
     let block = snap.blocks.iter().find(|b| b.local == seat)?;
@@ -1106,7 +1106,10 @@ pub(crate) fn near_station(dimension: &str, eye: Vec3, reach: f64) -> bool {
             && s.blocks.iter().any(|b| {
                 (crate::pilot_station(&b.block_id)
                     || (b.block_id == mod_quantum_voyages::rocket::blueprint::HATCH
-                        && v.cabin
+                        && (v.cabin
+                            || s.blocks.iter().any(|b| {
+                                b.block_id == mod_quantum_voyages::rocket::blueprint::SEAT
+                            }))
                         && v.passengers.len() < 2
                         && s.pilot_uuid.is_some()
                         && s.velocity[1].abs() < 0.1))
@@ -1140,7 +1143,7 @@ pub(crate) fn draw_deck(dim: &str, event: &mut mod_api::RenderLevelStageEvent<'_
     let Some(id) = local_pilot_vessel_id().or_else(local_passenger_vessel_id) else {
         return;
     };
-    let (pos, ori, com) = {
+    let (pos, ori, com, installed) = {
         let map = vessels();
         let Some(v) = map
             .get(&id)
@@ -1149,9 +1152,16 @@ pub(crate) fn draw_deck(dim: &str, event: &mut mod_api::RenderLevelStageEvent<'_
             return;
         };
         let (pos, ori) = interpolated_pose(v, event.view.partial_tick as f64);
-        (render_origin(id, pos), ori, v.snapshot.center_of_mass)
+        (
+            render_origin(id, pos),
+            ori,
+            v.snapshot.center_of_mass,
+            v.blocks
+                .iter()
+                .any(|b| b.block_id == mod_quantum_voyages::rocket::blueprint::SEAT),
+        )
     };
-    crate::cabin::draw(event, |p| to_world(pos, ori, com, p));
+    crate::cabin::draw(event, installed, |p| to_world(pos, ori, com, p));
 }
 
 /// Only the current crew sees the transition. Spectators on the ground
@@ -1258,6 +1268,10 @@ pub(crate) fn set_rocket(id: u64, reading: crate::net::RocketReadout) {
 
 pub(crate) fn guided_rocket(id: u64) -> bool {
     rocket_readout(id).is_some_and(|r| r.guided && r.flight.is_none())
+}
+
+pub(crate) fn flight_blocks(id: u64) -> Option<Arc<Vec<RenderBlock>>> {
+    vessels().get(&id).map(|v| Arc::clone(&v.blocks))
 }
 
 pub(crate) fn rocket_readout(id: u64) -> Option<crate::net::RocketReadout> {

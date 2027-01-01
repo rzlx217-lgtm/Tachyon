@@ -150,6 +150,10 @@ fn moon_round_trip_moves_one_ship_spends_once_and_preserves_the_last_cargo_slot_
     clear();
     load(&w);
     w.held = None;
+    let ticket = w.contents.insert([8, 67, 8], Compound::new()).unwrap();
+    assert!(assemble_at(&mut w, MOON, [8, 67, 8], Some(7)).is_err());
+    assert_eq!(w.contents[&[9, 66, 8]], stack());
+    w.contents.insert([8, 67, 8], ticket);
     let (id, _) = assemble_at(&mut w, MOON, [8, 67, 8], Some(7)).unwrap();
     climb(&mut w, id, DIM);
     enter(&mut w, DIM);
@@ -959,6 +963,48 @@ fn panel(id: u64) -> crate::net::FlightPanel {
         panic!("missing instruments");
     };
     readout.flight.unwrap()
+}
+
+#[test]
+fn a_heavy_engine_needs_its_four_outlets_and_moves_a_real_crew_seat() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut w = truss();
+    for x in [-1, 1] {
+        w.blocks.remove(&b::at(BASE, [x, 2, 0]));
+        w.blocks.insert(b::at(BASE, [x, 1, 0]), state(193));
+    }
+    for (p, code) in [
+        ([0, 1, 0], 192),
+        ([0, 2, 0], 177),
+        ([0, 1, -1], 193),
+        ([1, 4, 0], 191),
+        ([0, 4, 1], 183),
+    ] {
+        w.blocks.insert(b::at(BASE, p), state(code));
+    }
+    assert!(assemble_at(&mut w, DIM, CUSTOM_SEAT, Some(7)).is_err());
+    w.blocks.insert(b::at(BASE, [0, 1, 1]), state(193));
+    let (id, _) = assemble_at(&mut w, DIM, CUSTOM_SEAT, Some(7)).unwrap();
+    {
+        let s = lock();
+        let v = &s.vessels[&id];
+        let hatch = v.body.blocks.iter().find(|b| b.id == b::HATCH).unwrap();
+        let eye = v.body.local_to_world(hatch.local.map(|x| x as f64 + 0.5));
+        let (_, seat, _) = s.crew_station(DIM, eye, 5.).unwrap();
+        let p = b::base(b::at(BASE, [1, 4, 0]), CUSTOM_SEAT);
+        assert_eq!(seat, p);
+        assert_eq!(
+            crate::cabin::local(&v.snapshot(None), seat),
+            Some([1.5, p[1] as f64 + 0.39, 0.5])
+        );
+        assert_eq!(crate::fx::plume::nozzles(&v.snapshot(None).blocks).len(), 5);
+    }
+    nav(&mut w, id, crate::net::ACTION_LAUNCH);
+    for t in 0..220 {
+        step(&mut w, id, t);
+    }
+    assert!(panel(id).height > 3.);
+    clear();
 }
 
 #[test]

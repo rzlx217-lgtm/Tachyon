@@ -131,7 +131,11 @@ pub fn orbital_sky(
     let longitude = z.atan2(x);
     // The horizon starts below the observer and drops away as the
     // orbital frame rotates to the initial parking attitude.
-    let tilt = -1.53 + 0.86 * climb - y / distance;
+    let tilt = -1.53 + 1.07 * climb - y / distance;
+    // The simulation compresses hundreds of kilometres into a short climb.
+    // Magnify only the apparent height, continuously through orbit insertion,
+    // so the planet fits inside a typical vertical field of view at parking.
+    let distance = radius + 5. * (distance - radius);
     let stars = SKY.get_or_init(starfield);
     paint(event, stars, coverage);
     let eye = event.view.camera;

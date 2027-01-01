@@ -798,6 +798,11 @@ pub(crate) fn render_gui_post(host: &dyn ClientHost, event: &mut RenderGuiPostEv
     let braking = crate::BRAKING.load(std::sync::atomic::Ordering::Relaxed);
     let hold = crate::throttle_hold().steps;
     flight::panel(draw, &s, mobile, braking, hold, tr);
+    if let Some(rocket) = s.rocket
+        && let Some(blocks) = solid::flight_blocks(id)
+    {
+        flight::projection(draw, &blocks, rocket, mobile);
+    }
 }
 
 #[test]

@@ -145,7 +145,7 @@ pub(super) fn wrench(
     if let Some(id) = active {
         disassemble_vessel(host, id, Some(player_uuid))?;
     } else {
-        assemble_with_options(host, dimension, mount.origin(), None, Some(mount), false)?;
+        assemble_with_options(host, dimension, mount.origin(), None, Some(mount), None)?;
     }
     Ok(())
 }
@@ -258,7 +258,7 @@ pub(super) fn tick_with_inputs(
             && !matches!(id, BASE | LINK)
             && !aeronautics_physics::is_unmovable(id)
             && let Ok((id, _)) =
-                assemble_with_options(host, dimension, mount.origin(), None, Some(mount), false)
+                assemble_with_options(host, dimension, mount.origin(), None, Some(mount), None)
             && let Some(v) = lock().vessels.get_mut(&id)
         {
             v.bearing_drive = Some(mount.drive(rpm, !locked, shaft));

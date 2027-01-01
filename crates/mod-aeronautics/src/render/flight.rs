@@ -115,6 +115,88 @@ fn scales(draw: &mut dyn DrawContext, vertical: f32, lateral: f32, mobile: bool)
     }
 }
 
+/// Project the current hull beside the director, updating after separation. One depth sample per display cell
+/// bounds the cost even at the 2,048 block assembly limit.
+pub(super) fn projection(
+    draw: &mut dyn DrawContext,
+    blocks: &[crate::net::RenderBlock],
+    rocket: crate::net::RocketReadout,
+    mobile: bool,
+) {
+    let Some(layout) = crate::touch::rocket_layout(draw.size(), mobile, rocket) else {
+        return;
+    };
+    let [x, y, _, h] = layout.rect;
+    if x < 44. || rocket.flight.is_none() || blocks.is_empty() {
+        return;
+    }
+    let size = (x - 6.).min(h).min(62.);
+    let cx = x - 3. - size * 0.5;
+    let cy = y + h * 0.5;
+    let low = blocks.iter().map(|b| b.local[1]).min().unwrap();
+    let high = blocks.iter().map(|b| b.local[1]).max().unwrap();
+    let height = (high as f32 - low as f32 + 1.).max(1.);
+    let (sin, cos) = (sweep() * std::f32::consts::TAU).sin_cos();
+    let scale = size * 0.74 / height.max(23.);
+    let pitch = size / 44.;
+    let mut screen = [[(f32::NEG_INFINITY, 0u32); 44]; 44];
+    for block in blocks {
+        let [u, v, w] = block.local.map(|n| n as f32);
+        let depth = w * cos - u * sin;
+        let col = (22. + (u * cos + w * sin) * scale / pitch) as usize;
+        let row =
+            (22. + (low as f32 + height * 0.5 - v - 0.5 + depth * 0.16) * scale / pitch) as usize;
+        let Some(cell) = screen.get_mut(row).and_then(|r| r.get_mut(col)) else {
+            continue;
+        };
+        if depth >= cell.0 {
+            use mod_quantum_voyages::rocket::{self as q, blueprint as b};
+            let color = match block.block_id.as_str() {
+                q::ENGINE | b::HEAVY | b::BELL => 0xff_ffaf50,
+                q::COCKPIT | b::GLASS | b::SEAT => 0xff_e0ffff,
+                _ if depth > 1. => 0xff_80f8ff,
+                _ => 0xff_21bddf,
+            };
+            *cell = (depth, color);
+        }
+    }
+    let ring = |i: f32, r: f32| {
+        let (s, c) = (i * std::f32::consts::TAU / 48.).sin_cos();
+        [cx + size * c * r, cy + size * (0.392 + s * r * 0.20)]
+    };
+    for i in 0..48 {
+        let i = i as f32;
+        draw.quad(
+            [
+                ring(i, 0.38),
+                ring(i, 0.42),
+                ring(i + 1., 0.42),
+                ring(i + 1., 0.38),
+            ],
+            ICE,
+        );
+    }
+    let scan = (44. * sweep()) as usize;
+    for (row, line) in screen.iter().enumerate() {
+        for (col, &(_, color)) in line.iter().enumerate() {
+            if color == 0 {
+                continue;
+            }
+            let px = cx + (col as f32 - 22.) * pitch;
+            let py = cy + (row as f32 - 22.) * pitch;
+            let side = scale.max(pitch);
+            draw.fill(
+                [px - side * 0.75, py - side * 0.75, side * 2., side * 2.],
+                0x64_004557,
+            );
+            draw.fill(
+                [px, py, side, side],
+                if row == scan { 0xff_ffffff } else { color },
+            );
+        }
+    }
+}
+
 /// The sealed rocket cabin has no propeller drive or burner. Keep the pilot's
 /// sightline clear, with a fixed-width energy strip that does not jump as the
 /// fuel and speed cross a power of ten.
@@ -474,6 +556,30 @@ mod tests {
                     });
                     panel(&mut hud, &s, true, false, 0, tr);
                     let [x, y, w, h] = hud.boxes[0].0;
+                    if x >= 44. {
+                        use aeronautics_physics::{BlockCell, Facing};
+                        let hull = crate::net::render_blocks_from(&[
+                            BlockCell::new(
+                                [0, 0, 0],
+                                mod_quantum_voyages::rocket::COCKPIT,
+                                Facing::North,
+                            ),
+                            BlockCell::new(
+                                [0, -41, 0],
+                                mod_quantum_voyages::rocket::ENGINE,
+                                Facing::Down,
+                            ),
+                        ]);
+                        let start = hud.boxes.len();
+                        projection(&mut hud, &hull, s.rocket.unwrap(), true);
+                        let projected = &hud.boxes[start..];
+                        assert!(!projected.is_empty());
+                        assert!(projected.iter().all(|([left, top, width, height], _)| *left
+                            >= 0.
+                            && left + width < x
+                            && *top >= 0.
+                            && top + height <= y + h));
+                    }
                     assert!(x + w < size[0] - crate::touch::FlightHud.map_limit(size[1]) - 8.);
                     assert!(y + h < size[1] * 0.282, "{mode:?} {size:?}");
                     assert!(

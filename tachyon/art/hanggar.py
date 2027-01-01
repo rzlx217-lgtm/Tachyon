@@ -39,7 +39,7 @@ def bundle():
     sample = read(ROOT / 'docs/tachyon/Garuda-36.json')
     tandem = read(ROOT / 'docs/tachyon/Cakra-42.json')
     assert tandem['parts'] | sample['parts'] == tandem['parts']
-    ids = list(dict.fromkeys([v.split('[')[0] for v in tandem['parts'].values()] + ['launch_pad']))
+    ids = list(dict.fromkeys([v.split('[')[0] for v in tandem['parts'].values()] + ['launch_pad', 'crew_seat', 'heavy_thruster', 'engine_bell']))
     sprites = {}
     models = {n: model(n, sprites) for n in ids}
     # A schematic sealed case drawn with our own industrial trim. Never bundle
