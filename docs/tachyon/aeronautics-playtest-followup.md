@@ -1,5 +1,9 @@
 # Aeronautics Playtest Follow-up Plan
 
+## M97 - indikator aliran selang
+
+Amati dari klien kedua selama pengujian M96. Kilatan pertama bergerak dari radiator ke pengait, lalu dari pengait ke mesin. Pastikan kilatan tetap mengikuti lengkungan saat kapal miring dan padam setelah tiga tick tanpa transfer. Putus dan sambungkan kembali selang ke mesin penuh. Sambungan baru harus tetap gelap sampai ada cairan yang berpindah.
+
 ## M96 - pasokan melalui selang
 
 Dengan mesin mati dan manifold kosong, isi radiator dengan 500 mB air lalu matikan pompa. Sambungkan langsung ke manifold. Setelah satu tick, ukur 419 mB di radiator dan 81 mB di mesin. Setelah tujuh tick, mesin harus berisi 500 mB. Coba lagi dengan 493 mB di mesin. Radiator hanya boleh kehilangan 7 mB. Ulangi dengan antifreeze di radiator dan air di mesin untuk memastikan keduanya tidak bercampur.

@@ -29,6 +29,7 @@ pub const ACTION_GLUE_RELEASE: u8 = 9;
 
 const CLIENT_MSG_MAGIC: u8 = 0xA1;
 const HOSE_VISUALS_TAG: u8 = 37;
+const HOSE_FLOW_TAG: u8 = 38;
 
 /// Same units as the native text field. Even 32 three-byte glyphs fit a u8 byte count.
 pub(crate) const NAME_LIMIT: usize = 32;
@@ -761,6 +762,11 @@ pub enum ServerMsg {
         vessel_id: u64,
         links: Vec<(u16, u16)>,
     },
+    /// Pulse a nonempty subset of the current hull's directed hose links.
+    HoseFlow {
+        vessel_id: u64,
+        links: Vec<(u16, u16)>,
+    },
     /// Separate from Snapshot so clients without receiver rendering can still load the hull.
     ReceiverVisuals {
         vessel_id: u64,
@@ -1472,8 +1478,13 @@ impl ServerMsg {
                     }
                 }
             }
-            ServerMsg::HoseVisuals { vessel_id, links } => {
-                out.push(HOSE_VISUALS_TAG);
+            ServerMsg::HoseVisuals { vessel_id, links }
+            | ServerMsg::HoseFlow { vessel_id, links } => {
+                out.push(if matches!(self, Self::HoseFlow { .. }) {
+                    HOSE_FLOW_TAG
+                } else {
+                    HOSE_VISUALS_TAG
+                });
                 out.extend_from_slice(&vessel_id.to_le_bytes());
                 for &(from, to) in links {
                     out.extend_from_slice(&from.to_le_bytes());
@@ -1875,7 +1886,7 @@ impl ServerMsg {
     pub fn decode(data: &[u8]) -> Option<Self> {
         let mut r = Reader(data);
         match r.u8()? {
-            HOSE_VISUALS_TAG => {
+            tag @ (HOSE_VISUALS_TAG | HOSE_FLOW_TAG) => {
                 let vessel_id = r.u64()?;
                 if vessel_id == 0
                     || r.0.is_empty()
@@ -1888,7 +1899,14 @@ impl ServerMsg {
                 while !r.0.is_empty() {
                     links.push((r.u16()?, r.u16()?));
                 }
-                valid_hose_indices(&links).then_some(Self::HoseVisuals { vessel_id, links })
+                if !valid_hose_indices(&links) {
+                    return None;
+                }
+                Some(if tag == HOSE_FLOW_TAG {
+                    Self::HoseFlow { vessel_id, links }
+                } else {
+                    Self::HoseVisuals { vessel_id, links }
+                })
             }
             35 if r.0.len() == 12 => Some(Self::CloseTypewriter {
                 vessel_id: r.u64()?,
@@ -2569,6 +2587,14 @@ mod tests {
         assert_eq!(bytes[0], 37);
         assert_eq!(bytes.len(), 17);
         assert_eq!(ServerMsg::decode(&bytes), Some(chain));
+        let flow = ServerMsg::HoseFlow {
+            vessel_id: 7,
+            links: vec![(3, 0), (0, 2047)],
+        };
+        let mut pulse = bytes.clone();
+        pulse[0] = 38;
+        assert_eq!(flow.encode(), pulse);
+        assert_eq!(ServerMsg::decode(&pulse), Some(flow));
         // Two hose links occupy exactly the sequence field of an empty Drives packet.
         let mut drives = bytes.clone();
         drives[0] = 36;
@@ -2582,6 +2608,8 @@ mod tests {
         );
         bytes.pop();
         assert!(ServerMsg::decode(&bytes).is_none());
+        pulse.pop();
+        assert!(ServerMsg::decode(&pulse).is_none());
         for invalid in [
             packet(0, vec![(0, 1)]),
             packet(7, vec![]),
@@ -2590,7 +2618,10 @@ mod tests {
             packet(7, vec![(0, 1), (0, 2)]),
             packet(7, vec![(0, 2), (1, 2)]),
         ] {
-            assert!(ServerMsg::decode(&invalid.encode()).is_none());
+            let mut bytes = invalid.encode();
+            assert!(ServerMsg::decode(&bytes).is_none());
+            bytes[0] = 38;
+            assert!(ServerMsg::decode(&bytes).is_none());
         }
     }
 

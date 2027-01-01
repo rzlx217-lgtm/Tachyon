@@ -233,6 +233,9 @@ fn vessel_hoses_conserve_coolant_through_reload_and_landing() {
             (engine, "EngineCoolant"),
         ]
         .map(|(data, key)| {
+            if !data.contains_key(&key.into()) {
+                return 0;
+            }
             let Tag::Compound(tank) = &data[&key.into()] else {
                 panic!("missing {key}")
             };
@@ -255,11 +258,30 @@ fn vessel_hoses_conserve_coolant_through_reload_and_landing() {
         amounts(&data(2), &data(1), &data(0))
     };
     let tick = |w: &mut World, v: &mut ActiveVessel| {
-        sublevel::Batch::capture(v)
-            .tick(w, &mut v.body)
-            .unwrap()
-            .apply(v);
-        aboard(v)
+        let before = aboard(v);
+        let batch = sublevel::Batch::capture(v).tick(w, &mut v.body).unwrap();
+        let mut pulses: Vec<_> = batch
+            .hose_pulses
+            .iter()
+            .map(|&(from, to)| {
+                (
+                    v.body.blocks[from as usize].local[0],
+                    v.body.blocks[to as usize].local[0],
+                )
+            })
+            .collect();
+        pulses.sort_unstable();
+        batch.apply(v);
+        let after = aboard(v);
+        let mut expected = Vec::new();
+        if after[2] > before[2] {
+            expected.push((1, 0));
+        }
+        if after[0] < before[0] {
+            expected.push((2, 1));
+        }
+        assert_eq!(pulses, expected);
+        after
     };
     // The first 81 mB cannot cross both links in one tick. On the next
     // tick the hook has only 19 mB of free space before its own debit.

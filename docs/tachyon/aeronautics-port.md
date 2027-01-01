@@ -2,6 +2,10 @@
 
 **1 Januari 2027 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 97 - indikator aliran selang
+
+Kilatan bergerak dari keluaran menuju masukan mengikuti lengkung selang. Klien memakai model `segment_flow` dari JAR pemain jika tersedia dan garis terang sebagai cadangan. Setelah tiga tick tanpa pengiriman, indikator padam. Di darat, tag visual hanya menambahkan penanda aktivitas. Di kapal, paket 38 memuat pasangan indeks yang baru mengirim cairan dan hanya berlaku untuk sambungan yang sudah diterima lewat paket 37. Jenis dan jumlah cairan tetap di server. Warna per cairan dan verifikasi tampilan LAN masih terbuka.
+
 ## Milestone 96 - pasokan cairan melalui selang
 
 Pompa Create dapat mengisi dan menguras tangki radiator (500 mB) dan pengait (100 mB) di darat. Port keluaran 1 mengirim hingga 81 mB per tick ke masukan pengait 0 atau manifold 7. Manifold menerima oli dan pendingin yang sesuai. Bahan bakar tetap masuk lewat tangki bahan bakar mesin. Selang yang putus, tangki rusak atau penuh, dan jenis cairan yang berbeda menghentikan pengiriman.

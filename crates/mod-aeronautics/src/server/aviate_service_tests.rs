@@ -322,6 +322,31 @@ fn transfer(w: &mut World) -> bool {
 }
 
 #[test]
+fn hose_activity_expires_after_three_dry_ticks_without_exposing_tank_data() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let (mut w, _) = connected_radiator();
+    let mut data = w.contents.remove(&RAD).unwrap();
+    data.insert(TANK.into(), saved(WATER, 12));
+    for (changed, visible) in [
+        (true, true),
+        (true, true),
+        (true, true),
+        (true, false),
+        (false, false),
+    ] {
+        assert_eq!(
+            aviate::hose_flow::tick_ground(&mut w, RAD, &mut data),
+            changed
+        );
+        let tag = crate::hose_visual::tag(RAD, &data);
+        assert!(!tag.contains_key(&TANK.into()));
+        assert_eq!(tag.contains_key(&"TachyonHoseFlow".into()), visible);
+    }
+    assert_eq!(w.contents[&POS][&"EngineCoolant".into()], saved(WATER, 12));
+    clear();
+}
+
+#[test]
 fn radiator_feeds_only_available_manifold_space_and_keeps_remainder() {
     let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
     let (mut w, at) = connected_radiator();

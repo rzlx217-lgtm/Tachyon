@@ -4,6 +4,32 @@ use super::*;
 use hose::Kind;
 
 const PER_TICK: u32 = 81;
+const FLOW: &str = "TachyonHoseFlow";
+
+// Match the connector's three dry ticks before hiding the flow indicator.
+// Only the boolean goes into the client update tag.
+pub(crate) fn flowing(data: &Compound) -> bool {
+    matches!(data.get(&FLOW.into()), Some(Tag::Byte(1..=3)))
+}
+
+pub(in crate::server) fn tick_ground(
+    host: &mut dyn ServerHost,
+    pos: Pos,
+    data: &mut Compound,
+) -> bool {
+    if ground(host, pos, data) {
+        data.insert(FLOW.into(), Tag::Byte(3));
+        return true;
+    }
+    match data.get_mut(&FLOW.into()) {
+        Some(Tag::Byte(n @ 2..=3)) => *n -= 1,
+        Some(_) => {
+            data.remove(&FLOW.into());
+        }
+        None => return false,
+    }
+    true
+}
 
 struct Offer {
     from: Pos,
@@ -100,6 +126,7 @@ pub(in crate::server) fn vessel(
     hoses: &HashMap<Pos, (Kind, CargoBlock)>,
     records: &mut [(usize, CargoBlock)],
     updates: &mut Vec<(usize, CargoBlock)>,
+    pulses: &mut Vec<(u16, u16)>,
 ) -> Result<HashSet<usize>, Text> {
     let mut filled = HashSet::new();
     if hoses.is_empty() {
@@ -148,24 +175,32 @@ pub(in crate::server) fn vessel(
             debits.push((offer, moved));
         }
     }
+    if debits.is_empty() {
+        return Ok(filled);
+    }
+    let indices: HashMap<_, _> = body
+        .blocks
+        .iter()
+        .enumerate()
+        .filter(|(_, cell)| changed.contains(&cell.local))
+        .map(|(index, cell)| (cell.local, index))
+        .collect();
     for (offer, moved) in debits {
         let (kind, data) = storage.get_mut(&offer.from).ok_or_else(|| error("cargo"))?;
         if hose_tank::drain(data, *kind, &offer.fluid, moved) != moved {
             return Err(error("cargo"));
         }
-    }
-    if !changed.is_empty() {
-        for (i, cell) in body.blocks.iter().enumerate() {
-            if !changed.contains(&cell.local) {
-                continue;
-            }
-            let Some((_, data)) = storage.get(&cell.local) else {
-                continue;
-            };
-            let mut cargo = hoses[&cell.local].1.clone();
-            cargo.replace_data(data)?;
-            updates.push((i, cargo));
+        if let (Some(&from), Some(&to)) = (indices.get(&offer.from), indices.get(&offer.to)) {
+            pulses.push((from as u16, to as u16));
         }
+    }
+    for (pos, i) in indices {
+        let Some((_, data)) = storage.get(&pos) else {
+            continue;
+        };
+        let mut cargo = hoses[&pos].1.clone();
+        cargo.replace_data(data)?;
+        updates.push((i, cargo));
     }
     Ok(filled)
 }

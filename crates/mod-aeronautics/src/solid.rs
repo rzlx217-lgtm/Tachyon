@@ -26,6 +26,8 @@ pub(crate) struct ClientVessel {
     drive_sequence: u64,
     drives: Arc<Vec<crate::net::DriveReading>>,
     pub snapshot: VesselSnapshot,
+    // Only validated hull links have entries. A pulse cannot create a hose.
+    hose_ticks: HashMap<(u16, u16), u8>,
     receivers: Option<Arc<ReceiverVisuals>>,
     cogs: Arc<Vec<crate::render::CannonCog>>,
     cutters: Option<Arc<crate::render::borehead::Cutters>>,
@@ -241,15 +243,49 @@ pub(crate) fn set_hose_visuals(id: u64, links: Vec<(u16, u16)>) {
             return;
         }
     }
+    v.hose_ticks = links.iter().map(|&link| (link, 0)).collect();
     v.snapshot.hose_visuals = links;
 }
 
-pub(crate) fn hose_visuals(vessel: &RenderVessel) -> Vec<(u16, u16)> {
-    vessels()
+pub(crate) fn pulse_hoses(id: u64, links: Vec<(u16, u16)>) {
+    let mut map = vessels();
+    let Some(v) = map.get_mut(&id) else { return };
+    for link in links {
+        if let Some(ticks) = v.hose_ticks.get_mut(&link) {
+            *ticks = 3;
+        }
+    }
+}
+
+pub(crate) fn hose_spans(vessel: &RenderVessel) -> Vec<(u16, u16, bool)> {
+    let map = vessels();
+    let Some(v) = map
         .get(&vessel.id)
         .filter(|v| Arc::ptr_eq(&v.blocks, &vessel.blocks))
-        .map(|v| v.snapshot.hose_visuals.clone())
-        .unwrap_or_default()
+    else {
+        return Vec::new();
+    };
+    v.snapshot
+        .hose_visuals
+        .iter()
+        .map(|&(from, to)| {
+            (
+                from,
+                to,
+                v.hose_ticks
+                    .get(&(from, to))
+                    .is_some_and(|&ticks| ticks > 0),
+            )
+        })
+        .collect()
+}
+
+#[cfg(test)]
+pub(crate) fn hose_visuals(vessel: &RenderVessel) -> Vec<(u16, u16)> {
+    hose_spans(vessel)
+        .into_iter()
+        .map(|(from, to, _)| (from, to))
+        .collect()
 }
 
 pub(crate) fn set_engine_speeds(id: u64, speeds: Vec<(u16, i8)>) {
@@ -691,6 +727,7 @@ pub(crate) fn apply_snapshot(mut snap: VesselSnapshot) {
             cutters,
             receivers,
             snapshot: snap,
+            hose_ticks: HashMap::new(),
             name,
             blocks,
             prev_position,
@@ -778,6 +815,9 @@ pub(crate) fn apply_pose_update(mut upd: VesselPoseUpdate) {
 pub fn client_tick() {
     let mut map = vessels();
     for v in map.values_mut() {
+        for ticks in v.hose_ticks.values_mut() {
+            *ticks = ticks.saturating_sub(1);
+        }
         for (cog, cannon) in Arc::make_mut(&mut v.cogs)
             .iter_mut()
             .zip(v.snapshot.cannon_visuals.iter())
@@ -1549,14 +1589,8 @@ mod tests {
         assert!(v_len(v_sub(rotor_look(Some((p, n, a)), axis), [0., 1., 0.])) < 1e-6);
     }
 
-    #[test]
-    fn hose_links_follow_the_hull_through_pose_updates_until_the_next_snapshot() {
+    fn hose_snapshot(dim: &str) -> VesselSnapshot {
         use aeronautics_physics::{BlockCell, RigidContraption};
-        let _guard = SOLID_TEST_LOCK
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        clear();
-        let dim = "minecraft:overworld";
         let body = RigidContraption::from_blocks(
             9,
             [0.; 3],
@@ -1567,7 +1601,53 @@ mod tests {
                 BlockCell::new([1, 0, 0], "minecraft:stone", Facing::East),
             ],
         );
-        let mut snap = crate::net::snapshot_from(&body, dim, None, StepTelemetry::default());
+        crate::net::snapshot_from(&body, dim, None, StepTelemetry::default())
+    }
+
+    #[test]
+    fn hose_pulses_refresh_independently_and_expire_on_the_third_tick() {
+        let _guard = SOLID_TEST_LOCK
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        clear();
+        let dim = "minecraft:overworld";
+        apply_snapshot(hose_snapshot(dim));
+        let frame = render_vessels(dim, 1.)[0].clone();
+        let chain = vec![(0, 1), (1, 2)];
+        let idle = vec![(0, 1, false), (1, 2, false)];
+        pulse_hoses(9, chain.clone());
+        set_hose_visuals(9, chain.clone());
+        pulse_hoses(9, vec![(1, 0), (0, 2)]);
+        assert_eq!(hose_spans(&frame), idle);
+        pulse_hoses(9, chain.clone());
+        client_tick();
+        pulse_hoses(9, vec![(1, 2)]);
+        client_tick();
+        assert_eq!(hose_spans(&frame), vec![(0, 1, true), (1, 2, true)]);
+        client_tick();
+        assert_eq!(hose_spans(&frame), vec![(0, 1, false), (1, 2, true)]);
+        client_tick();
+        assert_eq!(hose_spans(&frame), idle);
+
+        pulse_hoses(9, chain.clone());
+        apply_snapshot(hose_snapshot(dim));
+        assert!(hose_spans(&frame).is_empty());
+        set_hose_visuals(9, chain.clone());
+        assert_eq!(hose_spans(&render_vessels(dim, 1.)[0]), idle);
+        pulse_hoses(9, chain);
+        remove_vessel(9);
+        assert!(hose_spans(&frame).is_empty());
+        clear();
+    }
+
+    #[test]
+    fn hose_links_follow_the_hull_through_pose_updates_until_the_next_snapshot() {
+        let _guard = SOLID_TEST_LOCK
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        clear();
+        let dim = "minecraft:overworld";
+        let mut snap = hose_snapshot(dim);
         apply_snapshot(snap.clone());
         let frame = render_vessels(dim, 1.)[0].clone();
         let chain = vec![(0, 1), (1, 2)];
@@ -1583,6 +1663,7 @@ mod tests {
             set_hose_visuals(9, invalid);
             assert_eq!(hose_visuals(&frame), chain);
         }
+        pulse_hoses(9, vec![(0, 1)]);
         apply_pose_update(VesselPoseUpdate {
             id: 9,
             position: [1., 2., 3.],
@@ -1597,7 +1678,10 @@ mod tests {
             wheel_visuals: Vec::new(),
             telemetry: StepTelemetry::default(),
         });
-        assert_eq!(hose_visuals(&render_vessels(dim, 1.)[0]), chain);
+        assert_eq!(
+            hose_spans(&render_vessels(dim, 1.)[0]),
+            vec![(0, 1, true), (1, 2, false)]
+        );
         apply_snapshot(snap.clone());
         assert!(hose_visuals(&render_vessels(dim, 1.)[0]).is_empty());
         snap.blocks[1].local[0] = 31;

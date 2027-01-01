@@ -8,7 +8,7 @@ use aeronautics_physics::{
 use mod_api::{BlockEntityPart, BlockPart, Compound, LevelRef, ModContainer, Tag};
 mod engine;
 pub(crate) mod hose;
-pub(super) mod hose_flow;
+pub(crate) mod hose_flow;
 mod hose_selection;
 pub(super) mod hose_tank;
 mod plumbing;

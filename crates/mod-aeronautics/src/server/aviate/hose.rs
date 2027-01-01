@@ -119,6 +119,9 @@ pub(in crate::server) fn connect(
     if !valid_offset([x, y, z]) {
         return false;
     }
+    // A newly connected output has not sent anything to its new peer yet.
+    let output = if ia == OUTPUT { &mut *a } else { &mut *b };
+    output.remove(&"TachyonHoseFlow".into());
     a.insert(ak.into(), Tag::IntArray(vec![x, y, z, i32::from(ib)]));
     b.insert(bk.into(), Tag::IntArray(vec![-x, -y, -z, i32::from(ia)]));
     true

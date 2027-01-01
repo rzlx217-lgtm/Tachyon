@@ -438,6 +438,7 @@ pub(super) fn sample_water(body: &mut RigidContraption, host: &dyn ServerHost, l
 /// any record discards the entire tick, including both sides of item transfers.
 #[derive(Default)]
 pub(super) struct Batch {
+    pub(super) hose_pulses: Vec<(u16, u16)>,
     hoses: HashMap<Pos, (super::aviate::hose::Kind, CargoBlock)>,
     dimension: String,
     link_level: u8,
@@ -547,6 +548,7 @@ impl Batch {
             cakes = Default::default();
         }
         let mut exhaust = Vec::new();
+        let mut hose_pulses = Vec::new();
         let mut records = self.prepare(
             host,
             body,
@@ -555,6 +557,7 @@ impl Batch {
             pointers,
             &mut cakes,
             &mut exhaust,
+            &mut hose_pulses,
         )?;
         // Project all records before exposing even the first machine change.
         let projected = records
@@ -646,6 +649,7 @@ impl Batch {
         cakes.play(host, &dimension);
         Ok(Self {
             hoses: HashMap::new(),
+            hose_pulses,
             dimension,
             cakes,
             link_level,
@@ -663,6 +667,7 @@ impl Batch {
         pointers: &[super::optics::PointerReading],
         cakes: &mut super::portable_engine::Cakes,
         exhaust: &mut Vec<(usize, super::aviate::Burst)>,
+        hose_pulses: &mut Vec<(u16, u16)>,
     ) -> Result<Vec<(usize, CargoBlock)>, Text> {
         let mut level = mod_create::sublevel::Sublevel::default();
         let mut cooling_grid: Option<super::aviate::CoolingGrid> = None;
@@ -674,6 +679,7 @@ impl Batch {
             &self.hoses,
             &mut self.records,
             &mut updates,
+            hose_pulses,
         )?;
         for (index, cargo) in self.records {
             let cell = &body.blocks[index];

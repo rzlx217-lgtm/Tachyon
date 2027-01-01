@@ -40,7 +40,7 @@ impl BlockEntityPart for Connector {
         host: &mut dyn ServerHost,
         event: &mut mod_api::BlockEntityTickEvent<'_>,
     ) {
-        *event.reply = if super::hose_flow::ground(host, event.pos, &mut event.entity.nbt) {
+        *event.reply = if super::hose_flow::tick_ground(host, event.pos, &mut event.entity.nbt) {
             mod_api::BlockEntityTickReply::Changed
         } else {
             mod_api::BlockEntityTickReply::Unchanged

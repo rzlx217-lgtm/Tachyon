@@ -11,9 +11,11 @@ use mod_api::{
 };
 use std::sync::PoisonError;
 
-pub(super) const MODELS: [&str; 2] = [
+// render.rs registers and resolves this whole list on each model bake.
+pub(super) const MODELS: [&str; 3] = [
     "create_aviate:block/hose/segment",
     "create_aviate:block/hose/segment_black",
+    "create_aviate:block/hose/segment_flow",
 ];
 
 // HoseGeometry.transformLocal rotates around the center of the hook. A
@@ -76,6 +78,7 @@ struct Curve {
     sag: Vec3,
     side: Vec3,
     segments: usize,
+    flowing: bool,
 }
 
 impl Curve {
@@ -98,6 +101,7 @@ impl Curve {
             side,
             sag: [0., -(length * 0.12).min(2.), 0.],
             segments: (length * 8.).ceil().clamp(2., 256.) as usize,
+            flowing: false,
         })
     }
 
@@ -129,6 +133,27 @@ impl Curve {
             let b = self.point(i as f64 / count as f64);
             Some((std::mem::replace(a, b), b))
         })
+    }
+
+    // HoseConnectorRenderer.flowGlow has a 1.6-block period and travels
+    // 0.065 blocks/tick. The opaque model draws the bright core of each
+    // pulse. Clip it at both ports and wrap sooner on short connections.
+    fn pulses(&self, time: f64, mut emit: impl FnMut(Vec3, Vec3)) {
+        if !self.flowing {
+            return;
+        }
+        let length = v_len(self.delta);
+        let period = length.min(1.6);
+        let half = period * 0.1;
+        let mut center = (time * 0.065).rem_euclid(period) - period;
+        while center - half < length {
+            let lo = (center - half).max(0.);
+            let hi = (center + half).min(length);
+            if hi - lo > 0.0001 {
+                emit(self.point(lo / length), self.point(hi / length));
+            }
+            center += period;
+        }
     }
 
     fn lines(&self, out: &mut Vec<WorldLine>, limit: usize) {
@@ -165,6 +190,8 @@ fn visible(
     camera: Vec3,
 ) -> Option<(f64, Curve)> {
     let mut curve = Curve::new(anchor(&span.ends[0])?, anchor(&span.ends[1])?)?;
+    // hose_visual always supplies the output first.
+    curve.flowing = span.flowing;
     if let Some(index) = span.vessel {
         let v = vessels.get(index)?;
         curve.place(
@@ -211,7 +238,7 @@ pub(super) fn draw(
         MODELS.map(|id| map.get(id).copied())
     };
     let usage = event.draw.usage();
-    let room = if models.iter().any(Option::is_some) {
+    let room = if models[..2].iter().any(Option::is_some) {
         usage
             .instances_capacity
             .saturating_sub(usage.instances_used) as usize
@@ -264,11 +291,72 @@ pub(super) fn draw(
         modeled = 0;
     }
     let mut lines = Vec::new();
+    let mut drawn = modeled;
     for (_, curve) in &curves[modeled..] {
         if lines.len() == limit {
             break;
         }
         curve.lines(&mut lines, limit);
+        drawn += 1;
+    }
+    if !lines.is_empty() && event.draw.lines(&lines).is_err() {
+        drawn = modeled;
+    }
+    if curves[..drawn].iter().any(|(_, curve)| curve.flowing) {
+        draw_flow(event, &curves[..drawn], modeled, models[2]);
+    }
+}
+
+fn draw_flow(
+    event: &mut SubmitCustomGeometryEvent<'_>,
+    curves: &[(f64, Curve)],
+    modeled: usize,
+    model: Option<mod_api::ModelRef>,
+) {
+    // Only spend what remains after all hose bodies have been submitted.
+    let usage = event.draw.usage();
+    let limit = usage.line_capacity.saturating_sub(usage.lines) as usize;
+    let room = usage
+        .instances_capacity
+        .saturating_sub(usage.instances_used) as usize;
+    let time = event.view.game_time as f64 + f64::from(event.view.partial_tick);
+    let mut copies = Vec::new();
+    let mut lines = Vec::new();
+    let mut fallback = Vec::new();
+    for (i, (_, curve)) in curves.iter().enumerate() {
+        curve.pulses(time, |a, b| {
+            let use_model = i < modeled && model.is_some() && copies.len() < room;
+            if use_model {
+                copies.push(segment(a, b, curve.side, LightCoords::FULL_BRIGHT));
+            }
+            let out = if use_model { &mut fallback } else { &mut lines };
+            if out.len() >= limit {
+                return;
+            }
+            // A centerline is hidden inside an opaque hose. Lift the fallback
+            // just above its camera-facing surface, keeping world depth tests.
+            let lift = if i < modeled {
+                let axis = v_norm(v_sub(b, a));
+                let eye = v_sub(event.view.camera, a);
+                v_scale(v_norm(v_sub(eye, v_scale(axis, v_dot(eye, axis)))), 0.1)
+            } else {
+                [0.; 3]
+            };
+            out.push(WorldLine::new(
+                v_add(a, lift),
+                v_add(b, lift),
+                0xffb4f4ff,
+                4.,
+                WorldDepth::Tested,
+            ));
+        });
+    }
+    if let Some(model) = model
+        && !copies.is_empty()
+        && event.draw.draw_model_instances(model, &copies).is_err()
+    {
+        fallback.extend(lines.into_iter().take(limit - fallback.len()));
+        lines = fallback;
     }
     if !lines.is_empty() {
         let _ = event.draw.lines(&lines);
@@ -301,14 +389,52 @@ mod tests {
                 },
             ],
             vessel: None,
+            flowing: false,
         };
         let (_, curve) = visible(&span, &[], [0.; 3]).unwrap();
         near(curve.start, [1.6125, 2.15625, 3.215625]);
         near(curve.point(1.), [6.96875, 2.21875, 3.5]);
+        curve.pulses(4., |_, _| panic!("inactive span drew flow"));
+        span.flowing = true;
+        let (_, active) = visible(&span, &[], [0.; 3]).unwrap();
+        let mut bands = Vec::new();
+        active.pulses(4., |a, b| bands.push((a, b)));
+        assert!(!bands.is_empty());
+        assert!(bands.iter().all(|(a, b)| a[0] < b[0]));
         span.vessel = Some(0);
         assert!(visible(&span, &[], [0.; 3]).is_none());
         near(hook(Facing::Up, 0, false), [0.5, 0.219375, 0.34375]);
         near(hook(Facing::Down, 1, true), [0.5, 0.219375, 0.65625]);
+    }
+
+    #[test]
+    fn active_pulses_follow_the_sag_from_output_to_input_and_stop_when_idle() {
+        let mut curve = Curve::new([4., 0., 0.], [0., 0., 0.]).unwrap();
+        curve.pulses(8., |_, _| panic!("idle hose drew a pulse"));
+        curve.flowing = true;
+        let first = |time| {
+            let mut pulses = Vec::new();
+            curve.pulses(time, |a, b| pulses.push((a, b)));
+            assert_eq!(pulses.len(), 3);
+            pulses[0]
+        };
+        let (a, b) = first(8.);
+        near(a, [3.64, -0.157248, 0.]);
+        near(b, [3.32, -0.270912, 0.]);
+        let (later, _) = first(8.5);
+        assert!((a[0] - later[0] - 0.0325).abs() < 1e-9);
+    }
+
+    #[test]
+    fn short_hose_wraps_at_the_ports_without_drawing_past_them() {
+        let mut curve = Curve::new([0.; 3], [0., 0.5, 0.]).unwrap();
+        curve.flowing = true;
+        let mut pulses = Vec::new();
+        curve.pulses(0., |a, b| pulses.push((a, b)));
+        assert_eq!(pulses.len(), 2);
+        near(pulses[0].0, curve.start);
+        near(pulses[1].1, [0., 0.5, 0.]);
+        assert!(pulses.iter().all(|(a, b)| a[1] < b[1]));
     }
 
     #[test]

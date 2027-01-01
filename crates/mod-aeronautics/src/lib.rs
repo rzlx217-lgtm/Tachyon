@@ -407,6 +407,9 @@ impl IPayloadHandler for NetHandler {
                         net::ServerMsg::HoseVisuals { vessel_id, links } => {
                             solid::set_hose_visuals(vessel_id, links)
                         }
+                        net::ServerMsg::HoseFlow { vessel_id, links } => {
+                            solid::pulse_hoses(vessel_id, links)
+                        }
                         net::ServerMsg::EngineSpeeds { vessel_id, speeds } => {
                             solid::set_engine_speeds(vessel_id, speeds)
                         }

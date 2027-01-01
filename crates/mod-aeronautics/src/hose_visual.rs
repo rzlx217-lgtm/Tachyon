@@ -1,5 +1,5 @@
 //! Client view of reciprocal Aviate hose links. The server only sends relative
-//! offsets. Tank contents and other machine data never enter this cache.
+//! offsets and activity flags. Tank contents never enter this cache.
 use crate::{server::aviate::hose, solid::RenderVessel};
 use aeronautics_physics::{Facing, Pos};
 use mod_api::{ClientHost, Compound, Tag};
@@ -16,6 +16,7 @@ pub(crate) struct Endpoint {
 }
 
 pub(crate) struct Span {
+    pub flowing: bool,
     pub ends: [Endpoint; 2],
     pub vessel: Option<usize>,
 }
@@ -23,6 +24,7 @@ pub(crate) struct Span {
 type Link = (Pos, u8);
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 struct Ports {
+    flowing: bool,
     input: Option<(u8, Link)>,
     output: Option<Link>,
 }
@@ -34,6 +36,9 @@ fn ports(pos: Pos, data: &Compound) -> Ports {
     );
     let input = if engine { 7 } else { 0 };
     Ports {
+        flowing: !engine
+            && hose::link(data, pos, 1).is_some()
+            && crate::server::aviate::hose_flow::flowing(data),
         input: hose::link(data, pos, input).map(|link| (input, link)),
         output: if engine {
             None
@@ -46,6 +51,9 @@ fn ports(pos: Pos, data: &Compound) -> Ports {
 pub(crate) fn tag(pos: Pos, data: &Compound) -> Compound {
     let mut visual = Compound::new();
     let p = ports(pos, data);
+    if p.flowing {
+        visual.insert("TachyonHoseFlow".into(), Tag::Byte(1));
+    }
     for n in [p.input.map(|(port, _)| port), p.output.map(|_| 1)]
         .into_iter()
         .flatten()
@@ -74,10 +82,10 @@ impl Ground {
     fn unload(&mut self, chunk: [i32; 2]) {
         self.0.retain(|pos, _| [pos[0] >> 4, pos[2] >> 4] != chunk);
     }
-    fn links(&self) -> impl Iterator<Item = (Pos, Pos, u8)> + '_ {
+    fn links(&self) -> impl Iterator<Item = (Pos, Pos, u8, bool)> + '_ {
         self.0.iter().filter_map(|(&a, p)| {
             let (b, port) = p.output?;
-            (self.0.get(&b)?.input == Some((port, (a, 1)))).then_some((a, b, port))
+            (self.0.get(&b)?.input == Some((port, (a, 1)))).then_some((a, b, port, p.flowing))
         })
     }
 }
@@ -160,17 +168,18 @@ pub(crate) fn spans(host: &dyn ClientHost, vessels: &[RenderVessel]) -> Vec<Span
                 .unwrap_or(Facing::North);
             endpoint(pos, id, facing, port)
         };
-        for (a, b, port) in ground {
+        for (a, b, port, flowing) in ground {
             if let (Some(a), Some(b)) = (end(a, 1), end(b, port)) {
                 out.push(Span {
                     ends: [a, b],
                     vessel: None,
+                    flowing,
                 });
             }
         }
     }
     for (i, v) in vessels.iter().enumerate() {
-        for (from, to) in crate::solid::hose_visuals(v) {
+        for (from, to, flowing) in crate::solid::hose_spans(v) {
             let (Some(a), Some(b)) = (
                 v.blocks.get(usize::from(from)),
                 v.blocks.get(usize::from(to)),
@@ -189,6 +198,7 @@ pub(crate) fn spans(host: &dyn ClientHost, vessels: &[RenderVessel]) -> Vec<Span
                 out.push(Span {
                     ends: [a, b],
                     vessel: Some(i),
+                    flowing,
                 });
             }
         }
@@ -224,7 +234,7 @@ mod tests {
         grid.update(a, &tag(a, &rad));
         assert_eq!(grid.links().count(), 2);
         grid.unload([-1, 0]);
-        assert_eq!(grid.links().collect::<Vec<_>>(), [(b, c, 7)]);
+        assert_eq!(grid.links().collect::<Vec<_>>(), [(b, c, 7, false)]);
         grid.update(a, &tag(a, &rad));
         grid.update(b, &Compound::new());
         assert_eq!(grid.links().count(), 0);

@@ -4127,6 +4127,7 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
         let mut instruments = None;
         let mut cargo_updates = Vec::new();
         let mut dock_sounds = Vec::new();
+        let mut hose_pulses = Vec::new();
         let (hull, pose_snap, rotor_angles, gyro_axes) = {
             let mut s = lock();
             if let Ok(batch) = &changes
@@ -4169,7 +4170,12 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
             let piston_moved = dock_steps.len() != previous_steps;
             active.body = v.body;
             let mut changed = match changes {
-                Ok(batch) => batch.apply(active),
+                Ok(mut batch) => {
+                    if batch.first_removal().is_none() {
+                        hose_pulses = std::mem::take(&mut batch.hose_pulses);
+                    }
+                    batch.apply(active)
+                }
                 Err(_) => {
                     if tick % 200 == 0 {
                         log::error!("Aeronautics: invalid machine cargo on vessel {}", id);
@@ -4285,6 +4291,15 @@ pub(crate) fn level_tick(host: &mut dyn ServerHost, level: mod_api::LevelRef) {
         );
         if let Some(snap) = geometry {
             broadcast_msg(host, &ServerMsg::Snapshot(snap));
+        }
+        if !hose_pulses.is_empty() {
+            broadcast_msg(
+                host,
+                &ServerMsg::HoseFlow {
+                    vessel_id: id,
+                    links: hose_pulses,
+                },
+            );
         }
         if let Some(msg) = instruments {
             broadcast_msg(host, &msg);
