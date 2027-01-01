@@ -208,7 +208,7 @@ pub fn room(host: &mut dyn Host, pos: Pos, face: Direction, fluid: &str) -> i32 
         return UNLIMITED;
     }
     let dimension = host.dimension();
-    host.fluid_tanks_mut(dimension, pos, face)
+    host.fluid_tanks_for(dimension, pos, face, fluid)
         .map(|tanks| {
             tanks
                 .iter()

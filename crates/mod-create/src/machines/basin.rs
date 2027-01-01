@@ -1206,7 +1206,7 @@ fn clear_overflow(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity) ->
         // Only a whole fluid stack goes (`fill != amount` breaks out).
         let dimension = host.dimension();
         let room: i32 = host
-            .fluid_tanks_mut(dimension, target, face)
+            .fluid_tanks_for(dimension, target, face, &fluid)
             .map(|tanks| {
                 tanks
                     .iter()
@@ -1319,7 +1319,7 @@ const BUCKET: i32 = 1000;
 
 fn room_for(host: &mut dyn Host, pos: Pos, fluid: &str) -> i32 {
     let dimension = host.dimension();
-    host.fluid_tanks_mut(dimension, pos, Direction::Up)
+    host.fluid_tanks_for(dimension, pos, Direction::Up, fluid)
         .map(|tanks| {
             tanks
                 .iter()

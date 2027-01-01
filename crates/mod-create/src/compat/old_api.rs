@@ -1236,6 +1236,17 @@ pub trait Host {
         pos: [i32; 3],
         face: Direction,
     ) -> Option<Vec<NativeFluidTank>> {
+        // Discovery and drain queries have no offered fluid.
+        self.fluid_tanks_for(dimension, pos, face, "minecraft:water")
+    }
+    /// Probe empty capability tanks with the fluid a caller intends to insert.
+    fn fluid_tanks_for(
+        &mut self,
+        dimension: &str,
+        pos: [i32; 3],
+        face: Direction,
+        fluid: &str,
+    ) -> Option<Vec<NativeFluidTank>> {
         self.fluid_tanks(dimension, pos, face)
     }
     fn give_items(&mut self, item: &str, count: u32) -> u32 {

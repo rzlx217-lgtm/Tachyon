@@ -349,3 +349,107 @@ impl Hooks for Pump {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::compat::{Direction, NativeFluidTank};
+
+    const SOURCE: Pos = [-1, 0, 0];
+    const FUEL: &str = "create_aviate:octanated_lava";
+    const OIL: &str = "create_aviate:castor_oil";
+
+    struct Network {
+        source: &'static str,
+        remaining: i32,
+        received: [i32; 2],
+    }
+
+    impl Host for Network {
+        fn dimension(&self) -> &'static str {
+            "minecraft:overworld"
+        }
+        fn block(&self, _: Pos) -> String {
+            "test:selective_tank".into()
+        }
+        fn fluid_tanks_for(
+            &mut self,
+            _: &str,
+            pos: Pos,
+            _: Direction,
+            probe: &str,
+        ) -> Option<Vec<NativeFluidTank>> {
+            let source = pos == SOURCE;
+            let accepts = matches!((pos, probe), ([1, 0, 0], FUEL) | ([1, 0, 1], OIL));
+            Some(vec![NativeFluidTank {
+                tank: 0,
+                fluid: source.then(|| self.source.into()),
+                amount: if source { self.remaining } else { 0 },
+                capacity: if source || accepts { 1000 } else { 0 },
+                can_fill: accepts,
+                can_drain: source,
+            }])
+        }
+        fn fluid_extract(
+            &mut self,
+            _: &str,
+            _: Pos,
+            _: Direction,
+            amount: i32,
+        ) -> Option<(String, i32)> {
+            self.remaining -= amount;
+            Some((self.source.into(), amount))
+        }
+        fn fluid_insert(&mut self, pos: Pos, _: Direction, fluid: &str, amount: i32) -> i32 {
+            assert_eq!(fluid, self.source);
+            self.received[pos[2] as usize] += amount;
+            0
+        }
+    }
+
+    #[test]
+    fn pump_routes_by_offered_fluid_before_draining_the_source() {
+        let endpoint = |handler, face| Endpoint {
+            handler,
+            face,
+            pressure: 64.0,
+        };
+        let mut state = State {
+            facing: Dir::East,
+            speed: 64.0,
+            solved: 0,
+            seen: 0,
+            pull: Side {
+                endpoints: vec![endpoint(SOURCE, Dir::East)],
+                ..Side::default()
+            },
+            push: Side {
+                endpoints: vec![
+                    endpoint([1, 0, 0], Dir::West),
+                    endpoint([1, 0, 1], Dir::West),
+                ],
+                ..Side::default()
+            },
+            warmup: 0,
+            filtered: false,
+            by_fluid: HashMap::new(),
+        };
+        for (source, remaining, received) in [
+            (FUEL, 0, [20, 0]),
+            (OIL, 0, [0, 20]),
+            ("minecraft:water", 20, [0, 0]),
+        ] {
+            let mut network = Network {
+                source,
+                remaining: 20,
+                received: [0; 2],
+            };
+            transfer(&mut network, [0; 3], &mut state);
+            assert_eq!(
+                (network.remaining, network.received),
+                (remaining, received),
+                "{source}"
+            );
+        }
+    }
+}

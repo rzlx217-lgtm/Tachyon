@@ -1486,11 +1486,12 @@ impl Host for Adapter<'_> {
     }
 
     /// `fluid_tanks`, and for a block the modules do not own the server's `FLUIDS` capability (a `&mut` read).
-    fn fluid_tanks_mut(
+    fn fluid_tanks_for(
         &mut self,
         dimension: &str,
         pos: [i32; 3],
         face: Direction,
+        fluid: &str,
     ) -> Option<Vec<NativeFluidTank>> {
         if let Some(found) = self.fluid_tanks(dimension, pos, face) {
             return Some(found);
@@ -1498,11 +1499,9 @@ impl Host for Adapter<'_> {
         let host = self.server_mut()?;
         let level = host.level(dimension)?;
         let cap = level.capability(host, &mod_api::FLUIDS, pos, Some(face))?;
-        // An empty tank has no resource to ask the capacity of: water stands in for "any fluid".
-        let probe = mod_api::FluidResource::of(&mod_api::FluidStack::new(
-            host.fluid_key("minecraft:water")?,
-            1,
-        ));
+        // Selective tanks can report zero capacity for a different fluid.
+        let probe =
+            mod_api::FluidResource::of(&mod_api::FluidStack::new(host.fluid_key(fluid)?, 1));
         let mut tanks = Vec::new();
         for tank in 0..cap.size(host) {
             let resource = cap.resource(host, tank);
