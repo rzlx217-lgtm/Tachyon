@@ -28,6 +28,26 @@ Modpack ini berisi 32 file chapter, bukan 33 seperti tertulis di rencana induk.
 
 Lima chapter hanya meminta item dari Minecraft, Create dan Create Aeronautics: `welcome`, `egetting_started`, `ecopper_age`, `simulated` dan `offroad`. Chapter lain tetap tampil, tetapi baru bisa diselesaikan setelah mod yang tercantum di `needs` tersedia.
 
+### Mod yang menahan quest
+
+Dihitung 2 Januari 2027 dari item dan blok yang diminta tiap task. **287 dari 662 quest** hanya meminta Minecraft, Create dan Create Aeronautics, atau tidak meminta item sama sekali. Hampir semua quest lain menunggu satu mod saja, jadi setiap mod yang selesai langsung membuka sejumlah quest di kolom kedua.
+
+| Mod | Quest yang terbuka | Gelombang |
+|---|---:|---|
+| `electroenergetics` | 39 | W4a |
+| `create_new_age` | 32 | W4a |
+| `create_connected` | 27 | W4a |
+| `create_confectionery` | 23 | W4b |
+| `create_submarine` | 20 | W3 |
+| `immersive_aircraft` | 20 | W5 |
+| `create_optical` | 19 | W4a |
+| `bits_n_tracks` | 18 | W3 |
+| `createthrusters` | 16 | W3 |
+| `petrochem`, `createdieselgenerators` | 14 dan 14 | W4a |
+| `createpropulsion` | 13 | W3 |
+
+Angka ini menghitung item yang diminta, bukan apakah quest sebelumnya dalam rantai bisa diselesaikan.
+
 ## Yang berubah saat konversi
 
 - Warna dan format teks (`&6`, `&l`) dihapus. Penanda halaman dan gambar di deskripsi dilewati.
