@@ -458,6 +458,17 @@ fn int<K: Ord + for<'a> From<&'a str>>(nbt: &BTreeMap<K, Tag>, key: &str) -> i32
     }
 }
 
+/// What a Creative Motor makes: the speed set on it, the other way round for one facing a
+/// negative direction (`CreativeMotorBlockEntity.getGeneratedSpeed`), as aboard a vessel.
+fn motor_generated(nbt: &Compound, facing: Dir) -> f32 {
+    let set = if util::has(nbt, SCROLL_VALUE) {
+        int(nbt, SCROLL_VALUE) as f32
+    } else {
+        float(nbt, GENERATED).unwrap_or(MOTOR_DEFAULT)
+    };
+    set * facing.sign() as f32
+}
+
 fn add(a: [i32; 3], b: [i32; 3]) -> [i32; 3] {
     [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
 }
@@ -516,6 +527,19 @@ fn connected_orientation(
         Block::WaterWheel => preferred_shaft(neighbour).map(|s| s.axis().name()),
         _ => None,
     }
+}
+
+/// Crushing wheels with their motors on opposite sides only crush because of this.
+#[cfg(test)]
+#[test]
+fn a_motor_facing_a_negative_direction_turns_the_other_way() {
+    let fresh = Compound::new();
+    assert_eq!(motor_generated(&fresh, Dir::East), 16.0);
+    assert_eq!(motor_generated(&fresh, Dir::West), -16.0);
+    let mut set = Compound::new();
+    set.insert(SCROLL_VALUE.into(), Tag::Int(-64));
+    assert_eq!(motor_generated(&set, Dir::South), -64.0);
+    assert_eq!(motor_generated(&set, Dir::North), 64.0);
 }
 
 #[cfg(test)]
@@ -744,12 +768,8 @@ impl Hooks for Core {
             _ => Node::passive(kind),
         };
         match kind {
-            Kind::Motor(_) => {
-                node.generated = if util::has(&event.entity.nbt, SCROLL_VALUE) {
-                    int(&event.entity.nbt, SCROLL_VALUE) as f32
-                } else {
-                    float(&event.entity.nbt, GENERATED).unwrap_or(MOTOR_DEFAULT)
-                };
+            Kind::Motor(facing) => {
+                node.generated = motor_generated(&event.entity.nbt, facing);
                 node.capacity = MOTOR_CAPACITY;
             }
             Kind::Crank(facing) => {

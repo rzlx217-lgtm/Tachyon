@@ -8,18 +8,14 @@
         "predicate_type": "minecraft:tag_match",
         "tag": "minecraft:stone_ore_replaceables"
       },
-      "state": {
-        "id": "kinetica:tin_ore"
-      }
+      "state": "kinetica:tin_ore"
     },
     {
       "target": {
         "predicate_type": "minecraft:tag_match",
         "tag": "minecraft:deepslate_ore_replaceables"
       },
-      "state": {
-        "id": "kinetica:deepslate_tin_ore"
-      }
+      "state": "kinetica:deepslate_tin_ore"
     }
   ]
 }

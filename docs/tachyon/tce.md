@@ -184,7 +184,7 @@ Lapisan yang memberi blok modpack perilaku di luar template vanilla-nya. Rencana
 
 ## Bijih di dunia
 
-- Content mod boleh menambah `configured_feature` dan `placed_feature`, tetapi tidak boleh mengubah
+- Content mod boleh menambah `worldgen/feature` (dulu `configured_feature`) dan `placed_feature`, tetapi tidak boleh mengubah
   bioma. Karena itu Tachyon menambah kunci `"horizon:beside": "<fitur vanilla>"` pada placed feature
   (`mod_content.rs`).
 - Fitur yang memakai kunci itu ditaruh tepat setelah fitur vanilla yang disebut, pada langkah yang
