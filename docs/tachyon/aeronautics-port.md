@@ -2,6 +2,12 @@
 
 **1 Januari 2027 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 95 - tampilan selang
+
+Klien menggambar satu lengkung per sambungan timbal balik. Di darat, data visual hanya berisi posisi relatif dan status manifold. Di kapal, paket 37 mengirim pasangan indeks blok. Paket 36 tetap memuat data putaran dan baling-baling. Saat kapal miring, titik sambungan dan lengkungan mengikuti orientasi kapal.
+
+Model segmen bergantian memakai dua bahan dari JAR pemain. Saat model tidak tersedia, klien menggambar garis. Uji lokal 588/588 mencakup orientasi, jarak pandang, batas jumlah segmen, pergantian chunk, penghapusan sambungan terakhir dan pembedaan paket lama. Verifikasi langsung di layar dan LAN masih terbuka.
+
 ## Milestone 94 - pelepasan selang
 
 Saat pemain menghancurkan mesin, pengait atau radiator, server memeriksa tautan balik pada setiap ujung yang dimuat. Di Survival setiap sambungan yang terverifikasi menjatuhkan satu selang. Di Creative sambungan terlepas tanpa drop. Pelepasan manifold dengan ratchet mengembalikan manifold dan selang dalam satu transaksi.

@@ -14,7 +14,7 @@
 
 Tachyon adalah fork [Horizon](https://github.com/horizon-rust/horizon) berbasis Rust dan wgpu. Di modpack [Aether & Gears](docs/tachyon/rencana-modpack.md), kamu bisa menggerakkan mesin dengan kincir air, merakit kapal udara dengan Honey Glue, lalu mengatur baling-balingnya lewat jaringan kinetik Create.
 
-> **1 Januari 2027 · Milestone 93** di branch `tachyon-aeronautics-kinetics`. Mesin piston Aviate kini bisa memakai radiator jarak jauh melalui selang dan pengait. Suhu, tekanan oli, dan isi tangki ikut berpindah saat kapal dirakit atau didaratkan. Fitur di branch ini masih dalam pengujian.
+> **1 Januari 2027 · Milestone 95** di branch `tachyon-aeronautics-kinetics`. Mesin piston Aviate kini bisa memakai radiator jarak jauh melalui selang dan pengait. Suhu, tekanan oli, dan isi tangki ikut berpindah saat kapal dirakit atau didaratkan. Fitur di branch ini masih dalam pengujian.
 
 Gunakan [Horizon Quests](crates/horizon-quests) untuk melihat tugas dan mengambil hadiah. Tandai lokasi pabrik atau tempat pendaratan di [Megamap](tachyon/content/megamap) agar mudah ditemukan lagi.
 
@@ -44,7 +44,8 @@ Gunakan [Horizon Quests](crates/horizon-quests) untuk melihat tugas dan mengambi
 - **M90** membuka tiga tangki mesin Aviate untuk pompa Create. Pasang manifold untuk mengisi air, antifreeze atau profreeze.
 - **M91** menghitung panas mesin dari beban, aliran udara dan radiator. Pengujian lokal mencatat 558 tes Aeronautics, 188 tes fisika dan 210 tes Create lulus. Dua tes lain berstatus `ignored`.
 - **Mod prioritas M4** mendukung resep gem pengalaman saat Ars Nouveau aktif. Mechanical Grindstone menyimpan pembayaran XP agar tidak terulang setelah muat ulang.
-- **M92–M93** menambahkan semburan knalpot, muffler dan sambungan radiator lewat selang. Sebanyak 574 tes lokal Aeronautics lulus. Visual selang, aliran cairan melalui selang dan playtest LAN masih terbuka.
+- **M92–M94** menambahkan semburan knalpot, muffler dan sambungan radiator. Pemain bisa mengambil selang kembali saat membongkar ujung yang terhubung.
+- **M95** menampilkan selang di darat dan di kapal. Lengkung selang mengikuti jarak dan kemiringan kapal. Sebanyak 588 tes lokal Aeronautics lulus. Tampilan di LAN perlu diuji langsung. Aliran cairan melalui selang belum tersedia.
 
 ### Sneak peek
 

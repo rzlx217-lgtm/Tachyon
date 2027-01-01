@@ -1,5 +1,9 @@
 # Aeronautics Playtest Follow-up Plan
 
+## M95 - tampilan selang
+
+Buat jalur radiator melalui pengait di seberang batas chunk. Periksa dari klien kedua setelah masuk LAN. Pindah sampai satu ujung keluar dari jarak muat lalu kembali. Kedua ruas harus kembali tanpa duplikat. Rakit kapal dan miringkan badan, lalu lepas selang tanpa mengubah bentuk kapal. Periksa bahwa titik sambungan mengikuti blok dan ruas yang dilepas langsung hilang. Coba juga sambungan vertikal dan periksa baling-baling tetap berputar.
+
 ## M94 - pembongkaran
 
 Hancurkan pengait di antara dua ruas saat keduanya dimuat. Harapkan dua selang di Survival dan nol di Creative. Ulangi dengan melepas manifold menggunakan ratchet. Periksa bahwa radiator dapat disambungkan kembali. Pada sambungan lintas chunk, uji bahwa ratchet tidak menghapus catatan ketika ujung lain belum dimuat.
