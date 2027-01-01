@@ -18,7 +18,7 @@ Transaksi darat dan kapal memeriksa stok sebelum mengubah NBT. Penolakan simpan 
 
 Ketujuh keluarga mesin menerima redstone starter, engine muffler dan cooling manifold. Di Survival, setiap pemasangan memakai satu item. Ratchet melepas satu aksesori per klik: starter, muffler, manifold, lalu filter oli jika sesuai. Klik duplikat tidak mengubah revisi kargo atau mengirim snapshot baru. Saat starter dicopot pada mesin manual yang belum menyala lewat tangan, RPM dan fase starter lama dihapus.
 
-Verifikasi 31 Desember 2026: 18 tes fokus Aviate dan seluruh 529 tes pustaka `mod-aeronautics` lulus serial secara offline. Tes merakit mesin dengan empat aksesori, memuat ulang kapal sebelum setiap pelepasan, memeriksa urutan item dan memeriksa NBT setelah mendarat. Ratchet belum membongkar piston tambahan pada mesin berjari-jari: jika `EnginePistons` positif, aksesori tetap terpasang. Suara muffler, simulasi pendinginan manifold, drop saat blok pecah dan playtest LAN masih terbuka.
+Verifikasi 31 Desember 2026: 18 tes fokus Aviate dan seluruh 529 tes pustaka `mod-aeronautics` lulus serial secara offline. Tes merakit mesin dengan empat aksesori, memuat ulang kapal sebelum setiap pelepasan, memeriksa urutan item dan memeriksa NBT setelah mendarat. Ratchet belum membongkar piston tambahan pada mesin berjari-jari: jika `EnginePistons` positif, aksesori tetap terpasang. Suara muffler, simulasi pendinginan manifold dan playtest LAN masih terbuka.
 
 ## Milestone 85: filter oli mesin Aviate
 
