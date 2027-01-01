@@ -69,7 +69,7 @@ Untuk Bulan, isi tiga tangki bawah dan dua tangki atas. Untuk asteroid, isi ketu
 
 ### Perangkat airframe tambahan
 
-Paket ini juga menyediakan lima blok pendukung baru untuk rakitan yang lebih teknis. **Manifold Bahan Bakar** merapikan jalur tangki dan ruang tekanan. **Unit Kendali Reaksi** menjadi rumah vernier dan kendali sikap. Setiap unit memberi 20% tambahan laju bank orbital, hingga empat unit. **Kaki Pendaratan** memperlebar tumpuan saat turun dan menaikkan batas sentuh lunak 0,75 m/dtk per kaki, maksimal empat kaki. **Radiator Termal** menandai panel pendingin di sisi badan. **Beacon Navigasi** memberi titik referensi bercahaya pada dek dan menara. Blok-blok ini punya resep Create sendiri dan dapat masuk ke badan yang direkatkan. Unit Kendali Reaksi dan radiator tidak menggantikan mesin atau ruang tekanan.
+Paket ini juga menyediakan lima blok pendukung baru untuk rakitan yang lebih teknis. **Manifold Bahan Bakar** merapikan jalur tangki dan ruang tekanan. **Unit Kendali Reaksi** menjadi rumah vernier dan kendali sikap. Setiap unit memberi 20% tambahan laju bank orbital, hingga empat unit. **Kaki Pendaratan** memperlebar tumpuan saat turun dan menaikkan batas sentuh lunak 0,75 m/dtk per kaki, maksimal empat kaki. **Radiator Termal** menandai panel pendingin di sisi badan. **Beacon Navigasi** memberi titik referensi bercahaya pada dek dan menara. Blok-blok ini punya resep Create sendiri dan dapat masuk ke badan yang direkatkan. Unit Kendali Reaksi dan radiator tidak menggantikan mesin atau ruang tekanan. Saat terbang, HUD hologram menampilkan jumlah RCS, kaki, manifold, radiator, dan beacon yang benar-benar terbaca dari airframe.
 
 ### Memadukan bahan bangunan lain
 
