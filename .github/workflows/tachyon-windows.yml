@@ -50,8 +50,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Keep the Aeronautics test release independent of the Minecraft cache.
-  # Testers supply their own prepared resources and mod imports.
+  # The Aeronautics test release includes the prepared Minecraft 26.3 resources
+  # so a tester can launch it immediately.
   aeronautics:
     if: inputs.release_windows && github.ref == 'refs/heads/tachyon-aeronautics-kinetics'
     runs-on: windows-latest
@@ -63,6 +63,13 @@ jobs:
       TACHYON_BUILD: windows-${{ github.run_number }}
     steps:
       - uses: actions/checkout@v4
+      - name: Minecraft 26.3 resources
+        uses: actions/cache/restore@v4
+        with:
+          path: .tachyon/resources
+          key: xos-resources-26.3-${{ hashFiles('research-lock.json', 'crates/horizon-prepare/**', 'mods/horizon/src/test/java/dev/horizonlab/parity/**') }}
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -77,7 +84,7 @@ jobs:
           mkdir -p dist
           printf 'Build Windows x64 #%s - profil `%s` - commit `%s`\n\n' "$GITHUB_RUN_NUMBER" "$PROFILE" "$GITHUB_SHA" > dist/testing.md
           cat .github/tachyon/aeronautics-testing.md >> dist/testing.md
-          python .github/tachyon/package-aeronautics.py "target/$PROFILE/tachyon-desktop.exe"
+          python .github/tachyon/package-aeronautics.py "target/$PROFILE/tachyon-desktop.exe" ".tachyon/resources/horizon-client/26.3"
           cd dist
           sha256sum Tachyon-Aeronautics-windows.zip | tee Tachyon-Aeronautics-windows.zip.sha256
           sha256sum --check Tachyon-Aeronautics-windows.zip.sha256

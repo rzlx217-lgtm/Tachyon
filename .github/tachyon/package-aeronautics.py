@@ -5,7 +5,7 @@ from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
 
 
-def package(exe: Path, dist: Path, content: Path) -> None:
+def package(exe: Path, dist: Path, content: Path, vanilla: Path | None = None) -> None:
     files = {"Tachyon.exe": exe, "README.md": dist / "testing.md"}
     for name in (
         "horizon-mod.toml",
@@ -16,6 +16,10 @@ def package(exe: Path, dist: Path, content: Path) -> None:
         "assets/tachyon_aeronautics/shaders/pipeline/symmetric_sail_preview.wgsl",
     ):
         files[f"resources/tachyon-mods/tachyon_aeronautics/{name}"] = content / name
+    if vanilla is not None:
+        for path in vanilla.rglob("*"):
+            if path.is_file():
+                files[f"resources/{path.relative_to(vanilla).as_posix()}"] = path
     archive = dist / "Tachyon-Aeronautics-windows.zip"
     with ZipFile(archive, "w", ZIP_DEFLATED, compresslevel=5) as output:
         for name, path in files.items():
@@ -30,4 +34,5 @@ def package(exe: Path, dist: Path, content: Path) -> None:
 
 
 if __name__ == "__main__":
-    package(Path(sys.argv[1]), Path("dist"), Path("tachyon/content/tachyon_aeronautics"))
+    vanilla = Path(sys.argv[2]) if len(sys.argv) > 2 else None
+    package(Path(sys.argv[1]), Path("dist"), Path("tachyon/content/tachyon_aeronautics"), vanilla)
