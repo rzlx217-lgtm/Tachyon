@@ -53,6 +53,7 @@ jobs:
   # The Aeronautics test release includes the prepared Minecraft 26.3 resources
   # so a tester can launch it immediately.
   aeronautics:
+    needs: resources
     if: inputs.release_windows && github.ref == 'refs/heads/tachyon-aeronautics-kinetics'
     runs-on: windows-latest
     timeout-minutes: 150
@@ -67,9 +68,8 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .tachyon/resources
-          key: xos-resources-26.3-${{ hashFiles('research-lock.json', 'crates/horizon-prepare/**', 'mods/horizon/src/test/java/dev/horizonlab/parity/**') }}
-          restore-keys: |
-            xos-resources-26.3-
+          key: ${{ needs.resources.outputs.key }}
+          fail-on-cache-miss: true
           enableCrossOsArchive: true
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
@@ -105,7 +105,6 @@ jobs:
   # The resources in a cache Windows can read (a cross-OS archive), from the
   # APK workflow's cache when it has them, else prepared here on Linux.
   resources:
-    if: ${{ !(inputs.release_windows && github.ref == 'refs/heads/tachyon-aeronautics-kinetics') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
@@ -166,6 +165,7 @@ jobs:
           enableCrossOsArchive: true
 
   windows:
+    if: ${{ !(inputs.release_windows && github.ref == 'refs/heads/tachyon-aeronautics-kinetics') }}
     needs: resources
     runs-on: windows-latest
     timeout-minutes: 150

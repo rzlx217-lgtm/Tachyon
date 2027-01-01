@@ -1,11 +1,11 @@
 ## Uji Create Aeronautics 1.3.3
 
-Build eksperimental dari `tachyon-aeronautics-kinetics`, termasuk perubahan hingga `00ba15268a`. Catat hasil tiap langkah dan laporkan perbedaan di issue #10 dengan nomor build, posisi blok, arah poros, RPM, dan tangkapan layar. Parity masih parsial. Animasi Cannon saat mendarat dan waktu tunda redstone di kapal masih perlu dikerjakan.
+Build eksperimental dari `tachyon-aeronautics-kinetics`. Nomor build dan commit tertera di atas. Gunakan untuk uji pribadi. Jangan bagikan paket berisi resource Minecraft.
 
 ### Persiapan
 
 1. Unduh ZIP dan berkas `.sha256` ke folder yang sama. Bandingkan `Get-FileHash .\Tachyon-Aeronautics-windows.zip -Algorithm SHA256` dengan isi berkas checksum.
-2. Salin folder `resources` dari instalasi Tachyon Windows 26.3 milik Anda ke folder uji baru. Ekstrak ZIP di sana dan izinkan penggantian file pendukung dalam salinan itu. Pastikan `Tachyon.exe` bersebelahan dengan `resources\horizon-resources.json` di dalam folder uji. ZIP ini tidak menyertakan resource Minecraft maupun JAR.
+2. Ekstrak seluruh ZIP ke folder baru. Resource Minecraft 26.3 sudah disertakan. Pastikan `resources/horizon-resources.json` berada di samping `Tachyon.exe` dalam folder hasil ekstraksi. JAR mod diimpor terpisah.
 3. Jalankan `Tachyon.exe` pada Windows x64 dengan DirectX 12 atau Vulkan. Gunakan instalasi uji terpisah dan dunia kreatif baru. Di peluncur, impor Create 6.0.10 dan Create Aeronautics 1.3.3 milik Anda. Periksa bahwa Simulated, Aeronautics, dan Offroad aktif. Untuk LAN gunakan build yang sama pada kedua perangkat.
 
 ### Langkah dan hasil yang diharapkan
