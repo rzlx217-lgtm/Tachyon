@@ -14,7 +14,7 @@
 
 Tachyon adalah fork [Horizon](https://github.com/horizon-rust/horizon) berbasis Rust dan wgpu. Di modpack [Aether & Gears](docs/tachyon/rencana-modpack.md), kamu bisa menggerakkan mesin dengan kincir air, merakit kapal udara dengan Honey Glue, lalu mengatur baling-balingnya lewat jaringan kinetik Create.
 
-> **Status pengembangan - 1 Januari 2027:** branch `tachyon-aeronautics-kinetics` berada pada **Milestone 87**. Fokus aktifnya adalah parity Aeronautics/Aviate, pengujian server kapal, dan integrasi bertahap mod prioritas. Sneak peek di bawah masih dapat berubah sebelum masuk rilis.
+> **Status pengembangan - 1 Januari 2027:** branch `tachyon-aeronautics-kinetics` berada pada **Milestone 88**. Fokus aktifnya adalah parity Aeronautics/Aviate, pengujian server kapal, dan integrasi bertahap mod prioritas. Sneak peek di bawah masih dapat berubah sebelum masuk rilis.
 
 Gunakan [Horizon Quests](crates/horizon-quests) untuk melihat tugas dan mengambil hadiah. Tandai lokasi pabrik atau tempat pendaratan di [Megamap](tachyon/content/megamap) agar mudah ditemukan lagi.
 
@@ -41,14 +41,14 @@ Gunakan [Horizon Quests](crates/horizon-quests) untuk melihat tugas dan mengambi
 
 ### Proses yang sedang berjalan
 
-- **M87 Aviate piston refit:** jenis piston disimpan per tahap sehingga ratchet mengembalikan piston Aviate atau Diesel dalam urutan terbalik, termasuk setelah reload dan landing.
+- **M88 Aviate refit drops:** BlockDropsEvent memulihkan starter, muffler, cooling manifold dan filter oli yang benar-benar terpasang saat engine dihancurkan, tanpa menggandakan drop engine normal.
 - **Verifikasi parity:** setiap perubahan server diuji di jalur darat dan onboard, lalu dijalankan melalui suite `mod-aeronautics` serial dan CI desktop/Android ARM64.
 - **Mod prioritas M4:** resep gem pengalaman Ars Nouveau tetap opsional; saat Ars aktif, Mechanical Grindstone menghasilkan XP yang benar tanpa menggandakan pembayaran setelah reload.
-- **Tahap berikutnya:** memperluas playtest mesin Create/Aeronautics, validasi multiplayer LAN, dan menghubungkan fitur M5 Slice & Dice ke alur dunia secara lebih lengkap.
+- **Tahap berikutnya:** memetakan cooling manifold ke coolant, hose dan radiator, memperluas playtest mesin Create/Aeronautics, lalu memvalidasi multiplayer LAN.
 
 ### Sneak peek
 
-- **Mesin piston Aviate yang bisa direfit:** pasang piston bertahap untuk menaikkan kapasitas silinder, lalu gunakan ratchet untuk membongkar kembali setiap tahap tanpa kehilangan jenis item.
+- **Engine Aviate yang dapat dipulihkan:** aksesori refit tetap ikut keluar saat engine dihancurkan, sementara piston bertahap dapat dibongkar kembali tanpa kehilangan jenis item.
 - **Kapal yang makin mekanis:** poros Create, baling-baling, roda, rem, sensor redstone, Steam Vent, rope winch, spring dan docking connector sudah menjadi fondasi kendaraan yang dapat dirakit ulang.
 - **Jalur sihir dan otomasi:** Easy Magic, Experience Lantern, Printer, Blaze Enchanter dan Mechanical Grindstone sedang disatukan sebagai jalur XP; resep Ars Nouveau tetap tidak wajib.
 - **Survival route:** ransel, struktur eksplorasi, laut/ballast, makanan Slice & Dice dan mesin energi akan menyusun perjalanan dari era eksplorasi menuju kapal udara.
