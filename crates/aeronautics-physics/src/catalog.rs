@@ -401,10 +401,17 @@ mod tests {
     #[test]
     fn rocket_support_hardware_has_distinct_mass_and_drag_profiles() {
         assert_eq!(classify("create_quantum:fuel_manifold").mass_kg, 80.);
-        assert_eq!(classify("create_quantum:reaction_control_unit").mass_kg, 70.);
-        assert!(classify("create_quantum:thermal_radiator").drag_area
-            > classify("create_quantum:navigation_beacon").drag_area);
-        assert!(classify("create_quantum:landing_leg").drag_area
-            > classify("create_quantum:fuel_manifold").drag_area);
+        assert_eq!(
+            classify("create_quantum:reaction_control_unit").mass_kg,
+            70.
+        );
+        assert!(
+            classify("create_quantum:thermal_radiator").drag_area
+                > classify("create_quantum:navigation_beacon").drag_area
+        );
+        assert!(
+            classify("create_quantum:landing_leg").drag_area
+                > classify("create_quantum:fuel_manifold").drag_area
+        );
     }
 }
