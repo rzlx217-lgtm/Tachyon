@@ -41,8 +41,10 @@ Gunakan [Horizon Quests](crates/horizon-quests) untuk melihat tugas dan mengambi
 
 ### Proses yang sedang berjalan
 
+**1 Januari 2027 · Create Aviate M98 dan Mod Prioritas M4.** [CI desktop dan Android ARM64](https://github.com/rzlx217-lgtm/Tachyon/actions/runs/53105470372) lulus pada `370d3c2af5`. Dari pengujian yang dijalankan, 3.668 tes lulus dan dua diabaikan. [CI M4](https://github.com/rzlx217-lgtm/Tachyon/actions/runs/53103161424) juga lulus. Verifikasi berikutnya mencakup tampilan di perangkat Android dan sesi LAN dengan dua pemain.
+
 - **M90** membuka tiga tangki mesin Aviate untuk pompa Create. Pasang manifold untuk mengisi air, antifreeze atau profreeze.
-- **M91** menghitung panas mesin dari beban, aliran udara dan radiator. Pengujian lokal mencatat 558 tes Aeronautics, 188 tes fisika dan 210 tes Create lulus. Dua tes lain berstatus `ignored`.
+- **M91** menghitung panas mesin dari beban, aliran udara dan radiator.
 - **Mod prioritas M4** menghubungkan Mechanical Grindstone ke poros, tangki 1.000 mB dan pompa. Saat Ars Nouveau aktif, kedua jenis gem menghasilkan 3 atau 12 mB XP. Mesin menyimpan sisa bahan dan kemajuan agar XP tidak dibayarkan dua kali setelah muat ulang. [Langkah uji di dunia](docs/tachyon/mod-prioritas.md#skenario-uji-dunia-yang-masih-perlu-dijalankan).
 - **M92–M94** menambahkan semburan knalpot, muffler dan sambungan radiator. Pemain bisa mengambil selang kembali saat membongkar ujung yang terhubung.
 - **M95** menampilkan selang di darat dan di kapal. Lengkung selang mengikuti jarak dan kemiringan kapal. Tampilan di LAN perlu diuji langsung.
@@ -52,6 +54,7 @@ Gunakan [Horizon Quests](crates/horizon-quests) untuk melihat tugas dan mengambi
 
 ### Sneak peek
 
+- **Otomasi XP.** Gunakan Mechanical Grindstone pada Item Drain kosong lalu pasang roda di atasnya. Sejajarkan sumbu roda dengan poros drain dan putar keduanya berlawanan arah. Sambungkan pompa ke tangki XP. Saat tangki tujuan penuh, sisa XP tetap di drain.
 - **Radiator jarak jauh.** Pegang fuel hose, klik mesin dengan manifold lalu klik radiator. Pompa air ke radiator dan amati tangki mesin terisi. Gunakan pengait untuk menyusun beberapa ruas. Klik sambil merunduk dengan ratchet untuk melepas satu ruas.
 
 - **Uji terbang di udara dingin.** Air dalam manifold bisa membeku. Coba antifreeze atau pertahankan sinyal starter selama 600 tick untuk mencairkannya.

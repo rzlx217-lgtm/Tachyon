@@ -152,6 +152,9 @@ Host masih perlu mengenali struktur beserta saluran yang terhubung, menjalankan 
 
 ## Bukti pengujian
 
+- **1 Januari 2027.** [CI M4](https://github.com/rzlx217-lgtm/Tachyon/actions/runs/53103161424) menguji konversi drain kosong, pemulihan XP setelah muat ulang, dan pengembalian bahan yang belum diproses. CLI Windows dari run yang sama lulus pemeriksaan 231 JAR dan 16 versi prioritas. Sebanyak 34 resep mesin aktif, termasuk lima resep grinding. Dua resep gem tetap bersyarat.
+- [Pemeriksaan lintas platform](https://github.com/rzlx217-lgtm/Tachyon/actions/runs/53105470372) pada `370d3c2af5` mencakup pompa yang hanya mendebit XP yang diterima tujuan dan roda vertikal yang meneruskan putaran. Roda vertikal tidak sejajar dengan poros drain horizontal. Pemeriksaan kompilasi Android ARM64 belum mencakup uji bermain di perangkat.
+
 **M0 lulus pada 26 Desember 2026.** [GitHub Actions untuk `313c87d29e`](https://github.com/rzlx217-lgtm/Tachyon/actions/runs/51911761271) meluluskan 97 tes terpilih tanpa kegagalan. Rinciannya adalah 31 tes aturan, 4 tes impor, 52 tes logika kipas, 4 tes kipas di `mod-create`, dan 6 tes klien. Tes klien mencakup pembayaran, penolakan biaya, mode kreatif, arah rak dan pemilihan paket. Pengujian ini belum menyimulasikan satu sesi pemain dari klik hingga konfirmasi server.
 
 - [GitHub Actions untuk `0dbc24a69a`](https://github.com/rzlx217-lgtm/Tachyon/actions/runs/51900435175) meluluskan 94 tes terpilih, build CLI Windows, pemeriksaan Android untuk `tachyon-mod-support`, `rustfmt` dan `clippy` pustaka tersebut. Pemeriksaan ulang jalur pemain tunggal kemudian menemukan bahwa jendela permainan memakai server internal. Commit `313c87d29e` memindahkan pembayaran ke server itu.
