@@ -42,9 +42,9 @@ jobs:
           cargo clippy --locked -p tachyon-mod-support --all-targets -- -D warnings
       - name: Importer and native Create fan
         run: |
-          cargo test --locked -p horizon-port-pack --lib tachyon
+          cargo test --locked -p horizon-port-pack --lib -- --test-threads=1
           cargo test --locked -p create-kinetics --lib fan
-          cargo test --locked -p mod-create --lib -- fan --test-threads=1
+          cargo test --locked -p mod-create --lib -- fan grindstone --test-threads=1
       - name: Check tracked content
         run: python3 tools/check_public_tree.py
       - name: Native package selection in the client
