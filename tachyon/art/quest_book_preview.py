@@ -132,7 +132,10 @@ class Painter:
             sheet = self.sheet(one["sprite"])
             if sheet:
                 x, y, w, h = one["src"]
-                self.paste(image, sheet.crop((x, y, x + w, y + h)), one["dst"][:2], one["dst"][2:], True)
+                # Cells may end inside a pixel: the last tile of a panel does.
+                left, top = int(x), int(y)
+                cell = sheet.crop((left, top, max(left + 1, round(x + w)), max(top + 1, round(y + h))))
+                self.paste(image, cell, one["dst"][:2], one["dst"][2:], True)
 
 
 def cube(face):

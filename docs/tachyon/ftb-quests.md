@@ -51,11 +51,23 @@ Belum diuji di dalam game: tampilan buku, tag filter yang aktif di dunia, dan kl
 
 ## Tampilan buku quest
 
-Cahaya di sekitar node menunjukkan status: biru bisa dikerjakan, jingga sedang berjalan, emas ada hadiah, hijau selesai. Bar di bawah node dan ikon task menunjukkan progresnya. Kode tampilan ada di `hq_look.rs` dan `hq_book.rs`; bingkai serta cahayanya dibuat oleh `tachyon/art/quest_book.py`.
+Buku quest memakai bahasa visual Create: meja gambar seorang insinyur. Semua tekstur digambar dari nol oleh `tachyon/art/quest_book.py`. Tidak ada aset Create yang disalin.
+
+| Keadaan quest | Node | Garis ke quest itu |
+|---|---|---|
+| Terkunci | Gambar garis di kertas cetak biru | Tinta tipis |
+| Bisa dikerjakan | Andesit, diam | Sabuk andesit |
+| Sedang dikerjakan | Tembaga, roda gigi berputar pelan, bar di bawahnya | Sabuk andesit |
+| Selesai | Kuningan, roda gigi berputar | Sabuk kuningan yang bergerak |
+| Hadiah menunggu | Kuningan, berdenyut dengan tanda "!" | Sabuk kuningan yang bergerak |
+
+Quest bulat memakai roda gigi kecil dan quest segi enam memakai roda gigi besar. Quest persegi dan wajik memakai pelat berpaku tanpa roda. Roda besar di latar berputar makin cepat seiring chapter selesai. Jarum di papan nama chapter dan tangki kaca di kanan menunjukkan progres yang sama. Chapter yang dibuka ada di label paket, dan deskripsi quest ada di selembar kertas.
+
+Kode tampilan ada di `hq_look.rs` dan `hq_book.rs`. Jika tekstur tidak terpasang, warna polos menggantikannya.
 
 Pratinjau tanpa menjalankan game (ikon diambil dari JAR pemain, jadi jangan commit hasilnya):
 
 ```sh
-cargo run -p horizon-quests --example book_preview -- <folder quests> <id chapter> target/ui/book.json 640x360
+cargo run -p horizon-quests --example book_preview -- <folder quests> <id chapter> target/ui/book.json 640x360 30
 python tachyon/art/quest_book_preview.py target/ui/book.json target/ui/book --jar <26.3.jar> --jar <create.jar>
 ```

@@ -1,7 +1,7 @@
 //! The quest book without the game: writes what it would draw as JSON, for
 //! `tachyon/art/quest_book_preview.py` to paint.
 //!
-//! `cargo run -p horizon-quests --example book_preview -- <pack folder> <chapter id> <out.json> [<w>x<h>]`
+//! `cargo run -p horizon-quests --example book_preview -- <pack folder> <chapter id> <out.json> [<w>x<h> [<ticks>]]`
 //!
 //! The pack folder holds `quests.json` and `chapters/`. Progress is made up:
 //! about the first third of the chapter is done, with one quest in progress
@@ -95,7 +95,9 @@ fn draws(list: &[Draw]) -> Vec<Value> {
 fn main() -> Result<(), String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let [pack, chapter, out, rest @ ..] = args.as_slice() else {
-        return Err("book_preview <pack folder> <chapter id> <out.json> [<w>x<h>]".to_owned());
+        return Err(
+            "book_preview <pack folder> <chapter id> <out.json> [<w>x<h> [<ticks>]]".to_owned(),
+        );
     };
     let size = rest.first().and_then(|size| size.split_once('x'));
     let (w, h) = match size {
@@ -123,7 +125,10 @@ fn main() -> Result<(), String> {
     let mut view = BookView::default();
     view.open(&away);
     view.show_chapter(&away, c);
-    view.clock = 30;
+    view.clock = match rest.get(1) {
+        Some(ticks) => ticks.parse().map_err(|_| "a bad number of ticks")?,
+        None => 30,
+    };
     let middle = |scene: &Scene, wanted: &dyn Fn(&Action) -> bool| {
         (scene.zones.iter().rev())
             .find(|(_, action)| wanted(action))

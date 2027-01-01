@@ -161,14 +161,30 @@ fn the_line_sheet_is_where_the_book_draws_it_from() {
     assert_eq!(&png[24..26], &[8, 6]);
 }
 
-#[test]
-fn the_glows_are_where_the_book_draws_them_from() {
-    use crate::hq_look::{GLOW_CELL, GLOW_SPRITE, Glow, glow_cell};
-    let (namespace, path) = GLOW_SPRITE.split_once(':').unwrap();
+/// The width and height of a GUI texture of the content mod.
+fn sheet_size(sprite: &str) -> [f32; 2] {
+    let (namespace, path) = sprite.split_once(':').unwrap();
     let file = content().join("assets").join(namespace);
     let png = std::fs::read(file.join(format!("textures/{path}.png"))).unwrap();
-    let side = |at: usize| u32::from_be_bytes(png[at..at + 4].try_into().unwrap()) as f32;
+    [16, 20].map(|at| u32::from_be_bytes(png[at..at + 4].try_into().unwrap()) as f32)
+}
+
+#[test]
+fn the_looks_sheets_end_where_their_last_cells_do() {
+    use crate::hq_look::{self as look, Glow, Metal, Part};
     // The last glow ends the sheet's width; the hazes are a row under both kinds.
-    let [x, y, w, h] = glow_cell(Glow::Done, true);
-    assert_eq!([x + w, y + h + GLOW_CELL], [side(16), side(20)]);
+    let [x, y, w, h] = look::glow_cell(Glow::Done, true);
+    assert_eq!(
+        [x + w, y + h + look::GLOW_CELL],
+        sheet_size(look::GLOW_SPRITE)
+    );
+    // The last turn of a large brass cogwheel.
+    let [x, y, w, h] = look::cog_cell(true, Metal::Brass, 0.999);
+    assert_eq!([x + w, y + h], sheet_size(look::COG_SPRITE));
+    // The last part is in the sheet's last row.
+    let [width, height] = sheet_size(look::PART_SPRITE);
+    let cell = look::PART_CELL * look::PART_SCALE;
+    assert_eq!(width, cell * look::PART_COLUMNS as f32);
+    let rows = (Part::Rivet as usize / look::PART_COLUMNS + 1) as f32;
+    assert_eq!(height, cell * rows);
 }
