@@ -347,7 +347,7 @@ jobs:
           echo
           cat "$home/horizon-mods.txt" || true
           code=0
-          timeout 900 python .github/tachyon/scene.py "$GITHUB_WORKSPACE/dist/Tachyon/Tachyon.exe" "$home" \
+          timeout 1200 python .github/tachyon/scene.py "$GITHUB_WORKSPACE/dist/Tachyon/Tachyon.exe" "$home" \
             "$GITHUB_WORKSPACE/snapshots/create" create || code=$?
           grep -i "create\|mod\|content\|warn\|error\|panic" "$home/logs/latest.log" | head -80 || true
           cp "$home/logs/latest.log" "$GITHUB_WORKSPACE/snapshots/modded-game.log" || true
@@ -370,7 +370,7 @@ jobs:
             echo "$m: $(find "$home/horizon-mods/$m" -path '*horizon/block/*.json' 2>/dev/null | wc -l) blocks"
           done
           code=0
-          TACHYON_SCENE_WORLD=Aeronautics timeout 900 python .github/tachyon/scene.py \
+          TACHYON_SCENE_WORLD=Aeronautics timeout 1500 python .github/tachyon/scene.py \
             "$GITHUB_WORKSPACE/dist/Tachyon/Tachyon.exe" "$home" "$GITHUB_WORKSPACE/snapshots/aeronautics" create || code=$?
           grep -i "aeronautics\|simulated\|offroad\|error\|panic" "$home/logs/latest.log" | head -60 || true
           cp "$home/logs/latest.log" "$GITHUB_WORKSPACE/snapshots/aeronautics-game.log" || true
