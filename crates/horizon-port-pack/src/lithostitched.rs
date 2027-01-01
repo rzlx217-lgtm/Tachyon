@@ -142,10 +142,34 @@ pub(crate) fn conditions_pass(v: &Value, loaded: &dyn Fn(&str) -> bool) -> bool 
             Some("neoforge:or") => {
                 (c["values"].as_array().into_iter().flatten()).any(|c| pass(c, loaded))
             }
-            _ => false,
+            Some(kind) => mod_enabled(c, kind)
+                .is_some_and(|(ns, named)| loaded(ns) && named.into_iter().all(loaded)),
+            None => false,
         }
     }
     (v["neoforge:conditions"].as_array().into_iter().flatten()).all(|c| pass(c, loaded))
+}
+
+/// A mod's own `<mod>:enabled` condition (CreateFood's `id`, Create: Metalwork's `id` or
+/// `ids`): a config switch that is on unless the player turned it off. Returns the condition's
+/// mod and the namespaces its ids name: all must be ported for it to hold.
+pub(crate) fn mod_enabled<'a>(c: &'a Value, kind: &'a str) -> Option<(&'a str, Vec<&'a str>)> {
+    let (ns, what) = kind.split_once(':')?;
+    if what != "enabled" || ns == "neoforge" {
+        return None;
+    }
+    let ids: Vec<&str> = match (c["id"].as_str(), c["ids"].as_array()) {
+        (Some(id), _) => vec![id],
+        (None, Some(ids)) => ids.iter().filter_map(Value::as_str).collect(),
+        (None, None) => return None,
+    };
+    Some((
+        ns,
+        ids.iter()
+            .filter_map(|id| id.split_once(':'))
+            .map(|p| p.0)
+            .collect(),
+    ))
 }
 
 /// A `weighted_selector` feature in 26.3's form (`config` unwrapped) as

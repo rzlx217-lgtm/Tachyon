@@ -30,6 +30,19 @@ pub fn import(source: &Path, work: &Path, log: Log) -> Result<import::Pack, Stri
         Ok(()) => {}
         Err(e) => log(format!("resource packs not staged: {e}")),
     }
+    // The removal filters sit beside the jars; only a folder on disk is read for them.
+    if source.is_dir() {
+        let removals = crate::packwide::Removals::read(&import::game_dir(source)?);
+        removals.save(work)?;
+        if !removals.is_empty() {
+            log(format!(
+                "removed by the pack: {} recipes, {} items' recipes, {} enchantments",
+                removals.recipes.len(),
+                removals.items.len(),
+                removals.enchantments.len()
+            ));
+        }
+    }
     write_json(&work.join("pack.json"), &pack)?;
     let mut kinds = BTreeMap::<&str, usize>::new();
     for f in &pack.files {
@@ -183,6 +196,15 @@ pub fn carry(
         loaded: &loaded,
         mods: &in_pack,
     };
+    let removals = crate::packwide::Removals::load(work);
+    // Whether the mod `ns` of the pack has this data file itself.
+    let mut listed: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for r in &records {
+        if let (Some(jar), Some(info)) = (&r.jar, &r.info) {
+            listed.insert(info.mod_id.clone(), recipe_files(jar));
+        }
+    }
+    let theirs = |ns: &str, name: &str| listed.get(ns).is_some_and(|files| files.contains(name));
     let mut done = 0;
     for r in &records {
         let chosen = chosen(r);
@@ -208,21 +230,34 @@ pub fn carry(
                 .chain(f.items.keys())
                 .any(|k| k.starts_with(&prefix))
         };
-        match carry::carry(
+        let out = work.join("mods").join(&r.key);
+        let carried = carry::carry(
             jar,
             info,
-            &work.join("mods").join(&r.key),
+            &out,
             facts.as_ref().filter(seen),
             &allowed,
             &pack,
             &conventions,
-        ) {
+        )
+        .and_then(|mut report| {
+            let adopted = crate::packwide::adopt_recipes(&out, &info.mod_id, &loaded, &theirs)?;
+            report.outside.retain(|n| !adopted.contains(n));
+            report.copied += adopted.len();
+            report.recipes_adopted = adopted.len();
+            report.removed = removals.apply(&out)?;
+            write_json(&out.join("carry-report.json"), &report)?;
+            Ok(report)
+        });
+        match carried {
             Ok(report) => {
                 done += 1;
                 log(format!(
-                    "{}: {} files, {} recipes upgraded ({} kept), {} loot tables upgraded ({} added), {} item definitions added, {} blocks ({} left out, {} with differences), {} items ({} left out), {} convention tags, {} outside",
+                    "{}: {} files, {} recipes adopted, {} files removed by the pack, {} recipes upgraded ({} kept), {} loot tables upgraded ({} added), {} item definitions added, {} blocks ({} left out, {} with differences), {} items ({} left out), {} convention tags, {} outside",
                     r.key,
                     report.copied,
+                    report.recipes_adopted,
+                    report.removed.len(),
                     report.recipes_upgraded,
                     report.recipes_kept.len(),
                     report.loot_tables_upgraded,
@@ -245,6 +280,20 @@ pub fn carry(
         work.join("mods").display()
     ));
     Ok(done)
+}
+
+/// The recipe files of a jar; none for a jar that can't be read.
+fn recipe_files(jar: &Path) -> BTreeSet<String> {
+    let zip = fs::File::open(jar)
+        .ok()
+        .and_then(|f| crate::zip_intake::open(f).ok());
+    zip.map_or_else(BTreeSet::new, |zip| {
+        zip.file_names()
+            .filter_map(Result::ok)
+            .map(|n| n.into_owned())
+            .filter(|n| n.contains("/recipe/"))
+            .collect()
+    })
 }
 
 /// Which carried-over mods (`mods/<key>/carry` folders) the game loads together, in the order

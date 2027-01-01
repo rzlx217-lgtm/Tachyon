@@ -179,6 +179,12 @@ pub fn result_before_1_20_5(recipe: &Value) -> bool {
 
 #[derive(Debug, Default, Serialize)]
 pub struct Report {
+    /// Recipes moved out of another mod's namespace into the mod's own ([`crate::packwide`]).
+    #[serde(skip_serializing_if = "is_zero")]
+    pub recipes_adopted: usize,
+    /// Files the pack's removal filters take away, in `outside/`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub removed: Vec<String>,
     /// Made for 1.20 or older ([`old_layout`]): its data files were carried under 1.21's
     /// folder names, their JSON as it was.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -434,10 +440,12 @@ pub fn ingredient(v: &Value) -> Option<Value> {
         Value::Array(list) => {
             let ids: Option<Vec<Value>> = list
                 .iter()
-                .map(|x| {
-                    x.get("item")
+                .map(|x| match x {
+                    Value::String(id) if !id.starts_with('#') => Some(x.clone()),
+                    _ => x
+                        .get("item")
                         .filter(|_| x.as_object().is_some_and(|o| o.len() == 1))
-                        .cloned()
+                        .cloned(),
                 })
                 .collect();
             match ids? {
@@ -1406,6 +1414,7 @@ pub fn carry(
     let idas = (id == "idas" && info.version == "1.14.0+1.21.1-neoforge")
         .then(|| idas::Starts::read(&mut zip, &present, loaded));
     let set_tags = crate::worldgen::structure_set_tags(&mut zip);
+    let own_tags = crate::sets::item_tags(&mut zip, id);
     let piece_counts = crate::worldgen::piece_counts(&mut zip);
     let mut java_carvers = crate::worldgen::java_carvers(&mut zip);
     let mut processor_data = crate::processors::ProcessorData::read(&mut zip);
@@ -1536,6 +1545,11 @@ pub fn carry(
                             .as_object_mut()
                             .and_then(|o| o.remove("neoforge:conditions"))
                             .is_some();
+                    let switched = drop_enabled_conditions(&mut recipe);
+                    let resolved = recipe["type"]
+                        .as_str()
+                        .is_some_and(|t| t.starts_with("minecraft:"))
+                        && crate::sets::resolve(&mut recipe, &own_tags);
                     let old_result = result_before_1_20_5(&recipe);
                     let upgraded = !old_result && upgrade_recipe(&mut recipe);
                     if upgraded {
@@ -1544,7 +1558,7 @@ pub fn carry(
                         report.recipes_old_result += usize::from(old_result);
                         report.recipes_kept.push(file.to_owned());
                     }
-                    if upgraded || renamed || stripped_conditions {
+                    if upgraded || renamed || stripped_conditions || switched || resolved {
                         bytes = serde_json::to_vec_pretty(&recipe).unwrap_or(bytes);
                     }
                 }
@@ -1972,7 +1986,13 @@ pub fn carry(
         }
     } else {
         for (b, state) in &blockstates {
-            let template = block_template(b, state).map(|guess| {
+            let mut dropped = Vec::new();
+            let template = block_template(b, state).or_else(|| {
+                let (template, missing) = crate::collapse::template(b, &properties(state))?;
+                dropped = missing;
+                Some(template)
+            });
+            let template = template.map(|guess| {
                 if submarine
                     && matches!(b.as_str(), "ballast_tank" | "ballast_vent")
                     && guess == "minecraft:stone"
@@ -1988,6 +2008,24 @@ pub fn carry(
             });
             match template {
                 Some(t) if allowed(t) => {
+                    if !dropped.is_empty() {
+                        let mut state = state.clone();
+                        let shown = crate::collapse::states(&mut state, &dropped);
+                        let text = serde_json::to_vec_pretty(&state).unwrap_or_default();
+                        write(
+                            &inside.join(format!("assets/{id}/blockstates/{b}.json")),
+                            &text,
+                        )?;
+                        report
+                            .differences
+                            .entry(b.clone())
+                            .or_default()
+                            .push(format!(
+                                "has no {} state: shows only its {} look",
+                                dropped.join(", "),
+                                shown.join(", ")
+                            ));
+                    }
                     write_decl("block", b, &json!({"template": t}))?;
                     report.blocks.insert(b.clone(), t.to_owned());
                 }
@@ -2152,6 +2190,28 @@ fn recipe_off(
                 && !masonry.is_some_and(|m| m.passes(ns, &recipe))
         }
     }
+}
+
+/// The `<mod>:enabled` conditions of a kept recipe, which passed, taken off: nothing but the
+/// mod's Java reads them, and the game would refuse the recipe. Other conditions stay.
+fn drop_enabled_conditions(recipe: &mut Value) -> bool {
+    let Some(object) = recipe.as_object_mut() else {
+        return false;
+    };
+    let Some(Value::Array(list)) = object.get_mut("neoforge:conditions") else {
+        return false;
+    };
+    let before = list.len();
+    list.retain(|c| {
+        c["type"]
+            .as_str()
+            .is_none_or(|kind| crate::lithostitched::mod_enabled(c, kind).is_none())
+    });
+    let dropped = list.len() != before;
+    if list.is_empty() {
+        object.remove("neoforge:conditions");
+    }
+    dropped
 }
 
 /// The item a recipe makes: `result.id` (1.21 and later), `result.item` or a bare id.
@@ -2567,6 +2627,140 @@ mod tests {
                 .unreadable
                 .contains_key("data/example/neoforge/biome_modifier/cold_dungeon.json")
         );
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A mod's own `enabled` switch is on, and the game can't read it: the recipe comes along
+    /// without it. One naming an item of a mod that isn't ported stays off.
+    #[test]
+    fn a_recipe_behind_the_mods_own_switch_is_carried() {
+        let dir = temp_dir("mod-switch");
+        let jar = dir.join("food.jar");
+        let recipe = |item: &str| {
+            format!(
+                r#"{{"type": "minecraft:crafting_shapeless",
+                    "neoforge:conditions": [{{"type": "example:enabled", "ids": ["{item}"]}}],
+                    "ingredients": [{{"item": "minecraft:wheat"}}],
+                    "result": {{"id": "minecraft:bread"}}}}"#
+            )
+        };
+        let (own, other) = (recipe("example:dough"), recipe("absent:dough"));
+        write_jar(
+            &jar,
+            &[
+                ("data/example/recipe/own.json", own.as_bytes()),
+                ("data/example/recipe/other.json", other.as_bytes()),
+            ],
+        );
+        let info = crate::jar::JarInfo {
+            mod_id: "example".into(),
+            ..Default::default()
+        };
+        let pack = Pack {
+            loaded: &|m| m == "example",
+            mods: &|_| false,
+        };
+        let out = dir.join("out");
+        let report = carry(&jar, &info, &out, None, &|_| true, &pack, &BTreeMap::new()).unwrap();
+        let carried = fs::read(out.join("carry/data/example/recipe/own.json")).unwrap();
+        let carried: Value = serde_json::from_slice(&carried).unwrap();
+        assert!(carried.get("neoforge:conditions").is_none());
+        assert_eq!(carried["ingredients"][0], "minecraft:wheat");
+        assert_eq!(report.recipes_off, ["data/example/recipe/other.json"]);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// No vanilla block counts a stack: the block keeps its facing and looks as one item does.
+    #[test]
+    fn a_block_with_states_no_vanilla_block_has_shows_its_resting_look() {
+        let dir = temp_dir("collapse");
+        let jar = dir.join("plate.jar");
+        write_jar(
+            &jar,
+            &[
+                (
+                    "assets/example/blockstates/plate.json",
+                    br#"{"variants": {
+                        "facing=north,stack_size=2": {"model": "example:block/two"},
+                        "facing=north,stack_size=1": {"model": "example:block/one"},
+                        "facing=east,stack_size=1": {"model": "example:block/one", "y": 90}}}"#,
+                ),
+                (
+                    "assets/example/blockstates/shelf.json",
+                    br#"{"multipart": [
+                        {"apply": {"model": "example:block/board"}},
+                        {"when": {"count": "0", "facing": "east"},
+                         "apply": {"model": "example:block/empty"}},
+                        {"when": {"count": "1|2"}, "apply": {"model": "example:block/full"}}]}"#,
+                ),
+            ],
+        );
+        let out = dir.join("out");
+        let report = carry_alone(&jar, &out).unwrap();
+        assert_eq!(report.blocks["plate"], "minecraft:carved_pumpkin");
+        assert_eq!(report.blocks["shelf"], "minecraft:carved_pumpkin");
+        let state = |name: &str| -> Value {
+            let file = out.join(format!("carry/assets/example/blockstates/{name}.json"));
+            serde_json::from_slice(&fs::read(file).unwrap()).unwrap()
+        };
+        assert_eq!(
+            state("plate"),
+            json!({"variants": {
+                "facing=north": {"model": "example:block/one"},
+                "facing=east": {"model": "example:block/one", "y": 90}}})
+        );
+        assert_eq!(
+            state("shelf"),
+            json!({"multipart": [
+                {"apply": {"model": "example:block/board"}},
+                {"when": {"facing": "east"}, "apply": {"model": "example:block/empty"}}]})
+        );
+        assert!(report.differences["plate"][0].contains("stack_size=1"));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// NeoForge's set ingredients become the items the jar's own tags say; a set naming a tag
+    /// from elsewhere is left for review.
+    #[test]
+    fn set_ingredients_become_the_items_they_stand_for() {
+        let dir = temp_dir("sets");
+        let jar = dir.join("vaults.jar");
+        let recipe = |base: &str| {
+            format!(
+                r#"{{"type": "minecraft:stonecutting",
+                    "ingredient": {{"type": "neoforge:difference",
+                        "base": {{"type": "neoforge:intersection",
+                            "children": [{{"tag": "{base}"}}, {{"tag": "example:tall"}}]}},
+                        "subtracted": {{"item": "example:c"}}}},
+                    "result": {{"id": "minecraft:chest"}}}}"#
+            )
+        };
+        let (known, unknown) = (recipe("example:vaults"), recipe("c:vaults"));
+        write_jar(
+            &jar,
+            &[
+                (
+                    "data/example/tags/item/vaults.json",
+                    br##"{"values": ["#example:red", "example:b", "example:c"]}"##,
+                ),
+                (
+                    "data/example/tags/item/red.json",
+                    br#"{"values": ["example:a"]}"#,
+                ),
+                (
+                    "data/example/tags/item/tall.json",
+                    br#"{"values": ["example:c", "example:a", "example:d"]}"#,
+                ),
+                ("data/example/recipe/known.json", known.as_bytes()),
+                ("data/example/recipe/unknown.json", unknown.as_bytes()),
+            ],
+        );
+        let out = dir.join("out");
+        let report = carry_alone(&jar, &out).unwrap();
+        let carried = fs::read(out.join("carry/data/example/recipe/known.json")).unwrap();
+        let carried: Value = serde_json::from_slice(&carried).unwrap();
+        assert_eq!(carried["ingredient"], "example:a");
+        assert_eq!(report.recipes_kept, ["unknown.json"]);
         fs::remove_dir_all(&dir).unwrap();
     }
 
