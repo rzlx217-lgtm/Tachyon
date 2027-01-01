@@ -240,7 +240,12 @@ pub fn classify(id: &str) -> BlockMass {
         | "create_quantum:pressure_chamber"
         | "create_quantum:interstage"
         | "create_quantum:payload_rack"
-        | "create_quantum:booster_clamp" => BlockMass {
+        | "create_quantum:booster_clamp"
+        | "create_quantum:fuel_manifold"
+        | "create_quantum:reaction_control_unit"
+        | "create_quantum:landing_leg"
+        | "create_quantum:thermal_radiator"
+        | "create_quantum:navigation_beacon" => BlockMass {
             mass_kg: match id {
                 "create_quantum:hull_panel" | "create_quantum:rocket_fairing" => 12.,
                 "create_quantum:heat_shield" => 18.,
@@ -252,9 +257,19 @@ pub fn classify(id: &str) -> BlockMass {
                 "create_quantum:crew_seat" => 35.,
                 "create_quantum:heavy_thruster" => 480.,
                 "create_quantum:engine_bell" => 90.,
+                "create_quantum:fuel_manifold" => 80.,
+                "create_quantum:reaction_control_unit" => 70.,
+                "create_quantum:landing_leg" => 55.,
+                "create_quantum:thermal_radiator" => 40.,
+                "create_quantum:navigation_beacon" => 30.,
                 _ => 240.,
             },
-            drag_area: 0.12,
+            drag_area: match id {
+                "create_quantum:landing_leg" => 0.45,
+                "create_quantum:thermal_radiator" => 0.8,
+                "create_quantum:fuel_manifold" | "create_quantum:reaction_control_unit" => 0.2,
+                _ => 0.12,
+            },
             buoyant_lift_n: 0.,
             role: BlockRole::Hull,
         },
@@ -381,5 +396,15 @@ mod tests {
         assert!(is_seat("create:red_seat"));
         assert_eq!(classify("create:white_seat").role, BlockRole::Seat);
         assert_eq!(classify("create:red_seat").role, BlockRole::Seat);
+    }
+
+    #[test]
+    fn rocket_support_hardware_has_distinct_mass_and_drag_profiles() {
+        assert_eq!(classify("create_quantum:fuel_manifold").mass_kg, 80.);
+        assert_eq!(classify("create_quantum:reaction_control_unit").mass_kg, 70.);
+        assert!(classify("create_quantum:thermal_radiator").drag_area
+            > classify("create_quantum:navigation_beacon").drag_area);
+        assert!(classify("create_quantum:landing_leg").drag_area
+            > classify("create_quantum:fuel_manifold").drag_area);
     }
 }
