@@ -263,6 +263,9 @@ pub fn adopt_recipes(
                 continue;
             }
         }
+        if carry::refused_serializer(&recipe) {
+            continue;
+        }
         carry::renamed_ids(&mut recipe);
         let to = inside.join(format!("data/{id}/recipe/compat/{ns}/{path}"));
         if let Some(dir) = to.parent() {

@@ -143,7 +143,7 @@ fn pretty(v: &Value) -> Vec<u8> {
 }
 
 /// `pack.mcmeta` for 26.3: the pack format range is 26.3's alone.
-fn mcmeta(mut meta: Value) -> Value {
+pub(crate) fn mcmeta(mut meta: Value) -> Value {
     if let Some(pack) = meta.get_mut("pack").and_then(Value::as_object_mut) {
         pack.remove("supported_formats");
         pack.insert("pack_format".into(), json!(PACK_FORMAT));
@@ -333,7 +333,7 @@ pub fn copy_into(input: &Path, out: &Path) -> Result<(), String> {
     write_pack(read_pack(input)?, out)
 }
 
-fn write_pack(files: BTreeMap<String, Vec<u8>>, out: &Path) -> Result<(), String> {
+pub(crate) fn write_pack(files: BTreeMap<String, Vec<u8>>, out: &Path) -> Result<(), String> {
     for (path, bytes) in files {
         if !is_inside(Path::new(&path)) {
             return Err(format!("{path}: leaves {}", out.display()));

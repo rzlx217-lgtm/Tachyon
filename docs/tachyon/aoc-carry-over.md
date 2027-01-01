@@ -4,7 +4,45 @@ Diukur 2 Januari 2027 dengan `horizon-port-pack` terhadap instance lokal pemain 
 **tanpa** fakta oracle NeoForge, tanpa resource 26.3 yang disiapkan, dan dengan `inventory --offline`.
 Angka di sini berarti **data terbawa ke folder mod**, bukan bisa dimainkan. Belum ada yang dilihat di dalam game.
 
-## Cara mengulang
+## Satu perintah: paket untuk playtest
+
+```sh
+horizon-port-pack playtest <instance> <out> \
+  --plan docs/tachyon/all-of-create-aeronautics-mods.csv --waves W1,W4b
+```
+
+`<out>` harus belum ada. Tanpa `--plan`/`--waves`, semua mod yang punya data atau aset dibawa. Mod tidak perlu
+disebut satu per satu, dan klasifikasi Modrinth tidak dipakai. Hasilnya:
+
+| Folder | Isi |
+|---|---|
+| `horizon-mods/<id>/` | mod konten; tiap folder sudah lolos pemuat konten game |
+| `config/horizon_quests/quests/` | buku quest |
+| `new-world-datapacks/` | paket data untuk dunia baru |
+| `resourcepacks/` | resource pack instance (aktifkan sendiri di game) |
+| `README.txt`, `summary.json` | jumlah per mod, perilaku Java yang belum ada, dan yang ditinggalkan |
+
+Cara memakai: impor Create lewat game dulu (paket ini sengaja tidak menulis `horizon-mods/create`, dan tidak
+membawa Aeronautics/Sable/FTB), salin keempat folder ke folder game, lalu **buat dunia baru**. Dunia lama tidak
+mendapat datapack.
+
+Paket data, dari yang terbawah: `aoc-00-mod-overrides` (resep dan tag yang oleh mod ditaruh di namespace mod
+lain, termasuk tag Curios; entri tag dibuat opsional agar satu id yang hilang tidak menjatuhkan seluruh tag),
+`aoc-10-*` (`datapacks/` instance), `aoc-20-paxi-*` (Paxi, di atasnya). Game menyalakan paket menurut urutan
+nama. Paket yang isinya sama di kedua tempat hanya dipasang sekali.
+
+Hasil pada instance ini dengan W1,W4b (2 Januari 2027): 238 MB; 34 mod, 3.856 blok, 2.013 item, 8.103 resep di
+mod konten, 11 paket data, 32 chapter dengan 662 quest. Resep createfood 4.976,
+lebih sedikit daripada tabel di bawah karena Farmer's Delight (W5) tidak ikut, sehingga resep yang bersyarat
+`farmersdelight` mati. `aoc` (Aoc_Core) tidak terbawa: teksturnya ada di namespace `allofcreate`.
+
+Yang tidak dibawa ke paket data: 24 berkas di folder jamak lama (`recipes/`, semuanya dari `ExtraCreateRecipes`
+dan sejenisnya) karena Minecraft 1.21.1 juga mengabaikannya; loot table dan aset milik mod yang menimpa mod lain.
+
+Tipe resep `create:*` yang tidak didaftarkan port Create kini disingkirkan ke `outside/`: satu berkas seperti itu
+membuat game menolak seluruh resep. Daftarnya disalin dari `CREATE_RECIPE_TYPES` di `crates/mod-create`.
+
+## Cara mengulang pengukuran
 
 ```sh
 horizon-port-pack import <instance> <work>
@@ -86,18 +124,18 @@ createfood: 6 `neoforge:false`, dan beberapa yang bersyarat mod pack yang tidak 
 - Dua berkas bernama tidak sah (apostrof di cafe, huruf besar di mechanical confection) ditolak, sama seperti vanilla.
 - Resep yang merujuk tag `c:` kosong (anggotanya dari mod yang tidak ada) tetap dibawa: anggota tag konvensi
   loader tidak diketahui importer.
-- Folder hasil `create` **tidak lolos** pemuat konten: `carry` menyimpan `data/curios/tags/item/`, sedangkan
-  pemuat menolaknya. Ini sudah ada sebelum perubahan ini dan belum diperbaiki.
+- `data/curios/tags/item/` milik mod selain Curios kini masuk `outside/` (pemuat konten menolak seluruh mod
+  karenanya). `playtest` memindahkannya ke paket data; `carry` dan `port` biasa belum.
 
 **Alur `port` otomatis.** Dengan `--offline`, jar berisi kelas diklasifikasikan `unknown`, sehingga `port` (dan
-"Import modpack") tidak membawanya; hanya dua mod tingkat `data` yang terbawa. Sebagian besar W4b harus disebut
-namanya pada `carry`. Klasifikasi dengan Modrinth (online) tidak diukur.
+"Import modpack") tidak membawanya; hanya dua mod tingkat `data` yang terbawa. Untuk itu ada `playtest` di atas.
+Klasifikasi dengan Modrinth (online) tidak diukur.
 
 ## Belum dikerjakan
 
-- **Isi tambahan datapack instance** (6 di `datapacks/`, 11 di `config/paxi/datapacks/`): hanya penonaktifan
-  resepnya yang diterapkan. Resep baru dan pengganti (mis. `aoc_data`, `ExtraCreateRecipes`, Immersive Aircraft)
-  belum dipasang ke dunia.
+- `carry` dan `port` (tombol "Import modpack") belum memasang datapack instance; hanya `playtest`.
+- Fungsi `.mcfunction` dari WrencheablePlanes disalin apa adanya; perintahnya belum diperiksa untuk 26.3.
+- 11 blok yang satu-satunya state-nya tidak dikenal tetap ditinggalkan.
 - `reliable_recipes` (`remove_recipe`, `replace_input`, `remove_from_tag`): pack ini hanya punya contoh
   nonaktif, jadi tidak dibuat.
 - Filter hanya dibaca dari instance berupa folder, bukan dari zip CurseForge atau `.mrpack`.
@@ -107,6 +145,8 @@ namanya pada `carry`. Klasifikasi dengan Modrinth (online) tidak diukur.
 
 ## Belum dilihat di game
 
-Semuanya. Khususnya: apakah game sanggup mendaftarkan sekitar 3.900 blok tambahan (memori, atlas, jumlah state),
+Semuanya, termasuk apakah game menyalakan paket data sesuai urutan di atas, apakah worldgen IDAS, Integrated
+Villages dan Stronghold (1.936 berkas) membuat dunia tanpa crash (hapus foldernya dari `horizon-mods/` bila
+gagal), dan apakah pemuat resep menerima seluruh berkas. Khususnya: apakah game sanggup mendaftarkan sekitar 3.900 blok tambahan (memori, atlas, jumlah state),
 bentuk dan model blok dari template tebakan, blockstate yang disederhanakan, pemuatan resep oleh server, serta
 perilaku blok makanan yang kini diam (`differences` di `carry-report.json` mencatatnya per blok).

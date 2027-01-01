@@ -26,6 +26,7 @@ pub mod net;
 pub mod oracle;
 pub mod packwide;
 pub mod pipeline;
+pub mod playtest;
 pub mod processors;
 pub mod report;
 pub mod resourcepacks;

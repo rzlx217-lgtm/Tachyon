@@ -1080,9 +1080,7 @@ fn split(name: &str) -> Option<(&str, &str, &str)> {
 
 /// Additions to vanilla and convention tags, which every mod may hold.
 fn shared_tag(root: &str, ns: &str, rest: &str) -> bool {
-    root == "data"
-        && ((ns == "minecraft" || ns == "c") && rest.starts_with("tags/")
-            || ns == "curios" && rest.starts_with("tags/item/"))
+    root == "data" && (ns == "minecraft" || ns == "c") && rest.starts_with("tags/")
 }
 
 /// Sources a mod adds to vanilla's atlases, which the game appends to vanilla's as a reload does.
@@ -1482,6 +1480,19 @@ pub fn carry(
         if off {
             report.recipes_off.push(name.clone());
         }
+        let unreadable = unreadable.or_else(|| {
+            let recipe = split(&name).is_some_and(|(_, _, rest)| rest.starts_with("recipe/"));
+            (keep && !off && recipe && id != "create")
+                .then(|| lenient_json(&bytes))
+                .flatten()
+                .filter(refused_serializer)
+                .map(|r| {
+                    format!(
+                        "no mod registers the recipe type {}",
+                        r["type"].as_str().unwrap_or_default()
+                    )
+                })
+        });
         let mut keep = keep && unreadable.is_none() && !off;
         if keep
             && let Some(idas) = &idas
@@ -2194,7 +2205,7 @@ fn recipe_off(
 
 /// The `<mod>:enabled` conditions of a kept recipe, which passed, taken off: nothing but the
 /// mod's Java reads them, and the game would refuse the recipe. Other conditions stay.
-fn drop_enabled_conditions(recipe: &mut Value) -> bool {
+pub(crate) fn drop_enabled_conditions(recipe: &mut Value) -> bool {
     let Some(object) = recipe.as_object_mut() else {
         return false;
     };
@@ -2212,6 +2223,35 @@ fn drop_enabled_conditions(recipe: &mut Value) -> bool {
         object.remove("neoforge:conditions");
     }
     dropped
+}
+
+/// `mod-create`'s recipe types (`CREATE_RECIPE_TYPES` in `crates/mod-create/src/lib.rs`).
+const CREATE_RECIPES: [&str; 15] = [
+    "compacting",
+    "crushing",
+    "cutting",
+    "deploying",
+    "emptying",
+    "filling",
+    "haunting",
+    "item_application",
+    "mechanical_crafting",
+    "milling",
+    "mixing",
+    "pressing",
+    "sandpaper_polishing",
+    "sequenced_assembly",
+    "splashing",
+];
+
+/// A recipe of a type in a code mod's namespace that the mod doesn't register: the game then
+/// refuses the whole set of recipes, not just this one.
+pub(crate) fn refused_serializer(recipe: &Value) -> bool {
+    match recipe["type"].as_str().and_then(|t| t.split_once(':')) {
+        Some(("create", kind)) => !CREATE_RECIPES.contains(&kind),
+        Some(("create_aquatic_ambitions", kind)) => kind != "channeling",
+        _ => false,
+    }
 }
 
 /// The item a recipe makes: `result.id` (1.21 and later), `result.item` or a bare id.
@@ -3879,15 +3919,14 @@ mod tests {
             out.join("carry/data/example/curios/slots/linked.json")
                 .is_file()
         );
+        // A mod that doesn't own `curios` may not hold its files: the game refuses the mod.
         assert!(
-            out.join("carry/data/curios/tags/item/linked.json")
+            out.join("outside/data/curios/tags/item/linked.json")
                 .is_file()
         );
-        assert!(
-            out.join("outside/data/curios/tags/block/ignored.json")
-                .is_file()
-        );
-        assert_eq!(report.outside, ["data/curios/tags/block/ignored.json"]);
+        assert_eq!(report.outside.len(), 2);
+        let package = horizon_mod_package::Package::read(&out.join("carry")).unwrap();
+        horizon_mod_package::Content::read(&out.join("carry"), &package.manifest).unwrap();
         fs::remove_dir_all(&dir).unwrap();
     }
 

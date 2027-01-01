@@ -35,6 +35,9 @@
 //!   step for the portable mods, as the launcher's "Import modpack" runs it.
 //!   A jar that is only a data pack goes to the profile's packs for new worlds
 //!   (`<work>/home/new-world-datapacks/`), not through the carry.
+//! - `playtest <instance> <out> [--plan <csv> --waves W1,W4b]`: everything the game can
+//!   take from an instance as folders to copy into a game folder: content mods (every mod
+//!   with content, or the plan's waves), world data packs, the quest book, resource packs.
 //! - `upgrade-datapack <pack> <out> | --world <world>`: a 26.2 data pack
 //!   (zip or folder) with its world generation rewritten in 26.3's formats
 //!   (`docs/datapack-upgrade.md`), into the folder `<out>`, or into
@@ -42,13 +45,15 @@
 //!
 //! The work folder belongs to the user: jars and carried-over files stay
 //! there and are never uploaded or committed.
-use horizon_port_pack::{events, fetch, ftb_quests, inventory::Record, pipeline, upgrade};
+use horizon_port_pack::{
+    events, fetch, ftb_quests, inventory::Record, pipeline, playtest, upgrade,
+};
 use std::{
     path::{Path, PathBuf},
     process::ExitCode,
 };
 
-const USAGE: &str = "usage: horizon-port-pack tachyon <instance> | quests <instance> <out> [--lang <code>] | import <pack> <work> | inventory <work> [--offline] | fetch <work> [--from <folder>] [<mod id>...] | carry <work> [--resources <prepared>] [<mod id>...] | report <work> | check <jar> <out> | port <pack> <work> [--from <folder>] [--resources <prepared>] | upgrade-datapack <pack> (<out> | --world <world>) | events <jar or folder> [--hooks <hook-counterparts.json>]";
+const USAGE: &str = "usage: horizon-port-pack tachyon <instance> | quests <instance> <out> [--lang <code>] | import <pack> <work> | inventory <work> [--offline] | fetch <work> [--from <folder>] [<mod id>...] | carry <work> [--resources <prepared>] [<mod id>...] | report <work> | check <jar> <out> | port <pack> <work> [--from <folder>] [--resources <prepared>] | upgrade-datapack <pack> (<out> | --world <world>) | playtest <instance> <out> [--plan <csv> --waves <list>] | events <jar or folder> [--hooks <hook-counterparts.json>]";
 
 fn main() -> ExitCode {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
@@ -58,6 +63,8 @@ fn main() -> ExitCode {
         let world = option(&mut args, "--world")?;
         let hooks = option(&mut args, "--hooks")?;
         let lang = option(&mut args, "--lang")?;
+        let plan = option(&mut args, "--plan")?;
+        let waves = option(&mut args, "--waves")?;
         let offline = take_flag(&mut args, "--offline");
         let path = |i: usize| args.get(i).map(Path::new).ok_or(USAGE.to_owned());
         let rest = || args.get(2..).unwrap_or_default().to_vec();
@@ -91,6 +98,28 @@ fn main() -> ExitCode {
             }
             Some("tachyon") if args.len() == 2 => {
                 println!("{}", horizon_port_pack::tachyon::report(path(1)?)?);
+                Ok(())
+            }
+            Some("playtest") => {
+                let selection = playtest::Selection {
+                    plan: plan.clone(),
+                    waves: waves
+                        .as_ref()
+                        .and_then(|w| w.to_str())
+                        .map(|w| w.split(',').map(str::to_owned).collect())
+                        .unwrap_or_default(),
+                };
+                if selection.plan.is_some() == selection.waves.is_empty() {
+                    return Err("--plan and --waves go together".into());
+                }
+                let s = playtest::build(path(1)?, path(2)?, &selection, log)?;
+                println!(
+                    "{} mods, {} data packs, {} quest chapters; see {}",
+                    s.mods.len(),
+                    s.datapacks.len(),
+                    s.quest_chapters,
+                    path(2)?.join("README.txt").display()
+                );
                 Ok(())
             }
             Some("quests") => quests(path(1)?, path(2)?, lang.as_deref()),

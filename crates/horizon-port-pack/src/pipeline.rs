@@ -123,6 +123,17 @@ pub fn carry(
     only: &[String],
     log: Log,
 ) -> Result<usize, String> {
+    carry_with(work, resources, only, &[], log)
+}
+
+/// [`carry`], with `provided` mods the game brings itself: recipes count them as loaded.
+pub fn carry_with(
+    work: &Path,
+    resources: Option<&Path>,
+    only: &[String],
+    provided: &[&str],
+    log: Log,
+) -> Result<usize, String> {
     let records: Vec<inventory::Record> = read_json(&work.join("inventory.json"))?;
     let facts_path = work.join("oracle/facts.json");
     let facts = if facts_path.exists() {
@@ -168,6 +179,7 @@ pub fn carry(
         })
         .filter_map(|r| Some(r.info.as_ref()?.mod_id.as_str()))
         .chain(["minecraft"])
+        .chain(provided.iter().copied())
         .collect();
     let loaded = |m: &str| ported.contains(m);
     // Every mod of the pack, ported or not: a namespace one of them has as

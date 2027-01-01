@@ -14,9 +14,12 @@ use std::{
 
 const REPORT: &str = "datapacks.json";
 
+/// The game folder's folder of packs each new world starts with.
+pub const NEW_WORLD_FOLDER: &str = "new-world-datapacks";
+
 /// The profile's packs for new worlds, in the profile's game folder (`<work>/home`).
 pub fn folder(work: &Path) -> PathBuf {
-    work.join("home").join("new-world-datapacks")
+    work.join("home").join(NEW_WORLD_FOLDER)
 }
 
 /// What became of one data-only jar.

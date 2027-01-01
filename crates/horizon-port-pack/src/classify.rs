@@ -20,7 +20,7 @@ pub fn normalise(s: &str) -> String {
 }
 
 /// One CSV line, with `"quoted, fields"`.
-fn csv_fields(line: &str) -> Vec<String> {
+pub(crate) fn csv_fields(line: &str) -> Vec<String> {
     let (mut out, mut field, mut quoted) = (Vec::new(), String::new(), false);
     let mut chars = line.chars().peekable();
     while let Some(c) = chars.next() {
