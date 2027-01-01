@@ -48,6 +48,7 @@ Gunakan [Horizon Quests](crates/horizon-quests) untuk melihat tugas dan mengambi
 - **M95** menampilkan selang di darat dan di kapal. Lengkung selang mengikuti jarak dan kemiringan kapal. Tampilan di LAN perlu diuji langsung.
 - **M96** mengalirkan oli atau cairan pendingin dari radiator ke manifold mesin hingga 81 mB per ruas per tick. Tangki radiator menampung 500 mB dan setiap pengait menampung 100 mB.
 - **M97** menunjukkan arah aliran dengan kilatan yang bergerak sepanjang selang. Saat tangki tujuan penuh, kilatan berhenti setelah tiga tick tanpa pengiriman.
+- **M98** menampilkan garis kuning putus-putus saat membidik ujung kedua selang. Bidik pengait untuk melihat jalur yang akan dilalui selang sebelum memasangnya.
 
 ### Sneak peek
 

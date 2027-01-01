@@ -2,6 +2,10 @@
 
 **1 Januari 2027 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 98 - pratinjau jalur selang
+
+Klien membaca pilihan pertama dari fuel hose di tangan utama. Saat pemain membidik port pasangan dalam jarak 32 blok di grid yang sama, garis kuning mengikuti lengkung dan orientasi kapal. Pratinjau mengabaikan port yang sudah terlihat terhubung. Server memeriksa ulang kondisi aktual, termasuk keberadaan manifold yang belum tentu diketahui klien.
+
 ## Milestone 97 - indikator aliran selang
 
 Kilatan bergerak dari keluaran menuju masukan mengikuti lengkung selang. Klien memakai model `segment_flow` dari JAR pemain jika tersedia dan garis terang sebagai cadangan. Setelah tiga tick tanpa pengiriman, indikator padam. Di darat, tag visual hanya menambahkan penanda aktivitas. Di kapal, paket 38 memuat pasangan indeks yang baru mengirim cairan dan hanya berlaku untuk sambungan yang sudah diterima lewat paket 37. Jenis dan jumlah cairan tetap di server. Warna per cairan dan verifikasi tampilan LAN masih terbuka.

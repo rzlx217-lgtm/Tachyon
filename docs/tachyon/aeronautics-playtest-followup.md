@@ -1,5 +1,9 @@
 # Aeronautics Playtest Follow-up Plan
 
+## M98 - pratinjau jalur selang
+
+Klik radiator dengan fuel hose lalu bidik pengait. Bandingkan posisi garis kuning dengan selang setelah klik kedua. Coba di kapal miring dan di darat. Bidik radiator kedua, kapal lain atau port yang sudah terhubung. Garis harus hilang. Ganti item di tangan utama atau merunduk untuk menyembunyikan panduan.
+
 ## M97 - indikator aliran selang
 
 Amati dari klien kedua selama pengujian M96. Kilatan pertama bergerak dari radiator ke pengait, lalu dari pengait ke mesin. Pastikan kilatan tetap mengikuti lengkungan saat kapal miring dan padam setelah tiga tick tanpa transfer. Putus dan sambungkan kembali selang ke mesin penuh. Sambungan baru harus tetap gelap sampai ada cairan yang berpindah.

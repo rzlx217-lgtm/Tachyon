@@ -132,7 +132,7 @@ pub(crate) fn receive(host: &dyn ClientHost, event: &mod_api::BlockEntityDataRec
     }
 }
 
-fn endpoint(pos: Pos, id: String, facing: Facing, port: u8) -> Option<Endpoint> {
+pub(crate) fn endpoint(pos: Pos, id: String, facing: Facing, port: u8) -> Option<Endpoint> {
     use hose::Kind;
     match (hose::kind(&id)?, port) {
         (Kind::Engine, 7) | (Kind::Hook, 0 | 1) | (Kind::Radiator, 1) => Some(Endpoint {

@@ -10,7 +10,7 @@ const VESSEL: &str = "TachyonHoseVessel";
 const FIELDS: [&str; 5] = [SELECTED, POSITION, PORT, DIMENSION, VESSEL];
 
 #[derive(Clone, Debug, PartialEq)]
-pub(super) struct Selection {
+pub(crate) struct Selection {
     pub dimension: String,
     pub vessel: Option<u64>,
     pub pos: [i32; 3],
@@ -31,7 +31,7 @@ impl Selection {
     }
 }
 
-pub(super) fn read(stack: &ItemStack) -> Result<Option<Selection>, ()> {
+pub(crate) fn read(stack: &ItemStack) -> Result<Option<Selection>, ()> {
     let Some(patch) = stack.components().map(|c| c.as_nbt()) else {
         return Ok(None);
     };

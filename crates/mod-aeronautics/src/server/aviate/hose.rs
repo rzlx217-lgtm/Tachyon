@@ -51,7 +51,7 @@ pub(crate) fn key(port: u8) -> Option<&'static str> {
 
 // The graph has integer block positions only. Bound each segment to 32
 // blocks, checking components before squaring untrusted NBT values.
-fn valid_offset(delta: Pos) -> bool {
+pub(crate) fn valid_offset(delta: Pos) -> bool {
     delta != [0; 3]
         && delta.iter().all(|d| (-32..=32).contains(d))
         && delta.into_iter().map(|d| d * d).sum::<i32>() <= 32 * 32

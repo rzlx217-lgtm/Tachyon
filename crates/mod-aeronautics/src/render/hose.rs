@@ -10,6 +10,7 @@ use mod_api::{
     WorldLine,
 };
 use std::sync::PoisonError;
+mod preview;
 
 // render.rs registers and resolves this whole list on each model bake.
 pub(super) const MODELS: [&str; 3] = [
@@ -230,6 +231,7 @@ pub(super) fn draw(
     vessels: &[solid::RenderVessel],
 ) {
     let spans = hose_visual::spans(host, vessels);
+    preview::draw(host, event, vessels, &spans);
     if spans.is_empty() {
         return;
     }
