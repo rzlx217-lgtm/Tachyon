@@ -136,7 +136,11 @@ pub(super) fn panel(
             write(
                 draw,
                 2,
-                &[&cue(guidance(f)), &format!("{:.1}°", state.inclination)],
+                &[
+                    &cue(guidance(f)),
+                    &format!("{:.1}°", state.inclination),
+                    &format!("{} {:+.0}°", tr("bank"), o.bank.to_degrees()),
+                ],
                 ink,
             );
         } else {
@@ -152,7 +156,16 @@ pub(super) fn panel(
                 TEXT,
             );
             let steer = cue("orbit_keys");
-            write(draw, 3, &[if o.warp { "×8" } else { "×1" }, &steer], MUTED);
+            write(
+                draw,
+                3,
+                &[
+                    if o.warp { "×8" } else { "×1" },
+                    &steer,
+                    &format!("{} {:+.0}°", tr("bank"), o.bank.to_degrees()),
+                ],
+                MUTED,
+            );
             write(draw, 4, &[&cue(guidance(f))], ink);
         }
     } else {

@@ -180,6 +180,7 @@
   "tachyon_aeronautics.pilot.engine": "Power",
   "tachyon_aeronautics.pilot.radar": "Radar",
   "tachyon_aeronautics.pilot.target": "Target",
+  "tachyon_aeronautics.pilot.bank": "Bank",
   "tachyon_aeronautics.pilot.escape": "Escape",
   "tachyon_aeronautics.pilot.assist_toggle": "G  Take over    B  Recover",
   "tachyon_aeronautics.pilot.launch_keys": "Space  Start clock    G  Assist",

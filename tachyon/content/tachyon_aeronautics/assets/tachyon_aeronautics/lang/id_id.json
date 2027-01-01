@@ -182,6 +182,7 @@
   "tachyon_aeronautics.pilot.engine": "Gas",
   "tachyon_aeronautics.pilot.radar": "Radar",
   "tachyon_aeronautics.pilot.target": "Target",
+  "tachyon_aeronautics.pilot.bank": "Kemiringan",
   "tachyon_aeronautics.pilot.escape": "Lepas",
   "tachyon_aeronautics.pilot.assist_toggle": "G  Ambil alih    B  Darurat",
   "tachyon_aeronautics.pilot.launch_keys": "Spasi  Hitung mundur    G  Bantuan",
