@@ -8,6 +8,7 @@ mod entity_collision;
 mod fx;
 mod glue;
 mod guide;
+mod hose_visual;
 mod inductor_panel;
 mod interact;
 pub mod net;
@@ -403,6 +404,9 @@ impl IPayloadHandler for NetHandler {
                         } => {
                             render::dock::receive(dimension, ends, locked, initial);
                         }
+                        net::ServerMsg::HoseVisuals { vessel_id, links } => {
+                            solid::set_hose_visuals(vessel_id, links)
+                        }
                         net::ServerMsg::EngineSpeeds { vessel_id, speeds } => {
                             solid::set_engine_speeds(vessel_id, speeds)
                         }
@@ -722,6 +726,7 @@ impl Hooks for Mod {
         _: &mut dyn ClientHost,
         event: &mut mod_api::ClientChunkUnloadEvent<'_>,
     ) {
+        hose_visual::unload(event.dimension, event.chunk);
         fx::burner::invalidate(event.dimension, event.chunk);
     }
 
@@ -731,6 +736,7 @@ impl Hooks for Mod {
         _: &mut mod_api::ClientDisconnectingEvent,
     ) {
         fx::disconnect(host);
+        hose_visual::clear();
         render::dock::clear();
         solid::clear();
         glue::update(None);

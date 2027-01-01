@@ -28,6 +28,7 @@ pub const ACTION_GLUE_RESIZE: u8 = 8;
 pub const ACTION_GLUE_RELEASE: u8 = 9;
 
 const CLIENT_MSG_MAGIC: u8 = 0xA1;
+const HOSE_VISUALS_TAG: u8 = 37;
 
 /// Same units as the native text field. Even 32 three-byte glyphs fit a u8 byte count.
 pub(crate) const NAME_LIMIT: usize = 32;
@@ -642,6 +643,8 @@ pub struct VesselSnapshot {
     pub receiver_visuals: ReceiverVisuals,
     /// Indexed, signed generated RPM. Sent separately from the hull and shaft speeds.
     pub engine_speeds: Vec<(u16, i8)>,
+    /// Output and input block indices, carried only by the separate HoseVisuals packet.
+    pub hose_visuals: Vec<(u16, u16)>,
 }
 
 /// Compact per-tick server -> client delta update (omits static block list).
@@ -753,6 +756,10 @@ pub enum ServerMsg {
     EngineSpeeds {
         vessel_id: u64,
         speeds: Vec<(u16, i8)>,
+    },
+    HoseVisuals {
+        vessel_id: u64,
+        links: Vec<(u16, u16)>,
     },
     /// Separate from Snapshot so clients without receiver rendering can still load the hull.
     ReceiverVisuals {
@@ -1079,6 +1086,7 @@ pub fn snapshot_from(
         cannon_visuals: Default::default(),
         receiver_visuals: ReceiverVisuals::new(),
         engine_speeds: Vec::new(),
+        hose_visuals: Vec::new(),
     }
 }
 
@@ -1326,6 +1334,20 @@ pub(crate) fn cannons_match_blocks(visuals: &[CannonVisual], blocks: &[RenderBlo
     })
 }
 
+/// A hook can receive and send, but each of its ports can occur only once.
+pub(crate) fn valid_hose_indices(links: &[(u16, u16)]) -> bool {
+    let mut occupied = [0u8; crate::server::MAX_BLOCKS];
+    for &(from, to) in links {
+        let (a, b) = (usize::from(from), usize::from(to));
+        if a == b || a.max(b) >= occupied.len() || occupied[a] & 1 != 0 || occupied[b] & 2 != 0 {
+            return false;
+        }
+        occupied[a] |= 1;
+        occupied[b] |= 2;
+    }
+    true
+}
+
 fn push_cannon_visuals(out: &mut Vec<u8>, visuals: &[CannonVisual]) {
     if visuals.is_empty() {
         return;
@@ -1448,6 +1470,14 @@ impl ServerMsg {
                     for coord in pos {
                         out.extend_from_slice(&coord.to_le_bytes());
                     }
+                }
+            }
+            ServerMsg::HoseVisuals { vessel_id, links } => {
+                out.push(HOSE_VISUALS_TAG);
+                out.extend_from_slice(&vessel_id.to_le_bytes());
+                for &(from, to) in links {
+                    out.extend_from_slice(&from.to_le_bytes());
+                    out.extend_from_slice(&to.to_le_bytes());
                 }
             }
             ServerMsg::EngineSpeeds { vessel_id, speeds } => {
@@ -1845,6 +1875,21 @@ impl ServerMsg {
     pub fn decode(data: &[u8]) -> Option<Self> {
         let mut r = Reader(data);
         match r.u8()? {
+            HOSE_VISUALS_TAG => {
+                let vessel_id = r.u64()?;
+                if vessel_id == 0
+                    || r.0.is_empty()
+                    || r.0.len() > 4 * crate::server::MAX_BLOCKS
+                    || !r.0.len().is_multiple_of(4)
+                {
+                    return None;
+                }
+                let mut links = Vec::with_capacity(r.0.len() / 4);
+                while !r.0.is_empty() {
+                    links.push((r.u16()?, r.u16()?));
+                }
+                valid_hose_indices(&links).then_some(Self::HoseVisuals { vessel_id, links })
+            }
             35 if r.0.len() == 12 => Some(Self::CloseTypewriter {
                 vessel_id: r.u64()?,
                 block_index: r.u32()?,
@@ -2352,6 +2397,7 @@ impl ServerMsg {
                     cannon_visuals: cannon_visuals.into(),
                     receiver_visuals: ReceiverVisuals::new(),
                     engine_speeds: Vec::new(),
+                    hose_visuals: Vec::new(),
                 }))
             }
             9 => {
@@ -2512,6 +2558,39 @@ mod tests {
             (0..513).map(|n| ((n, [0; 3]), 6, 5)).collect(),
         ] {
             assert!(ServerMsg::decode(&packet(invalid).encode()).is_none());
+        }
+    }
+
+    #[test]
+    fn hose_packet_bounds_each_port_and_allows_a_hook_in_both_roles() {
+        let packet = |vessel_id, links| ServerMsg::HoseVisuals { vessel_id, links };
+        let chain = packet(7, vec![(3, 0), (0, 2047)]);
+        let mut bytes = chain.encode();
+        assert_eq!(bytes[0], 37);
+        assert_eq!(bytes.len(), 17);
+        assert_eq!(ServerMsg::decode(&bytes), Some(chain));
+        // Two hose links occupy exactly the sequence field of an empty Drives packet.
+        let mut drives = bytes.clone();
+        drives[0] = 36;
+        assert_eq!(
+            ServerMsg::decode(&drives),
+            Some(ServerMsg::Drives {
+                vessel_id: 7,
+                sequence: 3 | (2047 << 48),
+                readings: Vec::new(),
+            })
+        );
+        bytes.pop();
+        assert!(ServerMsg::decode(&bytes).is_none());
+        for invalid in [
+            packet(0, vec![(0, 1)]),
+            packet(7, vec![]),
+            packet(7, vec![(0, 0)]),
+            packet(7, vec![(0, 2048)]),
+            packet(7, vec![(0, 1), (0, 2)]),
+            packet(7, vec![(0, 2), (1, 2)]),
+        ] {
+            assert!(ServerMsg::decode(&invalid.encode()).is_none());
         }
     }
 
@@ -2869,6 +2948,7 @@ mod tests {
             cannon_visuals: Default::default(),
             receiver_visuals: Default::default(),
             engine_speeds: Vec::new(),
+            hose_visuals: Vec::new(),
             wheel_visuals: vec![WheelVisualState {
                 local: [1, 0, -2],
                 compression: 0.25,

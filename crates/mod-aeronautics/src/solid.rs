@@ -215,6 +215,43 @@ pub fn render_vessels(dimension: &str, partial: f64) -> Vec<RenderVessel> {
         .collect()
 }
 
+pub(crate) fn set_hose_visuals(id: u64, links: Vec<(u16, u16)>) {
+    if id == 0 || !crate::net::valid_hose_indices(&links) {
+        return;
+    }
+    let mut map = vessels();
+    let Some(v) = map.get_mut(&id) else { return };
+    for &(from, to) in &links {
+        let (Some(a), Some(b)) = (
+            v.blocks.get(usize::from(from)),
+            v.blocks.get(usize::from(to)),
+        ) else {
+            return;
+        };
+        if !crate::server::hose_ports(&a.block_id).0
+            || crate::server::hose_ports(&b.block_id).1.is_none()
+        {
+            return;
+        }
+        let delta = [0, 1, 2].map(|i| a.local[i].abs_diff(b.local[i]));
+        if delta == [0; 3]
+            || delta.iter().any(|&d| d > 32)
+            || delta.into_iter().map(|d| d * d).sum::<u32>() > 32 * 32
+        {
+            return;
+        }
+    }
+    v.snapshot.hose_visuals = links;
+}
+
+pub(crate) fn hose_visuals(vessel: &RenderVessel) -> Vec<(u16, u16)> {
+    vessels()
+        .get(&vessel.id)
+        .filter(|v| Arc::ptr_eq(&v.blocks, &vessel.blocks))
+        .map(|v| v.snapshot.hose_visuals.clone())
+        .unwrap_or_default()
+}
+
 pub(crate) fn set_engine_speeds(id: u64, speeds: Vec<(u16, i8)>) {
     let mut map = vessels();
     let Some(v) = map.get_mut(&id) else { return };
@@ -463,6 +500,9 @@ pub(crate) fn apply_dock_motion(dimension: &str, steps: &[crate::net::DockMotion
 }
 
 pub(crate) fn apply_snapshot(mut snap: VesselSnapshot) {
+    // Only a following extra may supply links for this full hull, even
+    // when the same block list is reused after cutting the last hose.
+    snap.hose_visuals.clear();
     if !crate::net::cannons_match_blocks(&snap.cannon_visuals, &snap.blocks)
         || !vec_finite_safe(&snap.position)
         || !vec_finite_safe(&snap.velocity)
@@ -1510,6 +1550,65 @@ mod tests {
     }
 
     #[test]
+    fn hose_links_follow_the_hull_through_pose_updates_until_the_next_snapshot() {
+        use aeronautics_physics::{BlockCell, RigidContraption};
+        let _guard = SOLID_TEST_LOCK
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        clear();
+        let dim = "minecraft:overworld";
+        let body = RigidContraption::from_blocks(
+            9,
+            [0.; 3],
+            vec![
+                BlockCell::new([0; 3], "create_aviate:radiator", Facing::East),
+                BlockCell::new([32, 0, 0], "create_aviate:hose_hook", Facing::East),
+                BlockCell::new([32, 1, 0], "create_aviate:inline_engine", Facing::East),
+                BlockCell::new([1, 0, 0], "minecraft:stone", Facing::East),
+            ],
+        );
+        let mut snap = crate::net::snapshot_from(&body, dim, None, StepTelemetry::default());
+        apply_snapshot(snap.clone());
+        let frame = render_vessels(dim, 1.)[0].clone();
+        let chain = vec![(0, 1), (1, 2)];
+        set_hose_visuals(9, chain.clone());
+        for invalid in [
+            vec![(0, 2)], // just beyond 32 blocks
+            vec![(1, 0)],
+            vec![(2, 1)],
+            vec![(0, 1), (1, 3)],
+            vec![(0, 4)],
+            vec![(1, 2), (1, 2)],
+        ] {
+            set_hose_visuals(9, invalid);
+            assert_eq!(hose_visuals(&frame), chain);
+        }
+        apply_pose_update(VesselPoseUpdate {
+            id: 9,
+            position: [1., 2., 3.],
+            velocity: [0.; 3],
+            orientation: IDENTITY_QUAT,
+            angular_velocity: [0.; 3],
+            engine_rpm: 0.,
+            burner_heat: 0,
+            propeller_angle: 0.,
+            grabbed_by: None,
+            cannon_visuals: Vec::new(),
+            wheel_visuals: Vec::new(),
+            telemetry: StepTelemetry::default(),
+        });
+        assert_eq!(hose_visuals(&render_vessels(dim, 1.)[0]), chain);
+        apply_snapshot(snap.clone());
+        assert!(hose_visuals(&render_vessels(dim, 1.)[0]).is_empty());
+        snap.blocks[1].local[0] = 31;
+        apply_snapshot(snap);
+        set_hose_visuals(9, chain.clone());
+        assert_eq!(hose_visuals(&render_vessels(dim, 1.)[0]), chain);
+        assert!(hose_visuals(&frame).is_empty());
+        clear();
+    }
+
+    #[test]
     fn only_lit_vessel_engines_follow_their_own_drive_and_dimension() {
         let _guard = SOLID_TEST_LOCK
             .lock()
@@ -1701,6 +1800,7 @@ mod tests {
             cannon_visuals: Default::default(),
             receiver_visuals: Default::default(),
             engine_speeds: Vec::new(),
+            hose_visuals: Vec::new(),
             wheel_visuals: Vec::new(),
             telemetry: StepTelemetry::default(),
             blocks: vec![RenderBlock {
@@ -1782,6 +1882,7 @@ mod tests {
             cannon_visuals: Default::default(),
             receiver_visuals: Default::default(),
             engine_speeds: Vec::new(),
+            hose_visuals: Vec::new(),
             wheel_visuals: Vec::new(),
             telemetry: StepTelemetry::default(),
             blocks: vec![RenderBlock {
@@ -1870,6 +1971,7 @@ mod tests {
             cannon_visuals: Default::default(),
             receiver_visuals: Default::default(),
             engine_speeds: Vec::new(),
+            hose_visuals: Vec::new(),
             wheel_visuals: Vec::new(),
             telemetry: StepTelemetry::default(),
             blocks: vec![RenderBlock {
@@ -1936,6 +2038,7 @@ mod tests {
             cannon_visuals: Default::default(),
             receiver_visuals: Default::default(),
             engine_speeds: Vec::new(),
+            hose_visuals: Vec::new(),
             wheel_visuals: Vec::new(),
             telemetry: StepTelemetry::default(),
             blocks: Vec::new(),

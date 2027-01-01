@@ -16,6 +16,7 @@ pub(crate) mod borehead;
 pub(crate) mod dock;
 mod engine;
 mod flight;
+mod hose;
 
 const PROPELLER_WOOD: &str = "aeronautics:block/wooden_propeller/propeller";
 const PROPELLER_ANDESITE: &str = "aeronautics:block/andesite_propeller/propeller";
@@ -300,6 +301,7 @@ pub(crate) fn register_models(event: &mut StandaloneModelsEvent<'_>) {
     for id in STANDALONE_MODELS
         .into_iter()
         .chain(engine::models())
+        .chain(hose::MODELS)
         .chain(dock::MODELS)
         .chain(dock::MAIN)
         .chain(CANNON_BASES)
@@ -322,6 +324,7 @@ pub(crate) fn on_models_baked(host: &mut dyn ClientHost) {
     for name in STANDALONE_MODELS
         .into_iter()
         .chain(engine::models())
+        .chain(hose::MODELS)
         .chain(dock::MODELS)
     {
         if let Ok(id) = Identifier::parse(name)
@@ -405,6 +408,16 @@ pub(crate) fn draw_animated_parts(
     let rope = crate::rope::draw(host, event, &vessels, rope_model, knot, aim);
     crate::guide::publish(spring.or(rope));
     crate::plunger::draw(host, event, &vessels);
+    draw_machines(host, event, &vessels);
+    // Long hoses use the remaining budget, including in a ground-only view.
+    hose::draw(host, event, &vessels);
+}
+
+fn draw_machines(
+    host: &dyn ClientHost,
+    event: &mut SubmitCustomGeometryEvent<'_>,
+    vessels: &[solid::RenderVessel],
+) {
     let heat = crate::fx::engine::heat_frames(host.dimension(), event.view.partial_tick);
     let mut clamps = dock::frames(host.dimension(), event.view.partial_tick);
     crate::fx::burner::add_ground_docks(host.dimension(), &mut clamps);
@@ -424,9 +437,9 @@ pub(crate) fn draw_animated_parts(
 
     engine::ground(host, &heat, &mut by_model);
     if dock::MODELS.iter().all(|name| models.contains_key(name)) {
-        dock::draw(host, &vessels, &clamps, event.view.camera, &mut by_model);
+        dock::draw(host, vessels, &clamps, event.view.camera, &mut by_model);
     }
-    for vessel in &vessels {
+    for vessel in vessels {
         if (models.contains_key(borehead::TOP) || models.contains_key(borehead::WHEEL_MODEL))
             && let Some(cutters) = solid::render_cutters(vessel)
         {

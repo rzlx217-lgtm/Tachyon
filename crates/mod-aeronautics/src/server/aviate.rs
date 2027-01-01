@@ -7,7 +7,7 @@ use aeronautics_physics::{
 };
 use mod_api::{BlockEntityPart, BlockPart, Compound, LevelRef, ModContainer, Tag};
 mod engine;
-pub(super) mod hose;
+pub(crate) mod hose;
 mod hose_selection;
 mod plumbing;
 pub(crate) use plumbing::player_destroyed;
@@ -36,9 +36,37 @@ pub(crate) fn hose_host(id: &str) -> bool {
     )
 }
 #[mod_api::horizon_part]
-impl BlockPart for Equipment {}
+impl BlockPart for Equipment {
+    fn on_block_state_change(
+        &self,
+        level: mod_api::LevelSide<'_>,
+        event: &mut mod_api::OnBlockStateChangeEvent,
+    ) {
+        if let mod_api::LevelSide::Client(_) = level
+            && event.old.block() != event.new.block()
+        {
+            crate::hose_visual::remove(
+                event.dimension.key().id(),
+                [event.pos.x, event.pos.y, event.pos.z],
+            );
+        }
+    }
+}
 #[mod_api::horizon_part]
 impl BlockEntityPart for Equipment {
+    fn block_entity_update_tag(
+        &self,
+        event: &mut mod_api::BlockEntityUpdateTagEvent<'_>,
+    ) -> Option<Compound> {
+        Some(crate::hose_visual::tag(event.pos, &event.entity.nbt))
+    }
+    fn block_entity_data_received(
+        &self,
+        host: &dyn mod_api::ClientHost,
+        event: &mut mod_api::BlockEntityDataReceivedEvent<'_>,
+    ) {
+        crate::hose_visual::receive(host, event);
+    }
     fn block_entity(
         &self,
         _: mod_api::LevelSide<'_>,

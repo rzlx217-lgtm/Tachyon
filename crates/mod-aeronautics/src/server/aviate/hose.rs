@@ -11,13 +11,13 @@ const OUTPUT: u8 = 1;
 const MAX_LINKS: usize = 16;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(in crate::server) enum Kind {
+pub(crate) enum Kind {
     Engine,
     Hook,
     Radiator,
 }
 
-pub(in crate::server) fn kind(id: &str) -> Option<Kind> {
+pub(crate) fn kind(id: &str) -> Option<Kind> {
     match id {
         "create_aviate:wire_hook" | "create_aviate:hose_hook" => Some(Kind::Hook),
         "create_aviate:radiator" => Some(Kind::Radiator),
@@ -40,7 +40,7 @@ fn accepts(data: &Compound, kind: Kind, port: u8) -> bool {
     }
 }
 
-pub(super) fn key(port: u8) -> Option<&'static str> {
+pub(crate) fn key(port: u8) -> Option<&'static str> {
     match port {
         INPUT => Some("TachyonHose0"),
         OUTPUT => Some("TachyonHose1"),
@@ -86,7 +86,7 @@ pub(in crate::server) fn rotate(data: &mut Compound, transform: &Transform) {
 }
 
 /// Read one end only. A missing or invalid record is never proof of vacancy.
-pub(in crate::server) fn link(data: &Compound, pos: Pos, port: u8) -> Option<(Pos, u8)> {
+pub(crate) fn link(data: &Compound, pos: Pos, port: u8) -> Option<(Pos, u8)> {
     let Tag::IntArray(raw) = data.get(&key(port)?.into())? else {
         return None;
     };

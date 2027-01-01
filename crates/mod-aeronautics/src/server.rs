@@ -138,6 +138,57 @@ struct ActiveVessel {
     last_broadcast_grab: Option<u128>,
 }
 
+/// Output is always port 1. The receiving block determines the input port.
+pub(crate) fn hose_ports(id: &str) -> (bool, Option<u8>) {
+    use aviate::hose::Kind;
+    match aviate::hose::kind(id) {
+        Some(Kind::Hook) => (true, Some(0)),
+        Some(Kind::Radiator) => (true, None),
+        Some(Kind::Engine) => (false, Some(7)),
+        None => (false, None),
+    }
+}
+
+fn hose_visuals(blocks: &[BlockCell], cargo: &[CargoBlock]) -> Vec<(u16, u16)> {
+    use aviate::hose::link;
+    use mod_api::Tag;
+
+    // Decode each relevant cargo record once. Iterate outputs in hull order
+    // so an input and output on the same hook remain independent.
+    let mut inputs = HashMap::new();
+    let mut outputs = Vec::new();
+    for (index, (block, cargo)) in blocks.iter().zip(cargo).take(MAX_BLOCKS).enumerate() {
+        let (output, input) = hose_ports(&block.id);
+        if !output && input.is_none() {
+            continue;
+        }
+        let Ok(Some(data)) = cargo.data() else {
+            continue;
+        };
+        let pos = block.local;
+        if output && let Some(target) = link(&data, pos, 1) {
+            outputs.push((index as u16, pos, target));
+        }
+        if let Some(port) = input
+            && (port != 7
+                || matches!(
+                    data.get(&"EngineManifold".into()),
+                    Some(Tag::Byte(1) | Tag::Int(1))
+                ))
+            && let Some((source, 1)) = link(&data, pos, port)
+        {
+            inputs.insert((pos, port), (index as u16, source));
+        }
+    }
+    outputs
+        .into_iter()
+        .filter_map(|(index, pos, target)| {
+            let &(peer, source) = inputs.get(&target)?;
+            (source == pos).then_some((index, peer))
+        })
+        .collect()
+}
+
 impl ActiveVessel {
     // Collision resolves the walking entity. Only explicit controls drive a vessel.
     fn take_drive(&mut self, grab: Option<GrabTarget>) -> VesselDrive {
@@ -184,6 +235,7 @@ impl ActiveVessel {
         snap.grabbed_by = grabbed_by;
         snap.cannon_visuals = self.cannon_visuals().into();
         snap.receiver_visuals = receiver::visuals(self);
+        snap.hose_visuals = hose_visuals(&self.body.blocks, &self.cargo);
         snap.engine_speeds = self
             .body
             .blocks
@@ -267,6 +319,7 @@ impl ActiveVessel {
             cannon_visuals: Default::default(),
             receiver_visuals: Default::default(),
             engine_speeds: Vec::new(),
+            hose_visuals: Vec::new(),
         }
     }
 }
@@ -686,6 +739,15 @@ fn snapshot_extras(msg: &ServerMsg) -> impl Iterator<Item = Vec<u8>> {
                 ServerMsg::ReceiverVisuals {
                     vessel_id: s.id,
                     visuals: s.receiver_visuals.clone(),
+                }
+                .encode(),
+            );
+        }
+        if !s.hose_visuals.is_empty() {
+            extras.push(
+                ServerMsg::HoseVisuals {
+                    vessel_id: s.id,
+                    links: s.hose_visuals.clone(),
                 }
                 .encode(),
             );
@@ -4592,6 +4654,55 @@ mod transfer_tests;
 mod tests {
     use super::*;
     use aeronautics_physics::RigidContraption;
+
+    #[test]
+    fn only_reciprocal_hoses_with_live_ports_leave_as_snapshot_extras() {
+        use mod_api::{Compound, Tag};
+        let blocks = vec![
+            BlockCell::new([0; 3], "create_aviate:radiator", Facing::East),
+            BlockCell::new([2, 0, 0], "create_aviate:wire_hook", Facing::East),
+            BlockCell::new([2, 1, 0], "create_aviate:inline_engine", Facing::East),
+        ];
+        let mut cargo: Vec<CargoBlock> = blocks
+            .iter()
+            .map(|cell| serde_json::from_value(serde_json::json!({"state": cell.id})).unwrap())
+            .collect();
+        let body = RigidContraption::from_blocks(19, [0.; 3], blocks);
+        let mut snap = snapshot_from(&body, "minecraft:overworld", None, StepTelemetry::default());
+        let plain = ServerMsg::Snapshot(snap.clone());
+        assert!(snapshot_extras(&plain).next().is_none());
+        cargo[0]
+            .replace_data(&Compound::from([(
+                "TachyonHose1".into(),
+                Tag::IntArray(vec![2, 0, 0, 0]),
+            )]))
+            .unwrap();
+        assert!(hose_visuals(&body.blocks, &cargo).is_empty());
+        cargo[1]
+            .replace_data(&Compound::from([
+                ("TachyonHose0".into(), Tag::IntArray(vec![-2, 0, 0, 1])),
+                ("TachyonHose1".into(), Tag::IntArray(vec![0, 1, 0, 7])),
+            ]))
+            .unwrap();
+        let mut engine =
+            Compound::from([("TachyonHose7".into(), Tag::IntArray(vec![0, -1, 0, 1]))]);
+        cargo[2].replace_data(&engine).unwrap();
+        assert_eq!(hose_visuals(&body.blocks, &cargo), vec![(0, 1)]);
+        engine.insert("EngineManifold".into(), Tag::Byte(1));
+        cargo[2].replace_data(&engine).unwrap();
+        snap.hose_visuals = hose_visuals(&body.blocks, &cargo);
+        let connected = ServerMsg::Snapshot(snap);
+        assert_eq!(connected.encode(), plain.encode());
+        let extras: Vec<_> = snapshot_extras(&connected).collect();
+        assert_eq!(extras.len(), 1);
+        assert_eq!(
+            ServerMsg::decode(&extras[0]),
+            Some(ServerMsg::HoseVisuals {
+                vessel_id: 19,
+                links: vec![(0, 1), (1, 2)]
+            })
+        );
+    }
 
     #[test]
     fn altitude_sensor_thresholds_keep_defaults_and_explicit_zero() {
