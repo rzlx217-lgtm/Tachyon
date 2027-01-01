@@ -222,10 +222,10 @@ Total **3.069 kelas, 1.564 blok, 1.872 item, 2.617 resep, 87 worldgen**:
 
 - [x] **Audit & Inventaris Modpack Lengkap:** 231 JAR + datapacks + resourcepacks + shaderpacks + 39 file FTB Quests terpetakan ([all-of-create-aeronautics-mods.csv](all-of-create-aeronautics-mods.csv)).
 - [x] **W0 — Engine Replacement (67/67):** Diambil alih engine Rust Horizon/Tachyon (performa, loader, `horizon-shaders`, `horizon-discord`, `horizon-friends`).
-- [ ] **W1 — Carry-Over Pack & 33 Chapter Quests (0/23 + 33 chapter):** Jalankan `horizon-port-pack` + importer SNBT ke `horizon-quests`.
+- [ ] **W1 — Carry-Over Pack & 33 Chapter Quests (0/23 + 33 chapter):** Jalankan `horizon-port-pack` + importer SNBT ke `horizon-quests`. Per 2 Januari 2027 data Copper Splashing, Generators dan Gallery terbawa serta filter penghapusan diterapkan; isi tambahan datapack instance belum ([hasil ukur](aoc-carry-over.md)). Belum diuji di game.
 - [ ] **W2 — Fondasi inti dan API bersama (7 mod).** CSV menandai Create dan Aeronautics `in-progress`, Curios dan GeckoLib `needed-api`, Azimuth dan Struts `replaced`, serta Sable `replaced-cleanroom`. API yang dibutuhkan addon dan [uji perilaku per registrasi](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) masih terbuka.
 - [ ] **W3 — Ekosistem Aeronautics & Sublevel 6-DOF (0/19):** `createpropulsion`, `gadgets-and-gizmos`, `create_submarine`, `loconautics`, `simulatedcoasters`, `drivebysable`, `aeroworks`, `toolgun`, `createsprings`, dll.
 - [ ] **W4a — Addon Create Mekanik, Listrik, Minyak, Logistik & Kereta (0/48).**
-- [ ] **W4b — Addon Create Dekorasi, Makanan & Arsitektur Tinggi-Data (0/17).**
+- [ ] **W4b — Addon Create Dekorasi, Makanan & Arsitektur Tinggi-Data (0/17).** Per 2 Januari 2027 importer membawa data ke-17 mod (bersama tiga mod W1 dan Bells & Whistles dari W4a: 3.894/3.905 blok, 8.655/11.023 resep); resep bertipe mod belum dijalankan mesin dan belum ada uji di game ([hasil ukur](aoc-carry-over.md)).
 - [ ] **W5 — Mod Konten Non-Create (0/13):** `Quark`, `Supplementaries`, `FarmersDelight`, `Backpacked`, `Immersive Aircraft`, dll.
 - [ ] **W6 — Client UI, Jade, Xaero WorldMap, JEI Tabs, Claims & Polish Android (0/37).**
