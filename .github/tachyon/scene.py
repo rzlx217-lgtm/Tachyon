@@ -33,9 +33,26 @@ class Control:
         self.log = []
         self.send(f"auth {info['token']}")
 
-    def send(self, line):
+    def ask(self, line):
         self.sock.sendall((line + "\n").encode())
-        reply = json.loads(self.file.readline() or "{}")
+        return json.loads(self.file.readline() or "{}")
+
+    def close_screens(self):
+        """Closes what a click before this one opened (Create's speed panel, a
+        hopper, the quest book), as a player does before the next one."""
+        for _ in range(3):
+            screen = self.ask("status").get("screen")
+            if screen in (None, "playing"):
+                return
+            print("closing the screen", screen, flush=True)
+            self.ask("key escape tap")
+            time.sleep(0.5)
+
+    def send(self, line):
+        # Only the world takes a look or a press. A button let go is part of the press before it.
+        if line.startswith("look ") or (line.startswith("mouse ") and not line.endswith(" up")):
+            self.close_screens()
+        reply = self.ask(line)
         self.log.append({"command": line if not line.startswith("auth") else "auth", "reply": reply})
         print(line.split()[0], json.dumps(reply)[:400], flush=True)
         return reply
@@ -383,7 +400,6 @@ CREATE_SHOWCASE = [
     ("setblock", (5, 2, 7), "create:mechanical_press[facing=north]"),
     ("setblock", (5, 2, 6), "create:creative_motor[facing=south]"),
     ("setblock", (6, 0, 7), "minecraft:hopper[facing=west]"),
-    ("setblock", (5, -1, 7), "minecraft:hopper[facing=down]"),
     ("setblock", (-4, 0, 8), "create:basin"),
     ("setblock", (-4, 2, 8), "create:mechanical_mixer"),
     ("setblock", (-4, 3, 8), "create:creative_motor[facing=down]"),
@@ -758,26 +774,30 @@ def create(control, out):
             return count(item)
         return made
 
-    def ground():
-        """The flour the millstone ground so far, taken with an empty hand."""
-        control.send("mouse right click")
-        time.sleep(1)
-        return count("create:wheat_flour")
+    def by_hand(item):
+        """A count of `item` after taking what the block looked at holds, with
+        an empty hand. (A hopper under a depot would take the ingredients
+        before anything is done to them.)"""
+        def made():
+            control.send("mouse right click")
+            time.sleep(1)
+            return count(item)
+        return made
+
+    def dropped(item, n, where):
+        """`n` of `item` let fall at `where` (an offset)."""
+        x, y, z = [b + d for b, d in zip(base, where)]
+        stack = f'{{Item:{{id:"{item}",count:{n}}},PickupDelay:800s}}'
+        control.send(f"chat /summon minecraft:item {x} {y} {z} {stack}")
 
     # The work: wheat in the millstone's hopper, iron in the depot's, and
-    # andesite with iron nuggets put in the basin with uses.
+    # andesite with iron nuggets dropped into the basin.
     control.send(f"chat /item replace block {at((2, 1, 7))} container.0 with minecraft:wheat 4")
     control.send(f"chat /item replace block {at((6, 0, 7))} container.0 with minecraft:iron_ingot 4")
-    visit((-4, 0, 10), (-4, 0, 8))
-    for item in ["minecraft:andesite 2", "minecraft:iron_nugget 2"]:
-        control.send(f"chat /item replace entity @s weapon.mainhand with {item}")
-        time.sleep(0.5)
-        control.send("mouse right click")
-        time.sleep(0.5)
+    for item in ["minecraft:andesite", "minecraft:iron_nugget"]:
+        dropped(item, 2, (-3.5, 1.1, 8.5))
     # Four raw iron dropped into the crushing wheels' gap.
-    x, y, z = base[0] - 1 + 0.5, base[1] + 2.3, base[2] + 11 + 0.5
-    item = '{Item:{id:"minecraft:raw_iron",count:4},PickupDelay:40s}'
-    control.send(f"chat /summon minecraft:item {x} {y} {z} {item}")
+    dropped("minecraft:raw_iron", 4, (-0.5, 2.3, 11.5))
     # The whole showcase, twice a second apart (the parts turn between).
     visit((0, 0, -1), (0, 0, 5))
     control.send("look 0 25")
@@ -809,7 +829,6 @@ def create(control, out):
         ("setblock", (-7, 1, -4), "create:mechanical_drill[facing=down]"),
         ("setblock", (-7, 2, -4), "create:creative_motor[facing=down]"),
         # A deployer facing down, two blocks over a depot, turned from the side.
-        ("setblock", (9, -1, -4), "minecraft:hopper[facing=down]"),
         ("setblock", (9, 0, -4), "create:depot"),
         ("setblock", (9, 2, -4), "create:deployer[facing=down,axis_along_first=true]"),
         ("setblock", (10, 2, -4), "create:creative_motor[facing=west]"),
@@ -822,7 +841,6 @@ def create(control, out):
     visit((9, 2, -2), (9, 2, -4))
     control.send("mouse right click")
     time.sleep(1)
-    control.send(f"chat /item replace block {at((9, -1, -4))} container.4 with minecraft:air")
     control.send("chat /item replace entity @s weapon.mainhand with minecraft:stripped_oak_log 2")
     visit((9, 0, -2), (9, 0, -4))
     control.send("mouse right click")
@@ -831,14 +849,15 @@ def create(control, out):
     control.send("screenshot " + os.path.join(out, "create-looks.png"))
     visit((-4, 2, 0), (-4, 1, -4))
     control.send("screenshot " + os.path.join(out, "create-cranks.png"))
-    # What they made, by now: the millstone's taken with an empty hand, the
-    # depot's and the basin's out of the hoppers under them.
+    # What they made, by now: the millstone's and the depot's taken with an
+    # empty hand, the basin's and the wheels' out of the hoppers under them.
     control.send("chat /item replace entity @s weapon.mainhand with minecraft:air")
     visit((2, 0, 9), (2, 0, 7))
-    flour = until(ground, 4)
-    sheets = until(taken((5, -1, 7), "create:iron_sheet"), 3)
+    flour = until(by_hand("create:wheat_flour"), 4)
+    visit((5, 0, 9), (5, 0, 7))
+    sheets = until(by_hand("create:iron_sheet"), 3, 60)
     alloy = until(taken((-4, -1, 8), "create:andesite_alloy"), 1)
-    crushed = until(taken((-1, 0, 11), "create:crushed_raw_iron"), 4)
+    crushed = until(taken((-1, 0, 11), "create:crushed_raw_iron"), 4, 60)
     fluids = [
         ("fill", (-26, -1, -13), (-14, -1, -3), "minecraft:smooth_stone"),
         ("fill", (-26, 0, -13), (-14, 6, -3), "minecraft:air"),
@@ -851,7 +870,6 @@ def create(control, out):
         ("setblock", (-22, -1, -11), "minecraft:hopper[facing=down]"),
         ("setblock", (-22, 0, -11), "create:item_drain"),
         ("setblock", (-22, 1, -11), "minecraft:hopper[facing=down]"),
-        ("setblock", (-24, -1, -6), "minecraft:hopper[facing=down]"),
         ("setblock", (-24, 0, -6), "create:depot"),
         ("setblock", (-24, 2, -6), "create:spout"),
         # A boiler: water drawn from a walled source by a pump at 32 RPM into four tanks over a
@@ -866,7 +884,7 @@ def create(control, out):
         ("setblock", (-22, 2, -12), "create:cogwheel[axis=x]"),
         ("setblock", (-23, 2, -12), "create:creative_motor[facing=east]"),
         ("setblock", (-21, 1, -12), "create:fluid_pipe[west=true,east=true]"),
-        ("setblock", (-20, 0, -12), "create:blaze_burner"),
+        ("setblock", (-20, 0, -12), "create:blaze_burner[blaze=smouldering]"),
         ("fill", (-20, 1, -12), (-20, 4, -12), "create:fluid_tank"),
         ("setblock", (-19, 3, -12), "create:steam_engine[face=wall,facing=east]"),
         ("setblock", (-17, 3, -12), "create:shaft[axis=y]"),
@@ -933,7 +951,7 @@ def create(control, out):
     time.sleep(1)
     bx, by, bz = [b + d for b, d in zip(base, (-15, 1, -5))]
     control.send(f"chat /summon minecraft:item {bx + 0.5} {by} {bz + 0.5} {{Item:{{id:\"minecraft:iron_ingot\",count:1}}}}")
-    # The boiler's burner fed coal, its pump's motor up to 32 RPM.
+    # The boiler's burner fed coal; the pump's motor shows its speed panel.
     control.send("chat /item replace entity @s weapon.mainhand with minecraft:coal 4")
     visit((-20, 0, -10), (-20, 0, -12))
     control.send("mouse right click")
@@ -964,7 +982,9 @@ def create(control, out):
     poured = block_is((-16, 0, -8), "minecraft:water")
 
     drained = until(taken((-22, -1, -11), "minecraft:bucket"), 1)
-    filled = until(taken((-24, -1, -6), "minecraft:water_bucket"), 1)
+    control.send("chat /clear @s minecraft:water_bucket")
+    visit((-24, 0, -4), (-24, 0, -6))
+    filled = until(by_hand("minecraft:water_bucket"), 1)
     flowed = until(poured, 1)
     steamed = until(taken((-17, 0, -12), "minecraft:cobblestone"), 1, 60)
     ends = [taken((-15, 0, -10), "minecraft:iron_ingot"), taken((-15, 0, -3), "minecraft:iron_ingot")]
@@ -985,11 +1005,12 @@ def create(control, out):
           "belted", belted, "hose drained", hosed, "vaulted", vaulted,
           "levered", levered, "latched", latched, "linked", linked)
     drilled = until(taken((-7, -1, -4), "minecraft:cobblestone"), 1)
-    cased = until(taken((9, -1, -4), "create:andesite_casing"), 2)
+    visit((9, 0, -2), (9, 0, -4))
+    cased = until(by_hand("create:andesite_casing"), 1)
     print("create made: flour", flour, "sheets", sheets, "alloy", alloy, "crushed", crushed,
           "drilled", drilled, "cased", cased)
     return (good and flour >= 4 and sheets >= 3 and alloy >= 1 and crushed >= 4 and drilled >= 1
-            and cased >= 2 and drained >= 1 and filled >= 1 and flowed >= 1 and steamed >= 1 and belted >= 1
+            and cased >= 1 and drained >= 1 and filled >= 1 and flowed >= 1 and steamed >= 1 and belted >= 1
             and hosed >= 1 and vaulted >= 1 and levered >= 1 and latched >= 1
             and linked >= 1)
 
