@@ -14,6 +14,8 @@
 
 Tachyon adalah fork [Horizon](https://github.com/horizon-rust/horizon) berbasis Rust dan wgpu. Di modpack [Aether & Gears](docs/tachyon/rencana-modpack.md), kamu bisa menggerakkan mesin dengan kincir air, merakit kapal udara dengan Honey Glue, lalu mengatur baling-balingnya lewat jaringan kinetik Create.
 
+> **Status pengembangan - 1 Januari 2027:** branch `tachyon-aeronautics-kinetics` berada pada **Milestone 87**. Fokus aktifnya adalah parity Aeronautics/Aviate, pengujian server kapal, dan integrasi bertahap mod prioritas. Sneak peek di bawah masih dapat berubah sebelum masuk rilis.
+
 Gunakan [Horizon Quests](crates/horizon-quests) untuk melihat tugas dan mengambil hadiah. Tandai lokasi pabrik atau tempat pendaratan di [Megamap](tachyon/content/megamap) agar mudah ditemukan lagi.
 
 ## Progres port
@@ -23,10 +25,13 @@ Gunakan [Horizon Quests](crates/horizon-quests) untuk melihat tugas dan mengambi
 | Komponen | Capaian | Apa yang dihitung |
 | --- | ---: | --- |
 | [Create 6.0.10](docs/tachyon/create-port.md) | **100%** | 243 dari 243 kelompok blok dan item sudah dideklarasikan di Create-Horizon 0.1.6. |
-| [Create Aeronautics 1.3.3](docs/tachyon/aeronautics-port.md#5-tahapan-pengerjaan-roadmap-terurut) | **75%** | 3 dari 4 tahap selesai. Tahap 4 sudah mencakup pengaturan sensor ketinggian dan kecepatan. |
+| [Create Aeronautics 1.3.3](docs/tachyon/aeronautics-port.md) | **100% parity inti** | Perakitan, fisika kapal, jaringan kinetik, mesin Aviate, kontrol, sensor, docking dan mekanik lanjutan sudah memiliki implementasi parity. Playtest visual, Android fisik dan LAN tetap menjadi verifikasi lanjutan. |
 | [Inventaris All of Create: Aeronautics](docs/tachyon/all-of-create-aeronautics-mods.csv) | **100%** | Seluruh 231 JAR sudah dipetakan ke gelombang kerja W0 sampai W6. |
+| [Mod prioritas](docs/tachyon/mod-prioritas.md) | **M4 berjalan** | Easy Magic dan logika Enchantment Industry sudah tersedia; impor resep Ars Nouveau opsional dan regresi Mechanical Grindstone sudah lulus. |
 
 [Create-Horizon](https://github.com/leanwrldd/Create-Horizon/blob/5dff5d42d73bf85d67cd2abdcceed6fa488038d0/README.md#progress) menghitung 16 warna kursi sebagai satu kelompok. Perilaku tiap blok tetap perlu diuji di dalam game. Untuk Aeronautics, setiap tahap berbobot sama meski beban kerjanya berbeda. Belum ada angka yang mengukur seberapa banyak fitur seluruh modpack yang sudah berfungsi.
+
+**Snapshot branch saat ini:** Create Aeronautics berada pada **100% parity inti**. Perakitan, fisika kapal, jaringan kinetik, mesin Aviate, kontrol, sensor, docking dan mekanik lanjutan sudah memiliki implementasi; playtest visual, Android fisik dan LAN tetap menjadi verifikasi lanjutan.
 
 ### Yang sudah masuk rilis
 
@@ -34,13 +39,22 @@ Gunakan [Horizon Quests](crates/horizon-quests) untuk melihat tugas dan mengambi
 - **Aeronautics tahap 1 dan 2** mencakup perakitan kendaraan, tabrakan dengan medan dan kendaraan lain, animasi roda serta interaksi dengan blok di atas kapal.
 - **Tahap 3** menghubungkan poros dan roda gigi dengan baling-baling. Redstone bisa mengendalikan rem roda dan pemanas balon. Pemain juga bisa menyetel suspensi dan membuka kargo saat berada di kendaraan.
 
-### Yang sedang diuji
+### Proses yang sedang berjalan
 
-Cabang [`tachyon-stage4-diagram`](https://github.com/barkfart34-netizen/Tachyon/tree/tachyon-stage4-diagram) memuat perubahan berikut yang belum ada di Windows #21 dan Android #26.
+- **M87 Aviate piston refit:** jenis piston disimpan per tahap sehingga ratchet mengembalikan piston Aviate atau Diesel dalam urutan terbalik, termasuk setelah reload dan landing.
+- **Verifikasi parity:** setiap perubahan server diuji di jalur darat dan onboard, lalu dijalankan melalui suite `mod-aeronautics` serial dan CI desktop/Android ARM64.
+- **Mod prioritas M4:** resep gem pengalaman Ars Nouveau tetap opsional; saat Ars aktif, Mechanical Grindstone menghasilkan XP yang benar tanpa menggandakan pembayaran setelah reload.
+- **Tahap berikutnya:** memperluas playtest mesin Create/Aeronautics, validasi multiplayer LAN, dan menghubungkan fitur M5 Slice & Dice ke alur dunia secara lebih lengkap.
 
-- [Diagram kapal](https://github.com/barkfart34-netizen/Tachyon/blob/ef0085677a20e4d9cd917c9ed530fac958ae6c72/docs/tachyon/aeronautics-port.md#13-desember-2026--tahap-4-slice-2) menampilkan kapal dari atas, depan dan samping. Pilih blok untuk melihat posisinya terhadap pusat massa kapal.
-- [JEI-Horizon](https://github.com/barkfart34-netizen/Tachyon/commit/b71b11b3a24c05aa37f9a139d16750a2ec365117) menampilkan resep mesin Create dan Kinetica. [Launcher Android](https://github.com/barkfart34-netizen/Tachyon/commit/807d3b850c25d982e851fa5f156a65e7788126c3) mendapat tampilan baru dan ikon adaptif.
-- [Tes paket Create pada versi rilis](https://github.com/barkfart34-netizen/Tachyon/actions/runs/48914879931) gagal karena masih mengharapkan versi 0.1.3. Setelah [perbaikan deklarasi dan tes](https://github.com/barkfart34-netizen/Tachyon/commit/aceb94ccdf8623c3102f5648e15759d7081c7cbd), [pemeriksaan cabang pengembangan lulus](https://github.com/barkfart34-netizen/Tachyon/actions/runs/49096219917) dengan 644 blok dan 693 item.
+### Sneak peek
+
+- **Mesin piston Aviate yang bisa direfit:** pasang piston bertahap untuk menaikkan kapasitas silinder, lalu gunakan ratchet untuk membongkar kembali setiap tahap tanpa kehilangan jenis item.
+- **Kapal yang makin mekanis:** poros Create, baling-baling, roda, rem, sensor redstone, Steam Vent, rope winch, spring dan docking connector sudah menjadi fondasi kendaraan yang dapat dirakit ulang.
+- **Jalur sihir dan otomasi:** Easy Magic, Experience Lantern, Printer, Blaze Enchanter dan Mechanical Grindstone sedang disatukan sebagai jalur XP; resep Ars Nouveau tetap tidak wajib.
+- **Survival route:** ransel, struktur eksplorasi, laut/ballast, makanan Slice & Dice dan mesin energi akan menyusun perjalanan dari era eksplorasi menuju kapal udara.
+
+Detail teknis dan gap yang belum diverifikasi tercatat di [ledger Aeronautics](docs/tachyon/aeronautics-port.md), [follow-up playtest](docs/tachyon/aeronautics-playtest-followup.md) dan [roadmap mod prioritas](docs/tachyon/mod-prioritas.md).
+
 
 ## Roadmap modpack
 
