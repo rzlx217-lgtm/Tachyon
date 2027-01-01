@@ -10,7 +10,7 @@ mod engine;
 pub(super) mod service;
 #[cfg(test)]
 pub(super) use engine::tick_world;
-pub(super) use engine::{CoolingGrid, tick_vessel};
+pub(super) use engine::{Burst, CoolingGrid, tick_vessel};
 
 pub(crate) fn block_drops(
     level: &dyn mod_api::LevelHost,

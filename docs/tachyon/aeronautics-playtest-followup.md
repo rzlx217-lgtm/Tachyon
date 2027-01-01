@@ -1,5 +1,9 @@
 # Aeronautics Playtest Follow-up Plan
 
+## M92 - knalpot dan muffler
+
+Nyalakan dua mesin yang identik, satu dengan muffler. Bandingkan semburan api ketika starter selesai lalu turunkan sinyal dari 15 ke 5 setelah knalpot panas. Mesin dengan muffler harus tetap memberikan RPM yang sama tanpa semburan. Ulangi pada kapal yang miring dan amati posisi partikel dari klien LAN kedua.
+
 ## M91 - panas dan pelumasan
 
 1. Isi bahan bakar pada mesin baru lalu nyalakan redstone. Bahan bakar harus tetap utuh sampai mesin mendapat oli. Coba juga mesin lama tanpa tag oli.

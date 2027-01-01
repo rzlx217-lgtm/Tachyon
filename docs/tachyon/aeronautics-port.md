@@ -2,6 +2,12 @@
 
 **1 Januari 2027 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 92 - efek knalpot Aviate
+
+Mesin tanpa muffler mengeluarkan semburan api selama 14 tick setelah starter selesai. Penurunan throttle yang cepat saat knalpot panas bisa memicu letupan selama 30–49 tick. Peluang semburan tambahan saat throttle tinggi dibatasi 12% per tick. Memasang muffler atau mematikan mesin menghentikan efek tertunda. Perhitungan RPM, konsumsi dan suhu tidak dipengaruhi muffler.
+
+Jalur darat dan kapal memakai partikel api bawaan. Pada kapal, titik keluarnya mengikuti orientasi badan setelah semua data mesin berhasil diproses. Titik keluar ini masih perkiraan satu titik per mesin. Model api per silinder, suara khusus dan verifikasi visual LAN belum selesai.
+
 ## Milestone 91 - panas dan pelumasan mesin piston
 
 Mesin di darat dan di kapal memakai perhitungan yang sama untuk panas mesin, panas knalpot, tekanan oli, penguapan dan pembekuan. Ambang panas 120 °C mengurangi kapasitas beban dalam langkah 25% hingga tersisa 25%. Target RPM tetap mengikuti sinyal. Mesin yang terlalu lama dipaksa di atas 150 °C akan macet sampai suhu turun di bawah 40 °C.

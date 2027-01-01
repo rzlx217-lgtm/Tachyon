@@ -24,7 +24,7 @@ pub(super) struct Inputs {
     pub fuel_burn: f32,
 }
 
-fn float(data: &Compound, key: &str, fallback: f32) -> f32 {
+pub(super) fn float(data: &Compound, key: &str, fallback: f32) -> f32 {
     match data.get(&key.into()) {
         Some(Tag::Float(bits)) if f32::from_bits(*bits).is_finite() => f32::from_bits(*bits),
         Some(Tag::Int(n)) => *n as f32,

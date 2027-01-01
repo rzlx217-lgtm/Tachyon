@@ -3,6 +3,8 @@
 use super::*;
 use create_kinetics::{Dir, Kind, Node, generators};
 mod cooling;
+mod exhaust;
+pub(in crate::server) use exhaust::Burst;
 mod radiators;
 pub(in crate::server) use radiators::CoolingGrid;
 
@@ -321,6 +323,22 @@ fn simulate(
     Ok(advance(id, data, signal, overloaded)? || changed)
 }
 
+fn run(
+    id: &str,
+    data: &mut Compound,
+    signal: u8,
+    overloaded: bool,
+    input: cooling::Inputs,
+    seed: i64,
+) -> Result<(bool, Burst), Text> {
+    let before = number(data, "TachyonStart").unwrap_or_default();
+    let changed = simulate(id, data, signal, overloaded, input)?;
+    let running = !overloaded && output(data) != 0;
+    let caught = before == duration(id) - 1 && number(data, "TachyonStart") == Some(duration(id));
+    let (updated, burst) = exhaust::step(data, running, caught, seed);
+    Ok((changed || updated, burst))
+}
+
 pub(in crate::server) fn tick_vessel(
     host: &dyn ServerHost,
     level: Option<LevelRef>,
@@ -328,7 +346,7 @@ pub(in crate::server) fn tick_vessel(
     body: &RigidContraption,
     cell: &BlockCell,
     mut cargo: CargoBlock,
-) -> Result<Option<CargoBlock>, Text> {
+) -> Result<(Option<CargoBlock>, Burst), Text> {
     let signal = body.onboard.signals.get(&cell.local).copied().unwrap_or(0);
     let solution = &body.onboard.solution;
     let overloaded = solution
@@ -338,11 +356,19 @@ pub(in crate::server) fn tick_vessel(
         .is_some_and(|n| n.overstressed);
     let mut data = cargo.data()?.unwrap_or_default();
     let input = radiators::vessel(host, level, grid, body, cell, &data);
-    if !simulate(&cell.id, &mut data, signal, overloaded, input)? {
-        return Ok(None);
+    let (changed, burst) = run(
+        &cell.id,
+        &mut data,
+        signal,
+        overloaded,
+        input,
+        exhaust::seed(host, level, cell.local),
+    )?;
+    if !changed {
+        return Ok((None, burst));
     }
     cargo.replace_data(&data)?;
-    Ok(Some(cargo))
+    Ok((Some(cargo), burst))
 }
 
 pub(in crate::server) fn tick_world(
@@ -376,7 +402,22 @@ pub(in crate::server) fn tick_world(
         let signal = level.best_neighbor_signal(host, pos)?.clamp(0, 15) as u8;
         let overloaded = mod_create::kinetic_overstressed(dim, pos);
         let input = radiators::ground(host, level, pos, face, data);
-        changed = simulate(&id, data, signal, overloaded, input).ok()?;
+        let (updated, burst) = run(
+            &id,
+            data,
+            signal,
+            overloaded,
+            input,
+            exhaust::seed(host, Some(level), pos),
+        )
+        .ok()?;
+        changed = updated;
+        burst.emit(
+            host,
+            level,
+            pos.map(|x| f64::from(x) + 0.5),
+            cell.facing.unit(),
+        );
         aircraft::engine_node(
             face,
             output(data),
@@ -602,6 +643,29 @@ pub(super) fn interact(
 mod tests {
     use super::*;
     const INLINE: &str = "create_aviate:inline_engine";
+
+    #[test]
+    fn muffler_changes_only_exhaust_on_the_tick_the_starter_catches() {
+        let mut bare = Compound::from([
+            ("TachyonStart".into(), Tag::Int(76)),
+            ("TachyonRPM".into(), Tag::Int(190)),
+        ]);
+        store(&mut bare, 500);
+        let mut muffled = bare.clone();
+        muffled.insert("EngineMuffler".into(), Tag::Byte(1));
+        let air = cooling::Inputs {
+            ambient: 20.,
+            ..Default::default()
+        };
+        let (_, loud) = run(INLINE, &mut bare, 15, false, air, 42).unwrap();
+        let (_, quiet) = run(INLINE, &mut muffled, 15, false, air, 42).unwrap();
+        assert!(loud.active());
+        assert!(!quiet.active());
+        assert_eq!(output(&bare), 256);
+        assert_eq!(output(&bare), output(&muffled));
+        assert_eq!(amount(&bare), amount(&muffled));
+        assert_eq!(bare[&"EngineHeat".into()], muffled[&"EngineHeat".into()]);
+    }
 
     #[test]
     fn last_drop_stops_a_hot_engine_before_it_can_burn_more_fuel() {

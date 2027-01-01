@@ -536,7 +536,16 @@ impl Batch {
         {
             cakes = Default::default();
         }
-        let mut records = self.prepare(host, body, &mut shots, rays, pointers, &mut cakes)?;
+        let mut exhaust = Vec::new();
+        let mut records = self.prepare(
+            host,
+            body,
+            &mut shots,
+            rays,
+            pointers,
+            &mut cakes,
+            &mut exhaust,
+        )?;
         // Project all records before exposing even the first machine change.
         let projected = records
             .iter()
@@ -547,6 +556,20 @@ impl Batch {
                 Ok((*index, cell.machine, cell.powered))
             })
             .collect::<Result<Vec<_>, Text>>()?;
+        // A rejected cargo batch must not fire any of its staged exhaust.
+        if !exhaust.is_empty()
+            && let Some(level) = host.level(&dimension)
+        {
+            for (index, burst) in exhaust {
+                let block = &body.blocks[index];
+                burst.emit(
+                    host,
+                    level,
+                    body.local_to_world(block.local.map(|i| f64::from(i) + 0.5)),
+                    aeronautics_physics::quat_rotate(body.orientation, block.facing.unit()),
+                );
+            }
+        }
         // A change between two positive levels does not change the block
         // state. Keep the analog reading for landing independently of NBT.
         for block in &mut body.blocks {
@@ -628,6 +651,7 @@ impl Batch {
         rays: &super::optics::VesselRays,
         pointers: &[super::optics::PointerReading],
         cakes: &mut super::portable_engine::Cakes,
+        exhaust: &mut Vec<(usize, super::aviate::Burst)>,
     ) -> Result<Vec<(usize, CargoBlock)>, Text> {
         let mut level = mod_create::sublevel::Sublevel::default();
         let mut cooling_grid: Option<super::aviate::CoolingGrid> = None;
@@ -695,14 +719,18 @@ impl Batch {
                 continue;
             }
             if aeronautics_physics::aviate::cylinders(&cell.id).is_some() {
-                if let Some(update) = super::aviate::tick_vessel(
+                let (update, burst) = super::aviate::tick_vessel(
                     host,
                     host.level(&self.dimension),
                     &mut cooling_grid,
                     body,
                     cell,
                     cargo,
-                )? {
+                )?;
+                if burst.active() {
+                    exhaust.push((index, burst));
+                }
+                if let Some(update) = update {
                     updates.push((index, update));
                 }
                 continue;
