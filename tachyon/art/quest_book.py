@@ -6,7 +6,7 @@ The book is an engineer's drawing board. A quest that cannot be started yet is a
 blueprint paper; once it opens it is built, in andesite, then copper while it is worked on, then
 brass. Round and six-sided quests are hubs with a cogwheel that turns behind them.
 
-Writes `nodes.png`, `cogs.png`, `chevrons.png`, `glow.png` and `parts.png` in the book's GUI textures. Their
+Writes `nodes.png`, `cogs.png`, `cogs_large.png`, `chevrons.png`, `glow.png` and `parts.png` in the book's GUI textures. Their
 cells are read by `crates/horizon-quests/src/hq_book.rs` (`node_cell`, `chevron_cell`) and `hq_look.rs` (`cog_cell`, `glow_cell`,
 `Part`): change both together. Nothing here comes from the Create mod: only its materials are alike.
 """
@@ -48,7 +48,8 @@ HAZES = [((120, 176, 255), 0.17), ((8, 18, 44), 0.34)]
 # carry it on by one tooth.
 TEETH = [8, 16]
 TURNS = 16
-COG = 96
+# The game leaves out a GUI picture over 1024 by 512, without a word: ten wheels of 96 to a row fit.
+COG, COG_ROW = 96, 10
 
 
 def grid(width, height):
@@ -185,14 +186,14 @@ def cog(teeth, metal, step, x, y):
     return rgb, (depth > 0).astype(float)
 
 
-def cogs():
+def cogs(teeth):
+    """A sheet for one size of wheel: every turn of each metal, in turn, then the drawn one, which
+    does not turn."""
     px, py = grid(COG, COG)
     x, y = px / COG * 2 - 1, py / COG * 2 - 1
-    for size, teeth in enumerate(TEETH):
-        for m, metal in enumerate([None, *METALS]):
-            # A drawing does not turn.
-            for step in range(1 if metal is None else TURNS):
-                yield step, size * 4 + m, COG, settle(*cog(teeth, metal, step, x, y))
+    pictures = [(metal, step) for metal in METALS for step in range(TURNS)] + [(None, 0)]
+    for k, (metal, step) in enumerate(pictures):
+        yield k % COG_ROW, k // COG_ROW, COG, settle(*cog(teeth, metal, step, x, y))
 
 
 # The marks a belt carries, in the order of `LINE_COLOURS` in hq_book.rs: resting, both quests done,
@@ -418,7 +419,8 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     for name, size, cells in [
         ("nodes", (CELL * 4, CELL * 4), nodes()),
-        ("cogs", (COG * TURNS, COG * 8), cogs()),
+        ("cogs", (COG * COG_ROW, COG * 5), cogs(TEETH[0])),
+        ("cogs_large", (COG * COG_ROW, COG * 5), cogs(TEETH[1])),
         ("chevrons", (MARK * ACROSS, MARK * (len(MARKS) * 2 + 1)), chevrons()),
         ("glow", (CELL * len(GLOWS), CELL * 3), glows()),
         ("parts", (PART * DOT * 8, PART * DOT * 3), parts()),

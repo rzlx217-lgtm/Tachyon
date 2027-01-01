@@ -20,10 +20,13 @@ const INK: u32 = 0x00B2_D6FF;
 
 pub const GLOW_SPRITE: &str = "horizon_quests:gui/glow";
 pub const GLOW_CELL: f32 = 64.0;
-pub const COG_SPRITE: &str = "horizon_quests:gui/cogs";
+/// The small cogwheels' sheet and the large ones'.
+pub const COG_SPRITES: [&str; 2] = ["horizon_quests:gui/cogs", "horizon_quests:gui/cogs_large"];
 pub const COG_CELL: f32 = 96.0;
 /// The pictures that carry a cogwheel on by one tooth.
 pub const COG_TURNS: usize = 16;
+/// The cogwheels in a row of their sheet.
+pub const COG_COLUMNS: usize = 10;
 pub const PART_SPRITE: &str = "horizon_quests:gui/parts";
 /// A part's cell, in GUI pixels, and the sheet's pixels in each of them.
 pub const PART_CELL: f32 = 32.0;
@@ -147,17 +150,19 @@ pub fn glow(glow: Glow, square: bool, node: [f32; 4], spread: f32) -> Draw {
     }
 }
 
-/// The cell of the cog sheet for a cogwheel turned by `teeth` teeth.
-pub fn cog_cell(large: bool, metal: Metal, teeth: f32) -> [f32; 4] {
-    let step = match metal {
+/// The cell of a cog sheet for a cogwheel turned by `teeth` teeth.
+pub fn cog_cell(metal: Metal, teeth: f32) -> [f32; 4] {
+    let step = (teeth.rem_euclid(1.0) * COG_TURNS as f32) as usize % COG_TURNS;
+    let k = match metal {
+        Metal::Andesite => step,
+        Metal::Copper => COG_TURNS + step,
+        Metal::Brass => 2 * COG_TURNS + step,
         // A drawing does not turn.
-        Metal::Blueprint => 0,
-        _ => (teeth.rem_euclid(1.0) * COG_TURNS as f32) as usize % COG_TURNS,
+        Metal::Blueprint => 3 * COG_TURNS,
     };
-    let row = usize::from(large) * 4 + metal as usize;
     [
-        step as f32 * COG_CELL,
-        row as f32 * COG_CELL,
+        (k % COG_COLUMNS) as f32 * COG_CELL,
+        (k / COG_COLUMNS) as f32 * COG_CELL,
         COG_CELL,
         COG_CELL,
     ]
@@ -169,8 +174,8 @@ pub fn cog(large: bool, metal: Metal, node: [f32; 4], ticks: f32) -> Draw {
     let [cx, cy] = canvas::centre(node);
     let side = node[2] * if large { 1.2 } else { 1.27 };
     Draw::Sprite {
-        name: COG_SPRITE.to_owned(),
-        src: cog_cell(large, metal, ticks * metal.speed()),
+        name: COG_SPRITES[usize::from(large)].to_owned(),
+        src: cog_cell(metal, ticks * metal.speed()),
         dst: [cx - side / 2.0, cy - side / 2.0, side, side],
         fallback: Vec::new(),
     }

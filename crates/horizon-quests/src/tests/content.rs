@@ -178,13 +178,35 @@ fn the_looks_sheets_end_where_their_last_cells_do() {
         [x + w, y + h + look::GLOW_CELL],
         sheet_size(look::GLOW_SPRITE)
     );
-    // The last turn of a large brass cogwheel.
-    let [x, y, w, h] = look::cog_cell(true, Metal::Brass, 0.999);
-    assert_eq!([x + w, y + h], sheet_size(look::COG_SPRITE));
+    // The drawn cogwheel, the last, is in the last row of both sheets.
+    let [x, y, w, h] = look::cog_cell(Metal::Blueprint, 0.0);
+    for sheet in look::COG_SPRITES {
+        let [width, height] = sheet_size(sheet);
+        assert!(x + w <= width);
+        assert_eq!([look::COG_COLUMNS as f32 * w, y + h], [width, height]);
+    }
     // The last part is in the sheet's last row.
     let [width, height] = sheet_size(look::PART_SPRITE);
     let cell = look::PART_CELL * look::PART_SCALE;
     assert_eq!(width, cell * look::PART_COLUMNS as f32);
     let rows = (Part::Rivet as usize / look::PART_COLUMNS + 1) as f32;
     assert_eq!(height, cell * rows);
+}
+
+/// The game leaves a larger GUI picture out of its atlas without a word, and
+/// the book would miss a part only there.
+#[test]
+fn every_picture_of_the_book_fits_the_games_atlas() {
+    let folder = content().join("assets/horizon_quests/textures/gui");
+    let mut seen = 0;
+    for file in std::fs::read_dir(folder).unwrap() {
+        let name = file.unwrap().file_name().into_string().unwrap();
+        let Some(name) = name.strip_suffix(".png") else {
+            continue;
+        };
+        let [w, h] = sheet_size(&format!("horizon_quests:gui/{name}"));
+        assert!(w <= 1024.0 && h <= 512.0, "{name}: {w} by {h}");
+        seen += 1;
+    }
+    assert!(seen >= 8, "{seen}");
 }

@@ -8610,7 +8610,7 @@ mod tests {
         );
         // Neither their cogwheels nor the belts between them, with their marks.
         assert!(!scene.draws.iter().any(
-            |draw| matches!(draw, Draw::Sprite { name, .. } if name == look::COG_SPRITE || name == CHEVRON_SPRITE)
+            |draw| matches!(draw, Draw::Sprite { name, .. } if look::COG_SPRITES.contains(&name.as_str()) || name == CHEVRON_SPRITE)
         ));
     }
 
