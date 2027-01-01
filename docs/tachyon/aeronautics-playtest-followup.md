@@ -1,5 +1,9 @@
 # Aeronautics Playtest Follow-up Plan
 
+## M90 - pengisian tiga tangki
+
+Isi bahan bakar dan oli pada mesin kosong. Pasang manifold, isi air hingga 500 mB lalu coba tambahkan antifreeze. Campuran harus ditolak. Lepas manifold lalu pasang lagi dan periksa bahwa air tetap ada. Setelah perakitan kapal, port di posisi lama harus menolak transfer. Muat ulang dan daratkan kapal, lalu periksa isi ketiga tangki dengan mesin mati.
+
 ## M88 - Aviate refit drops
 
 Pasang starter, muffler, cooling manifold dan filter oli pada engine Aviate, lalu hancurkan engine dalam Survival. Pastikan drop engine normal tetap muncul bersama tepat satu item untuk setiap aksesori yang terpasang. Ulangi setelah save/reload dan setelah engine pernah dipindahkan ke kapal lalu didaratkan. Hapus satu aksesori sebelum break untuk memastikan hanya state NBT aktif yang dikembalikan. Data engine lama tanpa filter tag tidak boleh menghasilkan filter gratis. Ulangi pada radial 9 silinder yang diubah dari 3 silinder dengan urutan Aviate, Diesel, Aviate. Harapkan empat piston Aviate dan dua Diesel atau enam Aviate tanpa Diesel. Tes otomatis memeriksa daftar loot. Pengambilan item di dunia dan LAN masih perlu diuji.

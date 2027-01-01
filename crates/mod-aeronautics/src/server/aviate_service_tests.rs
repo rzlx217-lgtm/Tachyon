@@ -1,0 +1,231 @@
+use super::*;
+use crate::server::aviate::service::provide;
+
+const POS: Pos = [3, 64, 5];
+const INLINE: &str = "create_aviate:inline_engine";
+const FUEL: &str = "create_aviate:octanated_lava";
+const OIL: &str = "create_aviate:castor_oil";
+const WATER: &str = "minecraft:water";
+
+fn setup(block: &str) -> (World, api::BlockSide) {
+    let mut w = World::default();
+    load(&w);
+    let level = w.level(DIM).unwrap();
+    let state = BlockStatesHost::block_state_id(&w, &format!("{block}[facing=east]")).unwrap();
+    w.level_set_block(level, POS, state, BlockUpdateFlags::CLIENTS)
+        .unwrap();
+    (
+        w,
+        api::BlockSide {
+            level,
+            pos: POS,
+            side: Some(api::Direction::West),
+        },
+    )
+}
+
+fn fluid(w: &World, id: &str) -> api::FluidResource {
+    api::FluidResource::of(&api::FluidStack::new(w.fluid_key(id).unwrap(), 1))
+}
+
+fn saved(id: &str, amount: i32) -> Tag {
+    Tag::Compound(Compound::from([
+        ("id".into(), Tag::String(id.into())),
+        ("amount".into(), Tag::Int(amount)),
+    ]))
+}
+
+#[test]
+fn service_routes_partial_fills_and_rolls_back_nested_transactions() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let (mut w, at) = setup(INLINE);
+    let p = provide(&mut w, at).unwrap();
+    let fuel = fluid(&w, FUEL);
+    let oil = fluid(&w, OIL);
+    let water = fluid(&w, WATER);
+    let lava = fluid(&w, "minecraft:lava");
+    let before = Compound::from([
+        ("EngineFuel".into(), saved(FUEL, 875)),
+        ("EngineStarter".into(), Tag::Byte(1)),
+    ]);
+    w.contents.insert(POS, before.clone());
+    assert_eq!(p.size(&mut w), 2);
+    assert_eq!(p.capacity(&mut w, 0, &fuel), 1000);
+    assert_eq!(p.capacity(&mut w, 1, &oil), 250);
+    assert_eq!(p.capacity(&mut w, 2, &water), 0);
+    let result = w.transaction(|h, outer| {
+        assert_eq!(p.insert_any(h, outer, &lava, 1), 0);
+        assert_eq!(p.insert(h, outer, 0, &oil, 1), 0);
+        assert_eq!(p.insert(h, outer, 2, &water, 1), 0);
+        assert_eq!(p.insert_any(h, outer, &fuel, u32::MAX), 125);
+        h.transaction(|h, inner| {
+            assert_eq!(p.insert_any(h, outer, &oil, 1), 0);
+            assert_eq!(p.insert_any(h, inner, &oil, 300), 250);
+            Ok::<_, ()>(())
+        })?;
+        assert_eq!(p.amount(h, 0), 1000);
+        assert_eq!(p.amount(h, 1), 250);
+        assert_eq!(p.extract_any(h, outer, &oil, 250), 0);
+        assert_eq!(p.extract_any(h, outer, &fuel, 1000), 0);
+        Err::<(), _>(())
+    });
+    assert!(result.is_err());
+    assert_eq!(w.contents[&POS], before);
+    assert_eq!(p.resource(&mut w, 1), None);
+    w.refuse_service = true;
+    w.transaction(|h, tx| {
+        assert_eq!(p.insert_any(h, tx, &oil, 200), 0);
+        Ok::<_, ()>(())
+    })
+    .unwrap();
+    assert_eq!(w.contents[&POS], before);
+    clear();
+}
+
+#[test]
+fn ground_refit_hides_coolant_without_emptying_it_or_allowing_mixtures() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let (mut w, at) = setup(INLINE);
+    let p = provide(&mut w, at).unwrap();
+    let player =
+        api::__private::game::player_ref(api::EntityRef::new(api::WorldEpoch::new(1), 7), 7);
+    w.online.push(player);
+    let refit = |w: &mut World, item: &str| {
+        let key = ItemsHost::item_key(w, &api::Identifier::parse(item).unwrap()).unwrap();
+        w.held = Some(ItemStack::of(key));
+        assert!(aviate::ground(
+            w, player, at.level, POS, INLINE, item, false
+        ));
+    };
+    let manifold = "create_aviate:cooling_manifold";
+    let water = fluid(&w, WATER);
+    let antifreeze = fluid(&w, "create_aviate:antifreeze");
+    refit(&mut w, manifold);
+    assert_eq!(p.size(&mut w), 3);
+    assert_eq!(p.capacity(&mut w, 2, &water), 500);
+    assert_eq!(p.capacity(&mut w, 2, &antifreeze), 500);
+    w.transaction(|h, tx| {
+        assert_eq!(p.insert_any(h, tx, &water, 140), 140);
+        assert_eq!(p.insert_any(h, tx, &antifreeze, 1), 0);
+        assert_eq!(p.extract_any(h, tx, &water, 1), 0);
+        Ok::<_, ()>(())
+    })
+    .unwrap();
+    refit(&mut w, "create_aviate:ratchet_wrench");
+    assert_eq!(p.size(&mut w), 2);
+    assert_eq!(p.resource(&mut w, 2), None);
+    w.transaction(|h, tx| {
+        assert_eq!(p.insert(h, tx, 2, &water, 360), 0);
+        Ok::<_, ()>(())
+    })
+    .unwrap();
+    refit(&mut w, manifold);
+    assert_eq!(p.resource(&mut w, 2), Some(water.clone()));
+    w.transaction(|h, tx| {
+        assert_eq!(p.insert_any(h, tx, &water, 500), 360);
+        Ok::<_, ()>(())
+    })
+    .unwrap();
+    assert_eq!(w.contents[&POS][&"EngineCoolant".into()], saved(WATER, 500));
+    clear();
+}
+
+#[test]
+fn rotary_service_survives_lift_reload_and_landing_but_old_port_expires() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let (mut w, mut at) = setup("create_aviate:rotary_engine");
+    at.side = None;
+    let p = provide(&mut w, at).unwrap();
+    w.contents
+        .get_mut(&POS)
+        .unwrap()
+        .insert("EngineManifold".into(), Tag::Byte(1));
+    let fuel = fluid(&w, "create_aviate:flowing_octanated_lava");
+    let oil = fluid(&w, "create_aviate:flowing_castor_oil");
+    let coolant = fluid(&w, "create_aviate:flowing_profreeze");
+    w.transaction(|h, tx| {
+        assert_eq!(p.insert_any(h, tx, &fuel, 700), 700);
+        assert_eq!(p.insert_any(h, tx, &oil, 1500), 1000);
+        assert_eq!(p.insert_any(h, tx, &coolant, 90), 90);
+        Ok::<_, ()>(())
+    })
+    .unwrap();
+    let (id, _) = assemble_at(&mut w, DIM, POS, None).unwrap();
+    clear();
+    load(&w);
+    disassemble_vessel(&mut w, id, None).unwrap();
+    assert_eq!(p.size(&mut w), 0);
+    let fresh = provide(&mut w, at).unwrap();
+    let profreeze = fluid(&w, "create_aviate:profreeze");
+    assert_eq!(fresh.resource(&mut w, 2), Some(profreeze.clone()));
+    w.transaction(|h, tx| {
+        assert_eq!(p.insert(h, tx, 0, &fuel, 1), 0);
+        assert_eq!(fresh.insert(h, tx, 2, &profreeze, 1), 1);
+        Ok::<_, ()>(())
+    })
+    .unwrap();
+    let data = &w.contents[&POS];
+    assert_eq!(data[&"EngineFuel".into()], saved(FUEL, 700));
+    assert_eq!(data[&"EngineOil".into()], saved(OIL, 1000));
+    assert_eq!(
+        data[&"EngineCoolant".into()],
+        saved("create_aviate:profreeze", 91)
+    );
+    clear();
+}
+
+#[test]
+fn service_preserves_invalid_stacks_and_rejects_component_loss() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let (mut w, at) = setup(INLINE);
+    let p = provide(&mut w, at).unwrap();
+    let mut stack = api::FluidStack::new(w.fluid_key(OIL).unwrap(), 1);
+    let patch = Compound::from([(
+        "minecraft:custom_data".into(),
+        Tag::Compound(Compound::new()),
+    )]);
+    stack.components = Some(Box::new(patch.into()));
+    let special = api::FluidResource::of(&stack);
+    let oil = fluid(&w, OIL);
+    let brine = fluid(&w, "test:brine");
+    w.contents
+        .get_mut(&POS)
+        .unwrap()
+        .insert("EngineManifold".into(), Tag::Byte(1));
+    w.transaction(|h, tx| {
+        assert_eq!(p.insert_any(h, tx, &special, 10), 0);
+        assert_eq!(p.insert_any(h, tx, &brine, 10), 10);
+        Ok::<_, ()>(())
+    })
+    .unwrap();
+    assert_eq!(
+        w.contents[&POS][&"EngineCoolant".into()],
+        saved("test:brine", 10)
+    );
+    let Tag::Compound(mut extra) = saved(OIL, 100) else {
+        unreachable!()
+    };
+    extra.insert("components".into(), Tag::Compound(Compound::new()));
+    for bad in [
+        saved(OIL, -1),
+        saved(OIL, 251),
+        saved(WATER, 1),
+        Tag::Compound(extra),
+    ] {
+        w.contents
+            .get_mut(&POS)
+            .unwrap()
+            .insert("EngineOil".into(), bad);
+        let before = w.contents[&POS].clone();
+        w.transaction(|h, tx| {
+            assert_eq!(p.insert_any(h, tx, &oil, 1), 0);
+            Ok::<_, ()>(())
+        })
+        .unwrap();
+        assert_eq!(w.contents[&POS], before);
+    }
+    w.level_set_block(at.level, POS, state(168), BlockUpdateFlags::CLIENTS)
+        .unwrap();
+    assert!(provide(&mut w, at).is_none());
+    clear();
+}

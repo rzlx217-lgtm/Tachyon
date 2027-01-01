@@ -6,7 +6,7 @@ use mod_api::{self as api, Compound, ConfigFileError, ConfigFiles, ConfigPath, L
 use std::cell::RefCell;
 
 const DIM: &str = "minecraft:overworld";
-const STATES: [&str; 171] = [
+const STATES: [&str; 172] = [
     "minecraft:air",
     "minecraft:stone",
     "minecraft:oak_planks",
@@ -178,6 +178,7 @@ const STATES: [&str; 171] = [
     "create_aviate:propeller_mount[facing=east]",
     "create_aviate:inline_engine[facing=east]",
     "create_aviate:radial_engine[facing=east]",
+    "create_aviate:rotary_engine[facing=east]",
 ];
 
 fn state(i: u32) -> BlockState {
@@ -253,6 +254,7 @@ struct World {
     shots: Vec<(Vec3, Compound)>,
     refuse_shot: Option<usize>,
     refuse_ammo: bool,
+    refuse_service: bool,
     refuse_tire: bool,
     refuse_keys: bool,
     without_diesel_piston: bool,
@@ -391,13 +393,22 @@ const EXTRA_ITEMS: [(u32, &str); 18] = [
     (70, "createdieselgenerators:engine_piston"),
 ];
 
-const FLUID_KEYS: [&str; 6] = [
+const FLUID_KEYS: [&str; 15] = [
     "minecraft:water",
     "minecraft:lava",
     "aeronautics:levitite_blend",
     "minecraft:flowing_water",
     "minecraft:flowing_lava",
     "aeronautics:flowing_levitite_blend",
+    "create_aviate:octanated_lava",
+    "create_aviate:flowing_octanated_lava",
+    "create_aviate:castor_oil",
+    "create_aviate:flowing_castor_oil",
+    "create_aviate:antifreeze",
+    "create_aviate:flowing_antifreeze",
+    "create_aviate:profreeze",
+    "create_aviate:flowing_profreeze",
+    "test:brine",
 ];
 
 impl KeysBackend for World {
@@ -527,6 +538,10 @@ impl ItemsHost for World {
     }
 }
 impl TagsHost for World {
+    fn fluid_in_tag(&self, fluid: &str, tag: &str) -> Option<bool> {
+        Some(fluid == "test:brine" && tag == "create_aviate:coolant")
+    }
+
     fn fluid_is_same(&self, a: &str, b: &str) -> bool {
         [
             ["minecraft:water", "minecraft:flowing_water"],
@@ -943,7 +958,7 @@ impl BlockStatesBackend for World {
                 .chain(90..=93)
                 .chain(99..=140)
                 .chain([148, 149])
-                .chain(160..=170)
+                .chain(160..=171)
                 .any(|i| s == state(i)),
         )
     }
@@ -1364,6 +1379,9 @@ impl BlockEntitiesBackendMut for World {
             return Ok(false);
         }
         if self.refuse_ammo && data.contains_key(&"inventory".into()) {
+            return Ok(false);
+        }
+        if self.refuse_service && data.contains_key(&"EngineOil".into()) {
             return Ok(false);
         }
         self.contents.insert(be.fields().position, data);
@@ -2211,6 +2229,8 @@ mod steam_vent_tests;
 #[path = "typewriter_tests.rs"]
 mod typewriter_tests;
 
+#[path = "aviate_service_tests.rs"]
+mod aviate_service_tests;
 #[path = "aviate_tests.rs"]
 mod aviate_tests;
 #[path = "tires_tests.rs"]

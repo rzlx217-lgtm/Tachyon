@@ -7,6 +7,7 @@ use aeronautics_physics::{
 };
 use mod_api::{BlockEntityPart, BlockPart, Compound, LevelRef, ModContainer, Tag};
 mod engine;
+pub(super) mod service;
 pub(super) use engine::tick_vessel;
 
 pub(crate) fn block_drops(
@@ -55,6 +56,7 @@ pub(crate) fn register(r: &mut dyn mod_api::Registrar) {
         .block_entity_type("aviate_equipment")
         .blocks(&equipment)
         .build();
+    r.block_entity_capability_before_game(&mod_api::FLUIDS, &kind, service::provide);
     r.block_entity_part(&kind, Equipment)
         .expect("Aviate equipment");
     for id in [HUB, LARGE_HUB] {

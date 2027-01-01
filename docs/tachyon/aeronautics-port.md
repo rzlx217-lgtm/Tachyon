@@ -2,6 +2,12 @@
 
 **1 Januari 2027 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 90 - pengisian mesin piston Aviate di darat
+
+Mesin mengekspos tiga tangki melalui kapabilitas `FLUIDS`. Bahan bakar menampung 1.000 mB octanated lava. Tangki oli menampung 250 mB castor oil atau 1.000 mB untuk rotary. Manifold membuka akses ke 500 mB air, antifreeze atau profreeze. Melepas manifold menyimpan isi tangki. Port hanya menerima pengisian dan menolak pencampuran.
+
+Uji lokal lulus 541/541, termasuk pembatalan transaksi, penyimpanan yang ditolak, transfer ke kapal, muat ulang dan pendaratan. Penemuan tangki kosong oleh pompa Create dan pendinginan saat mesin beroperasi diuji terpisah.
+
 ## Milestone 88 - drop refit engine Aviate
 
 BlockDropsEvent sekarang membaca block entity engine Aviate sebelum handle menjadi stale dan mengembalikan setiap aksesori yang benar-benar terpasang bersama drop engine normal. Redstone starter, muffler, cooling manifold dan filter oli tidak lagi hilang saat engine dihancurkan. Nilai NBT selain `1` diabaikan, sehingga data rusak tidak mencetak item tambahan. Posisi, gerak, pickup delay dan metadata drop mengikuti drop engine yang sudah dibuat vanilla.
