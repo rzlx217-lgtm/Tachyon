@@ -14,6 +14,7 @@ pub mod hq_config;
 pub mod hq_edit;
 pub mod hq_inline;
 pub mod hq_logic;
+pub mod hq_look;
 pub mod hq_meta;
 pub mod hq_model;
 pub mod hq_net;

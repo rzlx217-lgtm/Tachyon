@@ -160,3 +160,15 @@ fn the_line_sheet_is_where_the_book_draws_it_from() {
     );
     assert_eq!(&png[24..26], &[8, 6]);
 }
+
+#[test]
+fn the_glows_are_where_the_book_draws_them_from() {
+    use crate::hq_look::{GLOW_CELL, GLOW_SPRITE, Glow, glow_cell};
+    let (namespace, path) = GLOW_SPRITE.split_once(':').unwrap();
+    let file = content().join("assets").join(namespace);
+    let png = std::fs::read(file.join(format!("textures/{path}.png"))).unwrap();
+    let side = |at: usize| u32::from_be_bytes(png[at..at + 4].try_into().unwrap()) as f32;
+    // The last glow ends the sheet's width; the hazes are a row under both kinds.
+    let [x, y, w, h] = glow_cell(Glow::Done, true);
+    assert_eq!([x + w, y + h + GLOW_CELL], [side(16), side(20)]);
+}

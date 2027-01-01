@@ -48,3 +48,14 @@ FTB_QUESTS=<instance> cargo test -p horizon-port-pack --lib -- --ignored the_pla
 ```
 
 Belum diuji di dalam game: tampilan buku, tag filter yang aktif di dunia, dan klaim reward.
+
+## Tampilan buku quest
+
+Cahaya di sekitar node menunjukkan status: biru bisa dikerjakan, jingga sedang berjalan, emas ada hadiah, hijau selesai. Bar di bawah node dan ikon task menunjukkan progresnya. Kode tampilan ada di `hq_look.rs` dan `hq_book.rs`; bingkai serta cahayanya dibuat oleh `tachyon/art/quest_book.py`.
+
+Pratinjau tanpa menjalankan game (ikon diambil dari JAR pemain, jadi jangan commit hasilnya):
+
+```sh
+cargo run -p horizon-quests --example book_preview -- <folder quests> <id chapter> target/ui/book.json 640x360
+python tachyon/art/quest_book_preview.py target/ui/book.json target/ui/book --jar <26.3.jar> --jar <create.jar>
+```

@@ -16,6 +16,7 @@ use super::hq_edit::QuestInfo;
 use super::hq_edit::{self as edit, Edit};
 use super::hq_inline::{self as inline, Add, PanelAction, PickAction, Picker, Purpose, Subject};
 use super::hq_logic::{Book, QuestState, Status};
+use super::hq_look::{self as look, ACCENT, Glow};
 use super::hq_model::{
     DependencyMode, ItemMatch, Progress, Quest, QuestFile, Reward, RewardKind, RewardTable, Shape,
     TableEntry, Task, TaskKind, child_id,
@@ -25,38 +26,39 @@ use super::hq_text::{Key, TextField};
 use std::collections::HashMap;
 use std::collections::VecDeque;
 
-const SHADE: u32 = 0xD010_1018;
-const BAND: u32 = 0xFF20_2030;
+const SHADE: u32 = 0xF20E_121C;
+const BAND: u32 = 0xFF20_2840;
 /// The chapter list: a panel over the canvas while the pointer is on it,
-/// a thin strip with an arrow otherwise.
-const LIST_BACK: u32 = 0x902A_2E36;
-const LIST_EDGE: u32 = 0xFF4A_4E5A;
-const LIST_HOVER: u32 = 0xFF36_3A44;
-const LIST_CURRENT: u32 = 0xFF3A_3E48;
-const LIST_OUTLINE: u32 = 0xFF9A_9EA8;
+/// a thin strip with the chapters' icons otherwise.
+const LIST_BACK: u32 = 0xFA16_1B29;
+const LIST_EDGE: u32 = 0xFF36_4160;
+const LIST_HOVER: u32 = 0xFF24_2D44;
+const LIST_CURRENT: u32 = 0xFF2C_3856;
 const LIST_ARROW: u32 = 0xFFC8_C8D0;
-const STRIP_BACK: u32 = 0x9024_2830;
+const STRIP_BACK: u32 = 0xFF14_1826;
 /// Text colours (no alpha): a group heading, a chapter's name, a chapter
 /// all done, a chapter with rewards to claim.
-const GROUP_INK: u32 = 0xD0_D0D8;
+const GROUP_INK: u32 = 0xE6_BE78;
 /// A chapter's name in the list: grey while nothing in it is started, blue
 /// once something is, green once every quest is done. A red "!" at the end
 /// of its row says rewards wait in it.
-const CHAPTER_INK: u32 = 0xA0_A0AC;
-const CHAPTER_STARTED: u32 = 0x58_A8F8;
-const CHAPTER_DONE: u32 = 0x60_E060;
+const CHAPTER_INK: u32 = 0xA6_AEC4;
+const CHAPTER_STARTED: u32 = 0x8C_C4FF;
+const CHAPTER_DONE: u32 = 0x6C_E08A;
 /// A row of the chapter list, its chapter icons, and the closed list's strip.
 const LIST_ROW: f32 = 16.0;
 const LIST_ICON: f32 = 12.0;
+/// Over the rows: the book's name and how much of it is done.
+const LIST_HEAD: f32 = 24.0;
 pub const STRIP: f32 = 18.0;
-const PANEL: u32 = 0xFF1C_1C28;
-const ROW_HOVER: u32 = 0xFF2A_2A3A;
+const PANEL: u32 = 0xFF16_1B29;
+const ROW_HOVER: u32 = 0xFF2A_3450;
 const BUTTON: u32 = 0xFF3A_5A8A;
 const BUTTON_HOVER: u32 = 0xFF4A_74B0;
-const TOOLTIP: u32 = 0xF010_0418;
+const TOOLTIP: u32 = 0xF60C_101C;
 /// The tooltip's frame: lighter at the top, darker at the bottom.
-const TOOLTIP_EDGE_TOP: u32 = 0xFF5A_2AB8;
-const TOOLTIP_EDGE_BOTTOM: u32 = 0xFF2C_1460;
+const TOOLTIP_EDGE_TOP: u32 = 0xFF6E_86B8;
+const TOOLTIP_EDGE_BOTTOM: u32 = 0xFF2E_3A58;
 const NODE_FILL: u32 = 0xFF26_2632;
 const LINE: u32 = 0xFF8C_7C88;
 const LINE_DONE: u32 = 0xFF40_A050;
@@ -87,7 +89,7 @@ const CHEVRON_COLUMNS: usize = 16;
 const LINE_ROWS: usize = CHEVRON_DIRECTIONS / CHEVRON_COLUMNS;
 const LINE_COLOURS: [u32; 5] = [LINE, LINE_DONE, LINE_NEEDS, LINE_OPENS, LINE_LOCKED];
 const INK: u32 = 0xFF_FFFF;
-const DIM_INK: u32 = 0xA0_A0B0;
+const DIM_INK: u32 = 0xA2_ACC4;
 const GOLD_INK: u32 = 0xFF_C040;
 
 /// A line of text's height, a chapter row's, and the space left round
@@ -609,10 +611,18 @@ pub fn line_marks(len: f32, step: f32, phase: f32) -> Vec<(f32, bool)> {
     marks
 }
 
-/// The closed chapter list's strip on the canvas's left, with an arrow
-/// pointing right; the pointer on it opens the list.
-fn draw_strip(scene: &mut Scene, s: &Screen<'_>) {
-    let strip = scene.regions.strip;
+/// The closed chapter list's strip on the canvas's left: an arrow pointing
+/// right, then each chapter's icon where its row will be; the pointer on it
+/// opens the list.
+fn draw_strip(
+    scene: &mut Scene,
+    s: &Screen<'_>,
+    statuses: &[Status],
+    rows: &[Row],
+    current: usize,
+    scroll: f32,
+) {
+    let strip @ [x, y, w, h] = scene.regions.strip;
     scene.fill(
         strip,
         if canvas::inside(strip, s.mouse) {
@@ -621,15 +631,70 @@ fn draw_strip(scene: &mut Scene, s: &Screen<'_>) {
             STRIP_BACK
         },
     );
-    scene.fill(
-        [strip[0] + strip[2] - 1.0, strip[1], 1.0, strip[3]],
-        LIST_EDGE,
-    );
-    let [cx, cy] = canvas::centre(strip);
+    scene.fill([x + w - 1.0, y, 1.0, h], LIST_EDGE);
     scene.draws.push(Draw::Quad {
-        corners: arrow([cx - 3.0, cy], 7.0, false),
+        corners: arrow([x + w / 2.0 - 3.0, y + LIST_HEAD / 2.0], 7.0, false),
         colour: LIST_ARROW,
     });
+    let body = [x, y + LIST_HEAD, w, (h - LIST_HEAD).max(0.0)];
+    for (i, row) in rows.iter().enumerate() {
+        let rect = [x, body[1] + PAD + i as f32 * LIST_ROW - scroll, w, LIST_ROW];
+        if !contains(body, rect) {
+            continue;
+        }
+        let Row::Chapter(c) = row else {
+            scene.fill([x + 4.0, rect[1] + LIST_ROW / 2.0, w - 9.0, 1.0], LIST_EDGE);
+            continue;
+        };
+        if *c == current {
+            scene.fill([x, rect[1], w - 1.0, LIST_ROW], LIST_CURRENT);
+            scene.fill([x, rect[1], 1.5, LIST_ROW], ACCENT);
+        }
+        let at = [x + 3.0, rect[1] + (LIST_ROW - LIST_ICON) / 2.0];
+        chapter_icon(scene, s.book.chapter(*c).icon.as_deref(), at);
+        let mut nodes = s.book.chapter_nodes(*c);
+        if nodes.any(|n| statuses[n].state == QuestState::RewardsWaiting) {
+            scene
+                .draws
+                .push(alert_sign([x + w - 8.0, rect[1] + 1.0, 6.0, 6.0]));
+        }
+    }
+}
+
+/// A chapter's icon in the list, or a bead for one without.
+fn chapter_icon(scene: &mut Scene, icon: Option<&str>, at: [f32; 2]) {
+    match icon {
+        Some(icon) => scene.draws.push(Draw::Item {
+            item: icon.to_owned(),
+            at,
+            size: LIST_ICON,
+        }),
+        None => {
+            let bead = [at[0] + 4.0, at[1] + 4.0, 4.0, 4.0];
+            scene.draws.extend(rounded(bead, LIST_ARROW));
+        }
+    }
+}
+
+/// How far quest `n` has come, 0 to 1: the mean of its tasks.
+fn quest_share(book: &Book, n: usize, progress: &Progress) -> f32 {
+    let tasks = &book.quest(n).tasks;
+    let share = |(t, task): (usize, &Task)| {
+        let goal = task.kind.goal().max(1);
+        progress.task(&book.task_id(n, t)).min(goal) as f32 / goal as f32
+    };
+    let sum: f32 = tasks.iter().enumerate().map(share).sum();
+    sum / tasks.len().max(1) as f32
+}
+
+/// A state's colour in words and in a window's top line: gold while rewards
+/// wait, a grey that reads on the dark while locked.
+fn window_colour(state: QuestState) -> u32 {
+    match state {
+        QuestState::RewardsWaiting => ACCENT,
+        QuestState::Locked => 0xFF8A_94AC,
+        state => state_look(state).0,
+    }
 }
 
 /// How a shape is drawn against a square of the same `size`: how much
@@ -905,8 +970,8 @@ pub fn quest_icon(quest: &Quest) -> &str {
 pub fn state_look(state: QuestState) -> (u32, &'static str) {
     match state {
         QuestState::Locked => (0xFF50_505A, "Locked"),
-        QuestState::Available => (0xFFD8_D8E0, "Available"),
-        QuestState::InProgress => (0xFFE8_C040, "In progress"),
+        QuestState::Available => (0xFFC4_DEFF, "Available"),
+        QuestState::InProgress => (0xFFF0_B248, "In progress"),
         // The done green: the quest is done, its "!" badge says what is left.
         QuestState::RewardsWaiting => (0xFF40_B050, "Rewards waiting"),
         QuestState::Done => (0xFF40_B050, "Completed"),
@@ -1121,6 +1186,14 @@ impl BookView {
         self.popup_scroll = 0.0;
         self.view = fit(s.book, c, &statuses, regions(s.rect).canvas);
         self.fitted = true;
+        // Its row comes into the list's view, by as little as it takes.
+        let rows = sidebar_rows(s.book, &self.folded, self.editing);
+        if let Some(i) = rows.iter().position(|row| *row == Row::Chapter(c)) {
+            let top = i as f32 * LIST_ROW;
+            let room = s.rect[3] - LIST_HEAD - 2.0 * PAD;
+            let least = (top + LIST_ROW - room).max(0.0);
+            self.sidebar_scroll = self.sidebar_scroll.max(least).min(top.max(least));
+        }
     }
 
     /// The selected quest, if its window shows: it must be visible and in
@@ -1163,7 +1236,7 @@ impl BookView {
     /// The gap between rows of the chapter list nearest the pointer: 0
     /// above the first of `len` rows, `len` below the last.
     fn list_slot(&self, s: &Screen<'_>, len: usize) -> usize {
-        let top = regions(s.rect).sidebar[1] + PAD - self.sidebar_scroll;
+        let top = regions(s.rect).sidebar[1] + LIST_HEAD + PAD - self.sidebar_scroll;
         let at = ((s.mouse[1] - top) / LIST_ROW).round();
         if at.is_finite() {
             at.clamp(0.0, len as f32) as usize
@@ -2300,6 +2373,9 @@ impl BookView {
             popup,
         };
         scene.fill(s.rect, SHADE);
+        scene
+            .draws
+            .extend(look::backdrop(regions.canvas, &self.view));
         let hovered = self
             .draw_canvas(&mut scene, s, &statuses, selected)
             .filter(|_| !self.over_list(s));
@@ -2317,10 +2393,18 @@ impl BookView {
                 ],
             );
         } else {
-            draw_strip(&mut scene, s);
+            let rows = sidebar_rows(s.book, &self.folded, self.editing);
+            draw_strip(
+                &mut scene,
+                s,
+                &statuses,
+                &rows,
+                self.chapter,
+                self.sidebar_scroll,
+            );
         }
         let rail_tip = self.draw_rail(&mut scene, s, &statuses);
-        let mut tip = hovered.map(|n| vec![(quest_title(s.book.quest(n)).to_owned(), INK)]);
+        let mut tip = hovered.map(|n| quest_tip(s, statuses[n].state, n));
         if let (Some(n), Some(popup)) = (selected, popup) {
             // The quest window rises into place.
             let from = scene.draws.len();
@@ -2549,6 +2633,14 @@ impl BookView {
                 continue;
             }
             let (ux, uy) = ((to[0] - from[0]) / len, (to[1] - from[1]) / len);
+            // A thin thread under the marks holds them together.
+            let thread = match colour {
+                LINE_LOCKED => 0x3800_0000,
+                LINE => 0x5800_0000,
+                _ => 0x9800_0000,
+            } | (colour & 0xFF_FFFF);
+            let width = (1.6 * zoom).max(0.75);
+            scene.draws.extend(look::line(from, to, width, thread));
             let (chevron_src, bead_src) = (chevron_cell(colour, [ux, uy]), bead_cell(colour));
             for (at, is_chevron) in line_marks(len, step, if focused { flow } else { 0.0 }) {
                 let (size, src) = if is_chevron {
@@ -2611,6 +2703,44 @@ impl BookView {
                     dst,
                     fallback: Vec::new(),
                 });
+            }
+        }
+
+        // Under every node its shadow, and light round those that ask for
+        // attention: the one pointed at, rewards waiting (it breathes),
+        // quests begun, quests open.
+        let ticks = self.clock as f32 + partial;
+        let breath = 0.5 + 0.5 * (ticks / THROB_TICKS * std::f32::consts::TAU).sin();
+        for &n in &shown {
+            let node = &book.nodes()[n];
+            let b = node_box(
+                &self.view,
+                origin,
+                self.place_of(book, n),
+                node.shape,
+                node.size,
+            );
+            if !canvas::overlaps(area, b) {
+                continue;
+            }
+            let square = node.shape == Shape::Square;
+            let under = [b[0], b[1] + b[3] * 0.08, b[2], b[3]];
+            scene
+                .draws
+                .push(look::glow(Glow::Shadow, square, under, 1.5));
+            let light = if hovered == Some(n) || selected == Some(n) {
+                Some((Glow::Pointed, 1.85))
+            } else {
+                match statuses[n].state {
+                    QuestState::RewardsWaiting => Some((Glow::Reward, 1.7 + 0.25 * breath)),
+                    QuestState::InProgress => Some((Glow::Progress, 1.7)),
+                    QuestState::Available => Some((Glow::Available, 1.6)),
+                    QuestState::Done => Some((Glow::Done, 1.5)),
+                    QuestState::Locked => None,
+                }
+            };
+            if let Some((glow, spread)) = light {
+                scene.draws.push(look::glow(glow, square, b, spread));
             }
         }
 
@@ -2696,6 +2826,17 @@ impl BookView {
                     scene.draws.push(badge);
                 }
             }
+            // A quest begun: how far it is, in a bar under it.
+            if state == QuestState::InProgress {
+                let (w, h) = (b[2] * 0.7, (2.4 * zoom).max(1.5));
+                let bar = [centre[0] - w / 2.0, b[1] + b[3] + zoom, w, h];
+                if contains(area, bar) {
+                    let share = quest_share(book, n, s.progress);
+                    scene
+                        .draws
+                        .extend(look::bar(bar, share, state_look(state).0));
+                }
+            }
             if statuses[n].hidden {
                 // Players do not see it: a violet veil in its shape and a crossed eye.
                 scene
@@ -2717,14 +2858,50 @@ impl BookView {
     fn draw_sidebar(&self, scene: &mut Scene, s: &Screen<'_>, statuses: &[Status]) {
         let area = scene.regions.sidebar;
         scene.fill(area, LIST_BACK);
-        scene.fill([area[0] + area[2] - 1.0, area[1], 1.0, area[3]], LIST_EDGE);
+        for (k, colour) in [LIST_EDGE, 0x6000_0000, 0x3800_0000, 0x1800_0000]
+            .into_iter()
+            .enumerate()
+        {
+            let x = area[0] + area[2] - 1.0 + k as f32;
+            scene.fill([x, area[1], 1.0, area[3]], colour);
+        }
+        // The head stays while the rows scroll under it.
+        let head = [area[0], area[1], area[2] - 1.0, LIST_HEAD];
+        scene.fill(head, BAND);
+        let (done, total) = (0..s.book.file().chapters.len())
+            .filter(|&c| !s.book.chapter(c).hidden)
+            .map(|c| s.book.chapter_tally(c, s.progress))
+            .fold((0, 0), |sum, one| (sum.0 + one.0, sum.1 + one.1));
+        let tally = format!("{done}/{total}");
+        let tally_x = head[0] + head[2] - 5.0 - (s.measure)(&tally);
+        scene.text("Quests", [head[0] + 6.0, head[1] + 6.0], INK);
+        scene.text(tally, [tally_x, head[1] + 6.0], DIM_INK);
+        let share = done as f32 / total.max(1) as f32;
+        let bar = [
+            head[0] + 6.0,
+            head[1] + LIST_HEAD - 6.0,
+            head[2] - 11.0,
+            2.0,
+        ];
+        scene.draws.extend(look::bar(bar, share, ACCENT));
+        let body = [
+            area[0],
+            area[1] + LIST_HEAD,
+            area[2],
+            (area[3] - LIST_HEAD).max(0.0),
+        ];
         // The list's background takes clicks: none fall through to the canvas.
         scene.zones.push((area, Action::Stay));
         let rows = sidebar_rows(s.book, &self.folded, self.editing);
         // In edit mode, two more rows at the end make a chapter or a group.
         let extra = if self.editing { 2 } else { 0 };
         scene.sidebar_max_scroll =
-            ((rows.len() + extra) as f32 * LIST_ROW + 2.0 * PAD - area[3]).max(0.0);
+            ((rows.len() + extra) as f32 * LIST_ROW + 2.0 * PAD - body[3]).max(0.0);
+        scene.draws.extend(look::scrollbar(
+            [body[0], body[1], body[2] - 1.0, body[3]],
+            self.sidebar_scroll,
+            scene.sidebar_max_scroll,
+        ));
         if self.editing {
             let adds = [
                 (
@@ -2744,11 +2921,11 @@ impl BookView {
             for (k, (label, change)) in adds.into_iter().enumerate() {
                 let rect = [
                     area[0] + 2.0,
-                    area[1] + PAD + (rows.len() + k) as f32 * LIST_ROW - self.sidebar_scroll,
+                    body[1] + PAD + (rows.len() + k) as f32 * LIST_ROW - self.sidebar_scroll,
                     area[2] - 5.0,
                     LIST_ROW,
                 ];
-                if contains(area, rect) {
+                if contains(body, rect) {
                     if canvas::inside(rect, s.mouse) {
                         scene.fill(rect, LIST_HOVER);
                     }
@@ -2770,11 +2947,11 @@ impl BookView {
             in_group |= matches!(row, Row::Group { .. });
             let rect = [
                 x,
-                area[1] + PAD + i as f32 * LIST_ROW - self.sidebar_scroll,
+                body[1] + PAD + i as f32 * LIST_ROW - self.sidebar_scroll,
                 w,
                 LIST_ROW,
             ];
-            if !contains(area, rect) {
+            if !contains(body, rect) {
                 continue;
             }
             let text_y = rect[1] + (LIST_ROW - 8.0) / 2.0;
@@ -2798,11 +2975,13 @@ impl BookView {
                     } else {
                         x + w - 2.0
                     };
-                    scene.text(
-                        fit_text(title, right - left, s.measure),
-                        [left, text_y],
-                        GROUP_INK,
-                    );
+                    let title = fit_text(title, right - left, s.measure);
+                    let rule = left + (s.measure)(&title) + 3.0;
+                    scene.text(title, [left, text_y], GROUP_INK);
+                    if right - rule > 4.0 {
+                        let y = rect[1] + LIST_ROW / 2.0;
+                        scene.fill([rule, y, right - rule - 2.0, 1.0], LIST_EDGE);
+                    }
                     scene.zones.push((rect, Action::Group(id.clone())));
                     if self.editing {
                         let plus = [
@@ -2834,19 +3013,13 @@ impl BookView {
                     let chapter = s.book.chapter(*c);
                     if *c == self.chapter {
                         scene.fill(rect, LIST_CURRENT);
-                        outline(scene, rect, LIST_OUTLINE);
+                        scene.fill([rect[0], rect[1], 2.0, rect[3]], ACCENT);
                     } else if hovered {
                         scene.fill(rect, LIST_HOVER);
                     }
-                    let mut left = x + if in_group { 8.0 } else { 3.0 };
-                    if let Some(icon) = &chapter.icon {
-                        let at = [left, rect[1] + (LIST_ROW - LIST_ICON) / 2.0];
-                        scene.draws.push(Draw::Item {
-                            item: icon.clone(),
-                            at,
-                            size: LIST_ICON,
-                        });
-                    }
+                    let mut left = x + if in_group { 8.0 } else { 4.0 };
+                    let at = [left, rect[1] + (LIST_ROW - LIST_ICON) / 2.0];
+                    chapter_icon(scene, chapter.icon.as_deref(), at);
                     left += LIST_ICON + 3.0;
                     let states: Vec<QuestState> = s
                         .book
@@ -2865,11 +3038,38 @@ impl BookView {
                             size,
                         ]));
                     }
+                    // How much of it is done: a check, or a thread under its
+                    // name, and in numbers on the rows that are looked at,
+                    // where the name leaves them room.
                     let name = if chapter.title.is_empty() {
                         chapter.id.clone()
                     } else {
                         chapter.title.clone()
                     };
+                    let (done, total) = s.book.chapter_tally(*c, s.progress);
+                    if total > 0 && done == total {
+                        if !waiting {
+                            let size = LIST_ROW - 5.0;
+                            right -= size + 2.0;
+                            let dst = [right + 1.0, rect[1] + 2.5, size, size];
+                            let plain = mark_pixel_draws(Mark::Check, [dst[0] - 8.0, dst[1] + 4.0]);
+                            scene.draws.push(mark_sprite(MarkCell::Check, dst, plain));
+                        }
+                    } else {
+                        if hovered || *c == self.chapter {
+                            let tally = format!("{done}/{total}");
+                            let start = right - (s.measure)(&tally) - 2.0;
+                            if left + (s.measure)(&name) + 2.0 <= start {
+                                right = start;
+                                scene.text(tally, [start + 2.0, text_y], DIM_INK);
+                            }
+                        }
+                        if done > 0 {
+                            let thread = [left, rect[1] + LIST_ROW - 2.0, x + w - 4.0 - left, 1.0];
+                            let share = done as f32 / total as f32;
+                            scene.draws.extend(look::bar(thread, share, LINE_DONE));
+                        }
+                    }
                     // Edit mode lists hidden chapters too, marked.
                     let (name, ink) = if chapter.hidden {
                         (format!("{name} (hidden)"), HIDDEN_INK)
@@ -2910,7 +3110,7 @@ impl BookView {
                 } else {
                     0.0
                 };
-                let y = area[1] + PAD + slot as f32 * LIST_ROW - self.sidebar_scroll;
+                let y = body[1] + PAD + slot as f32 * LIST_ROW - self.sidebar_scroll;
                 let line = [x + grip + indent, y - 1.0, w - grip - indent, 2.0];
                 scene.fill(line, EDIT_EDGE);
                 scene.fill([line[0], y - 3.0, 2.0, 6.0], EDIT_EDGE);
@@ -2976,17 +3176,26 @@ impl BookView {
         scene
             .zones
             .insert(0, (scene.regions.canvas, Action::Deselect));
+        scene.draws.extend(look::shadow(b));
         scene.fill(b, POPUP_BACK);
-        scene.fill([x, y, w, 1.0], POPUP_EDGE);
         scene.fill([x, y + h - 1.0, w, 1.0], POPUP_EDGE);
         scene.fill([x, y, 1.0, h], POPUP_EDGE);
         scene.fill([x + w - 1.0, y, 1.0, h], POPUP_EDGE);
         scene.zones.push((b, Action::Stay));
 
-        // The title bar: icon, title, Track and close.
+        // The title bar: icon, title, Track and close, under a line in the
+        // colour of the quest's state.
         let bar = POPUP_BAR;
-        scene.fill([x + 1.0, y + 1.0, w - 2.0, bar], BAND);
-        let icon_box = [x + PAD - 1.0, y + 2.0, 14.0, 14.0];
+        scene.draws.extend(look::gradient(
+            [x + 1.0, y + 1.0, w - 2.0, bar],
+            tone(BAND, 14),
+            tone(BAND, -8),
+            5,
+        ));
+        let state = window_colour(statuses[n].state);
+        scene.fill([x, y, w, 1.0], state);
+        scene.fill([x + 1.0, y + 1.0, w - 2.0, 1.0], state & 0x70FF_FFFF);
+        let icon_box = [x + PAD - 1.0, y + 3.0, 16.0, 16.0];
         if self.editing {
             // In edit mode the icon opens the item picker.
             if canvas::inside(icon_box, s.mouse) {
@@ -2999,15 +3208,15 @@ impl BookView {
         }
         scene.draws.push(Draw::Item {
             item: quest_icon(quest).to_owned(),
-            at: [x + PAD, y + 3.0],
-            size: 12.0,
+            at: [x + PAD, y + 4.0],
+            size: 14.0,
         });
-        let close = scene.button(s, "x", x + w - PAD, y + 4.0, Action::Deselect);
+        let close = scene.button(s, "x", x + w - PAD, y + 6.0, Action::Deselect);
         // The pin: tracks the quest on the HUD, or stops.
         let tracking = self.tracked.as_deref() == Some(node.id.as_str());
         let pin = [
             close - PAD - PIN_SIZE[0] - 4.0,
-            y + 2.0,
+            y + 4.0,
             PIN_SIZE[0] + 4.0,
             PIN_SIZE[1] + 4.0,
         ];
@@ -3030,7 +3239,7 @@ impl BookView {
         let mut track = pin[0];
         if self.editing {
             // The gear: the quest's settings panel.
-            let gear = [track - 13.0, y + 3.0, 11.0, 11.0];
+            let gear = [track - 13.0, y + 5.0, 11.0, 11.0];
             let over = canvas::inside(gear, s.mouse);
             scene.draws.extend(pixel_art(
                 &GEAR_PIXELS,
@@ -3046,17 +3255,17 @@ impl BookView {
             }
             track = gear[0];
         }
-        let title_left = x + PAD + 16.0;
+        let title_left = x + PAD + 20.0;
         let room = track - PAD - title_left;
-        let title_box = [title_left - 2.0, y + 2.0, room + 4.0, bar - 2.0];
+        let title_box = [title_left - 2.0, y + 4.0, room + 4.0, bar - 5.0];
         match &self.typing {
             Some((Typed::Title(q), field)) if *q == node.id => {
                 scene.fill(title_box, 0xFF0C_0E14);
                 outline(scene, title_box, 0xFF80_90C0);
                 let (shown, _, cursor) = field.shown(0, room, s.measure);
-                scene.text(shown, [title_left, y + 5.0], INK);
+                scene.text(shown, [title_left, y + 7.0], INK);
                 if let Some(cx) = cursor.filter(|_| (self.clock / 10) % 2 == 0) {
-                    scene.fill([title_left + cx, y + 4.0, 1.0, 9.0], CURSOR_INK);
+                    scene.fill([title_left + cx, y + 6.0, 1.0, 9.0], CURSOR_INK);
                 }
                 scene.zones.push((title_box, Action::Caret(0, title_left)));
             }
@@ -3067,7 +3276,6 @@ impl BookView {
                     &quest.title
                 };
                 let title = fit_text(title, room, s.measure);
-                let title_x = title_left + ((room - (s.measure)(&title)) / 2.0).max(0.0);
                 if self.editing {
                     if canvas::inside(title_box, s.mouse) {
                         outline(scene, title_box, POPUP_EDGE);
@@ -3076,7 +3284,7 @@ impl BookView {
                         .zones
                         .push((title_box, Action::Type(Typed::Title(node.id.clone()))));
                 }
-                scene.text(title, [title_x, y + 5.0], INK);
+                scene.text(title, [title_left, y + 7.0], INK);
             }
         }
 
@@ -3098,6 +3306,7 @@ impl BookView {
         let columns_h = content.columns_h;
         let left = [x + 1.0, top, half, columns_h];
         let right = [x + 1.0 + half, top, half, columns_h];
+        scene.fill([x + 1.0, top, w - 2.0, columns_h], 0x3000_0000);
         scene.fill([x + 1.0 + half, top, 1.0, columns_h], POPUP_EDGE);
         scene.fill([x + 1.0, top + columns_h, w - 2.0, 1.0], POPUP_EDGE);
         let heading = if quest.sequential_tasks {
@@ -3122,10 +3331,15 @@ impl BookView {
             (h - bar - columns_h - 4.0).max(0.0),
         ];
         scene.popup_max_scroll = (content.lines.len() as f32 * TEXT + 2.0 * PAD - body[3]).max(0.0);
+        scene.draws.extend(look::scrollbar(
+            body,
+            self.popup_scroll,
+            scene.popup_max_scroll,
+        ));
         for (i, (text, colour)) in content.lines.into_iter().enumerate() {
             let line_y = body[1] + PAD + i as f32 * TEXT - self.popup_scroll;
             if contains(body, [body[0], line_y, body[2], TEXT]) {
-                scene.text(text, [x + PAD, line_y + 1.0], colour);
+                scene.text(text, [x + INSET, line_y + 1.0], colour);
                 if let Some(action) = content.actions.get(i).cloned().flatten() {
                     scene.zones.push(([x + 1.0, line_y, w - 2.0, TEXT], action));
                 }
@@ -3133,7 +3347,7 @@ impl BookView {
                     .cursor
                     .filter(|(line, _)| *line == i && (self.clock / 10) % 2 == 0)
                 {
-                    scene.fill([x + PAD + cx, line_y, 1.0, 9.0], CURSOR_INK);
+                    scene.fill([x + INSET + cx, line_y, 1.0, 9.0], CURSOR_INK);
                 }
             }
         }
@@ -3149,25 +3363,45 @@ impl BookView {
         if self.editing {
             parts.push((format!("Editing ({})", source_name(&self.source)), EDIT_INK));
         }
-        if let Some(chapter) = s.book.file().chapters.get(self.chapter) {
-            let name = if chapter.title.is_empty() {
-                &chapter.id
-            } else {
-                &chapter.title
-            };
-            parts.push((fit_text(name, w / 3.0, s.measure), INK));
-            let (done, total) = s.book.chapter_tally(self.chapter, s.progress);
-            parts.push((format!("{done}/{total}"), DIM_INK));
-        }
         // The open chapter list says the chapter itself, and would cover this.
         if !self.sidebar_open {
-            tag(
-                scene,
-                s,
-                &parts,
-                [x + 3.0, y + 3.0],
-                if self.editing { EDIT_TAG } else { TAG_BACK },
-            );
+            let mut below = y + 5.0;
+            if let Some(chapter) = s.book.file().chapters.get(self.chapter) {
+                let name = if chapter.title.is_empty() {
+                    &chapter.id
+                } else {
+                    &chapter.title
+                };
+                let name = fit_text(name, w / 3.0, s.measure);
+                let (done, total) = s.book.chapter_tally(self.chapter, s.progress);
+                let tally = format!("{done}/{total}");
+                let text_x = x + 11.0 + if chapter.icon.is_some() { 17.0 } else { 0.0 };
+                let tally_x = text_x + (s.measure)(&name) + 7.0;
+                let right = tally_x + (s.measure)(&tally) + 6.0;
+                let card = [x + 5.0, below, right - x - 5.0, HEADER];
+                scene.draws.extend(look::shadow(card));
+                scene.draws.extend(rounded(card, HEADER_BACK));
+                scene.fill([card[0], card[1] + 1.0, 2.0, HEADER - 2.0], ACCENT);
+                if let Some(icon) = &chapter.icon {
+                    scene.draws.push(Draw::Item {
+                        item: icon.clone(),
+                        at: [x + 10.0, below + (HEADER - 14.0) / 2.0],
+                        size: 14.0,
+                    });
+                }
+                scene.text(name, [text_x, below + 5.0], INK);
+                scene.text(tally, [tally_x, below + 5.0], DIM_INK);
+                let share = self.bar_shown(chapter_share(s.book, self.chapter, s.progress));
+                let colour = if total > 0 && done == total {
+                    CHAPTER_DONE | 0xFF00_0000
+                } else {
+                    ACCENT
+                };
+                let bar = [text_x, below + HEADER - 6.0, right - 6.0 - text_x, 2.0];
+                scene.draws.extend(look::bar(bar, share, colour));
+                below += HEADER + 4.0;
+            }
+            tag(scene, s, &parts, [x + 5.0, below], EDIT_TAG);
         }
         let mut line = y + h - TEXT - 4.0;
         let width = (w - 12.0).max(0.0);
@@ -3383,8 +3617,11 @@ const CLOSE_HOVER: u32 = 0xFFA0_3C3C;
 /// "Claim all" at the top of its throb, and under the pointer.
 const CLAIM_HOT: u32 = 0xFFC0_4444;
 const BAR_TRACK: u32 = 0xFF10_1218;
-/// Behind the canvas's own words (chapter, notice), and in edit mode.
-const TAG_BACK: u32 = 0xB010_1018;
+/// The chapter's card on the canvas: its height, its back.
+const HEADER: f32 = 22.0;
+const HEADER_BACK: u32 = 0xF41A_2134;
+/// Behind the canvas's own words (notice, help), and in edit mode.
+const TAG_BACK: u32 = 0xD810_1420;
 const EDIT_TAG: u32 = 0xD03C_2C14;
 /// How far the quest window, the chapter list and a menu slide in from.
 const WINDOW_SLIDE: f32 = 6.0;
@@ -3648,7 +3885,7 @@ fn draw_arrows(
 }
 
 /// Colour `a` turned `t` (0 to 1) of the way to `b`, alpha included.
-fn mix(a: u32, b: u32, t: f32) -> u32 {
+pub fn mix(a: u32, b: u32, t: f32) -> u32 {
     let t = t.clamp(0.0, 1.0);
     (0..4).fold(0, |out, i| {
         let (ca, cb) = ((a >> (8 * i)) & 0xFF, (b >> (8 * i)) & 0xFF);
@@ -3907,6 +4144,7 @@ fn draw_menu(scene: &mut Scene, s: &Screen<'_>, menu: &Menu) {
     let [rx, ry, rw, rh] = s.rect;
     let x = menu.at[0].min(rx + rw - w).max(rx);
     let y = menu.at[1].min(ry + rh - h).max(ry);
+    scene.draws.extend(look::shadow([x, y, w, h]));
     scene.fill([x, y, w, h], MENU_BACK);
     outline(scene, [x, y, w, h], POPUP_EDGE);
     let mut row_y = y + 1.0;
@@ -3973,17 +4211,21 @@ fn draw_menu(scene: &mut Scene, s: &Screen<'_>, menu: &Menu) {
 }
 
 /// The quest window: at most this big, centred over the canvas.
-const POPUP_SIZE: [f32; 2] = [300.0, 200.0];
-const POPUP_BAR: f32 = 16.0;
-const POPUP_BACK: u32 = 0xF41C_2230;
+const POPUP_SIZE: [f32; 2] = [320.0, 220.0];
+const POPUP_BAR: f32 = 20.0;
+/// The room between the window's sides and its text.
+const INSET: f32 = 7.0;
+const POPUP_BACK: u32 = 0xFC17_1C2B;
 /// The choice window, opaque: it sits over the quest window's text.
-const CHOICE_BACK: u32 = 0xFF1C_2230;
-const POPUP_EDGE: u32 = 0xFF3A_4458;
+const CHOICE_BACK: u32 = 0xFF17_1C2B;
+const POPUP_EDGE: u32 = 0xFF36_4160;
 /// The "Tasks" heading's colour.
-const TASK_INK: u32 = 0x7C7C_FF;
+const TASK_INK: u32 = 0x8F_B8FF;
 /// An icon's cell in the quest window, and the most icons a column shows.
 const ICON_CELL: f32 = 20.0;
 const ICONS_MAX: usize = 24;
+const SLOT: u32 = 0xFF0E_121D;
+const SLOT_DONE: u32 = 0xFF36_8A50;
 /// Over a task that waits for the ones before it: a dark veil.
 const DIM_VEIL: u32 = 0xA010_1018;
 
@@ -4002,7 +4244,7 @@ struct PopupContent {
 
 /// The width the quest window's text wraps at, in a book filling `rect`.
 fn popup_text_width(rect: [f32; 4]) -> f32 {
-    (popup_width(regions(rect).canvas) - 2.0 * PAD).max(0.0)
+    (popup_width(regions(rect).canvas) - 2.0 * INSET).max(0.0)
 }
 
 /// The quest window's text in edit mode: its subtitle and description, or
@@ -4132,7 +4374,7 @@ fn popup_layout(
         .max(1);
     let max_h = POPUP_SIZE[1].min(h - 2.0 * PAD).max(0.0);
     let columns_h = (3.0 * PAD + TEXT + rows as f32 * ICON_CELL).min((max_h - POPUP_BAR) * 0.6);
-    let text_w = (pw - 2.0 * PAD).max(0.0);
+    let text_w = (pw - 2.0 * INSET).max(0.0);
     // With a panel open, the window moves left so both fit side by side.
     let both = pw + inline::GAP + inline::PANEL_W;
     let popup_x = if beside && both <= w - 2.0 * PAD {
@@ -4140,7 +4382,7 @@ fn popup_layout(
     } else {
         x + (w - pw) / 2.0
     };
-    let left = popup_x + PAD;
+    let left = popup_x + INSET;
     let (lines, actions, cursor) = if editing {
         edit_lines(s, n, text_w, left, typing)
     } else {
@@ -4168,8 +4410,8 @@ fn popup_lines(s: &Screen<'_>, statuses: &[Status], n: usize, text_w: f32) -> Ve
     let node = &book.nodes()[n];
     let quest = book.quest(n);
     let mut lines: Vec<(String, u32)> = Vec::new();
-    let (colour, state) = state_look(statuses[n].state);
-    let mut state = state.to_owned();
+    let colour = window_colour(statuses[n].state);
+    let mut state = state_look(statuses[n].state).1.to_owned();
     if quest.optional {
         state.push_str(", optional");
     }
@@ -4215,6 +4457,8 @@ struct Icon {
     tip: Vec<(String, u32)>,
     veil: Option<u32>,
     mark: Option<Mark>,
+    /// How far a task begun is (0 to 1), as a bar; 0 draws none.
+    share: f32,
 }
 
 /// A small sign on an icon's top-right corner.
@@ -4239,6 +4483,7 @@ fn plus_icon(tip: &str, action: Action) -> Icon {
         tip: vec![(tip.to_owned(), CLICK_INK)],
         veil: None,
         mark: None,
+        share: 0.0,
     }
 }
 
@@ -4407,6 +4652,11 @@ fn task_icons(s: &Screen<'_>, names: &HashMap<String, String>, n: usize) -> Vec<
                 veil: (!counts && !finished).then_some(DIM_VEIL),
                 // A checkmark task shows it is done by its green check.
                 mark: (finished && task.kind != TaskKind::Checkmark).then_some(Mark::Check),
+                share: if finished {
+                    0.0
+                } else {
+                    done as f32 / goal.max(1) as f32
+                },
             }
         })
         .collect()
@@ -4507,6 +4757,7 @@ fn reward_icons(
                 tip,
                 veil: None,
                 mark: Some(Mark::Check),
+                share: 0.0,
             });
             continue;
         }
@@ -4528,6 +4779,7 @@ fn reward_icons(
                 tip,
                 veil: None,
                 mark: completed.then_some(Mark::Alert),
+                share: 0.0,
             });
             continue;
         }
@@ -4575,6 +4827,7 @@ fn reward_icons(
             tip,
             veil: None,
             mark,
+            share: 0.0,
         });
     }
     icons
@@ -5113,8 +5366,18 @@ fn draw_icons(
             ICON_CELL,
         ];
         let at = [cell[0] + 2.0, cell[1] + 2.0];
-        if canvas::inside(cell, s.mouse) {
-            scene.fill(cell, ROW_HOVER);
+        // A slot, lit under the pointer, its edge saying done or to claim.
+        let over = canvas::inside(cell, s.mouse);
+        let edge = match icon.mark {
+            _ if over => TOOLTIP_EDGE_TOP,
+            Some(Mark::Check) => SLOT_DONE,
+            Some(Mark::Alert) => ACCENT,
+            _ => POPUP_EDGE,
+        };
+        let back = if over { ROW_HOVER } else { SLOT };
+        let slot = [cell[0] + 1.0, cell[1] + 1.0, 18.0, 18.0];
+        scene.draws.extend(sunken(slot, back, edge));
+        if over {
             tip = Some(icon.tip.clone());
         }
         if icon.item == PLUS_ICON {
@@ -5133,6 +5396,14 @@ fn draw_icons(
         }
         if let Some(veil) = icon.veil {
             scene.fill([at[0], at[1], 16.0, 16.0], veil);
+        }
+        if icon.share > 0.0 {
+            let bar = [at[0], at[1] + 14.5, 16.0, 1.5];
+            scene.draws.extend(look::bar(
+                bar,
+                icon.share,
+                window_colour(QuestState::InProgress),
+            ));
         }
         // The count in small digits, in the icon's bottom-right corner.
         scene.draws.extend(count_draws(&icon.count, at));
@@ -5185,6 +5456,7 @@ fn draw_choice(
         ],
     );
     let [_, _, bw, bh] = b;
+    scene.draws.extend(look::shadow(b));
     scene.fill(b, CHOICE_BACK);
     scene.fill([b[0], b[1], bw, 1.0], POPUP_EDGE);
     scene.fill([b[0], b[1] + bh - 1.0, bw, 1.0], POPUP_EDGE);
@@ -5192,9 +5464,9 @@ fn draw_choice(
     scene.fill([b[0] + bw - 1.0, b[1], 1.0, bh], POPUP_EDGE);
     scene.zones.push((b, Action::Stay));
     scene.fill([b[0] + 1.0, b[1] + 1.0, bw - 2.0, POPUP_BAR], BAND);
-    let close = scene.button(s, "x", b[0] + bw - PAD, b[1] + 4.0, Action::CloseChoice);
+    let close = scene.button(s, "x", b[0] + bw - PAD, b[1] + 6.0, Action::CloseChoice);
     let title = fit_text("Choose one reward", close - PAD - b[0] - PAD, s.measure);
-    scene.text(title, [b[0] + PAD, b[1] + 5.0], GOLD_INK);
+    scene.text(title, [b[0] + PAD, b[1] + 7.0], GOLD_INK);
     let say = if completed {
         "Click the one you want."
     } else {
@@ -5319,13 +5591,14 @@ impl RecipeOverlay {
 /// A recipe cell: an 18-pixel square holding a 16-pixel icon.
 const CELL: f32 = 18.0;
 const RECIPE_BOX: [f32; 2] = [200.0, 120.0];
-const CELL_BACK: u32 = 0xFF2E_2E3C;
+const CELL_BACK: u32 = 0xFF26_2E44;
 
 /// The recipe view, centred over the book. A click outside closes it.
 fn draw_recipe(scene: &mut Scene, s: &Screen<'_>, recipe: &RecipeOverlay) {
     scene.zones.push((s.rect, Action::CloseRecipe));
     let b = over_book(s, scene, RECIPE_BOX);
     let bw = b[2];
+    scene.draws.extend(look::shadow(b));
     scene.fill(b, PANEL);
     scene.zones.push((b, Action::Stay));
     scene.fill([b[0], b[1], bw, TITLE_BAR], BAND);
@@ -5474,6 +5747,16 @@ fn tracked_lines(
     Some(lines)
 }
 
+/// Under the lines of a quest begun, how far it is: the bar's room.
+const TRACKED_BAR: f32 = 5.0;
+
+/// How far the tracked quest is, while it is in progress.
+fn tracked_share(book: &Book, progress: &Progress, player: &str, quest: &str) -> Option<f32> {
+    let n = book.find(quest)?;
+    let state = book.statuses(progress, player)[n].state;
+    (state == QuestState::InProgress).then(|| quest_share(book, n, progress))
+}
+
 /// The tracked quest's box on the HUD: its size, then its draws at `at`.
 /// None when there is nothing to show.
 pub fn tracked_size(
@@ -5489,9 +5772,10 @@ pub fn tracked_size(
         .map(|(text, _)| measure(text))
         .fold(0.0, f32::max)
         .min(TRACKED_WIDTH - 2.0 * PAD);
+    let bar = tracked_share(book, progress, player, quest).map_or(0.0, |_| TRACKED_BAR);
     Some([
         widest + 2.0 * PAD,
-        lines.len() as f32 * TOAST_LINE + 2.0 * PAD,
+        lines.len() as f32 * TOAST_LINE + 2.0 * PAD + bar,
     ])
 }
 
@@ -5510,16 +5794,15 @@ pub fn tracked_draws(
         return Vec::new();
     };
     let [x, y] = at;
-    let mut draws = vec![
-        Draw::Fill {
-            rect: [x, y, w, h],
-            colour: TOAST_BACK,
-        },
-        Draw::Fill {
-            rect: [x, y, 1.0, h],
-            colour: TOAST_EDGE,
-        },
-    ];
+    let mut draws = rounded([x, y, w, h], TOAST_BACK);
+    draws.push(Draw::Fill {
+        rect: [x, y + 1.0, 1.5, h - 2.0],
+        colour: TOAST_EDGE,
+    });
+    if let Some(share) = tracked_share(book, progress, player, quest) {
+        let bar = [x + PAD, y + h - PAD - 1.0, w - 2.0 * PAD, 2.0];
+        draws.extend(look::bar(bar, share, state_look(QuestState::InProgress).0));
+    }
     for (i, (text, colour)) in lines.into_iter().enumerate() {
         let text = fit_text(&text, w - 2.0 * PAD, measure);
         draws.push(Draw::Text {
@@ -5542,8 +5825,52 @@ fn grow(b: [f32; 4], factor: f32) -> [f32; 4] {
     [cx - w / 2.0, cy - h / 2.0, w, h]
 }
 
-/// Lines by the pointer (an item's tooltip, a quest's title), in a dark box
-/// with a violet frame, kept on screen.
+/// A quest's tooltip on the canvas: the widest its words get, and the most
+/// lines of its subtitle and of its tasks.
+const TIP_WIDTH: f32 = 190.0;
+const TIP_ABOUT: usize = 3;
+const TIP_TASKS: usize = 4;
+
+/// What quest `n` says under the pointer: its title, what it is about, its
+/// state and, while it is open, its tasks.
+fn quest_tip(s: &Screen<'_>, state: QuestState, n: usize) -> Vec<(String, u32)> {
+    let quest = s.book.quest(n);
+    let mut lines = vec![(quest_title(quest).to_owned(), INK)];
+    if let Some(subtitle) = &quest.subtitle {
+        let mut about = wrap(subtitle, TIP_WIDTH, s.measure);
+        if about.len() > TIP_ABOUT {
+            about.truncate(TIP_ABOUT);
+            about[TIP_ABOUT - 1].push_str("...");
+        }
+        lines.extend(about.into_iter().map(|line| (line, DIM_INK)));
+    }
+    let mut name = state_look(state).1.to_owned();
+    if quest.optional {
+        name.push_str(", optional");
+    }
+    lines.push((name, window_colour(state) & 0xFF_FFFF));
+    if matches!(state, QuestState::Available | QuestState::InProgress) {
+        for (t, task) in quest.tasks.iter().enumerate().take(TIP_TASKS) {
+            let goal = task.kind.goal();
+            let done = s.progress.task(&s.book.task_id(n, t)).min(goal);
+            let (count, ink) = match done {
+                0 => (String::new(), DIM_INK),
+                _ if done == goal => (String::new(), LINE_DONE & 0xFF_FFFF),
+                _ => (format!(" ({done}/{goal})"), INK),
+            };
+            let line = format!("- {}{count}", task_label(task));
+            lines.push((fit_text(&line, TIP_WIDTH, s.measure), ink));
+        }
+        if quest.tasks.len() > TIP_TASKS {
+            let more = quest.tasks.len() - TIP_TASKS;
+            lines.push((format!("... and {more} more"), DIM_INK));
+        }
+    }
+    lines
+}
+
+/// Lines by the pointer (an item's tooltip, a quest's words), in a dark box
+/// with a steel-blue frame, kept on screen.
 fn draw_tooltip(scene: &mut Scene, s: &Screen<'_>, lines: &[(String, u32)]) {
     let [x, y, w, h] = s.rect;
     let widest = lines
@@ -5553,7 +5880,9 @@ fn draw_tooltip(scene: &mut Scene, s: &Screen<'_>, lines: &[(String, u32)]) {
     let (width, height) = (widest + 8.0, lines.len() as f32 * TEXT + 6.0);
     let left = (s.mouse[0] + 10.0).min(x + w - width).max(x);
     let top = (s.mouse[1] - 16.0).min(y + h - height).max(y);
-    scene.fill([left, top, width, height], TOOLTIP);
+    let b = [left, top, width, height];
+    scene.draws.extend(look::shadow(b));
+    scene.draws.extend(rounded(b, TOOLTIP));
     scene.fill([left + 1.0, top + 1.0, width - 2.0, 1.0], TOOLTIP_EDGE_TOP);
     scene.fill(
         [left + 1.0, top + height - 2.0, width - 2.0, 1.0],
@@ -5612,7 +5941,7 @@ const TOAST_QUEUE: usize = 8;
 const TOAST_WIDTH: f32 = 200.0;
 const TOAST_ICON: f32 = 16.0;
 const TOAST_LINE: f32 = 10.0;
-const TOAST_BACK: u32 = 0xE010_1018;
+const TOAST_BACK: u32 = 0xF00E_1220;
 const TOAST_EDGE: u32 = 0xFFFF_C040;
 const TOAST_TITLE: u32 = 0xFF_C040;
 
@@ -7010,7 +7339,7 @@ mod tests {
     }
 
     #[test]
-    fn hovering_a_quest_shows_its_title_in_a_framed_box() {
+    fn hovering_a_quest_says_what_it_is_in_a_framed_box() {
         let (book, progress) = (book(), Progress::default());
         let view = opened(&book, &progress);
         let at = zone(
@@ -7019,7 +7348,7 @@ mod tests {
         )
         .unwrap();
         let scene = view.scene(&screen(&book, &progress, at));
-        assert_eq!(texts(&scene).last(), Some(&"Then this"));
+        assert!(texts(&scene).ends_with(&["Then this", "Locked"]));
         assert!(
             scene
                 .draws
@@ -7027,6 +7356,66 @@ mod tests {
                 .any(|d| matches!(d, Draw::Fill { colour, .. } if *colour == TOOLTIP_EDGE_TOP))
         );
         assert!(!texts(&view.scene(&screen(&book, &progress, NOWHERE))).contains(&"Then this"));
+
+        // Open, it lists its tasks, and a task begun how far it is.
+        let mut progress = progress_after(
+            &book,
+            &[QuestEvent::Check {
+                task: "a/start/ok".into(),
+            }],
+        );
+        let label = task_label(&book.quest(1).tasks[0]);
+        let (todo, begun) = (format!("- {label}"), format!("- {label} (3/4)"));
+        let scene = view.scene(&screen(&book, &progress, at));
+        assert!(texts(&scene).ends_with(&["Then this", "Available", &todo]));
+        progress.started.insert("a/next".into(), 1);
+        progress.tasks.insert("a/next/planks".into(), 3);
+        let scene = view.scene(&screen(&book, &progress, at));
+        assert!(texts(&scene).ends_with(&["Then this", "In progress", &begun]));
+        // And the bar under its node is three quarters full.
+        let bar = scene.draws.iter().find_map(|draw| match draw {
+            Draw::Fill { rect, colour } if *colour == state_look(QuestState::InProgress).0 => {
+                Some(rect[2])
+            }
+            _ => None,
+        });
+        let node = scene.draws.iter().find_map(|draw| match draw {
+            Draw::Sprite { name, src, dst, .. }
+                if name == NODE_SPRITE
+                    && *src == node_cell(Shape::Circle, QuestState::InProgress) =>
+            {
+                Some(dst[2])
+            }
+            _ => None,
+        });
+        assert!((bar.unwrap() / (node.unwrap() * 0.7) - 0.75).abs() < 0.01);
+    }
+
+    #[test]
+    fn the_list_scrolls_to_the_chapter_turned_to() {
+        let chapters: Vec<String> = (0..40)
+            .map(|c| format!(r#"{{ "id": "c{c:02}", "title": "C{c}", "quests": [ {{ "id": "q", "title": "Q" }} ] }}"#))
+            .collect();
+        let names: Vec<String> = (0..40).map(|c| format!("{c:02}.json")).collect();
+        let files: Vec<(&str, &str)> = names
+            .iter()
+            .zip(&chapters)
+            .map(|(name, text)| (name.as_str(), text.as_str()))
+            .collect();
+        let book = Book::new(load(None, &files).file);
+        let progress = Progress::default();
+        let at = screen(&book, &progress, NOWHERE);
+        let mut view = opened(&book, &progress);
+        view.sidebar_open = true;
+        for c in [39, 0, 20, 21] {
+            view.show_chapter(&at, c);
+            let row = zone(&view.scene(&at), &Action::Chapter(c));
+            assert!(row.is_some(), "chapter {c} is out of the list's view");
+        }
+        // One already in view leaves the list where the player has it.
+        let scroll = view.sidebar_scroll;
+        view.show_chapter(&at, 20);
+        assert_eq!(view.sidebar_scroll, scroll);
     }
 
     #[test]
@@ -7205,9 +7594,9 @@ mod tests {
             ["5 XP", "Click to claim"]
         );
         // A reward waiting has its "!", and so have the quest's node, in the
-        // done green, and the rail's "claim all".
+        // done green, the chapter in the list's strip and the rail's "claim all".
         let waiting = view.scene(&screen(&book, &progress, NOWHERE));
-        assert_eq!(signs(&waiting, MarkCell::Alert), 3);
+        assert_eq!(signs(&waiting, MarkCell::Alert), 4);
         assert_eq!(
             state_look(QuestState::RewardsWaiting).0,
             state_look(QuestState::Done).0
@@ -8186,14 +8575,21 @@ mod tests {
         view.view.pan = [10_000.0, 0.0];
         let scene = view.scene(&screen(&book, &progress, NOWHERE));
         assert_eq!(zone(&scene, &Action::Quest(0)), None);
-        // No icon left (the chapter list is closed).
+        // No icon left but the chapter's own, in the list's strip and on the
+        // canvas's card.
         assert_eq!(
             scene
                 .draws
                 .iter()
                 .filter(|draw| matches!(draw, Draw::Item { .. }))
                 .count(),
-            0
+            2
+        );
+        assert!(
+            !scene
+                .draws
+                .iter()
+                .any(|draw| { matches!(draw, Draw::Sprite { name, .. } if name == NODE_SPRITE) })
         );
         // No quad but the list strip's arrow.
         assert!(
@@ -8230,7 +8626,8 @@ mod tests {
             .iter()
             .filter(|draw| matches!(draw, Draw::Item { .. }))
             .count();
-        assert_eq!(icons, 1);
+        // The next quest's, and the chapter's own in the strip and the card.
+        assert_eq!(icons, 3);
         let strip_fill = scene.draws.iter().position(|draw| {
             *draw
                 == Draw::Fill {
