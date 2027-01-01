@@ -2773,6 +2773,7 @@ dependencies = [
  "horizon-mod-api",
  "horizon-mod-api-gen",
  "horizon-mod-package",
+ "horizon-quests",
  "serde",
  "serde_json",
  "sha1",

@@ -1,0 +1,50 @@
+# Impor FTB Quests ke Horizon Quests
+
+Bagian quest dari [gelombang W1](all-of-create-aeronautics-plan.md). Perintah `quests` membaca `config/ftbquests/quests/` (SNBT) dari instance pemain dan menulis paket Horizon Quests untuk dipakai lokal. Hasil konversi memuat teks milik modpack, jadi jangan di-commit atau dirilis.
+
+```sh
+cargo run -p horizon-port-pack-cli -- quests <instance> <folder baru> [--lang pt_br]
+```
+
+Isi folder keluaran mengikuti susunan folder game:
+
+| Path | Isi |
+|---|---|
+| `config/horizon_quests/quests/` | Pengaturan, chapter dan reward table. Game membacanya sebagai quest modpack, menggantikan quest dari data pack (termasuk Chronicles) di dunia yang tidak punya quest sendiri. |
+| `horizon-mods/ftb_quest_filters/` | Tag item pengganti filter "salah satu dari ini" milik FTB Filter System. Aktifkan seperti content mod lain. |
+| `ftb-quests-report.json` | Jumlah, mod yang dibutuhkan tiap chapter, dan semua hal yang berubah saat konversi. |
+
+ID memakai ID FTB dalam huruf kecil. Konversi ulang dari modpack yang sama tidak menghapus progres pemain.
+
+## Hasil pada All of Create: Aeronautics
+
+Diukur 1 Januari 2027. Pemeriksa bawaan Horizon Quests memuat seluruh hasil tanpa error atau peringatan.
+
+| Chapter | Quest | Task | Reward | Reward table | Filter jadi tag |
+|---:|---:|---:|---:|---:|---:|
+| 32 | 662 | 853 | 476 | 3 | 10 |
+
+Modpack ini berisi 32 file chapter, bukan 33 seperti tertulis di rencana induk.
+
+Lima chapter hanya meminta item dari Minecraft, Create dan Create Aeronautics: `welcome`, `egetting_started`, `ecopper_age`, `simulated` dan `offroad`. Chapter lain tetap tampil, tetapi baru bisa diselesaikan setelah mod yang tercantum di `needs` tersedia.
+
+## Yang berubah saat konversi
+
+- Warna dan format teks (`&6`, `&l`) dihapus. Penanda halaman dan gambar di deskripsi dilewati.
+- Quest tanpa judul memakai nama dari ID item task pertama, dalam bahasa Inggris.
+- Bentuk `gear`, `octagon` dan `pentagon` menjadi heksagon. Bentuk lain yang tidak dikenal menjadi lingkaran.
+- Reward `loot` menjadi undian biasa. `all_table` diurai menjadi satu reward per isi tabel.
+- Task yang tidak bisa diperiksa, misalnya `observation`, menjadi centang manual.
+- Task opsional, gambar kanvas dan tautan quest dilewati.
+- Komponen item (isi ramuan, isi sandwich) diabaikan pada task dan reward.
+
+Semua kecuali empat butir pertama tercatat per quest di laporan.
+
+## Pengujian
+
+```sh
+cargo test -p horizon-port-pack --lib ftb_quests
+FTB_QUESTS=<instance> cargo test -p horizon-port-pack --lib -- --ignored the_players_pack
+```
+
+Belum diuji di dalam game: tampilan buku, tag filter yang aktif di dunia, dan klaim reward.

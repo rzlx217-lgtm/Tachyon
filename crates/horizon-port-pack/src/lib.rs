@@ -14,6 +14,7 @@ pub mod datapacks;
 pub mod entry;
 pub mod events;
 pub mod fetch;
+pub mod ftb_quests;
 pub mod import;
 pub mod inventory;
 pub mod jar;

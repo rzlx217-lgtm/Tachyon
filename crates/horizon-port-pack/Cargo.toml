@@ -22,6 +22,8 @@ url = "2"
 zip = { version = "9.1.3", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
+# The quest book itself reads and checks what `ftb_quests` writes.
+horizon-quests = { path = "../horizon-quests" }
 mod_api = { package = "horizon-mod-api", path = "../horizon-mod-api" }
 
 [build-dependencies]

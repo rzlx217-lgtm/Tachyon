@@ -17,6 +17,9 @@
 //!   (`tools/neoforge_oracle.py`), blocks and items come from its facts;
 //!   `--resources` limits templates to the blocks Horizon's tables have.
 //! - `tachyon <instance>`: probe local All of Create data and print a JSON summary.
+//! - `quests <instance or quests folder> <out> [--lang <code>]`: an FTB Quests
+//!   book as a Horizon Quests pack, to copy into the game folder
+//!   (`docs/tachyon/ftb-quests.md`).
 //! - `report <work>`: the coverage report, per mod ported, partial, not yet
 //!   or not needed with the reason, in `<work>/coverage.json` and
 //!   `coverage.md`.
@@ -39,13 +42,13 @@
 //!
 //! The work folder belongs to the user: jars and carried-over files stay
 //! there and are never uploaded or committed.
-use horizon_port_pack::{events, fetch, inventory::Record, pipeline, upgrade};
+use horizon_port_pack::{events, fetch, ftb_quests, inventory::Record, pipeline, upgrade};
 use std::{
     path::{Path, PathBuf},
     process::ExitCode,
 };
 
-const USAGE: &str = "usage: horizon-port-pack tachyon <instance> | import <pack> <work> | inventory <work> [--offline] | fetch <work> [--from <folder>] [<mod id>...] | carry <work> [--resources <prepared>] [<mod id>...] | report <work> | check <jar> <out> | port <pack> <work> [--from <folder>] [--resources <prepared>] | upgrade-datapack <pack> (<out> | --world <world>) | events <jar or folder> [--hooks <hook-counterparts.json>]";
+const USAGE: &str = "usage: horizon-port-pack tachyon <instance> | quests <instance> <out> [--lang <code>] | import <pack> <work> | inventory <work> [--offline] | fetch <work> [--from <folder>] [<mod id>...] | carry <work> [--resources <prepared>] [<mod id>...] | report <work> | check <jar> <out> | port <pack> <work> [--from <folder>] [--resources <prepared>] | upgrade-datapack <pack> (<out> | --world <world>) | events <jar or folder> [--hooks <hook-counterparts.json>]";
 
 fn main() -> ExitCode {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
@@ -54,6 +57,7 @@ fn main() -> ExitCode {
         let resources = option(&mut args, "--resources")?;
         let world = option(&mut args, "--world")?;
         let hooks = option(&mut args, "--hooks")?;
+        let lang = option(&mut args, "--lang")?;
         let offline = take_flag(&mut args, "--offline");
         let path = |i: usize| args.get(i).map(Path::new).ok_or(USAGE.to_owned());
         let rest = || args.get(2..).unwrap_or_default().to_vec();
@@ -89,6 +93,7 @@ fn main() -> ExitCode {
                 println!("{}", horizon_port_pack::tachyon::report(path(1)?)?);
                 Ok(())
             }
+            Some("quests") => quests(path(1)?, path(2)?, lang.as_deref()),
             Some("report") => {
                 let work = path(1)?;
                 pipeline::report(work, log)?;
@@ -155,6 +160,33 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+fn quests(from: &Path, out: &Path, lang: Option<&Path>) -> Result<(), String> {
+    let folder = ftb_quests::locate(from)
+        .ok_or_else(|| format!("{}: no FTB Quests chapters there", from.display()))?;
+    let lang = lang.and_then(Path::to_str).unwrap_or("en_us");
+    let converted = ftb_quests::convert(&folder, lang)?;
+    ftb_quests::write(out, &converted)?;
+    let report = &converted.report;
+    println!(
+        "{} chapters, {} quests, {} tasks, {} rewards, {} reward tables, {} filters as tags",
+        report.chapters,
+        report.quests,
+        report.tasks,
+        report.rewards,
+        report.reward_tables,
+        report.filter_tags
+    );
+    let mut notes = std::collections::BTreeMap::<&str, usize>::new();
+    for note in &report.notes {
+        *notes.entry(note.what).or_default() += 1;
+    }
+    for (what, times) in notes {
+        println!("  {times} x {what}");
+    }
+    println!("{}", out.join(ftb_quests::REPORT_FILE).display());
+    Ok(())
 }
 
 /// Removes `--name <value>` from `args`.
