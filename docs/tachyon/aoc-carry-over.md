@@ -72,10 +72,12 @@ createfood: 6 `neoforge:false`, dan beberapa yang bersyarat mod pack yang tidak 
 
 **Batas konverter atau runtime:**
 
-- Resep bertipe mod (3.126) hanya terbawa sebagai berkas. Dari pembacaan kode,
-  `tachyon_engine/create_recipes.rs` membaca resep mesin dari folder `data/create/recipe` milik port Create saja,
-  jadi resep `create:*` milik addon (termasuk yang dipindah ke `compat/`) **belum dijalankan mesin**.
-  `farmersdelight:*`, `create_winery:maturing`, `create_wrapped:wrapping`, dan sejenisnya perlu logika sendiri.
+- Resep bertipe mod (3.126) terbawa sebagai berkas. Port Create asli (`mod-create`) mengambil resep mesinnya lewat
+  `Host::recipes_of_type`, yang membaca `data/<namespace>/recipe` dari semua mod konten, jadi resep `create:*` milik
+  addon (termasuk yang dipindah ke `compat/`) ikut tersedia bagi mesinnya. Ini dari pembacaan kode, belum dilihat di
+  game. Mesin Kinetica lama (`tachyon_engine/create_recipes.rs`), yang hanya dipakai tanpa port Create, tetap membaca
+  `data/create/recipe` saja. `farmersdelight:*`, `create_winery:maturing`, `create_wrapped:wrapping`, dan sejenisnya
+  perlu logika sendiri.
 - createfood memuat resep pengganti untuk Farmer's Delight (57) dan Create (27) di namespace mereka. Di NeoForge
   berkas itu menimpa resep asli; folder mod konten tidak boleh menimpa, jadi tetap di `outside/`.
 - 4 resep jus createfood memakai bahan ramuan dengan `components`.
