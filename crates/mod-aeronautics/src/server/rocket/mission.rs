@@ -140,7 +140,8 @@ pub(in crate::server) fn action(id: u64, action: u8) {
         }
         ACTION_STAGE
             if g.phase == Phase::Orbit
-                && f.orbit.is_some_and(|o| o.age >= ORBIT_MIN_TICKS && o.aligned()) =>
+                && f.orbit
+                    .is_some_and(|o| o.age >= ORBIT_MIN_TICKS && o.aligned()) =>
         {
             f.transfer = true
         }
@@ -212,7 +213,13 @@ pub(super) fn panel(v: &ActiveVessel) -> Option<FlightPanel> {
         boosters: f.boosters,
         throttle: (f.power * 100.).round() as u8,
         hover: (hover(&v.body, f.thrust, environment(v)) * 100.).round() as u8,
-        rcs: v.body.blocks.iter().filter(|b| b.id == b::RCS).count().min(16) as u8,
+        rcs: v
+            .body
+            .blocks
+            .iter()
+            .filter(|b| b.id == b::RCS)
+            .count()
+            .min(16) as u8,
         landing_legs: v
             .body
             .blocks
@@ -295,12 +302,7 @@ pub(super) fn drive(v: &mut ActiveVessel, drive: &mut VesselDrive) {
             f.hold_orbit = false;
         }
         if g.ticks > 10 {
-            let rcs = v
-                .body
-                .blocks
-                .iter()
-                .filter(|b| b.id == b::RCS)
-                .count();
+            let rcs = v.body.blocks.iter().filter(|b| b.id == b::RCS).count();
             let authority = 1. + 0.2 * rcs.min(4) as f64;
             o.step_with_authority(input, f.assisted, authority);
             if !f.assisted && !input.brake && !o.unsafe_path() {
