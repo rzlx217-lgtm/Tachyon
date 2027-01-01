@@ -8,6 +8,12 @@ BlockDropsEvent sekarang membaca block entity engine Aviate sebelum handle menja
 
 Verifikasi baru mencakup urutan empat aksesori dan pengabaian nilai malformed. Seluruh 535 tes pustaka `mod-aeronautics` lulus serial secara offline pada 1 Januari 2027. Suara muffler, simulasi pendinginan manifold dan playtest LAN masih terbuka.
 
+## Milestone 89 — pemetaan cooling manifold
+
+Pembacaan `create_aviate-0.1.0-beta.jar` menetapkan kontrak berikut sebelum simulasi ditambahkan. `EngineManifold` mengaktifkan `EngineCooling.setLiquid(true)`. State cooling menyimpan `EngineCoolant`, `EngineHeat`, `EnginePipes`, `EngineSeized`, `EngineFrozen`, `EngineOilPressure` dan `EngineRadiators`. Tangki coolant berkapasitas 500 mB. Jalur manifold mencari hose sampai radiator, sedangkan `powerLeft()` tetap penuh sampai 120 °C lalu turun bertahap dengan batas 25%.
+
+Milestone ini masih berada pada tahap desain karena registri Tachyon belum memiliki blok radiator, hose chain dan handler coolant Aviate. Engine tetap mempertahankan output saat ini sampai jalur pengisian dan pembacaan radiator tersedia. Muffler juga belum diberi efek tambahan karena jalur exhaust particles dan suara Aviate belum terpisah dari renderer yang ada.
+
 ## Milestone 87 — piston tambahan Aviate
 
 Mesin berjari-jari dan rotary menerima `create_aviate:engine_piston` serta piston dari Diesel Generators. Setiap pemasangan mencari varian berikut pada baris dan jumlah blok yang sama, lalu memakai jumlah item yang tepat. Ratchet melepas piston sebelum aksesori dan mengembalikan jumlah yang sama. NBT menyimpan jenis piston per tahap agar ratchet mengembalikan setiap pemasangan dalam urutan terbalik. Save dengan satu penanda memakai jenis terakhir untuk tahap yang tidak diketahui; save lama tanpa penanda tetap memakai Diesel dan otomatis fallback ke piston Aviate bila registry itu tidak ada. Mesin inline, A-Bank, V-Bank dan Boxer tetap menolak piston.
