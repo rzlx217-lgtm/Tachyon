@@ -358,7 +358,7 @@ pub(super) fn inspect(cells: &[BlockCell]) -> Result<Report, Text> {
         } else {
             frame.insert(p);
         }
-        if lower(c) && matches!(c.id.as_str(), b::CHAMBER | b::FRAME | b::JOINT | TANK) {
+        if lower(c) && b::feeds(&c.id) {
             fuel.insert(p);
         }
     }
@@ -390,7 +390,7 @@ pub(super) fn inspect(cells: &[BlockCell]) -> Result<Report, Text> {
         profile(&main_cells)?;
         let mut trunk: BTreeSet<_> = main_cells
             .iter()
-            .filter(|c| lower(c) && matches!(c.id.as_str(), b::CHAMBER | b::FRAME | TANK))
+            .filter(|c| lower(c) && b::feeds(&c.id))
             .map(|c| c.local)
             .collect();
         component(seed.local, &mut trunk);

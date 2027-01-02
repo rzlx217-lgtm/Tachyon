@@ -1,11 +1,13 @@
 //! Vessel diagram, ValueBox settings and onboard container inventory.
 
 mod altitude;
+mod computer;
 mod diagram;
 mod nameplate;
 mod receiver;
 mod typewriter;
 use altitude::{AltitudeSensor, ClickAction as AltitudeClickAction};
+use computer::Computer;
 use diagram::Diagram;
 pub(crate) use diagram::DiagramData;
 use nameplate::{EditAction, NameplateScreen};
@@ -123,6 +125,7 @@ struct CargoUi {
 
 #[derive(Debug)]
 enum ActiveUi {
+    Computer(Computer),
     Diagram(Diagram),
     AltitudeSensor(AltitudeSensor),
     LinkedTypewriter(LinkedTypewriter),
@@ -157,6 +160,14 @@ pub(crate) fn queue_diagram(vessel_id: u64, block_index: u32, mass_kg: f64, glue
 
 pub(crate) fn queue_ground_diagram(data: crate::net::GroundDiagram) {
     open_diagram(Diagram::ground(data));
+}
+
+pub(crate) fn queue_flight_computer(survey: crate::net::Survey) {
+    let mut s = lock();
+    s.close_active();
+    s.active = Some(ActiveUi::Computer(Computer::new(survey)));
+    s.want_open = true;
+    s.want_close = false;
 }
 
 fn open_diagram(diagram: Diagram) {
@@ -428,6 +439,12 @@ pub(crate) fn tick(host: &mut dyn ClientHost) {
         let mut s = lock();
         match s.active.as_mut() {
             Some(ActiveUi::LinkedTypewriter(typewriter)) => typewriter.poll(host),
+            Some(ActiveUi::Computer(screen)) if !screen.in_dimension(host.dimension()) => {
+                s.active = None;
+                s.want_open = false;
+                s.want_close = true;
+                Vec::new()
+            }
             Some(ActiveUi::Diagram(diagram)) if !diagram.in_dimension(host.dimension()) => {
                 // Ground diagrams are snapshots of one dimension and cannot follow a world change.
                 s.active = None;
@@ -746,6 +763,18 @@ pub(crate) fn screen_render_post(host: &dyn ClientHost, event: &mut ScreenRender
         ActiveUi::Receiver(panel) => {
             panel.render(host, event.draw, mouse, event.screen.partial_tick)
         }
+        ActiveUi::Computer(computer) => {
+            // Structural messages belong to the add-on and carry their full key.
+            let tr = |key: &str| {
+                let key = if key.contains('.') {
+                    key.to_owned()
+                } else {
+                    format!("tachyon_aeronautics.computer.{key}")
+                };
+                host.translate(&key).unwrap_or(key)
+            };
+            computer.render(&tr, event.draw, mouse);
+        }
         ActiveUi::Diagram(diagram) => {
             diagram.render(host, event.draw, mouse);
         }
@@ -934,6 +963,13 @@ pub(crate) fn screen_key_pressed_pre(
             s.nameplate_action(action);
             return Flow::Cancel;
         }
+        Some(ActiveUi::Computer(computer)) => {
+            if matches!(event.key, "key.keyboard.escape" | "key.keyboard.e") {
+                s.want_close = true;
+                return Flow::Cancel;
+            }
+            s.active = Some(ActiveUi::Computer(computer));
+        }
         Some(ActiveUi::Diagram(mut diagram)) => {
             match event.key {
                 "key.keyboard.escape" | "key.keyboard.e" => {
@@ -1115,6 +1151,13 @@ pub(crate) fn screen_mouse_button_pressed_pre(
         Some(ActiveUi::Nameplate(plate)) => {
             let action = plate.click(host, view, mouse, event.button, event.modifiers);
             s.nameplate_action(action);
+            Flow::Cancel
+        }
+        Some(ActiveUi::Computer(computer)) => {
+            if event.button == LEFT_MOUSE && computer.click(view, mouse) {
+                s.active = None;
+                s.want_close = true;
+            }
             Flow::Cancel
         }
         Some(ActiveUi::Diagram(diagram)) => {

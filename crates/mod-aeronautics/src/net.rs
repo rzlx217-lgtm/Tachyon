@@ -717,6 +717,11 @@ pub(crate) fn advance_foot(value: f32, locked: bool) -> f32 {
 /// Separate from the pose so existing clients can ignore the cockpit panel.
 mod navigation;
 pub use navigation::{FlightMode, FlightPanel};
+mod survey;
+pub(crate) use survey::Part;
+/// 36 to 39 belong to messages on the Aeronautics branch. Keep them free for the merge.
+const SURVEY_TAG: u8 = 40;
+pub use survey::{Notice, Rating, Survey};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RocketReadout {
@@ -817,6 +822,7 @@ pub enum ServerMsg {
         glue_zones: u32,
     },
     OpenGroundDiagram(GroundDiagram),
+    OpenFlightComputer(Box<Survey>),
     OpenAltitudeSensor {
         vessel_id: u64,
         block_index: u32,
@@ -1582,6 +1588,10 @@ impl ServerMsg {
                 out.push(30);
                 diagram.encode(&mut out);
             }
+            ServerMsg::OpenFlightComputer(survey) => {
+                out.push(SURVEY_TAG);
+                survey.encode(&mut out);
+            }
             ServerMsg::OpenNameplate {
                 vessel_id,
                 block_index,
@@ -1958,6 +1968,7 @@ impl ServerMsg {
                 }
                 Some(Self::EngineSpeeds { vessel_id, speeds })
             }
+            SURVEY_TAG => Survey::decode(r.0).map(|s| Self::OpenFlightComputer(Box::new(s))),
             30 => GroundDiagram::decode(r).map(Self::OpenGroundDiagram),
             29 => {
                 let dimension = r.identifier()?;

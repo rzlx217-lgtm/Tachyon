@@ -15,6 +15,35 @@ const THRUST: f64 = 3.6;
 /// immediately. This reserve supports a longer coast, correction burns and a
 /// deliberate return leg.
 pub const BUDGET: f64 = 900.;
+/// Fixed simulation steps per tick while coasting with time acceleration.
+/// The instruments print this value, so they cannot drift from the integrator.
+pub const WARP: u8 = 4;
+/// Ticks after insertion before a bare navigation set accepts a transfer.
+pub const LOCK_TICKS: u16 = 240;
+
+/// What the hull's support hardware changes in orbit. None of it adds delta-v.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Fit {
+    pub rcs: usize,
+    pub radiators: usize,
+}
+
+impl Fit {
+    /// Each reaction control unit rolls the hull 20% faster, up to four.
+    fn authority(self) -> f64 {
+        1. + 0.2 * self.rcs.min(4) as f64
+    }
+
+    /// A cooled engine may run 10% harder per radiator, up to four.
+    pub fn thrust(self) -> f64 {
+        THRUST * (1. + 0.1 * self.radiators.min(4) as f64)
+    }
+}
+
+/// Each of the first two beacons takes three seconds off the navigation lock.
+pub fn lock_ticks(beacons: usize) -> u16 {
+    LOCK_TICKS - 60 * beacons.min(2) as u16
+}
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Orbit {
@@ -122,6 +151,16 @@ impl Orbit {
             && t.inclination < 8.
     }
 
+    /// On target and past the navigation lock. Only then can a transfer start.
+    pub fn ready(&self, beacons: usize) -> bool {
+        self.age >= lock_ticks(beacons) && self.aligned()
+    }
+
+    /// How many times faster than real time the orbit currently runs.
+    pub fn rate(&self) -> u8 {
+        if self.warp { WARP } else { 1 }
+    }
+
     pub fn unsafe_path(&self) -> bool {
         let r = v_len(self.position);
         !(RADIUS + 20. ..=4200.).contains(&r)
@@ -129,7 +168,7 @@ impl Orbit {
             || self.remaining <= 0.
     }
 
-    fn command(&self, input: PilotInput, assist: bool) -> Vec3 {
+    fn command(&self, input: PilotInput, assist: bool, thrust: f64) -> Vec3 {
         let u = v_norm(self.position);
         let pole = v_norm(v_cross(self.position, self.velocity));
         let forward = v_cross(pole, u);
@@ -147,9 +186,9 @@ impl Orbit {
                         ),
                         v_scale(bank_pole, f64::from(input.yaw)),
                     ),
-                    THRUST,
+                    thrust,
                 ),
-                THRUST,
+                thrust,
             );
         }
         let r = v_len(self.position).max(1.);
@@ -169,37 +208,34 @@ impl Orbit {
                 v_scale(v_sub(desired_v, self.velocity), 0.85),
                 v_scale(tangent, 0.5 * radial * circular / r),
             ),
-            THRUST,
+            thrust,
         )
     }
 
     /// Velocity Verlet, with short fixed substeps during time acceleration.
     /// Applying any manual thrust returns to real time immediately.
     pub fn step(&mut self, input: PilotInput, assist: bool) {
-        self.step_with_authority(input, assist, 1.);
+        self.step_fitted(input, assist, Fit::default());
     }
 
-    /// Advance the orbit with an optional reaction-control authority bonus.
-    /// The bonus changes how quickly the vehicle can bank, while delta-v and
-    /// the orbital integrator remain unchanged.
-    pub fn step_with_authority(&mut self, input: PilotInput, assist: bool, authority: f64) {
+    /// Advance the orbit with the hull's support hardware. It changes how fast
+    /// the vehicle rolls and burns. The budget and the integrator stay the same.
+    pub fn step_fitted(&mut self, input: PilotInput, assist: bool, fit: Fit) {
         self.age = self.age.saturating_add(1);
-        let authority = authority.clamp(0.25, 3.);
         if assist {
             self.bank *= 0.92;
         } else {
-            self.bank = (self.bank + f64::from(input.roll) * 0.035 * authority)
+            self.bank = (self.bank + f64::from(input.roll) * 0.035 * fit.authority())
                 .clamp(-std::f64::consts::PI, std::f64::consts::PI);
         }
-        let burn = self.command(input, assist);
+        let burn = self.command(input, assist, fit.thrust());
         if v_len(burn) > 0.0001 {
             self.warp = false;
         }
         // Warp is an acceleration of time, not a skip. Four fixed substeps keep
         // the trajectory smooth and leave enough time to react to an unsafe
         // periapsis or a plane-change burn.
-        let count = if self.warp { 4 } else { 1 };
-        for _ in 0..count {
+        for _ in 0..self.rate() {
             if self.unsafe_path() {
                 self.thrust = [0.; 3];
                 break;
@@ -283,6 +319,20 @@ mod tests {
     }
 
     #[test]
+    fn the_printed_rate_matches_the_steps_taken_while_coasting() {
+        let mut warped = Orbit::new(false);
+        let mut real = warped;
+        warped.warp = true;
+        let rate = warped.rate();
+        warped.step(PilotInput::default(), false);
+        assert!(rate > 1 && warped.warp);
+        for _ in 0..rate {
+            real.step(PilotInput::default(), false);
+        }
+        assert_eq!(warped.position, real.position);
+    }
+
+    #[test]
     fn manual_roll_builds_a_real_bank_angle_and_assist_recentres_it() {
         let mut orbit = Orbit::new(false);
         for _ in 0..45 {
@@ -310,11 +360,49 @@ mod tests {
             ..Default::default()
         };
         for _ in 0..20 {
-            base.step_with_authority(input, false, 1.);
-            rcs.step_with_authority(input, false, 2.);
+            base.step(input, false);
+            rcs.step_fitted(
+                input,
+                false,
+                Fit {
+                    rcs: 9,
+                    radiators: 0,
+                },
+            );
         }
-        assert!((rcs.bank - 2. * base.bank).abs() < 1e-9);
+        // Units past the fourth add mass and nothing else.
+        assert!((rcs.bank - 1.8 * base.bank).abs() < 1e-9);
         assert_eq!(base.remaining, rcs.remaining);
+    }
+
+    #[test]
+    fn radiators_shorten_a_burn_without_adding_delta_v() {
+        let burn = PilotInput {
+            throttle: 1.,
+            ..Default::default()
+        };
+        let empty = |radiators| {
+            let mut o = Orbit::new(false);
+            let mut ticks = 0;
+            while o.remaining > BUDGET - 17.9 {
+                o.step_fitted(burn, false, Fit { rcs: 0, radiators });
+                ticks += 1;
+            }
+            ticks
+        };
+        assert_eq!((empty(0), empty(4)), (100, 72));
+        assert_eq!(empty(4), empty(12));
+    }
+
+    #[test]
+    fn beacons_shorten_the_lock_but_never_skip_it() {
+        assert_eq!([0, 1, 2, 9].map(lock_ticks), [240, 180, 120, 120]);
+        let mut o = Orbit::new(false);
+        while !o.aligned() {
+            o.step(PilotInput::default(), true);
+        }
+        o.age = 150;
+        assert!(!o.ready(0) && !o.ready(1) && o.ready(2));
     }
 
     #[test]

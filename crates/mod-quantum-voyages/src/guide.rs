@@ -35,6 +35,26 @@ pub(super) fn register(r: &mut dyn Registrar) {
             Hint(&["create_quantum.tip.engine_bell"]),
         ),
         (
+            crate::rocket::blueprint::FUEL_MANIFOLD,
+            Hint(&["create_quantum.tip.fuel_manifold"]),
+        ),
+        (
+            crate::rocket::blueprint::RCS,
+            Hint(&["create_quantum.tip.reaction_control_unit"]),
+        ),
+        (
+            crate::rocket::blueprint::LANDING_LEG,
+            Hint(&["create_quantum.tip.landing_leg"]),
+        ),
+        (
+            crate::rocket::blueprint::RADIATOR,
+            Hint(&["create_quantum.tip.thermal_radiator"]),
+        ),
+        (
+            crate::rocket::blueprint::BEACON,
+            Hint(&["create_quantum.tip.navigation_beacon"]),
+        ),
+        (
             "create_quantum:accelerator_coil",
             Hint(&["create_quantum.tip.accelerator_coil"]),
         ),

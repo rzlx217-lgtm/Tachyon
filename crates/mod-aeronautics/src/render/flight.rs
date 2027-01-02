@@ -1,6 +1,7 @@
 //! Shared pilot instruments. Fit complete readings so a sign or a unit never falls off-screen.
 mod trajectory;
 use super::{draw_horizon, horizon_margin};
+use crate::net::Part;
 use crate::solid::Instruments;
 use mod_api::DrawContext;
 
@@ -19,187 +20,159 @@ fn row(draw: &dyn DrawContext, available: f32, groups: &[&str]) -> String {
     line
 }
 
-const ICE: u32 = 0xff_58ecff;
+/// The whole rocket HUD uses these. Colour marks state, never decoration.
+pub(crate) const TEXT: u32 = 0xff_f1f4f5;
+pub(crate) const MUTED: u32 = 0xff_98a4ad;
+pub(crate) const CALM: u32 = 0xff_74dfec;
+pub(crate) const WARN: u32 = 0xff_f4a55a;
+const GLASS: u32 = 0xd0_0f1419;
+pub(crate) const EDGE: u32 = 0xff_3a4650;
+pub(crate) const TRACK: u32 = 0xff_2a333b;
 
-fn sweep() -> f32 {
+/// The same part has the same colour on every drawing of a rocket.
+pub(crate) fn part_color(part: Part) -> u32 {
+    match part {
+        Part::Skin => 0xff_e4e7e6,
+        Part::Frame => 0xff_5b6872,
+        Part::Cabin => CALM,
+        Part::Engine => WARN,
+        Part::Tank => 0xff_c98a5e,
+        Part::Cargo => 0xff_8fa37c,
+    }
+}
+
+/// One flat dark card. Hairlines mark its edges on a bright or a black sky.
+fn card(draw: &mut dyn DrawContext, [x, y, w, h]: [f32; 4]) {
+    draw.fill([x, y + 1., w, h - 2.], GLASS);
+    draw.fill([x + 1., y, w - 2., 1.], EDGE);
+    draw.fill([x + 1., y + h - 1., w - 2., 1.], EDGE);
+}
+
+/// A thin circle out of short straight quads.
+pub(crate) fn ring(
+    quad: &mut dyn FnMut([[f32; 2]; 4], u32),
+    [cx, cy]: [f32; 2],
+    inner: f32,
+    outer: f32,
+    steps: u32,
+    color: u32,
+) {
+    let at = |i: u32, r: f32| {
+        let (s, c) = (i as f32 * std::f32::consts::TAU / steps as f32).sin_cos();
+        [cx + r * c, cy + r * s]
+    };
+    for i in 0..steps {
+        quad(
+            [
+                at(i, inner),
+                at(i, outer),
+                at(i + 1, outer),
+                at(i + 1, inner),
+            ],
+            color,
+        );
+    }
+}
+
+/// One slow turn every sixteen seconds shows every side without drawing the eye.
+fn turntable() -> f32 {
     static EPOCH: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
-    (EPOCH
+    let seconds = EPOCH
         .get_or_init(std::time::Instant::now)
         .elapsed()
-        .as_secs_f32()
-        * 0.32)
-        .fract()
+        .as_secs_f32();
+    (seconds / 16.).fract() * std::f32::consts::TAU
 }
 
-/// A floating glass combiner with a moving reflection and two folded wings.
-/// The telemetry stays on a stable baseline while the projection animates.
-fn hologram(draw: &mut dyn DrawContext, [x, y, w, h]: [f32; 4], accent: u32) {
-    let edge = x + w;
-    let bottom = y + h;
-    let phase = sweep();
-    draw.fill([x, y, w, h], 0x65_001e31);
-    draw.quad(
-        [
-            [x + 5., y],
-            [edge - 5., y],
-            [edge - 1., bottom],
-            [x + 1., bottom],
-        ],
-        0xb3_031628,
-    );
-    for (left, sign) in [(x, 1.), (edge, -1.)] {
-        let at = |dx: f32, dy: f32| [left + dx * sign, y + dy];
-        draw.quad([at(0., 0.), at(5., 0.), at(1., h), at(0., h)], 0x72_008faf);
-        draw.quad(
-            [at(0., 0.), at(2., 0.), at(5., h * 0.56), at(4., h * 0.56)],
-            accent,
-        );
-        for i in 0..4 {
-            let dy = h - 4. - i as f32 * 3.;
-            draw.quad(
-                [at(0., dy), at(3., dy - 1.), at(3., dy), at(0., dy + 1.)],
-                ICE,
-            );
-        }
-    }
-    let p = x + 5. + phase * (w - 17.);
-    draw.quad(
-        [[p, y], [p + 6., y], [p + 2., bottom], [p - 4., bottom]],
-        0x0f_a4faff,
-    );
-    draw.fill([x + 5., y, w - 10., 1.], ICE);
-    draw.fill([x + 5., bottom - 1., w - 10., 1.], ICE);
-    draw.fill([x + w * 0.36, bottom - 2., w * 0.28, 1.], 0x88_39dbff);
-}
-
-/// A pair of projected flight scales frames the hull without covering it.
-/// The chevrons show vertical speed and lateral drift. No extra text competes
-/// with coordinates, tablet controls or the navigation display.
-fn scales(draw: &mut dyn DrawContext, vertical: f32, lateral: f32, mobile: bool) {
-    let [w, h] = draw.size();
-    if w < 290. || h < 174. {
-        return;
-    }
-    let y = h * 0.53;
-    let dx = (w * 0.16).min(h * 0.29);
-    let r = (h * 0.145).min(52.);
-    for (sign, value) in [(-1., vertical / 12.), (1., lateral / 16.)] {
-        let x = w * 0.5 + sign * dx;
-        if mobile && (x < w * 0.27 || x > w * 0.65) {
-            continue;
-        }
-        let at = |d: f32, t: f32| [x + sign * (d + t * t * 8.), y + t * r];
-        for i in -10..10 {
-            let t = i as f32 * 0.1;
-            let end = t + 0.1;
-            draw.quad(
-                [at(-1., t), at(7., t), at(7., end), at(-1., end)],
-                0x48_00253a,
-            );
-            let len = if i % 5 == 0 { 6. } else { 2. };
-            draw.quad(
-                [at(0., t), at(len, t), at(len, t + 0.027), at(0., t + 0.027)],
-                ICE,
-            );
-        }
-        let t = -value.clamp(-1., 1.);
-        draw.quad(
-            [at(-6., t - 0.11), at(0., t), at(-6., t + 0.11), at(-4., t)],
-            0xff_ffbe62,
-        );
-        draw.quad(
-            [at(0., -1.), at(9., -1.09), at(9., -1.02), at(0., -0.97)],
-            ICE,
-        );
-        draw.quad([at(0., 1.), at(9., 1.09), at(9., 1.02), at(0., 0.97)], ICE);
-    }
-}
-
-/// Project the current hull beside the director, updating after separation. One depth sample per display cell
-/// bounds the cost even at the 2,048 block assembly limit.
+/// Project the current hull beside the director, updating after separation. One depth sample per
+/// display cell bounds the cost even at the 2,048 block assembly limit.
 pub(super) fn projection(
     draw: &mut dyn DrawContext,
     blocks: &[crate::net::RenderBlock],
     rocket: crate::net::RocketReadout,
     mobile: bool,
 ) {
+    const GRID: usize = 36;
     let Some(layout) = crate::touch::rocket_layout(draw.size(), mobile, rocket) else {
         return;
     };
     let [x, y, _, h] = layout.rect;
-    if x < 44. || rocket.flight.is_none() || blocks.is_empty() {
+    let size = if layout.compact { h } else { trajectory::CARD };
+    if x < size + 6. || rocket.flight.is_none() || blocks.is_empty() {
         return;
     }
-    let size = (x - 6.).min(h).min(62.);
-    let cx = x - 3. - size * 0.5;
-    let cy = y + h * 0.5;
+    let left = x - 3. - size;
+    card(draw, [left, y, size, size]);
+    let (cx, cy) = (left + size * 0.5, y + size * 0.5);
     let low = blocks.iter().map(|b| b.local[1]).min().unwrap();
     let high = blocks.iter().map(|b| b.local[1]).max().unwrap();
     let height = (high as f32 - low as f32 + 1.).max(1.);
-    let (sin, cos) = (sweep() * std::f32::consts::TAU).sin_cos();
-    let scale = size * 0.74 / height.max(23.);
-    let pitch = size / 44.;
-    let mut screen = [[(f32::NEG_INFINITY, 0u32); 44]; 44];
+    let (sin, cos) = turntable().sin_cos();
+    // In orbit the silhouette leans with the hull. The crew sees the bank at a glance.
+    let bank = rocket
+        .flight
+        .and_then(|f| f.orbit)
+        .map_or(0., |o| o.bank as f32);
+    let (lean, upright) = bank.sin_cos();
+    let middle = low as f32 + height * 0.5;
+    let scale = (size - 6.) / height.max(23.);
+    let pitch = (size - 6.) / GRID as f32;
+    let half = GRID as f32 * 0.5;
+    let mut screen = [[(f32::NEG_INFINITY, 0u32); GRID]; GRID];
     for block in blocks {
         let [u, v, w] = block.local.map(|n| n as f32);
         let depth = w * cos - u * sin;
-        let col = (22. + (u * cos + w * sin) * scale / pitch) as usize;
-        let row =
-            (22. + (low as f32 + height * 0.5 - v - 0.5 + depth * 0.16) * scale / pitch) as usize;
-        let Some(cell) = screen.get_mut(row).and_then(|r| r.get_mut(col)) else {
+        let (across, above) = (u * cos + w * sin, v + 0.5 - middle);
+        let (across, above) = (
+            across * upright - above * lean,
+            above * upright + across * lean,
+        );
+        let col = half + (across - 0.5) * scale / pitch;
+        let row = half - (above + 0.5) * scale / pitch;
+        if col < 0. || row < 0. {
             continue;
+        }
+        let color = match Part::of(&block.block_id) {
+            // Shade the far side, so a round hull reads as round.
+            Part::Skin if depth <= 1. => 0xff_a9b3b9,
+            part => part_color(part),
         };
-        if depth >= cell.0 {
-            use mod_quantum_voyages::rocket::{self as q, blueprint as b};
-            let color = match block.block_id.as_str() {
-                q::ENGINE | b::HEAVY | b::BELL => 0xff_ffaf50,
-                q::COCKPIT | b::GLASS | b::SEAT => 0xff_e0ffff,
-                _ if depth > 1. => 0xff_80f8ff,
-                _ => 0xff_21bddf,
-            };
-            *cell = (depth, color);
+        // A block covers every display cell it touches, so the hull has no gaps.
+        let reach = (scale / pitch).ceil().max(1.) as usize;
+        for r in row as usize..(row as usize + reach).min(GRID) {
+            for c in col as usize..(col as usize + reach).min(GRID) {
+                if depth >= screen[r][c].0 {
+                    screen[r][c] = (depth, color);
+                }
+            }
         }
     }
-    let ring = |i: f32, r: f32| {
-        let (s, c) = (i * std::f32::consts::TAU / 48.).sin_cos();
-        [cx + size * c * r, cy + size * (0.392 + s * r * 0.20)]
-    };
-    for i in 0..48 {
-        let i = i as f32;
-        draw.quad(
-            [
-                ring(i, 0.38),
-                ring(i, 0.42),
-                ring(i + 1., 0.42),
-                ring(i + 1., 0.38),
-            ],
-            ICE,
-        );
-    }
-    let scan = (44. * sweep()) as usize;
-    for (row, line) in screen.iter().enumerate() {
-        for (col, &(_, color)) in line.iter().enumerate() {
-            if color == 0 {
-                continue;
+    // Merge equal neighbours into one rectangle per run.
+    for (r, line) in screen.iter().enumerate() {
+        let mut c = 0;
+        while c < GRID {
+            let color = line[c].1;
+            let start = c;
+            while c < GRID && line[c].1 == color {
+                c += 1;
             }
-            let px = cx + (col as f32 - 22.) * pitch;
-            let py = cy + (row as f32 - 22.) * pitch;
-            let side = scale.max(pitch);
-            draw.fill(
-                [px - side * 0.75, py - side * 0.75, side * 2., side * 2.],
-                0x64_004557,
-            );
-            draw.fill(
-                [px, py, side, side],
-                if row == scan { 0xff_ffffff } else { color },
-            );
+            if color != 0 {
+                draw.fill(
+                    [
+                        cx + (start as f32 - half) * pitch,
+                        cy + (r as f32 - half) * pitch,
+                        (c - start) as f32 * pitch,
+                        pitch,
+                    ],
+                    color,
+                );
+            }
         }
     }
 }
 
-/// The sealed rocket cabin has no propeller drive or burner. Keep the pilot's
-/// sightline clear, with a fixed-width energy strip that does not jump as the
-/// fuel and speed cross a power of ten.
+/// The sealed rocket cabin has no propeller drive or burner. Both rocket types
+/// share one card, so a pilot reads the same places on each.
 fn rocket_panel(
     draw: &mut dyn DrawContext,
     t: &aeronautics_physics::StepTelemetry,
@@ -208,72 +181,9 @@ fn rocket_panel(
     braking: bool,
     tr: impl Fn(&str) -> String,
 ) {
-    if let Some(panel) = r.flight {
-        trajectory::panel(draw, t, r, panel, mobile, tr);
-        return;
-    }
-    let Some(layout) = crate::touch::rocket_layout(draw.size(), mobile, r) else {
-        return;
-    };
-    let [x, y, w, h] = layout.rect;
-    let hints = !layout.compact;
-    let mode = tr(if braking {
-        "brake"
-    } else if r.guided {
-        "guided"
-    } else {
-        "manual"
-    });
-    let low = r.remaining <= r.capacity / 10 && !r.guided;
-    let sinking = !t.grounded && t.vertical_speed <= -6.;
-    let vy = if t.vertical_speed.abs() < 0.05 {
-        0.
-    } else {
-        t.vertical_speed
-    };
-    let rate = format!(
-        "{} {vy:+.1} m/s",
-        tr(if sinking { "sink" } else { "vertical" })
-    );
-    let alt = format!("{} {:.0} m", tr("alt"), t.altitude);
-    let fuel = format!("{} QE", r.remaining);
-    let lift = format!("{} {:.0}%", tr("lift"), t.lift_ratio * 100.);
-    let accent = if low || sinking {
-        0xFF_F4A55A
-    } else {
-        0xFF_C4985C
-    };
-    hologram(draw, layout.rect, if low { accent } else { ICE });
-    scales(draw, t.vertical_speed as f32, 0., mobile);
-    let left = x + 7.;
-    let span = w - 14.;
-    let text = row(draw, span, &[&fuel, &mode, &lift]);
-    draw.text(
-        &text,
-        [left, y + 4.],
-        if low { accent } else { 0xFF_E8E9E6 },
-        false,
-    );
-    let status = row(draw, span, &[&rate, &alt]);
-    draw.text(
-        &status,
-        [left, y + 15.],
-        if sinking { accent } else { 0xFF_C4CDD1 },
-        false,
-    );
-    if hints {
-        let keys = tr("rocket_keys");
-        let help = row(draw, span, &keys.split("  ").collect::<Vec<_>>());
-        draw.text(&help, [left, y + 26.], 0xFF_BFC3C2, false);
-    }
-    let fraction = (r.remaining as f32 / r.capacity.max(1) as f32).clamp(0., 1.);
-    draw.fill([left, y + h - 5., span, 2.], 0xFF_41484E);
-    draw.fill([left, y + h - 5., span * fraction, 2.], accent);
-    for i in 1..4 {
-        draw.fill(
-            [left + span * i as f32 / 4., y + h - 5., 1., 2.],
-            0xFF_171C20,
-        );
+    match r.flight {
+        Some(flight) => trajectory::panel(draw, t, r, flight, mobile, tr),
+        None => trajectory::capsule(draw, t, r, mobile, braking, tr),
     }
 }
 
@@ -516,6 +426,13 @@ mod tests {
     fn touch_missions_keep_localised_staging_and_navigation_cues_above_both_control_banks() {
         use crate::net::{FlightMode::*, FlightPanel, RocketReadout};
         use aeronautics_physics::rocket::orbit::Orbit as Path;
+        // On target before the navigation has locked.
+        let mut early = Path::new(false);
+        while !early.aligned() {
+            early.step(Default::default(), true);
+            assert!(!early.unsafe_path());
+        }
+        early.age = 0;
         for data in LANG {
             let lang: serde_json::Value = serde_json::from_str(data).unwrap();
             let tr = |key: &str| {
@@ -530,6 +447,7 @@ mod tests {
                     (Interstage, "mt_interstage_keys"),
                     (Recovering, "mt_settle_keys"),
                     (Orbit, "mt_raise_keys"),
+                    (Orbit, "mt_lock_keys"),
                     (Approach, "mt_approach_keys"),
                     (Landing, "mt_landing_keys"),
                 ] {
@@ -556,7 +474,11 @@ mod tests {
                             beacons: 1,
                             height: 28.,
                             offset: [0., 0.],
-                            orbit: (mode == Orbit).then(|| Path::new(false)),
+                            orbit: (mode == Orbit).then_some(if cue == "mt_lock_keys" {
+                                early
+                            } else {
+                                Path::new(false)
+                            }),
                         }),
                     });
                     panel(&mut hud, &s, true, false, 0, tr);
@@ -583,7 +505,8 @@ mod tests {
                             >= 0.
                             && left + width < x
                             && *top >= 0.
-                            && top + height <= y + h));
+                            // The first box is the card's face, inside its hairlines.
+                            && top + height <= y + h + 1.));
                     }
                     assert!(x + w < size[0] - crate::touch::FlightHud.map_limit(size[1]) - 8.);
                     assert!(y + h < size[1] * 0.282, "{mode:?} {size:?}");
@@ -594,7 +517,11 @@ mod tests {
                     );
                     assert!(hud.text[0].0.contains(&tr(mode.label())));
                     if mode == Orbit {
-                        assert!(hud.text[1].0.contains("Ap") && hud.text[1].0.contains("Pe"));
+                        for apsis in ["Ap", "Pe"] {
+                            // A label of its own, or a word in the one-line layout.
+                            let mut words = hud.text.iter().flat_map(|(s, _)| s.split("  "));
+                            assert!(words.any(|s| s.split(' ').next() == Some(apsis)));
+                        }
                     }
                 }
             }
@@ -633,18 +560,16 @@ mod tests {
                         assert!(x + w <= size[0] - crate::touch::FlightHud.map_limit(size[1]) - 8.);
                         assert!(y + h < size[1] * 0.282);
                     }
-                    let title = &hud.text[0].0;
-                    assert!(
-                        title.contains("4000 QE")
-                            && title.contains(&tr(if guided { "guided" } else { "manual" }))
-                    );
-                    assert!(hud.text[1].0.contains("-6.0 m/s"));
+                    let shows = |what: &str| hud.text.iter().any(|(s, _)| s.contains(what));
+                    assert!(shows("4000 QE") && shows("-6.0 m/s"));
+                    assert!(shows(&tr(if guided { "guided" } else { "manual" })));
                     assert!(
                         hud.text
                             .iter()
                             .all(|(s, _)| !s.contains("RPM") && !s.contains("SU"))
                     );
-                    assert_eq!(hud.text.len(), if !mobile && !guided { 3 } else { 2 });
+                    // Only the roomy desktop card adds the landing key.
+                    assert_eq!(hud.text.iter().any(|(s, _)| s == "X"), !mobile && !guided);
                     assert!(
                         hud.boxes
                             .iter()

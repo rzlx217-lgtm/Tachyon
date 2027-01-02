@@ -40,6 +40,16 @@ pub const VACUUM_CLIMB: i32 = 64;
 pub const DESCENT: i32 = 28;
 pub const START_DELAY: u16 = 160;
 
+/// Blocks that carry fuel between the tanks and the pressure chambers.
+pub fn feeds(id: &str) -> bool {
+    matches!(id, CHAMBER | FRAME | JOINT | FUEL_MANIFOLD | super::TANK)
+}
+
+/// Fastest soft contact in metres per second. Up to four legs absorb more.
+pub fn touchdown_limit(legs: usize) -> f64 {
+    3. + 0.75 * legs.min(4) as f64
+}
+
 pub fn structural(id: &str) -> bool {
     matches!(
         id,

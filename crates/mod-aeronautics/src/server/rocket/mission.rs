@@ -3,13 +3,14 @@
 //! player keeps the same seat and the same hull through both boundaries.
 use super::*;
 use crate::net::{FlightMode, FlightPanel};
-use aeronautics_physics::rocket::orbit::Orbit;
+use aeronautics_physics::rocket::{
+    banked, level,
+    orbit::{Fit, Orbit},
+};
 pub(super) const SEPARATION: f64 = 12.;
 const STAGING_HOLD: f64 = 21.;
 pub(super) const UPPER_RELEASE: f64 = 26.;
 const INTERSTAGE_HOLD: f64 = 34.;
-const SAFE_VELOCITY: f64 = 3.;
-const ORBIT_MIN_TICKS: u16 = 240;
 
 #[derive(Clone, Serialize, Deserialize)]
 pub(super) struct Flight {
@@ -141,7 +142,7 @@ pub(in crate::server) fn action(id: u64, action: u8) {
         ACTION_STAGE
             if g.phase == Phase::Orbit
                 && f.orbit
-                    .is_some_and(|o| o.age >= ORBIT_MIN_TICKS && o.aligned()) =>
+                    .is_some_and(|o| o.ready(fitted(&v.body, b::BEACON).into())) =>
         {
             f.transfer = true
         }
@@ -183,6 +184,11 @@ fn hover(body: &RigidContraption, engines: usize, surface: Environment) -> f64 {
         .clamp(0., 1.)
 }
 
+/// How many of one part the current hull carries. Released stages no longer count.
+fn fitted(body: &RigidContraption, id: &str) -> u8 {
+    body.blocks.iter().filter(|c| c.id == id).count().min(16) as u8
+}
+
 pub(super) fn panel(v: &ActiveVessel) -> Option<FlightPanel> {
     use FlightMode::*;
     let g = v.guidance.as_ref()?;
@@ -213,41 +219,11 @@ pub(super) fn panel(v: &ActiveVessel) -> Option<FlightPanel> {
         boosters: f.boosters,
         throttle: (f.power * 100.).round() as u8,
         hover: (hover(&v.body, f.thrust, environment(v)) * 100.).round() as u8,
-        rcs: v
-            .body
-            .blocks
-            .iter()
-            .filter(|b| b.id == b::RCS)
-            .count()
-            .min(16) as u8,
-        landing_legs: v
-            .body
-            .blocks
-            .iter()
-            .filter(|b| b.id == b::LANDING_LEG)
-            .count()
-            .min(16) as u8,
-        manifolds: v
-            .body
-            .blocks
-            .iter()
-            .filter(|b| b.id == b::FUEL_MANIFOLD)
-            .count()
-            .min(16) as u8,
-        radiators: v
-            .body
-            .blocks
-            .iter()
-            .filter(|b| b.id == b::RADIATOR)
-            .count()
-            .min(16) as u8,
-        beacons: v
-            .body
-            .blocks
-            .iter()
-            .filter(|b| b.id == b::BEACON)
-            .count()
-            .min(16) as u8,
+        rcs: fitted(&v.body, b::RCS),
+        landing_legs: fitted(&v.body, b::LANDING_LEG),
+        manifolds: fitted(&v.body, b::FUEL_MANIFOLD),
+        radiators: fitted(&v.body, b::RADIATOR),
+        beacons: fitted(&v.body, b::BEACON),
         height: h as f32,
         offset: [x as f32, z as f32],
         orbit: f.orbit,
@@ -285,12 +261,16 @@ pub(super) fn drive(v: &mut ActiveVessel, drive: &mut VesselDrive) {
         drive.rocket = drive
             .environment
             .hold(&v.body, f.thrust, b::PARK.map(f64::from));
-        if !pilot {
-            return;
-        }
         let Some(o) = f.orbit.as_mut() else {
             return;
         };
+        // Nothing in the parking volume can touch the hull, so it follows the
+        // commanded bank exactly. It turns about its centre of mass, crew included.
+        v.body.orientation = banked(o.bank);
+        v.body.angular_velocity = [0.; 3];
+        if !pilot {
+            return;
+        }
         g.ticks = g.ticks.saturating_add(1);
         // A denied handoff cannot retry until the pilot explicitly resumes.
         if f.hold_orbit {
@@ -302,17 +282,21 @@ pub(super) fn drive(v: &mut ActiveVessel, drive: &mut VesselDrive) {
             f.hold_orbit = false;
         }
         if g.ticks > 10 {
-            let rcs = v.body.blocks.iter().filter(|b| b.id == b::RCS).count();
-            let authority = 1. + 0.2 * rcs.min(4) as f64;
-            o.step_with_authority(input, f.assisted, authority);
+            let fit = Fit {
+                rcs: fitted(&v.body, b::RCS).into(),
+                radiators: fitted(&v.body, b::RADIATOR).into(),
+            };
+            o.step_fitted(input, f.assisted, fit);
             if !f.assisted && !input.brake && !o.unsafe_path() {
-                drive.rocket =
-                    drive
-                        .environment
-                        .translate(&v.body, f.thrust, b::PARK.map(f64::from), input);
+                drive.rocket = drive.environment.translate(
+                    &v.body,
+                    f.thrust,
+                    b::PARK.map(f64::from),
+                    level(input, o.bank),
+                );
             }
-            f.power = (v_len(o.thrust) / 3.6).clamp(0., 1.);
-            if f.assisted && o.age >= ORBIT_MIN_TICKS && o.aligned() {
+            f.power = (v_len(o.thrust) / fit.thrust()).clamp(0., 1.);
+            if f.assisted && o.ready(fitted(&v.body, b::BEACON).into()) {
                 f.transfer = true;
             }
             if input.brake || o.unsafe_path() {
@@ -626,28 +610,19 @@ pub(super) fn tick(
             let landing_legs = lock()
                 .vessels
                 .get(&id)
-                .map(|v| {
-                    v.body
-                        .blocks
-                        .iter()
-                        .filter(|b| b.id == b::LANDING_LEG)
-                        .count()
-                })
-                .unwrap_or(0);
+                .map_or(0, |v| fitted(&v.body, b::LANDING_LEG).into());
             if touchdown(host, level, id, g)
                 && !f.divert
                 && let Some(p) = host.player(g.owner)
             {
-                let safe_velocity = SAFE_VELOCITY + 0.75 * landing_legs.min(4) as f64;
-                let key = if f.contact_speed <= safe_velocity {
-                    "soft"
+                let limit = b::touchdown_limit(landing_legs);
+                let [speed, limit_cm] = [f.contact_speed, limit].map(|v| (v * 100.).round() as i32);
+                let line = if f.contact_speed <= limit {
+                    reading("soft", &[speed])
                 } else {
-                    "hard"
+                    reading("hard", &[speed, limit_cm])
                 };
-                let _ = p.tell(
-                    host,
-                    reading(key, &[(f.contact_speed * 100.).round() as i32]),
-                );
+                let _ = p.tell(host, line);
             }
         }
         _ => {}

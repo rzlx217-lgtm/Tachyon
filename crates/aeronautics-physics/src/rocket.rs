@@ -1,7 +1,7 @@
 //! Thrust-vector control for the vertical engine. The controller requests a
 //! force at the mass centre. Rapier still owns integration, drag and contacts.
 use crate::math::{v_len, v_scale, v_sub};
-use crate::{GRAVITY, PilotInput, RigidContraption, Vec3, quat_rotate};
+use crate::{GRAVITY, PilotInput, Quat, RigidContraption, Vec3, quat_rotate};
 
 pub mod orbit;
 
@@ -220,10 +220,56 @@ impl Environment {
     }
 }
 
+/// The hull's attitude at an orbital bank. Positive angles lift the right side.
+pub fn banked(bank: f64) -> Quat {
+    let (s, c) = (bank * 0.5).sin_cos();
+    [c, 0., 0., s]
+}
+
+/// Station keeping works in the level frame. Turn a pilot's stick into it, so
+/// "up" stays above the pilot's head at any bank.
+pub fn level(input: PilotInput, bank: f64) -> PilotInput {
+    let (s, c) = (bank as f32).sin_cos();
+    PilotInput {
+        yaw: input.yaw * c + input.vertical * s,
+        vertical: input.vertical * c - input.yaw * s,
+        ..input
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::{BlockCell, Facing, Pos, VesselDrive, step_vessels_with_drives};
+
+    #[test]
+    fn a_banked_stick_pushes_along_the_hulls_own_axes() {
+        for bank in [0., 0.7, -1.2, std::f64::consts::FRAC_PI_2] {
+            let side = quat_rotate(banked(bank), [-1., 0., 0.]);
+            let up = quat_rotate(banked(bank), [0., 1., 0.]);
+            for (stick, axis) in [
+                (
+                    PilotInput {
+                        yaw: 1.,
+                        ..Default::default()
+                    },
+                    side,
+                ),
+                (
+                    PilotInput {
+                        vertical: 1.,
+                        ..Default::default()
+                    },
+                    up,
+                ),
+            ] {
+                let flat = level(stick, bank);
+                // The station frame points yaw at -X and vertical at +Y.
+                assert!((-f64::from(flat.yaw) - axis[0]).abs() < 1e-6, "{bank}");
+                assert!((f64::from(flat.vertical) - axis[1]).abs() < 1e-6, "{bank}");
+            }
+        }
+    }
 
     fn rocket() -> RigidContraption {
         let cells = [

@@ -37,11 +37,12 @@ use std::sync::{Arc, LazyLock, Mutex};
 use aeronautics_physics::PilotInput;
 use mod_api::{
     ClientHost, ClientTickPostEvent, Flow, Hooks, HostSide, IPayloadContext, IPayloadHandler,
-    InputKeyEvent, KeyAction, MouseScrollingEvent, MovementInputEvent, PayloadBytes,
-    PayloadContextError, PayloadDirection, PayloadHandleError, PayloadId, PlayerLoggedInEvent,
-    PlayerLoggedOutEvent, RegisterCommandsEvent, Registrar, RegistrationContext,
-    RenderGuiPostEvent, RightClickBlockEvent, RightClickItemEvent, RunModCommandEvent, ServerHost,
-    ServerStoppedEvent, ServerStoppingEvent, SubmitCustomGeometryEvent,
+    InputKeyEvent, KeyAction, KeyMappingPreEvent, MouseScrollingEvent, MovementInputEvent,
+    PayloadBytes, PayloadContextError, PayloadDirection, PayloadHandleError, PayloadId,
+    PlayerLoggedInEvent, PlayerLoggedOutEvent, RegisterCommandsEvent, Registrar,
+    RegistrationContext, RenderGuiPostEvent, RightClickBlockEvent, RightClickItemEvent,
+    RunModCommandEvent, ServerHost, ServerStoppedEvent, ServerStoppingEvent,
+    SubmitCustomGeometryEvent,
 };
 
 pub const ID: &str = "tachyon_aeronautics";
@@ -119,6 +120,53 @@ impl ThrottleHold {
     }
 }
 
+const ROLL_KEYS: [&str; 2] = ["key.keyboard.q", "key.keyboard.e"];
+
+/// Q and E also drop the held item and open the inventory. A mission cancels
+/// those presses, and a canceled key never reads as held, so follow the pair here.
+#[derive(Default)]
+struct RollHold([bool; 2]);
+
+impl RollHold {
+    fn key(&mut self, key: &str, action: KeyAction, flying: bool) {
+        let Some(i) = ROLL_KEYS.iter().position(|k| *k == key) else {
+            return;
+        };
+        match action {
+            KeyAction::Press => self.0[i] = flying,
+            KeyAction::Release => self.0[i] = false,
+            _ => {}
+        }
+    }
+
+    /// `None` for every key that is not part of the pair.
+    fn held(&self, key: &str) -> Option<bool> {
+        let i = ROLL_KEYS.iter().position(|k| *k == key)?;
+        Some(self.0[i])
+    }
+}
+
+fn roll_hold() -> std::sync::MutexGuard<'static, RollHold> {
+    static HOLD: LazyLock<Mutex<RollHold>> = LazyLock::new(Mutex::default);
+    HOLD.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// From the countdown until touchdown. On the pad the pilot can still sort cargo.
+fn flying(panel: Option<net::FlightPanel>) -> bool {
+    panel.is_some_and(|f| f.mode != net::FlightMode::Pad)
+}
+
+fn mission_flying() -> bool {
+    flying(solid::local_pilot_vessel_id().and_then(solid::flight))
+}
+
+/// Only the two vanilla actions that share the roll keys are refused, and only
+/// when a roll key made the press. Rebound keys keep working in flight.
+fn refuses_press(mapping: &str, roll_key_down: bool, flying: bool) -> bool {
+    flying && roll_key_down && matches!(mapping, "key.drop" | "key.inventory")
+}
+
 fn throttle_hold() -> std::sync::MutexGuard<'static, ThrottleHold> {
     static HOLD: LazyLock<Mutex<ThrottleHold>> = LazyLock::new(Mutex::default);
     HOLD.lock()
@@ -129,6 +177,7 @@ fn reset_pilot_inputs() {
     PENDING_DISMOUNT.store(false, Ordering::Relaxed);
     SNEAK_DISMOUNT_SENT.store(false, Ordering::Relaxed);
     BRAKING.store(false, Ordering::Relaxed);
+    *roll_hold() = RollHold::default();
     *MOUSE_STEER_ANCHOR
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
@@ -292,6 +341,47 @@ fn q_and_e_are_spacecraft_roll_controls() {
     let e = keyboard_controls(0., 0., false, |key| key == "key.keyboard.e");
     assert_eq!(q.roll, 1.);
     assert_eq!(e.roll, -1.);
+}
+
+#[test]
+fn a_mission_rolls_with_q_and_e_without_dropping_the_chart_or_opening_the_inventory() {
+    let panel = |mode| {
+        Some(net::FlightPanel {
+            mode,
+            assist: false,
+            seconds: 0,
+            boosters: 0,
+            throttle: 0,
+            hover: 0,
+            rcs: 0,
+            landing_legs: 0,
+            manifolds: 0,
+            radiators: 0,
+            beacons: 0,
+            height: 0.,
+            offset: [0.; 2],
+            orbit: None,
+        })
+    };
+    assert!(!flying(None) && !flying(panel(net::FlightMode::Pad)));
+    let orbit = flying(panel(net::FlightMode::Orbit));
+    for mapping in ["key.drop", "key.inventory"] {
+        assert!(refuses_press(mapping, true, orbit));
+        assert!(!refuses_press(mapping, true, false));
+        assert!(!refuses_press(mapping, false, orbit));
+    }
+    assert!(!refuses_press("key.forward", true, orbit));
+
+    let mut hold = RollHold::default();
+    hold.key(ROLL_KEYS[0], KeyAction::Press, false);
+    assert_eq!(hold.held(ROLL_KEYS[0]), Some(false));
+    hold.key(ROLL_KEYS[0], KeyAction::Press, orbit);
+    hold.key(ROLL_KEYS[0], KeyAction::Repeat, orbit);
+    let input = keyboard_controls(0., 0., false, |key| hold.held(key).unwrap_or(false));
+    assert_eq!(input.roll, 1.);
+    hold.key(ROLL_KEYS[0], KeyAction::Release, false);
+    assert_eq!(hold.held(ROLL_KEYS[0]), Some(false));
+    assert_eq!(hold.held("key.keyboard.u"), None);
 }
 
 #[test]
@@ -509,6 +599,13 @@ impl mod_api::PayloadWork for VesselMessage {
                                 == diagram.dimension
                             {
                                 ui::queue_ground_diagram(diagram);
+                            }
+                        }
+                        net::ServerMsg::OpenFlightComputer(survey) => {
+                            if context.client_host().map_err(failed)?.dimension()
+                                == survey.dimension
+                            {
+                                ui::queue_flight_computer(*survey);
                             }
                         }
                         net::ServerMsg::OpenVesselReceiver {
@@ -933,9 +1030,11 @@ impl Hooks for Mod {
                 event.jump = false;
                 return;
             }
+            let roll = roll_hold();
             let mut input = keyboard_controls(event.forward, event.strafe, event.jump, |key| {
-                host.is_key_down(key)
+                roll.held(key).unwrap_or_else(|| host.is_key_down(key))
             });
+            drop(roll);
             let mut anchor = MOUSE_STEER_ANCHOR
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -957,7 +1056,20 @@ impl Hooks for Mod {
         event.sneak = false;
     }
 
+    fn key_mapping_pre(&self, host: &mut dyn ClientHost, event: &mut KeyMappingPreEvent) -> Flow {
+        let roll = || ROLL_KEYS.iter().any(|key| host.is_key_down(key));
+        if event.pressed && refuses_press(&event.mapping, roll(), mission_flying()) {
+            return Flow::Cancel;
+        }
+        Flow::Continue
+    }
+
     fn input_key(&self, host: &mut dyn ClientHost, event: &mut InputKeyEvent<'_>) {
+        roll_hold().key(
+            event.key,
+            event.action,
+            host.playing() && host.window_focused() && mission_flying(),
+        );
         if event.action != KeyAction::Press || !host.playing() || !host.window_focused() {
             return;
         }

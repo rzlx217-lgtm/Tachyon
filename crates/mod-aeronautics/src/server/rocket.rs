@@ -1137,7 +1137,7 @@ pub(super) fn status(v: &ActiveVessel) -> Option<Vec<Text>> {
                 alt(t.periapsis),
                 Text::literal(format!("{:.1}", t.inclination)),
                 Text::literal(format!("{:.1}", o.remaining)),
-                Text::literal(if o.warp { "8" } else { "1" }),
+                Text::literal(o.rate().to_string()),
             ],
         ));
     }

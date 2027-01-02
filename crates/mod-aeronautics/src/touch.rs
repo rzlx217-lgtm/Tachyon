@@ -363,7 +363,8 @@ pub fn orbit_size(width: f32, height: f32) -> f32 {
 pub(crate) struct RocketLayout {
     pub rect: [f32; 4],
     pub compact: bool,
-    room: f32,
+    /// Width left of the map. Nothing in the director may cross it.
+    pub room: f32,
     beside: bool,
     crew: bool,
 }
@@ -386,7 +387,7 @@ pub(crate) fn rocket_layout(
             return None;
         }
         let compact = mobile || rocket.guided || height < 164.;
-        let h = if compact { 31. } else { 42. };
+        let h = if compact { 31. } else { 58. };
         let y = if mobile { 2. } else { 4. };
         // Light rockets use the full pilot keypad, including the centre hold keys.
         // On short screens share the top row with the two coordinate lines.
@@ -411,12 +412,13 @@ pub(crate) fn rocket_layout(
             crew: false,
         });
     }
-    let w = (room - 8.).min(272.);
+    let w = (room - 8.).min(244.);
     if w < 96. || height < 98. {
         return None;
     }
     let x = ((width - w) * 0.5).min(room - w - 4.);
-    let detailed = if orbit { 65. } else { 54. };
+    // The card, a gap of three and the hint line.
+    let detailed = 58.;
     let compact = mobile && height * 0.282 <= detailed + 4.;
     let (y, h) = if compact { (1., 34.) } else { (4., detailed) };
     Some(RocketLayout {
@@ -469,110 +471,113 @@ fn orbit_state() -> Option<aeronautics_physics::rocket::orbit::Orbit> {
         .orbit
 }
 
-pub fn orbit_map(left: f32, top: f32, w: f32, mut quad: impl FnMut([[f32; 2]; 4], u32)) {
+/// The orbit from above its pole: planet, target ring, flown path and ship.
+pub fn orbit_map(left: f32, top: f32, w: f32, quad: impl FnMut([[f32; 2]; 4], u32)) {
+    if let Some(o) = orbit_state() {
+        plot(o, [left, top], w, quad);
+    }
+}
+
+pub(crate) fn plot(
+    o: aeronautics_physics::rocket::orbit::Orbit,
+    [left, top]: [f32; 2],
+    w: f32,
+    mut quad: impl FnMut([[f32; 2]; 4], u32),
+) {
+    use crate::render::ring;
     use aeronautics_physics::rocket::orbit::RADIUS;
-    let Some(o) = orbit_state() else { return };
+    use std::f32::consts::TAU;
     let draw = &mut quad;
-    const MUTED: u32 = 0xffb4c0c7;
-    const AMBER: u32 = 0xffe9b56c;
-    const TEXT: u32 = 0xffe5e8e7;
-    const DARK: u32 = 0xd0061f34;
-    let tr = o.track();
+    const GLASS: u32 = 0xd0_0f1419;
+    const EDGE: u32 = 0xff_3a4650;
+    const SEA: u32 = 0xff_24566b;
+    const NIGHT: u32 = 0x70_0b1116;
+    const SHORE: u32 = 0xff_5fa9bd;
+    const PATH: u32 = 0xff_dfe5e8;
+    const TARGET: u32 = 0xff_f4a55a;
+    const SHIP: u32 = 0xff_74dfec;
+    let track = o.track();
     let mid = [left + w * 0.5, top + w * 0.5];
-    let scale = (w * 0.43) as f64 / o.goal.max(tr.apoapsis.min(3400.)).max(tr.radius);
-    let circle = |t: f64, r: f64| {
-        [
-            (t.cos() * r * scale) as f32 + mid[0],
-            mid[1] - (t.sin() * r * scale) as f32,
-        ]
-    };
-    let position = |p: [f64; 3]| {
+    let rim = w * 0.49;
+    let scale = (w * 0.43) as f64 / o.goal.max(track.apoapsis.min(3400.)).max(track.radius);
+    let place = |p: [f64; 3]| {
         [
             mid[0] + (p[0] * scale) as f32,
             mid[1] - ((p[2] - p[1] * 0.38) * scale) as f32,
         ]
     };
-    let dot = |draw: &mut dyn FnMut([[f32; 2]; 4], u32), [x, y]: [f32; 2], r: f32, color: u32| {
-        if x - r > left && x + r < left + w && y - r > top && y + r < top + w {
-            draw(
-                [
-                    [x - r, y - r],
-                    [x + r, y - r],
-                    [x + r, y + r],
-                    [x - r, y + r],
-                ],
-                color,
-            );
-        }
+    let inside = |p: [f32; 2]| (p[0] - mid[0]).hypot(p[1] - mid[1]) < rim - 2.;
+    let wedge = |from: f32, to: f32, r: f32| {
+        let at = |a: f32| [mid[0] + r * a.cos(), mid[1] + r * a.sin()];
+        [mid, at(from), at((from + to) * 0.5), at(to)]
     };
-    let polar = |a: f32, r: f32| [mid[0] + w * r * a.cos(), mid[1] + w * r * a.sin()];
-    for n in 0..96 {
-        let a = n as f32 * std::f32::consts::TAU / 96.;
-        let b = (n + 1) as f32 * std::f32::consts::TAU / 96.;
-        draw(
-            [
-                mid,
-                polar(a, 0.47),
-                polar((a + b) * 0.5, 0.47),
-                polar(b, 0.47),
-            ],
-            DARK,
-        );
-        if n % 24 < 21 {
-            draw(
-                [
-                    polar(a, 0.47),
-                    polar(a, 0.481),
-                    polar(b, 0.481),
-                    polar(b, 0.47),
-                ],
-                0xca_42d9ff,
-            );
-        }
-        if n % 3 == 0 {
-            let len = if n % 12 == 0 { 0.44 } else { 0.46 };
-            draw(
-                [
-                    polar(a, len),
-                    polar(a, 0.49),
-                    polar(a + 0.014, 0.49),
-                    polar(a + 0.014, len),
-                ],
-                0xff_a6f6ff,
-            );
+    let slices = 48;
+    for i in 0..slices {
+        let step = TAU / slices as f32;
+        draw(wedge(i as f32 * step, (i + 1) as f32 * step, rim), GLASS);
+    }
+    ring(draw, mid, rim - 1., rim, 72, EDGE);
+    // A lit sea with a soft night side and one bright shoreline.
+    let planet = (RADIUS * scale) as f32;
+    for i in 0..slices {
+        let step = TAU / slices as f32;
+        let (from, to) = (i as f32 * step, (i + 1) as f32 * step);
+        draw(wedge(from, to, planet), SEA);
+        if i < slices / 2 {
+            draw(wedge(from, to, planet), NIGHT);
         }
     }
-    let segments = 128;
-    let step = std::f64::consts::TAU / f64::from(segments);
-    for i in 0..segments {
-        let t = f64::from(i) * step;
-        if i % 4 < 2 {
-            dot(draw, circle(t, o.goal), 0.66, AMBER);
-        }
-        if i % 2 == 0 {
+    ring(draw, mid, planet - 0.8, planet, 64, SHORE);
+    // Every other dash marks the ring to reach.
+    let goal = (o.goal * scale) as f32;
+    let mut dash = 0;
+    ring(
+        &mut |points, color| {
+            if dash % 2 == 0 {
+                draw(points, color);
+            }
+            dash += 1;
+        },
+        mid,
+        goal - 0.5,
+        goal + 0.5,
+        72,
+        TARGET,
+    );
+    let steps = 96;
+    let mut last: Option<[f32; 2]> = None;
+    for i in 0..=steps {
+        let angle = f64::from(i) * std::f64::consts::TAU / f64::from(steps);
+        let here = track.point(angle).map(place).filter(|p| inside(*p));
+        if let (Some(a), Some(b)) = (last, here) {
+            let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+            let k = 0.55 / dx.hypot(dy).max(0.01);
+            let (nx, ny) = (-dy * k, dx * k);
             draw(
                 [
-                    mid,
-                    circle(t, RADIUS),
-                    circle(t + step, RADIUS),
-                    circle(t + step * 2., RADIUS),
+                    [a[0] + nx, a[1] + ny],
+                    [b[0] + nx, b[1] + ny],
+                    [b[0] - nx, b[1] - ny],
+                    [a[0] - nx, a[1] - ny],
                 ],
-                0xff_106783,
+                PATH,
             );
         }
-        if let Some(p) = tr.point(t) {
-            dot(draw, position(p), 0.58, MUTED);
+        last = here;
+    }
+    let mut diamond = |[x, y]: [f32; 2], r: f32, color: u32| {
+        draw([[x, y - r], [x + r, y], [x, y + r], [x - r, y]], color);
+    };
+    for angle in [0., std::f64::consts::PI] {
+        if let Some(p) = track.point(angle).map(place).filter(|p| inside(*p)) {
+            diamond(p, 2.2, PATH);
         }
     }
-    for t in [0., std::f64::consts::PI] {
-        if let Some(p) = tr.point(t) {
-            dot(draw, position(p), 1.45, TEXT);
-        }
+    let now = place(o.position);
+    if inside(now) {
+        diamond(now, 4.2, GLASS | 0xff00_0000);
+        diamond(now, 3., SHIP);
     }
-    let now = position(o.position);
-    dot(draw, now, 2.6, DARK);
-    dot(draw, now, 1.8, AMBER);
-    dot(draw, mid, 0.7, MUTED);
 }
 
 pub struct FlightHud;
@@ -606,6 +611,18 @@ pub(crate) fn flight_stick() -> Option<[f32; 2]> {
             .find(|c| c.button.key == Key::Forward && c.inside)
             .map_or([0.; 2], |c| stick(c.point))
     })
+}
+/// Every layout, and whether it belongs to a crewed rocket.
+#[cfg(test)]
+pub(crate) fn decks() -> [(&'static [Button], bool); 6] {
+    [
+        (&CONTROLS, false),
+        (&ROCKET, true),
+        (&STAGE, true),
+        (&ORBIT, true),
+        (&PASSENGER, false),
+        (&ENTER, false),
+    ]
 }
 pub(crate) fn buttons() -> Vec<(Button, bool)> {
     let p = pad();
@@ -797,6 +814,33 @@ mod tests {
         assert!(p.start(3, left) && p.update(3, left, true));
         p.sync(Some(43), false);
         assert_eq!(p.read(Some(43)), Default::default());
+    }
+
+    #[test]
+    fn every_orbit_stays_inside_the_round_map() {
+        use aeronautics_physics::rocket::orbit::Orbit;
+        let burn = PilotInput {
+            throttle: 1.,
+            ..Default::default()
+        };
+        for outer in [false, true] {
+            let mut o = Orbit::new(outer);
+            for tick in 0..900 {
+                if tick % 60 == 0 {
+                    let mut drawn = 0;
+                    plot(o, [300., 4.], 121., |quad, _| {
+                        drawn += 1;
+                        for [x, y] in quad {
+                            let far = (x - 360.5).hypot(y - 64.5);
+                            assert!(far <= 60.5 * 0.99, "{far} at tick {tick}");
+                        }
+                    });
+                    assert!(drawn > 150);
+                }
+                // A full burn ends on an escape path, past the edge of the map.
+                o.step(burn, false);
+            }
+        }
     }
 
     #[test]

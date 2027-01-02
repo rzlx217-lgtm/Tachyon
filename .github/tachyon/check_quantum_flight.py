@@ -32,7 +32,7 @@ def earth(path):
 
 def coordinates(path, light=False):
     pixels = frame(path).load()
-    # Find the director's bottom border in the actual frame. The light
+    # Find the card's bottom hairline in the actual frame. The light
     # capsule has room for XYZ and facing to its left at this resolution.
     border = pixels[320, 8]
     bottom = max((y for y in range(60, 180)
@@ -40,7 +40,8 @@ def coordinates(path, light=False):
     if bottom < 0 or max(border) < 50:
         print(f'{path.name}: missing flight panel')
         return False
-    top = 0 if light else bottom + 1
+    # The hint line sits between the card and the coordinates: 16 GUI pixels at scale 2.
+    top = 0 if light else bottom + 1 + 32
     # Both white text lines must extend past the left edge of the crew panel.
     # Require ink on both ends, not just a bright background or an XYZ prefix.
     lines = []

@@ -501,6 +501,55 @@ fn garuda_inspection_requires_a_clear_duct_and_real_seams_without_moving_or_repa
 }
 
 #[test]
+fn the_computer_opens_one_screen_with_the_rating_or_the_first_fault() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut w = heavy_site();
+    let level = w.level(DIM).unwrap();
+    let player = w.online[0];
+    let pos = b::at(BASE, [0, 2, 3]);
+    let read = |w: &mut World| {
+        w.sent.clear();
+        assert!(rocket::ground_click(w, level, player, pos, b::COMPUTER, ""));
+        let mut screens =
+            w.sent
+                .iter()
+                .filter_map(|(_, bytes)| match ServerMsg::decode(&bytes.0) {
+                    Some(ServerMsg::OpenFlightComputer(s)) => Some(*s),
+                    _ => None,
+                });
+        let screen = screens.next().expect("a screen");
+        assert!(screens.next().is_none());
+        screen
+    };
+    let clear_to_fly = read(&mut w);
+    assert_eq!(clear_to_fly.notice, None);
+    assert_eq!(clear_to_fly.hull.len(), 1055);
+    assert_eq!(clear_to_fly.size, [15, 36, 7]);
+    let rating = clear_to_fly.rating.unwrap();
+    assert!(rating.lift[0] >= rating.lift[1] && rating.margin > 0);
+    assert_eq!((rating.fuel, rating.fare), ([32_000; 2], 16_000));
+    assert_eq!((rating.lower, clear_to_fly.parts[6]), (None, 2));
+
+    // A sound hull beside a missing pad keeps its rating and names the block.
+    let pad = w.blocks.remove(&BASE).unwrap();
+    let grounded = read(&mut w);
+    assert!(grounded.rating.is_some());
+    let notice = grounded.notice.unwrap();
+    assert_eq!(notice.key, "create_quantum.rocket.pad_at");
+    assert_eq!(notice.args, BASE.map(|n| n.to_string()));
+    w.blocks.insert(BASE, pad);
+
+    // A panel in place of a chamber breaks the structure. It still has parts to
+    // count, but no rating to show.
+    w.blocks.insert(b::at(BASE, [0, 2, 0]), state(178));
+    let broken = read(&mut w);
+    assert!(broken.rating.is_none() && broken.notice.is_some());
+    assert_eq!(broken.parts[2] + 1, clear_to_fly.parts[2]);
+    assert!(lock().vessels.is_empty());
+    clear();
+}
+
+#[test]
 fn garuda_separates_real_recoverable_boosters_orbits_reloads_and_brings_the_core_back() {
     let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
     let mut w = heavy_site();
@@ -1069,6 +1118,24 @@ fn custom_truss_rejects_a_flat_profile_and_off_axis_cargo_but_balancing_the_load
     clear();
 }
 
+#[test]
+fn a_manifold_feeds_the_chambers_where_a_hull_panel_leaves_them_dry() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut w = truss();
+    let ducts = [-1, 1].map(|dx| b::at(BASE, [dx, 3, 0]));
+    for p in ducts {
+        w.blocks.insert(p, state(178));
+    }
+    assert!(assemble_at(&mut w, DIM, CUSTOM_SEAT, Some(7)).is_err());
+    assert!(lock().vessels.is_empty());
+    for p in ducts {
+        w.blocks.insert(p, state(194));
+    }
+    let (id, _) = assemble_at(&mut w, DIM, CUSTOM_SEAT, Some(7)).unwrap();
+    assert_eq!(panel(id).manifolds, 2);
+    clear();
+}
+
 fn fly_to_orbit(w: &mut World) -> u64 {
     let (id, _) = assemble_at(w, DIM, CUSTOM_SEAT, Some(7)).unwrap();
     nav(w, id, crate::net::ACTION_LAUNCH);
@@ -1132,6 +1199,43 @@ fn steering_moves_the_hull_during_ascent_and_orbit_then_brakes_in_place() {
     }
     assert!(panel(id).offset[0] > 5.);
     assert!(lock().vessels[&id].body.velocity[0].abs() < 0.05);
+    clear();
+}
+
+#[test]
+fn the_hull_rolls_with_the_stick_in_orbit_and_assist_levels_it_again() {
+    let _guard = TEST_STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut w = truss();
+    let id = fly_to_orbit(&mut w);
+    let up =
+        || aeronautics_physics::quat_rotate(lock().vessels[&id].body.orientation, [0., 1., 0.]);
+    let hold = |w: &mut World, ticks: std::ops::Range<u64>, input| {
+        for t in ticks {
+            lock().controls(7, b::ORBIT, id, input);
+            step(w, id, t);
+        }
+    };
+    hold(
+        &mut w,
+        0..55,
+        PilotInput {
+            roll: 1.,
+            ..Default::default()
+        },
+    );
+    assert!(up()[0] < -0.95, "{:?}", up());
+    // Lying on its left side, "up" for the pilot is west for the map.
+    let [before, _] = panel(id).offset;
+    let climb = PilotInput {
+        vertical: 1.,
+        ..Default::default()
+    };
+    hold(&mut w, 55..115, climb);
+    let p = panel(id);
+    assert!(p.offset[0] < before - 5. && p.height.abs() < 2., "{p:?}");
+    nav(&mut w, id, crate::net::ACTION_ASSIST);
+    hold(&mut w, 115..175, PilotInput::default());
+    assert!(up()[1] > 0.999, "{:?}", up());
     clear();
 }
 
