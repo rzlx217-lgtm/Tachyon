@@ -1,5 +1,6 @@
 {
   "values": [
-    "create:blaze_burner"
+    "create:blaze_burner",
+    {"id": "create_connected:fan_blasting_catalyst", "required": false}
   ]
 }

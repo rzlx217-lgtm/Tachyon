@@ -33,6 +33,9 @@ pub enum Behaviour {
     /// `KineticScrollValueBehaviour` (Creative Motor, Rotation Speed Controller): two bars of 256, the top
     /// clockwise, every 32 marked; the value is signed (`createBoard`: 256, 32, rows "⟳" and "⟲").
     Kinetic { min: i32, max: i32, default: i32 },
+    /// A delay in ticks picked on the ticks, seconds and minutes rows (Create: Connected's
+    /// `TimeDelayScrollValueBehaviour`), 1 tick to an hour.
+    Delay { default: i32 },
     /// `ScrollOptionBehaviour`: a pick from `options` (language keys), each marked (`createBoard`: `max`, 1,
     /// "Select").
     Options { options: &'static [&'static str] },
@@ -56,7 +59,7 @@ pub struct Board {
 /// `Amount` board; `translate` words a language key.
 pub fn board(behaviour: Behaviour, max_stack: i32, translate: &dyn Fn(&str) -> String) -> Board {
     match behaviour {
-        Behaviour::Inductor { .. } => Board {
+        Behaviour::Inductor { .. } | Behaviour::Delay { .. } => Board {
             max_value: 60,
             milestone_interval: 10,
             rows: vec![
@@ -141,6 +144,17 @@ pub fn settings_of(behaviour: Behaviour, v: &Values) -> Settings {
                 value: v.scroll / unit,
             }
         }
+        Behaviour::Delay { .. } => {
+            let (row, unit) = match v.scroll {
+                ..=60 => (0, 1),
+                61..=1200 => (1, 20),
+                _ => (2, 1200),
+            };
+            Settings {
+                row,
+                value: v.scroll / unit,
+            }
+        }
         Behaviour::Angle | Behaviour::Scroll { .. } | Behaviour::Options { .. } => Settings {
             row: 0,
             value: v.scroll,
@@ -168,6 +182,18 @@ pub fn apply(behaviour: Behaviour, v: &Values, settings: Settings) -> Option<Val
     let mut next = *v;
     match behaviour {
         Behaviour::Inductor { .. } => next.scroll = inductor_ticks(settings)?,
+        Behaviour::Delay { .. } => {
+            let unit = match settings.row {
+                0 => 1,
+                1 => 20,
+                2 => 1200,
+                _ => return None,
+            };
+            if !(0..=60).contains(&settings.value) {
+                return None;
+            }
+            next.scroll = settings.value.max(1) * unit;
+        }
         Behaviour::Angle => {
             // The leftmost mark is 0 on the board and maps to the minimum 1°.
             if settings.row != 0 || !(0..=360).contains(&settings.value) {
@@ -246,6 +272,14 @@ pub fn format(
             2 => format!("{}:00", settings.value),
             _ => inductor_text(settings.value, inverted, translate),
         },
+        Behaviour::Delay { .. } => {
+            let value = settings.value.max(1);
+            match settings.row {
+                1 => format!("0:{value:02}"),
+                2 => format!("{value}:00"),
+                _ => format!("{value}t"),
+            }
+        }
         Behaviour::Angle => format!(
             "{}{}",
             settings.value.clamp(1, 360),
@@ -282,6 +316,12 @@ pub fn format(
 pub fn box_text(behaviour: Behaviour, v: &Values) -> String {
     match behaviour {
         Behaviour::Kinetic { .. } => v.scroll.abs().to_string(),
+        // `OverstressClutchBlockEntity.format`.
+        Behaviour::Delay { .. } => match v.scroll {
+            ..60 => format!("{}t", v.scroll),
+            60..1200 => format!("{}s", v.scroll / 20),
+            _ => format!("{}m", v.scroll / 1200),
+        },
         _ => v.scroll.to_string(),
     }
 }

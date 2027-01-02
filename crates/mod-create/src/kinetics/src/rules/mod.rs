@@ -38,6 +38,7 @@ pub mod clockwork;
 pub mod cog_placement;
 pub mod collider;
 pub mod collider_obb;
+pub mod connected;
 pub mod content_observer;
 pub mod content_observer_target;
 pub mod contraption;

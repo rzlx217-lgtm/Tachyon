@@ -148,6 +148,33 @@ fn java_mod(file: &Path, home: &Path, report: &dyn Fn(String)) -> Result<Importe
             note: check.summary,
         });
     }
+    // Create: Connected's declarations are written afresh from the jar, not from the carry.
+    if check.mod_id == horizon_port_pack::connected::ID {
+        if check.version != horizon_port_pack::connected::JAR_VERSION {
+            let _ = fs::remove_dir_all(&work);
+            return Err(format!(
+                "Create: Connected {} isn't supported: import {}.",
+                check.version,
+                horizon_port_pack::connected::JAR_VERSION
+            ));
+        }
+        let staged = work.join("connected");
+        let (blocks, items) = horizon_port_pack::connected::stage(file, &staged)?;
+        if target.exists() {
+            fs::remove_dir_all(&target).map_err(|e| format!("{}: {e}", target.display()))?;
+        }
+        fs::rename(&staged, &target).map_err(|e| format!("{}: {e}", target.display()))?;
+        let _ = fs::remove_dir_all(&work);
+        enable(home, &check.mod_id);
+        return Ok(Imported {
+            what: Kind::Mod,
+            note: format!(
+                "{} is installed and on: {blocks} blocks, {items} items.",
+                check.name
+            ),
+            name: check.name,
+        });
+    }
     // A newer jar of the same mod replaces the older port.
     if target.exists() {
         fs::remove_dir_all(&target).map_err(|e| format!("{}: {e}", target.display()))?;

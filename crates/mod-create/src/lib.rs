@@ -13,6 +13,10 @@
 mod belt;
 pub use belt::{apply_slicer_cut, register_slicer_filter, slicer_held_input};
 mod compat;
+#[cfg(not(target_arch = "wasm32"))]
+mod connected;
+#[cfg(not(target_arch = "wasm32"))]
+pub use connected::{CONNECTED_BUILT, connected_entry};
 mod depot;
 mod draw;
 mod forward;

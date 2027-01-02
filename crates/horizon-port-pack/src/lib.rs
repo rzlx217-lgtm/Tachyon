@@ -11,6 +11,7 @@ pub mod check;
 pub mod classes;
 pub mod classify;
 mod collapse;
+pub mod connected;
 pub mod datapacks;
 pub mod entry;
 pub mod events;

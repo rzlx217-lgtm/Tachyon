@@ -147,6 +147,10 @@ pub enum Sides {
     Top,
     /// The four horizontal ones (`ArmBlockEntity.SelectionModeValueBox`).
     Horizontal,
+    /// The four across the block's `facing` (Create: Connected's `ClutchValueBox`).
+    AcrossFacing,
+    /// The four across the block's `axis` (its Overstress Clutch).
+    AcrossAxis,
 }
 
 /// One value box position: the Create class that places it.
@@ -339,6 +343,10 @@ impl Slot {
                 Sides::Any => true,
                 Sides::Top => side == Dir::Up,
                 Sides::Horizontal => is_horizontal(side),
+                Sides::AcrossFacing => p
+                    .dir("facing")
+                    .is_some_and(|facing| facing.axis() != side.axis()),
+                Sides::AcrossAxis => p.axis("axis").is_some_and(|axis| axis != side.axis()),
             },
         }
     }

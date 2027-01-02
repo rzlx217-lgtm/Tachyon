@@ -19,6 +19,13 @@
     "minecraft:waxed_oxidized_copper_grate",
     "#minecraft:campfires",
     "#minecraft:fences",
-    "#minecraft:leaves"
+    "#minecraft:leaves",
+    {"id": "create_connected:empty_fan_catalyst", "required": false},
+    {"id": "create_connected:fan_blasting_catalyst", "required": false},
+    {"id": "create_connected:fan_smoking_catalyst", "required": false},
+    {"id": "create_connected:fan_splashing_catalyst", "required": false},
+    {"id": "create_connected:fan_haunting_catalyst", "required": false},
+    {"id": "create_connected:fan_seething_catalyst", "required": false},
+    {"id": "create_connected:fan_sanding_catalyst", "required": false}
   ]
 }

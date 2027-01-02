@@ -19,7 +19,10 @@ use crate::{kinetic, util};
 
 const DRIVE: &str = "create:encased_chain_drive";
 const GEARSHIFT: &str = "create:adjustable_chain_gearshift";
-const IDS: [&str; 2] = [DRIVE, GEARSHIFT];
+/// Create: Connected's drive that is also a small cogwheel; it chains to the other two.
+const COG: &str = "create_connected:encased_chain_cogwheel";
+const SHAFTLESS_COGWHEEL: &str = "create:block/cogwheel_shaftless";
+const IDS: [&str; 3] = [DRIVE, GEARSHIFT, COG];
 
 struct ChainDrive;
 
@@ -121,10 +124,13 @@ impl Hooks for ChainDrive {
             part: now.part,
             signal: signal as u8,
         };
+        let kind = if event.entity.id == COG {
+            Kind::chain_cogwheel(chain)
+        } else {
+            Kind::chain(chain)
+        };
         // `CStress.setNoImpact`.
-        let Some((_, changed)) =
-            kinetic::tick(host, pos, event.entity, Node::passive(Kind::chain(chain)))
-        else {
+        let Some((_, changed)) = kinetic::tick(host, pos, event.entity, Node::passive(kind)) else {
             return;
         };
         sync |= changed;
@@ -154,6 +160,25 @@ impl Hooks for ChainDrive {
         // `ShaftRenderer`: the shaft through the casing.
         let rpm = kinetic::speed(event.entity);
         encased::draw_shaft(host, &mut *event.draw, axis, event.pos, rpm);
+        if event.block == COG {
+            let draw = &mut *event.draw;
+            draw.spin(
+                axis.unit(),
+                [0.5; 3],
+                rpm * 0.3,
+                encased::shaft_phase(axis, event.pos),
+            );
+            draw.push();
+            // The model is drawn for the y axis.
+            match axis {
+                Axis::X => draw.rotate_about(Axis::Z.unit(), -90.0, [0.5; 3]),
+                Axis::Z => draw.rotate_about(Axis::X.unit(), 90.0, [0.5; 3]),
+                Axis::Y => {}
+            }
+            host.draw_model(draw, SHAFTLESS_COGWHEEL, 0xFF_FFFF);
+            draw.pop();
+            draw.still();
+        }
         event.draw.keep();
     }
 

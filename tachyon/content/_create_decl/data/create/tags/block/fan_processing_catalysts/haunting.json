@@ -2,6 +2,7 @@
   "values": [
     "create:lit_blaze_burner",
     "minecraft:soul_fire",
-    "minecraft:soul_campfire"
+    "minecraft:soul_campfire",
+    {"id": "create_connected:fan_haunting_catalyst", "required": false}
   ]
 }

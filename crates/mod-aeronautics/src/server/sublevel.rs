@@ -197,6 +197,7 @@ fn ballast_fill(data: &Compound) -> f64 {
 pub(super) fn project(cell: &mut BlockCell, cargo: &CargoBlock) -> Result<(), Text> {
     if cell.id != "minecraft:comparator"
         && !cell.id.starts_with("create:")
+        && !cell.id.starts_with("create_connected:")
         && !cell.id.starts_with("aeronautics:")
         && !cell.id.starts_with("simulated:")
         && !cell.id.starts_with("create_submarine:")
@@ -243,7 +244,9 @@ pub(super) fn project(cell: &mut BlockCell, cargo: &CargoBlock) -> Result<(), Te
                 int("Mode").clamp(0, 2) as u8,
             ));
         }
-        "create:hand_crank" => {
+        "create:hand_crank"
+        | "create_connected:crank_wheel"
+        | "create_connected:large_crank_wheel" => {
             m.crank_ticks = int("InUse").clamp(0, create_kinetics::generators::CRANK_TICKS);
             m.backwards = int("Backwards") != 0;
         }
@@ -466,6 +469,7 @@ impl Batch {
                     cakes.capture(v, i);
                 }
                 (cell.id.starts_with("create:")
+                    || cell.id.starts_with("create_connected:")
                     || aeronautics_physics::aviate::cylinders(&cell.id).is_some()
                     || super::receiver::is_receiver(&cell.id)
                     || super::sensors::handles(&cell.id)
@@ -879,7 +883,9 @@ pub(super) fn configure(
 ) -> Result<(), Text> {
     let mut data = cargo.data()?.ok_or_else(|| error("cargo"))?;
     match cell.id.as_str() {
-        "create:hand_crank" => {
+        "create:hand_crank"
+        | "create_connected:crank_wheel"
+        | "create_connected:large_crank_wheel" => {
             data.insert("InUse".into(), Tag::Int(generators::CRANK_TICKS));
             data.insert("Backwards".into(), Tag::Byte(i8::from(setting < 0)));
         }

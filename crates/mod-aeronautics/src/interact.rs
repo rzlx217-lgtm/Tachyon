@@ -434,7 +434,9 @@ pub(crate) fn classify_hit(
                 kind: VALUE_TORSION,
             });
         }
-        "create:hand_crank" => {
+        "create:hand_crank"
+        | "create_connected:crank_wheel"
+        | "create_connected:large_crank_wheel" => {
             return Some(VesselInteraction::Crank {
                 vessel_id: hit.vessel_id,
                 block_index: hit.block_index,

@@ -36,6 +36,7 @@ pub mod clipboard_screen;
 pub mod clockwork_bearing;
 pub mod clutch;
 pub mod cog_placement;
+pub mod connected;
 pub mod content_observer;
 pub mod content_observer_target;
 pub mod contraption;
@@ -235,6 +236,9 @@ pub fn all() -> Vec<Box<dyn Hooks>> {
         clockwork_bearing::hooks(),
         clutch::hooks(),
         cog_placement::hooks(),
+        connected::hooks(),
+        connected::inverted_clutch(),
+        connected::inverted_gearshift(),
         content_observer::hooks(),
         content_observer_target::hooks(),
         contraption::hooks(),

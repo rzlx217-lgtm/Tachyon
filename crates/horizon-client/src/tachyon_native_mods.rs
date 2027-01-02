@@ -28,14 +28,17 @@ const BUILTIN_WITH_CREATE: &[mod_api::__private::native::BuiltMod] = &[
     mod_create::BUILT,
 ];
 
-/// Full inventory, with the optional Aquatic Ambitions package after Create.
-pub const BUILTIN_MODS: &[mod_api::__private::native::BuiltMod] = &[
-    horizon_quests::BUILT,
-    mod_aeronautics::BUILT,
-    jei_horizon::BUILT,
-    mod_create::BUILT,
-    mod_create::AQUATIC_BUILT,
-];
+/// The mods this session runs: the base ones, Create when it is staged, and each optional add-on
+/// of Create that is.
+fn inventory(
+    has_create: bool,
+    addons: &[mod_api::__private::native::BuiltMod],
+) -> Vec<mod_api::__private::native::BuiltMod> {
+    if !has_create {
+        return BUILTIN_BASE.to_vec();
+    }
+    [BUILTIN_WITH_CREATE, addons].concat()
+}
 
 static CREATE_ACTIVE: AtomicBool = AtomicBool::new(false);
 
@@ -47,7 +50,8 @@ pub fn create_active() -> bool {
 /// Marker written into `horizon-mods/create/` once `create_port::stage_create_horizon`
 /// has staged the `Create-Horizon` declarations and Create 6.0.10 JAR assets.
 /// v4 refreshes the placement and world fluid declarations shipped with 0.1.6.
-pub const CREATE_HORIZON_STAMP: &str = ".tachyon-create-horizon-v4";
+/// v5 adds the optional Create: Connected fan catalysts to Create's catalyst tags.
+pub const CREATE_HORIZON_STAMP: &str = ".tachyon-create-horizon-v5";
 
 fn create_package_dir() -> std::path::PathBuf {
     horizon_client::logging::game_home()
@@ -96,9 +100,11 @@ fn create_ready() -> Option<packages::AdjacentManifest> {
 }
 
 /// A Java import produces a content folder, never an external code package.
-/// Require an explicit opt-in and match its identity before installing hooks.
-fn aquatic_ready(home: &std::path::Path) -> Option<packages::AdjacentManifest> {
-    let expected = mod_create::AQUATIC_BUILT;
+/// Require an explicit opt-in and match its identity before installing the add-on's hooks.
+fn addon_ready(
+    home: &std::path::Path,
+    expected: mod_api::__private::native::BuiltMod,
+) -> Option<packages::AdjacentManifest> {
     let list = horizon_client::mod_list::ModList::load(home);
     if !list.enabled.contains(expected.id) || list.disabled.contains(expected.id) {
         return None;
@@ -127,16 +133,23 @@ pub fn install() -> Runtime {
     static INIT: Once = Once::new();
     let staged_create = create_ready();
     let has_create = staged_create.is_some();
-    let staged_aquatic = staged_create
-        .as_ref()
-        .and_then(|_| aquatic_ready(&horizon_client::logging::game_home()));
-    let builtin = if staged_aquatic.is_some() {
-        BUILTIN_MODS
-    } else if has_create {
-        BUILTIN_WITH_CREATE
-    } else {
-        BUILTIN_BASE
+    let addon = |expected| {
+        staged_create
+            .as_ref()
+            .and_then(|_| addon_ready(&horizon_client::logging::game_home(), expected))
     };
+    let staged_aquatic = addon(mod_create::AQUATIC_BUILT);
+    let staged_connected = addon(mod_create::CONNECTED_BUILT);
+    let addons: Vec<_> = [
+        (staged_aquatic.is_some(), mod_create::AQUATIC_BUILT),
+        (staged_connected.is_some(), mod_create::CONNECTED_BUILT),
+    ]
+    .into_iter()
+    .filter_map(|(staged, built)| staged.then_some(built))
+    .collect();
+    // Built once per process: the runtime keeps the list for its whole life.
+    let builtin: &'static [mod_api::__private::native::BuiltMod] =
+        Box::leak(inventory(has_create, &addons).into_boxed_slice());
     INIT.call_once(|| {
         if let Err(error) = horizon_engine_slots::install_seal(mod_points::__private::seal) {
             log::warn!("Tachyon: engine seal already installed: {error}");
@@ -169,6 +182,9 @@ pub fn install() -> Runtime {
             CREATE_ACTIVE.store(true, Ordering::Relaxed);
             if staged_aquatic.is_some() {
                 mods.push(mod_create::aquatic_entry());
+            }
+            if staged_connected.is_some() {
+                mods.push(mod_create::connected_entry());
             }
         }
         mod_api::__private::install(mods.into());
@@ -217,6 +233,7 @@ pub fn install() -> Runtime {
 
     bundled.extend(staged_create);
     bundled.extend(staged_aquatic);
+    bundled.extend(staged_connected);
 
     if bundled.len() == builtin.len() {
         Runtime::from_bundled(builtin, bundled)
@@ -255,34 +272,53 @@ mod tests {
     }
 
     #[test]
-    fn aquatic_requires_enabled_matching_content() {
-        let id = mod_create::AQUATIC_BUILT.id;
+    fn an_addon_requires_enabled_matching_content() {
+        for expected in [mod_create::AQUATIC_BUILT, mod_create::CONNECTED_BUILT] {
+            addon_requires_enabled_matching_content(expected);
+        }
+    }
+
+    #[test]
+    fn without_an_addon_create_runs_the_same_mods_as_before() {
+        let ids: Vec<_> = inventory(true, &[]).iter().map(|m| m.id).collect();
+        assert_eq!(
+            ids,
+            [
+                "horizon_quests",
+                mod_aeronautics::ID,
+                jei_horizon::BUILT.id,
+                "create"
+            ]
+        );
+    }
+
+    fn addon_requires_enabled_matching_content(expected: mod_api::__private::native::BuiltMod) {
+        let (id, version) = (expected.id, expected.version);
         let nonce = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let tmp = TempDir(std::env::temp_dir().join(format!(
-            "tachyon-aquatic-test-{}-{nonce}",
-            std::process::id()
-        )));
+        let tmp = TempDir(
+            std::env::temp_dir().join(format!("tachyon-addon-test-{}-{nonce}", std::process::id())),
+        );
         let dir = tmp.0.join(horizon_client::mod_list::DIR).join(id);
         fs::create_dir_all(&dir).unwrap();
         let file = dir.join("horizon-mod.toml");
         let manifest = format!(
-            "id='{id}'\nname='Aquatic'\nversion='2.0.4'\napi='0.2'\nside='both'\ncapabilities=['registries']\n"
+            "id='{id}'\nname='Addon'\nversion='{version}'\napi='0.2'\nside='both'\ncapabilities=['registries']\n"
         );
         fs::write(&file, &manifest).unwrap();
-        assert!(aquatic_ready(&tmp.0).is_none());
+        assert!(addon_ready(&tmp.0, expected).is_none());
         let switches = tmp.0.join("horizon-mods.txt");
         fs::write(&switches, format!("mod.{id}:true\n")).unwrap();
-        assert_eq!(aquatic_ready(&tmp.0).unwrap().manifest.id, id);
-        fs::write(&file, manifest.replace("2.0.4", "2.0.5")).unwrap();
-        assert!(aquatic_ready(&tmp.0).is_none());
+        assert_eq!(addon_ready(&tmp.0, expected).unwrap().manifest.id, id);
+        fs::write(&file, manifest.replace(version, "0.0.1")).unwrap();
+        assert!(addon_ready(&tmp.0, expected).is_none());
         fs::write(&file, manifest.replace(id, "other")).unwrap();
-        assert!(aquatic_ready(&tmp.0).is_none());
+        assert!(addon_ready(&tmp.0, expected).is_none());
         fs::write(&file, &manifest).unwrap();
         fs::write(&switches, format!("mod.{id}:false\n")).unwrap();
-        assert!(aquatic_ready(&tmp.0).is_none());
+        assert!(addon_ready(&tmp.0, expected).is_none());
     }
 
     #[test]

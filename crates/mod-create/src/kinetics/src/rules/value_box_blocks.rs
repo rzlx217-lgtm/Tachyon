@@ -10,7 +10,7 @@
 //! screens (`SequencedGearshiftScreen`, `DisplayLinkScreen`, `ThresholdSwitchScreen`), not value boxes: only the
 //! Stockpile Switch's filter slot is one. Those screens keep their stand-ins (see the README).
 
-use super::value_box::{Props, Slot, Vec3};
+use super::value_box::{Props, Sides, Slot, Vec3};
 use super::value_box_board::Behaviour;
 use crate::Dir;
 
@@ -304,6 +304,46 @@ static TRACK_OBSERVER: [BoxDef; 1] = [filter(
     always,
 )];
 
+// Create: Connected's switching clutches. Its ids exist only when the add-on is installed.
+static CENTRIFUGAL: [BoxDef; 1] = [BoxDef {
+    net_id: 0,
+    slot: Slot::Centered(Sides::AcrossFacing),
+    kind: Kind::Value {
+        label: "create_connected.centrifugal_clutch.speed_threshold",
+        behaviour: Behaviour::Kinetic {
+            min: -super::connected::MAX_THRESHOLD,
+            max: super::connected::MAX_THRESHOLD,
+            default: super::connected::DEFAULT_THRESHOLD,
+        },
+    },
+    active: always,
+}];
+static FREEWHEEL: [BoxDef; 1] = [BoxDef {
+    net_id: 0,
+    slot: Slot::Centered(Sides::AcrossFacing),
+    kind: Kind::Value {
+        label: "create.contraptions.windmill.rotation_direction",
+        behaviour: Behaviour::Options {
+            options: &[
+                "create.generic.clockwise",
+                "create.generic.counter_clockwise",
+            ],
+        },
+    },
+    active: always,
+}];
+static OVERSTRESS_CLUTCH: [BoxDef; 1] = [BoxDef {
+    net_id: 0,
+    slot: Slot::Centered(Sides::AcrossAxis),
+    kind: Kind::Value {
+        label: "create_connected.overstress_clutch.uncouple_delay",
+        behaviour: Behaviour::Delay {
+            default: super::connected::DEFAULT_DELAY,
+        },
+    },
+    active: always,
+}];
+
 /// The value boxes of block `block`, none for a block without any.
 pub fn boxes(block: &str) -> &'static [BoxDef] {
     match block {
@@ -323,6 +363,9 @@ pub fn boxes(block: &str) -> &'static [BoxDef] {
         "create:smart_fluid_pipe" => &SMART_FLUID_PIPE,
         "create:mechanical_roller" => &ROLLER,
         "create:track_observer" => &TRACK_OBSERVER,
+        "create_connected:centrifugal_clutch" => &CENTRIFUGAL,
+        "create_connected:freewheel_clutch" => &FREEWHEEL,
+        "create_connected:overstress_clutch" => &OVERSTRESS_CLUTCH,
         _ => &[],
     }
 }
@@ -382,7 +425,10 @@ pub fn default_value(def: &BoxDef) -> i32 {
     }
     match def.kind {
         Kind::Value {
-            behaviour: Behaviour::Scroll { default, .. } | Behaviour::Kinetic { default, .. },
+            behaviour:
+                Behaviour::Scroll { default, .. }
+                | Behaviour::Kinetic { default, .. }
+                | Behaviour::Delay { default },
             ..
         } => default,
         _ => 0,

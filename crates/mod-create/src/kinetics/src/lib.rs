@@ -331,6 +331,21 @@ pub enum Joint {
     /// and direction (ratio 1). The chains are links passed to [`solve_with_links`], not
     /// neighbours.
     ChainConveyor,
+    /// The gearboxes of Create: Connected (a split shaft whose ends have a fixed relation to one
+    /// another, whichever the power comes in by). A face turns the way of its axis direction, the
+    /// other way round if its bit in `flipped` is set (Brass Gearbox), and at half the speed for
+    /// the two faces on `axis` when `slow` (Six-Way Gearbox).
+    Geared { axis: Axis, slow: bool, flipped: u8 },
+    /// A Chain Conveyor's sibling for Create: Connected: an encased chain drive that is also a
+    /// small cogwheel on its axis (`ChainCogwheelBlock`).
+    ChainCog(Chain),
+    /// An uncoupled Freewheel or Centrifugal Clutch: rotation that comes in by the `facing` end
+    /// still leaves by the other, but never the other way round
+    /// (`getRotationSpeedModifier` answers 0 only for the `facing` end).
+    OneWay { facing: Dir },
+    /// A Cross Connector (`CrossConnectorBlock.forwardConnection`): no block of any network, the
+    /// shafts on opposite faces across `axis` are joined through it.
+    Forward { axis: Axis },
 }
 
 /// The shaft ends of a [`Kind::Shafts`] block: a bit per face, in [`Dir::ALL`] order.
@@ -359,6 +374,66 @@ impl Kind {
             Axis::Y => [Dir::Down, Dir::Up],
             Axis::Z => [Dir::North, Dir::South],
         }
+    }
+
+    /// A Parallel Gearbox: shafts on the four faces across `axis`, each turning the way of its
+    /// own axis direction (`ParallelGearboxBlockEntity.getRotationSpeedModifier`).
+    pub fn parallel_gearbox(axis: Axis) -> Self {
+        Self::geared(axis, false, false, 0)
+    }
+
+    /// A Six-Way Gearbox: as the parallel one, and the two faces on `axis` at half the speed the
+    /// other way (`SixWayGearboxBlockEntity.getRotationSpeedModifier`).
+    pub fn six_way_gearbox(axis: Axis) -> Self {
+        Self::geared(axis, true, true, 0)
+    }
+
+    /// A Brass Gearbox, with the faces in `flipped` (bits in [`Dir::ALL`] order) turned round.
+    pub fn brass_gearbox(axis: Axis, flipped: u8) -> Self {
+        Self::geared(axis, false, false, flipped)
+    }
+
+    fn geared(axis: Axis, all_faces: bool, slow: bool, flipped: u8) -> Self {
+        let faces: Vec<Dir> = Dir::ALL
+            .into_iter()
+            .filter(|face| all_faces || face.axis() != axis)
+            .collect();
+        Kind::Shafts(Ends {
+            faces: Self::face_bits(&faces),
+            joint: Joint::Geared {
+                axis,
+                slow,
+                flipped,
+            },
+        })
+    }
+
+    /// An Encased Chain Cogwheel: a chain drive that meshes as a small cogwheel.
+    pub fn chain_cogwheel(chain: Chain) -> Self {
+        Kind::Shafts(Ends {
+            faces: Self::face_bits(&Self::axis_ends(chain.axis)),
+            joint: Joint::ChainCog(chain),
+        })
+    }
+
+    /// An uncoupled one-way clutch with its `facing` end.
+    pub fn one_way(facing: Dir) -> Self {
+        Kind::Shafts(Ends {
+            faces: Self::face_bits(&Self::axis_ends(facing.axis())),
+            joint: Joint::OneWay { facing },
+        })
+    }
+
+    /// A Cross Connector standing on `axis`: shaft ends on the four faces across it.
+    pub fn cross_connector(axis: Axis) -> Self {
+        let faces: Vec<Dir> = Dir::ALL
+            .into_iter()
+            .filter(|face| face.axis() != axis)
+            .collect();
+        Kind::Shafts(Ends {
+            faces: Self::face_bits(&faces),
+            joint: Joint::Forward { axis },
+        })
     }
 
     /// A gearshift with redstone power on it (`GearshiftBlock`): unpowered it is a [`Kind::Shaft`].
@@ -466,6 +541,10 @@ impl Kind {
                 joint: Joint::Cog { axis, large },
                 ..
             }) => Some((axis, large)),
+            Kind::Shafts(Ends {
+                joint: Joint::ChainCog(chain),
+                ..
+            }) => Some((chain.axis, false)),
             _ => None,
         }
     }
@@ -503,6 +582,27 @@ pub fn face_sign(kind: Kind, face: Dir) -> f32 {
     }) = kind
     {
         return face.sign() as f32;
+    }
+    if let Kind::Shafts(Ends {
+        joint: Joint::Geared {
+            axis,
+            slow,
+            flipped,
+        },
+        ..
+    }) = kind
+    {
+        let turned = if flipped & (1 << face as u8) != 0 {
+            -1.0
+        } else {
+            1.0
+        };
+        let ratio = if slow && face.axis() == axis {
+            -0.5
+        } else {
+            1.0
+        };
+        return face.sign() as f32 * turned * ratio;
     }
     let Kind::Gearbox(axis) = kind else {
         return 1.0;
@@ -556,7 +656,9 @@ pub fn ratio(a: Kind, b: Kind, diff: Pos) -> Option<f32> {
         1 => {
             let face = Dir::from_normal(diff)?;
             if a.has_shaft(face) && b.has_shaft(face.opposite()) {
-                return Some(face_sign(a, face) * face_sign(b, face.opposite()));
+                // Each end turns at `face_sign` times its block's speed, and the two ends that
+                // meet turn together.
+                return Some(face_sign(a, face) / face_sign(b, face.opposite()));
             }
             match (a, b) {
                 // Small cogwheels, bare or encased (`ICogWheel.isSmallCog`), side by side.
@@ -570,11 +672,11 @@ pub fn ratio(a: Kind, b: Kind, diff: Pos) -> Option<f32> {
                 // inverse ratio of their modifiers.
                 (
                     Kind::Shafts(Ends {
-                        joint: Joint::Chain(ca),
+                        joint: Joint::Chain(ca) | Joint::ChainCog(ca),
                         ..
                     }),
                     Kind::Shafts(Ends {
-                        joint: Joint::Chain(cb),
+                        joint: Joint::Chain(cb) | Joint::ChainCog(cb),
                         ..
                     }),
                 ) if ca.connection_axis() == cb.connection_axis()
@@ -711,6 +813,106 @@ fn offsets() -> impl Iterator<Item = Pos> {
             })
         })
     })
+}
+
+/// The `facing` end of an uncoupled one-way clutch.
+fn one_way(kind: Kind) -> Option<Dir> {
+    match kind {
+        Kind::Shafts(Ends {
+            joint: Joint::OneWay { facing },
+            ..
+        }) => Some(facing),
+        _ => None,
+    }
+}
+
+/// The axis of a Cross Connector.
+fn forward(kind: Kind) -> Option<Axis> {
+    match kind {
+        Kind::Shafts(Ends {
+            joint: Joint::Forward { axis },
+            ..
+        }) => Some(axis),
+        _ => None,
+    }
+}
+
+/// The blocks `pos` is joined to: the six faces and twelve edges (a face through any Cross
+/// Connectors standing there), then the chains of a Chain Conveyor. Each with the step the
+/// connection is made over and `b`'s speed over `a`'s.
+fn joined<'a>(
+    nodes: &'a BTreeMap<Pos, Node>,
+    chained: &'a BTreeMap<Pos, Vec<Pos>>,
+    pos: Pos,
+) -> impl Iterator<Item = (Pos, Pos, f32)> + 'a {
+    let kind = nodes[&pos].kind;
+    let beside = offsets().filter_map(move |offset| {
+        let mut next = add(pos, offset);
+        let node = nodes.get(&next)?;
+        if let Some(mut axis) = forward(node.kind) {
+            let face = Dir::from_normal(offset)?;
+            if !kind.has_shaft(face) {
+                return None;
+            }
+            loop {
+                if face.axis() == axis {
+                    return None;
+                }
+                next = add(next, offset);
+                match forward(nodes.get(&next)?.kind) {
+                    Some(further) => axis = further,
+                    None => break,
+                }
+            }
+            let other = nodes[&next].kind;
+            return other
+                .has_shaft(face.opposite())
+                .then(|| ratio(kind, other, offset))
+                .flatten()
+                .map(|ratio| (next, offset, ratio));
+        }
+        ratio(kind, node.kind, offset).map(|ratio| (next, offset, ratio))
+    });
+    // `ChainConveyorBlockEntity.propagateRotationTo`: 1 between two conveyors.
+    let chains = chained
+        .get(&pos)
+        .into_iter()
+        .flatten()
+        .map(move |to| (*to, [to[0] - pos[0], to[1] - pos[1], to[2] - pos[2]], 1.0));
+    beside.chain(chains)
+}
+
+/// Whether anything turns by itself behind the uncoupled one-way clutch at `clutch`, on the end
+/// away from `facing`. The clutch then belongs to that side, and what turns at its `facing` end
+/// stays apart.
+fn driven_from_behind(
+    nodes: &BTreeMap<Pos, Node>,
+    chained: &BTreeMap<Pos, Vec<Pos>>,
+    sources: &BTreeMap<Pos, Vec<ShaftSource>>,
+    clutch: Pos,
+    facing: Dir,
+) -> bool {
+    let mut seen = BTreeSet::from([clutch]);
+    let mut queue: VecDeque<Pos> = joined(nodes, chained, clutch)
+        .filter(|(_, step, _)| Dir::from_normal(*step) == Some(facing.opposite()))
+        .map(|(next, ..)| next)
+        .collect();
+    seen.extend(queue.iter().copied());
+    while let Some(pos) = queue.pop_front() {
+        if nodes[&pos].generated != 0.0 || sources.contains_key(&pos) {
+            return true;
+        }
+        // Clutches on the way are walls: what lies past one may not reach back.
+        if one_way(nodes[&pos].kind).is_some() || is_cut(nodes[&pos].kind) {
+            continue;
+        }
+        for (next, ..) in joined(nodes, chained, pos) {
+            if seen.insert(next) {
+                queue.push_back(next);
+            }
+        }
+    }
+    false
 }
 
 /// A powered clutch (`ClutchBlock`).
@@ -935,14 +1137,25 @@ fn solve_driven(
     let mut seen = BTreeSet::new();
     // Generators first, and powered clutches last: a clutch belongs to the first network that
     // reaches it, which should be one that turns (see [`Joint::Disengaged`]).
-    let cut = |pos: &Pos| is_cut(nodes[pos].kind);
+    // One-way clutches wait with the powered ones; a Cross Connector is in no network.
+    let cut = |pos: &Pos| is_cut(nodes[pos].kind) || one_way(nodes[pos].kind).is_some();
+    let behind: BTreeSet<Pos> = nodes
+        .iter()
+        .filter_map(|(&pos, node)| Some((pos, one_way(node.kind)?)))
+        .filter(|&(pos, facing)| driven_from_behind(nodes, &chained, sources, pos, facing))
+        .map(|(pos, _)| pos)
+        .collect();
     let mut order: Vec<Pos> = nodes
         .iter()
         .filter(|(pos, node)| node.generated != 0.0 && !cut(pos))
         .map(|(pos, _)| *pos)
         .collect();
     order.extend(sources.keys().copied());
-    order.extend(nodes.keys().filter(|pos| !cut(pos)));
+    order.extend(
+        nodes
+            .keys()
+            .filter(|pos| !cut(pos) && forward(nodes[*pos].kind).is_none()),
+    );
     order.extend(nodes.keys().filter(|pos| cut(pos)));
     for root in order {
         if !seen.insert(root) {
@@ -988,31 +1201,26 @@ fn solve_driven(
             if is_cut(kind) {
                 continue;
             }
-            // The six faces and twelve edges, then the chains of a Chain Conveyor.
-            let chains = chained
-                .get(&pos)
-                .into_iter()
-                .flatten()
-                .map(|to| (*to, [to[0] - pos[0], to[1] - pos[1], to[2] - pos[2]], true));
-            let candidates = offsets()
-                .map(|offset| (add(pos, offset), offset, false))
-                .chain(chains);
-            for (next, offset, chain) in candidates {
-                let Some(node) = nodes.get(&next) else {
+            for (next, offset, mut ratio) in joined(nodes, &chained, pos) {
+                let node = &nodes[&next];
+                // An uncoupled one-way clutch lets nothing out of its `facing` end but what came
+                // in by it.
+                if let (Some(facing), Some(face)) = (one_way(kind), Dir::from_normal(offset))
+                    && face == facing
+                    && inputs.get(&pos) != Some(&facing)
+                {
                     continue;
-                };
-                // `ChainConveyorBlockEntity.propagateRotationTo`: 1 between two conveyors.
-                let found = if chain {
-                    Some(1.0)
-                } else {
-                    ratio(kind, node.kind, offset)
-                };
-                let Some(mut ratio) = found else {
+                }
+                if let (Some(facing), Some(face)) = (
+                    one_way(node.kind),
+                    Dir::from_normal(offset).map(Dir::opposite),
+                ) && !factors.contains_key(&next)
+                    && (seen.contains(&next) || (face == facing && behind.contains(&next)))
+                {
                     continue;
-                };
+                }
                 let mut reduced = None;
                 if !cog_ratios.is_empty()
-                    && !chain
                     && kind.cog().is_some()
                     && node.kind.cog().is_some()
                     && !Dir::from_normal(offset).is_some_and(|face| {
@@ -1069,6 +1277,13 @@ fn solve_driven(
                         None => entered = Some(face),
                     }
                 }
+                if let (Some(_), Some(face)) = (
+                    one_way(node.kind),
+                    Dir::from_normal(offset).map(Dir::opposite),
+                ) && !factors.contains_key(&next)
+                {
+                    entered = Some(face);
+                }
                 if ratio == 0.0 {
                     continue;
                 }
@@ -1087,7 +1302,11 @@ fn solve_driven(
                         queue.push_back(next);
                         if let Some(face) = entered {
                             inputs.insert(next, face);
-                        } else if let Some(turn) = turn {
+                        }
+                        // A Sequenced Gearshift just entered starts its own turn.
+                        if let Some(turn) = turn
+                            && (entered.is_none() || one_way(node.kind).is_some())
+                        {
                             solution.turn_angles.insert(next, turn);
                         }
                     }

@@ -26,11 +26,24 @@ pub const GEARSHIFT: &str = "create:gearshift";
 pub(crate) struct SplitShaft {
     id: &'static str,
     split: Split,
+    /// Create: Connected's inverted pair: redstone power leaves the block a plain shaft.
+    inverted: bool,
 }
 
 impl SplitShaft {
     pub(crate) fn new(id: &'static str, split: Split) -> Self {
-        SplitShaft { id, split }
+        SplitShaft {
+            id,
+            split,
+            inverted: false,
+        }
+    }
+
+    pub(crate) fn inverted(id: &'static str, split: Split) -> Self {
+        SplitShaft {
+            inverted: true,
+            ..Self::new(id, split)
+        }
     }
 
     fn input_of(entity: &Compound) -> Option<Dir> {
@@ -95,7 +108,8 @@ impl Hooks for SplitShaft {
         if was != signal {
             host.set_block_property(pos, "powered", if signal { "true" } else { "false" });
         }
-        let kind = match (signal, self.split) {
+        let active = signal != self.inverted;
+        let kind = match (active, self.split) {
             (false, _) => Kind::Shaft(axis),
             (true, Split::Gearshift) => Kind::gearshift(axis),
             (true, Split::Clutch) => Kind::clutch(axis),
@@ -108,7 +122,7 @@ impl Hooks for SplitShaft {
         };
         if self.split == Split::Clutch {
             let before = Self::input_of(&event.entity.nbt);
-            let input = if signal {
+            let input = if active {
                 clutch_input(axis, speed, before, |side| neighbour_speed(host, pos, side))
             } else {
                 None
@@ -152,7 +166,8 @@ impl Hooks for SplitShaft {
         else {
             return;
         };
-        let powered = host.block_state_property(event.state, "powered") == Some("true");
+        let powered =
+            (host.block_state_property(event.state, "powered") == Some("true")) != self.inverted;
         let rpm = kinetic::speed(event.entity);
         let input = Self::input_of(&event.entity.nbt);
         // `SplitShaftRenderer`: each half at the speed times the face's modifier.

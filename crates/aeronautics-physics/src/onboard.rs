@@ -180,6 +180,7 @@ fn is_potential_redstone_source(id: &str) -> bool {
 
 fn mechanical(id: &str) -> bool {
     id.starts_with("create:")
+        || id.starts_with(create_kinetics::rules::connected::NAMESPACE)
         || id == crate::aviate::MOTOR
         || crate::aviate::cylinders(id).is_some()
         || crate::aviate::hub_limit(id).is_some()

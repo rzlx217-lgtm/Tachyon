@@ -3,6 +3,7 @@
     "create:blaze_burner",
     "create:lit_blaze_burner",
     "minecraft:fire",
-    "minecraft:campfire"
+    "minecraft:campfire",
+    {"id": "create_connected:fan_smoking_catalyst", "required": false}
   ]
 }

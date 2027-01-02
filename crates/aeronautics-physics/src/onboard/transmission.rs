@@ -143,9 +143,18 @@ fn node(cell: &BlockCell, signal: u8, machine: &Machine, terminals: (bool, bool)
             rules::gearshift::directional(facing, along, terminals)
         }
         "simulated:analog_transmission" => Kind::Cogwheel(axis),
+        // Create: Connected's blocks, before the encased shafts' suffix.
+        _ if id.starts_with(rules::connected::NAMESPACE) => rules::connected::kind(id, prop)?,
         _ if id.ends_with("_encased_shaft") => Kind::Shaft(axis),
         _ => state::kind(id, prop, &entity)?,
     };
+    if rules::connected::is_crank_wheel(id) {
+        return Some(Node {
+            generated: generators::crank_speed(machine.crank_ticks, machine.backwards, facing),
+            capacity: rules::connected::CRANK_WHEEL_CAPACITY,
+            ..Node::passive(kind)
+        });
+    }
     let generated = match kind {
         Kind::Motor(dir) => generators::motor_speed(entity.target, dir),
         Kind::Crank(dir) => generators::crank_speed(machine.crank_ticks, machine.backwards, dir),
@@ -157,6 +166,8 @@ fn node(cell: &BlockCell, signal: u8, machine: &Machine, terminals: (bool, bool)
         BOREHEAD_BEARING_LOAD * machine.cutters.len().max(1) as f32
     } else if id == "aeronautics:mounted_potato_cannon" {
         MOUNTED_POTATO_CANNON_LOAD
+    } else if id == "create_connected:brake" && powered {
+        rules::connected::BRAKE_STRESS
     } else {
         stress::default_impact(id)
     };
@@ -329,6 +340,30 @@ mod tests {
         assert_eq!(cold.capacity, 600.);
         assert_eq!(hot.capacity, 300.);
         assert_eq!(cold.generated, hot.generated);
+    }
+
+    #[test]
+    fn connected_blocks_turn_a_vessels_shafts() {
+        let line = |middle: &str, powered: bool| {
+            let mut cell = BlockCell::new([1, 0, 0], middle, East);
+            cell.machine = Some(Box::new(Machine {
+                properties: vec![("axis".into(), "x".into())],
+                ..Default::default()
+            }));
+            let mut blocks = vec![
+                BlockCell::new([0; 3], "create:creative_motor", East),
+                cell,
+                BlockCell::new([2, 0, 0], "create:shaft", East),
+            ];
+            if powered {
+                blocks.push(BlockCell::new([1, 1, 0], "minecraft:redstone_block", Up));
+            }
+            let net = evaluate_onboard(&blocks, 64., 0.);
+            net.solution.speeds.get(&[2, 0, 0]).copied().unwrap_or(0.)
+        };
+        assert_eq!(line("create_connected:inverted_clutch", false), 0.);
+        assert_eq!(line("create_connected:inverted_clutch", true), 16.);
+        assert_eq!(line("create_connected:brake", false), 16.);
     }
 
     #[test]

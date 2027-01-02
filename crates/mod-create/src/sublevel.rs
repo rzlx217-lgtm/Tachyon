@@ -7,7 +7,7 @@ use crate::compat::{
 };
 pub use crate::machines::contraption::{globalise_controller, localise_controller};
 use crate::{depot, kinetic, machines, press, util};
-use create_kinetics::rules::{backtank, contraption::State, fluid_valve, gauges};
+use create_kinetics::rules::{backtank, connected, contraption::State, fluid_valve, gauges};
 use create_kinetics::{Pos, Solution};
 use std::collections::BTreeMap;
 
@@ -186,7 +186,9 @@ impl Sublevel {
             let drive = Some((speed, previous != speed));
             let data = &mut event.entity.nbt;
             match event.entity.id.as_str() {
-                "create:hand_crank" => {
+                "create:hand_crank"
+                | "create_connected:crank_wheel"
+                | "create_connected:large_crank_wheel" => {
                     let ticks = util::int(data, "InUse");
                     if ticks > 0 {
                         data.insert("InUse".into(), Tag::Int(ticks - 1));
@@ -198,7 +200,10 @@ impl Sublevel {
                         data.insert("ChangeTimer".into(), Tag::Int(timer - 1));
                     }
                 }
-                "create:clutch"
+                "create_connected:inverted_clutch"
+                | "create_connected:inverted_gearshift"
+                | "create_connected:brake"
+                | "create:clutch"
                 | "create:gearshift"
                 | "create:adjustable_chain_gearshift"
                 | "create:gantry_shaft" => {
@@ -211,6 +216,51 @@ impl Sublevel {
                     if event.entity.id == "create:adjustable_chain_gearshift" {
                         data.insert("Signal".into(), Tag::Int(i32::from(signal)));
                     }
+                }
+                // Create: Connected's switching clutches, as `machines/connected.rs` runs them
+                // on the ground.
+                "create_connected:freewheel_clutch" | "create_connected:centrifugal_clutch" => {
+                    let couples = if event.entity.id == "create_connected:freewheel_clutch" {
+                        connected::freewheel_couples(speed, util::int(data, "ScrollValue"))
+                    } else {
+                        let threshold = if util::has(data, "ScrollValue") {
+                            util::int(data, "ScrollValue")
+                        } else {
+                            connected::DEFAULT_THRESHOLD
+                        };
+                        connected::centrifugal_couples(speed, threshold)
+                    };
+                    let uncoupled =
+                        local.block_property(pos, "uncoupled").as_deref() == Some("true");
+                    let next = connected::next_uncoupled(uncoupled, couples, network.overstressed);
+                    local.set_block_property(pos, "uncoupled", if next { "true" } else { "false" });
+                }
+                "create_connected:overstress_clutch" => {
+                    let powered = signal > 0;
+                    let state = local
+                        .block_property(pos, "state")
+                        .as_deref()
+                        .and_then(connected::ClutchState::from_name)
+                        .unwrap_or_default();
+                    let delay = if util::has(data, "ScrollValue") {
+                        util::int(data, "ScrollValue")
+                    } else {
+                        connected::DEFAULT_DELAY
+                    };
+                    let (next, left) = connected::overstress_tick(
+                        state,
+                        util::int(data, "Delay"),
+                        powered,
+                        network.overstressed,
+                        delay,
+                    );
+                    data.insert("Delay".into(), Tag::Int(left));
+                    local.set_block_property(
+                        pos,
+                        "powered",
+                        if powered { "true" } else { "false" },
+                    );
+                    local.set_block_property(pos, "state", next.name());
                 }
                 "create:sequenced_gearshift" => {
                     use machines::sequenced_gearshift::{read_sequence, write_sequence};
