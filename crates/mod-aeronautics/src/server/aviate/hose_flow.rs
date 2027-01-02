@@ -5,6 +5,27 @@ use hose::Kind;
 
 const PER_TICK: u32 = 81;
 const FLOW: &str = "TachyonHoseFlow";
+const COLOUR: &str = "TachyonHoseFluid";
+
+/// The only thing a client learns about the contents: which glow to draw.
+/// Zero covers tagged fluids of other mods.
+pub(crate) fn fluid_code(id: &str) -> u8 {
+    match id {
+        "minecraft:water" => 1,
+        "create_aviate:antifreeze" => 2,
+        "create_aviate:profreeze" => 3,
+        "create_aviate:castor_oil" => 4,
+        "create_aviate:octanated_lava" => 5,
+        _ => 0,
+    }
+}
+
+pub(crate) fn colour(data: &Compound) -> u8 {
+    match data.get(&COLOUR.into()) {
+        Some(Tag::Byte(code @ 1..=5)) => *code as u8,
+        _ => 0,
+    }
+}
 
 // Match the connector's three dry ticks before hiding the flow indicator.
 // Only the boolean goes into the client update tag.
@@ -25,6 +46,7 @@ pub(in crate::server) fn tick_ground(
         Some(Tag::Byte(n @ 2..=3)) => *n -= 1,
         Some(_) => {
             data.remove(&FLOW.into());
+            data.remove(&COLOUR.into());
         }
         None => return false,
     }
@@ -113,6 +135,10 @@ pub(in crate::server) fn ground(host: &mut dyn ServerHost, pos: Pos, data: &mut 
     if holder.replace_data(host, to) != Ok(true) {
         return false;
     }
+    match fluid_code(&offer.fluid) {
+        0 => from.remove(&COLOUR.into()),
+        code => from.insert(COLOUR.into(), Tag::Byte(code as i8)),
+    };
     *data = from;
     true
 }
@@ -126,7 +152,7 @@ pub(in crate::server) fn vessel(
     hoses: &HashMap<Pos, (Kind, CargoBlock)>,
     records: &mut [(usize, CargoBlock)],
     updates: &mut Vec<(usize, CargoBlock)>,
-    pulses: &mut Vec<(u16, u16)>,
+    pulses: &mut Vec<(u16, u16, u8)>,
 ) -> Result<HashSet<usize>, Text> {
     let mut filled = HashSet::new();
     if hoses.is_empty() {
@@ -191,7 +217,7 @@ pub(in crate::server) fn vessel(
             return Err(error("cargo"));
         }
         if let (Some(&from), Some(&to)) = (indices.get(&offer.from), indices.get(&offer.to)) {
-            pulses.push((from as u16, to as u16));
+            pulses.push((from as u16, to as u16, fluid_code(&offer.fluid)));
         }
     }
     for (pos, i) in indices {

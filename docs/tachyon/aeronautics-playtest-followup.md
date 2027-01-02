@@ -1,5 +1,9 @@
 # Aeronautics Playtest Follow-up Plan
 
+## M101 - warna aliran
+
+Ulangi M97 dengan air, antifreeze, profreeze dan minyak jarak. Bandingkan warna kilatan di darat, di kapal dan dari klien LAN kedua, baik dengan model segmen dari JAR maupun garis cadangan. Perhatikan apakah tint model terbaca pada bahan selang. Warna belum pernah dilihat di dalam game.
+
 ## M100 - mulut knalpot
 
 Nyalakan satu mesin dari tiap keluarga tanpa muffler dan perhatikan semburan saat starter selesai. Bandingkan titik keluarnya dengan pipa pada model, terutama Radial 14 silinder ke atas, Large Radial dan mesin banked tiga blok. Ulangi di kapal miring dan dari klien LAN kedua. Posisi belum pernah dilihat di dalam game.

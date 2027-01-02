@@ -16,7 +16,8 @@ pub(crate) struct Endpoint {
 }
 
 pub(crate) struct Span {
-    pub flowing: bool,
+    /// The fluid code of a link that is delivering right now.
+    pub flowing: Option<u8>,
     pub ends: [Endpoint; 2],
     pub vessel: Option<usize>,
 }
@@ -24,7 +25,7 @@ pub(crate) struct Span {
 type Link = (Pos, u8);
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 struct Ports {
-    flowing: bool,
+    flowing: Option<u8>,
     input: Option<(u8, Link)>,
     output: Option<Link>,
 }
@@ -36,9 +37,10 @@ fn ports(pos: Pos, data: &Compound) -> Ports {
     );
     let input = if engine { 7 } else { 0 };
     Ports {
-        flowing: !engine
+        flowing: (!engine
             && hose::link(data, pos, 1).is_some()
-            && crate::server::aviate::hose_flow::flowing(data),
+            && crate::server::aviate::hose_flow::flowing(data))
+        .then(|| crate::server::aviate::hose_flow::colour(data)),
         input: hose::link(data, pos, input).map(|link| (input, link)),
         output: if engine {
             None
@@ -51,8 +53,11 @@ fn ports(pos: Pos, data: &Compound) -> Ports {
 pub(crate) fn tag(pos: Pos, data: &Compound) -> Compound {
     let mut visual = Compound::new();
     let p = ports(pos, data);
-    if p.flowing {
+    if let Some(code) = p.flowing {
         visual.insert("TachyonHoseFlow".into(), Tag::Byte(1));
+        if code != 0 {
+            visual.insert("TachyonHoseFluid".into(), Tag::Byte(code as i8));
+        }
     }
     for n in [p.input.map(|(port, _)| port), p.output.map(|_| 1)]
         .into_iter()
@@ -82,7 +87,7 @@ impl Ground {
     fn unload(&mut self, chunk: [i32; 2]) {
         self.0.retain(|pos, _| [pos[0] >> 4, pos[2] >> 4] != chunk);
     }
-    fn links(&self) -> impl Iterator<Item = (Pos, Pos, u8, bool)> + '_ {
+    fn links(&self) -> impl Iterator<Item = (Pos, Pos, u8, Option<u8>)> + '_ {
         self.0.iter().filter_map(|(&a, p)| {
             let (b, port) = p.output?;
             (self.0.get(&b)?.input == Some((port, (a, 1)))).then_some((a, b, port, p.flowing))
@@ -234,7 +239,7 @@ mod tests {
         grid.update(a, &tag(a, &rad));
         assert_eq!(grid.links().count(), 2);
         grid.unload([-1, 0]);
-        assert_eq!(grid.links().collect::<Vec<_>>(), [(b, c, 7, false)]);
+        assert_eq!(grid.links().collect::<Vec<_>>(), [(b, c, 7, None)]);
         grid.update(a, &tag(a, &rad));
         grid.update(b, &Compound::new());
         assert_eq!(grid.links().count(), 0);

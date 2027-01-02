@@ -27,7 +27,8 @@ pub(crate) struct ClientVessel {
     drives: Arc<Vec<crate::net::DriveReading>>,
     pub snapshot: VesselSnapshot,
     // Only validated hull links have entries. A pulse cannot create a hose.
-    hose_ticks: HashMap<(u16, u16), u8>,
+    /// Ticks left and fluid code of the latest pulse.
+    hose_ticks: HashMap<(u16, u16), (u8, u8)>,
     receivers: Option<Arc<ReceiverVisuals>>,
     cogs: Arc<Vec<crate::render::CannonCog>>,
     cutters: Option<Arc<crate::render::borehead::Cutters>>,
@@ -243,21 +244,21 @@ pub(crate) fn set_hose_visuals(id: u64, links: Vec<(u16, u16)>) {
             return;
         }
     }
-    v.hose_ticks = links.iter().map(|&link| (link, 0)).collect();
+    v.hose_ticks = links.iter().map(|&link| (link, (0, 0))).collect();
     v.snapshot.hose_visuals = links;
 }
 
-pub(crate) fn pulse_hoses(id: u64, links: Vec<(u16, u16)>) {
+pub(crate) fn pulse_hoses(id: u64, links: Vec<(u16, u16, u8)>) {
     let mut map = vessels();
     let Some(v) = map.get_mut(&id) else { return };
-    for link in links {
-        if let Some(ticks) = v.hose_ticks.get_mut(&link) {
-            *ticks = 3;
+    for (from, to, fluid) in links {
+        if let Some(pulse) = v.hose_ticks.get_mut(&(from, to)) {
+            *pulse = (3, fluid);
         }
     }
 }
 
-pub(crate) fn hose_spans(vessel: &RenderVessel) -> Vec<(u16, u16, bool)> {
+pub(crate) fn hose_spans(vessel: &RenderVessel) -> Vec<(u16, u16, Option<u8>)> {
     let map = vessels();
     let Some(v) = map
         .get(&vessel.id)
@@ -274,7 +275,7 @@ pub(crate) fn hose_spans(vessel: &RenderVessel) -> Vec<(u16, u16, bool)> {
                 to,
                 v.hose_ticks
                     .get(&(from, to))
-                    .is_some_and(|&ticks| ticks > 0),
+                    .and_then(|&(ticks, fluid)| (ticks > 0).then_some(fluid)),
             )
         })
         .collect()
@@ -815,7 +816,7 @@ pub(crate) fn apply_pose_update(mut upd: VesselPoseUpdate) {
 pub fn client_tick() {
     let mut map = vessels();
     for v in map.values_mut() {
-        for ticks in v.hose_ticks.values_mut() {
+        for (ticks, _) in v.hose_ticks.values_mut() {
             *ticks = ticks.saturating_sub(1);
         }
         for (cog, cannon) in Arc::make_mut(&mut v.cogs)
@@ -1613,26 +1614,27 @@ mod tests {
         let dim = "minecraft:overworld";
         apply_snapshot(hose_snapshot(dim));
         let frame = render_vessels(dim, 1.)[0].clone();
-        let chain = vec![(0, 1), (1, 2)];
-        let idle = vec![(0, 1, false), (1, 2, false)];
+        let chain = vec![(0, 1, 1), (1, 2, 4)];
+        let idle = vec![(0, 1, None), (1, 2, None)];
+        let links = vec![(0, 1), (1, 2)];
         pulse_hoses(9, chain.clone());
-        set_hose_visuals(9, chain.clone());
-        pulse_hoses(9, vec![(1, 0), (0, 2)]);
+        set_hose_visuals(9, links.clone());
+        pulse_hoses(9, vec![(1, 0, 1), (0, 2, 1)]);
         assert_eq!(hose_spans(&frame), idle);
         pulse_hoses(9, chain.clone());
         client_tick();
-        pulse_hoses(9, vec![(1, 2)]);
+        pulse_hoses(9, vec![(1, 2, 2)]);
         client_tick();
-        assert_eq!(hose_spans(&frame), vec![(0, 1, true), (1, 2, true)]);
+        assert_eq!(hose_spans(&frame), vec![(0, 1, Some(1)), (1, 2, Some(2))]);
         client_tick();
-        assert_eq!(hose_spans(&frame), vec![(0, 1, false), (1, 2, true)]);
+        assert_eq!(hose_spans(&frame), vec![(0, 1, None), (1, 2, Some(2))]);
         client_tick();
         assert_eq!(hose_spans(&frame), idle);
 
         pulse_hoses(9, chain.clone());
         apply_snapshot(hose_snapshot(dim));
         assert!(hose_spans(&frame).is_empty());
-        set_hose_visuals(9, chain.clone());
+        set_hose_visuals(9, links.clone());
         assert_eq!(hose_spans(&render_vessels(dim, 1.)[0]), idle);
         pulse_hoses(9, chain);
         remove_vessel(9);
@@ -1663,7 +1665,7 @@ mod tests {
             set_hose_visuals(9, invalid);
             assert_eq!(hose_visuals(&frame), chain);
         }
-        pulse_hoses(9, vec![(0, 1)]);
+        pulse_hoses(9, vec![(0, 1, 3)]);
         apply_pose_update(VesselPoseUpdate {
             id: 9,
             position: [1., 2., 3.],
@@ -1680,7 +1682,7 @@ mod tests {
         });
         assert_eq!(
             hose_spans(&render_vessels(dim, 1.)[0]),
-            vec![(0, 1, true), (1, 2, false)]
+            vec![(0, 1, Some(3)), (1, 2, None)]
         );
         apply_snapshot(snap.clone());
         assert!(hose_visuals(&render_vessels(dim, 1.)[0]).is_empty());

@@ -2,6 +2,12 @@
 
 **1 Januari 2027 · `tachyon-aeronautics-kinetics` · W2 masih berjalan.** Gunakan [inventaris 1.3.3](aeronautics-registry-1.3.3.md) untuk memeriksa setiap perilaku dan [urutan kerja](aeronautics-registry-1.3.3.md#urutan-kerja-yang-disarankan) untuk memilih langkah berikutnya. Persentase dari audit 1.3.2 di bawah hanya berlaku untuk versi lama.
 
+## Milestone 101 - warna aliran per cairan
+
+Kilatan pada selang memakai warna cairan yang sedang dikirim: air, antifreeze, profreeze, minyak jarak dan octanated lava. Cairan lain dari tag tetap biru muda seperti sebelumnya. Warnanya nilai tetap yang mengikuti rata-rata tekstur dan tint beta, tidak dibaca dari resource pack.
+
+Klien hanya menerima kode warna, bukan jumlah cairan. Di darat kodenya ada di update tag selama indikator aktif. Di kapal paket 38 membawa satu byte tambahan per ruas, sehingga klien dan server harus dari build yang sama.
+
 ## Milestone 100 - mulut knalpot per silinder
 
 Semburan api mesin piston keluar dari mulut knalpot sesuai tata letaknya, bukan satu titik di depan belakang mesin. Inline dan Boxer punya satu mulut di tiap sisi. A-Bank, V-Bank, Radial, Rotary dan Large Radial punya satu mulut per silinder. Batuk saat starter selesai menyalakan sekitar sepertujuh mulut per tick secara bergiliran, sedangkan letupan dan semburan throttle penuh memilih mulut acak. Arah dan posisi mengikuti hadap mesin, termasuk kemiringan kapal.

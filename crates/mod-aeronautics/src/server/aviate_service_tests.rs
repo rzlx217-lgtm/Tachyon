@@ -341,6 +341,11 @@ fn hose_activity_expires_after_three_dry_ticks_without_exposing_tank_data() {
         let tag = crate::hose_visual::tag(RAD, &data);
         assert!(!tag.contains_key(&TANK.into()));
         assert_eq!(tag.contains_key(&"TachyonHoseFlow".into()), visible);
+        // Water keeps its colour through the dry ticks, then leaves with the flow.
+        assert_eq!(
+            tag.get(&"TachyonHoseFluid".into()),
+            visible.then_some(&Tag::Byte(1))
+        );
     }
     assert_eq!(w.contents[&POS][&"EngineCoolant".into()], saved(WATER, 12));
     clear();

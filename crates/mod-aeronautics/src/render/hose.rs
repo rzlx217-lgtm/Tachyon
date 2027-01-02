@@ -79,7 +79,7 @@ struct Curve {
     sag: Vec3,
     side: Vec3,
     segments: usize,
-    flowing: bool,
+    flowing: Option<u8>,
 }
 
 impl Curve {
@@ -102,7 +102,7 @@ impl Curve {
             side,
             sag: [0., -(length * 0.12).min(2.), 0.],
             segments: (length * 8.).ceil().clamp(2., 256.) as usize,
-            flowing: false,
+            flowing: None,
         })
     }
 
@@ -140,7 +140,7 @@ impl Curve {
     // 0.065 blocks/tick. The opaque model draws the bright core of each
     // pulse. Clip it at both ports and wrap sooner on short connections.
     fn pulses(&self, time: f64, mut emit: impl FnMut(Vec3, Vec3)) {
-        if !self.flowing {
+        if self.flowing.is_none() {
             return;
         }
         let length = v_len(self.delta);
@@ -164,6 +164,19 @@ impl Curve {
             self.pieces(count)
                 .map(|(a, b)| WorldLine::new(a, b, 0xff38383b, 3., WorldDepth::Tested)),
         );
+    }
+}
+
+/// The beta tints each pulse with the average colour of the fluid's still
+/// texture. These are those averages, water and the antifreezes by their tint.
+fn glow(fluid: u8) -> u32 {
+    match fluid {
+        1 => 0xff3f76e4,
+        2 => 0xff58e678,
+        3 => 0xff44e9e7,
+        4 => 0xff7f7b7a,
+        5 => 0xfffdf08f,
+        _ => 0xffb4f4ff,
     }
 }
 
@@ -304,7 +317,10 @@ pub(super) fn draw(
     if !lines.is_empty() && event.draw.lines(&lines).is_err() {
         drawn = modeled;
     }
-    if curves[..drawn].iter().any(|(_, curve)| curve.flowing) {
+    if curves[..drawn]
+        .iter()
+        .any(|(_, curve)| curve.flowing.is_some())
+    {
         draw_flow(event, &curves[..drawn], modeled, models[2]);
     }
 }
@@ -326,10 +342,13 @@ fn draw_flow(
     let mut lines = Vec::new();
     let mut fallback = Vec::new();
     for (i, (_, curve)) in curves.iter().enumerate() {
+        let colour = glow(curve.flowing.unwrap_or_default());
         curve.pulses(time, |a, b| {
             let use_model = i < modeled && model.is_some() && copies.len() < room;
             if use_model {
-                copies.push(segment(a, b, curve.side, LightCoords::FULL_BRIGHT));
+                let mut copy = segment(a, b, curve.side, LightCoords::FULL_BRIGHT);
+                copy.tint = colour;
+                copies.push(copy);
             }
             let out = if use_model { &mut fallback } else { &mut lines };
             if out.len() >= limit {
@@ -347,7 +366,7 @@ fn draw_flow(
             out.push(WorldLine::new(
                 v_add(a, lift),
                 v_add(b, lift),
-                0xffb4f4ff,
+                colour,
                 4.,
                 WorldDepth::Tested,
             ));
@@ -391,13 +410,13 @@ mod tests {
                 },
             ],
             vessel: None,
-            flowing: false,
+            flowing: None,
         };
         let (_, curve) = visible(&span, &[], [0.; 3]).unwrap();
         near(curve.start, [1.6125, 2.15625, 3.215625]);
         near(curve.point(1.), [6.96875, 2.21875, 3.5]);
         curve.pulses(4., |_, _| panic!("inactive span drew flow"));
-        span.flowing = true;
+        span.flowing = Some(1);
         let (_, active) = visible(&span, &[], [0.; 3]).unwrap();
         let mut bands = Vec::new();
         active.pulses(4., |a, b| bands.push((a, b)));
@@ -413,7 +432,7 @@ mod tests {
     fn active_pulses_follow_the_sag_from_output_to_input_and_stop_when_idle() {
         let mut curve = Curve::new([4., 0., 0.], [0., 0., 0.]).unwrap();
         curve.pulses(8., |_, _| panic!("idle hose drew a pulse"));
-        curve.flowing = true;
+        curve.flowing = Some(0);
         let first = |time| {
             let mut pulses = Vec::new();
             curve.pulses(time, |a, b| pulses.push((a, b)));
@@ -430,7 +449,7 @@ mod tests {
     #[test]
     fn short_hose_wraps_at_the_ports_without_drawing_past_them() {
         let mut curve = Curve::new([0.; 3], [0., 0.5, 0.]).unwrap();
-        curve.flowing = true;
+        curve.flowing = Some(0);
         let mut pulses = Vec::new();
         curve.pulses(0., |a, b| pulses.push((a, b)));
         assert_eq!(pulses.len(), 2);

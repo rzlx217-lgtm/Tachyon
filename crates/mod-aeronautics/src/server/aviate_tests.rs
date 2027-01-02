@@ -467,7 +467,8 @@ fn vessel_hoses_conserve_coolant_through_reload_and_landing() {
         let mut pulses: Vec<_> = batch
             .hose_pulses
             .iter()
-            .map(|&(from, to)| {
+            .map(|&(from, to, fluid)| {
+                assert_eq!(fluid, 1, "water");
                 (
                     v.body.blocks[from as usize].local[0],
                     v.body.blocks[to as usize].local[0],

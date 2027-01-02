@@ -765,7 +765,8 @@ pub enum ServerMsg {
     /// Pulse a nonempty subset of the current hull's directed hose links.
     HoseFlow {
         vessel_id: u64,
-        links: Vec<(u16, u16)>,
+        /// Source index, target index and fluid code.
+        links: Vec<(u16, u16, u8)>,
     },
     /// Separate from Snapshot so clients without receiver rendering can still load the hull.
     ReceiverVisuals {
@@ -1478,17 +1479,21 @@ impl ServerMsg {
                     }
                 }
             }
-            ServerMsg::HoseVisuals { vessel_id, links }
-            | ServerMsg::HoseFlow { vessel_id, links } => {
-                out.push(if matches!(self, Self::HoseFlow { .. }) {
-                    HOSE_FLOW_TAG
-                } else {
-                    HOSE_VISUALS_TAG
-                });
+            ServerMsg::HoseVisuals { vessel_id, links } => {
+                out.push(HOSE_VISUALS_TAG);
                 out.extend_from_slice(&vessel_id.to_le_bytes());
                 for &(from, to) in links {
                     out.extend_from_slice(&from.to_le_bytes());
                     out.extend_from_slice(&to.to_le_bytes());
+                }
+            }
+            ServerMsg::HoseFlow { vessel_id, links } => {
+                out.push(HOSE_FLOW_TAG);
+                out.extend_from_slice(&vessel_id.to_le_bytes());
+                for &(from, to, fluid) in links {
+                    out.extend_from_slice(&from.to_le_bytes());
+                    out.extend_from_slice(&to.to_le_bytes());
+                    out.push(fluid);
                 }
             }
             ServerMsg::EngineSpeeds { vessel_id, speeds } => {
@@ -1888,22 +1893,31 @@ impl ServerMsg {
         match r.u8()? {
             tag @ (HOSE_VISUALS_TAG | HOSE_FLOW_TAG) => {
                 let vessel_id = r.u64()?;
+                let size = if tag == HOSE_FLOW_TAG { 5 } else { 4 };
                 if vessel_id == 0
                     || r.0.is_empty()
-                    || r.0.len() > 4 * crate::server::MAX_BLOCKS
-                    || !r.0.len().is_multiple_of(4)
+                    || r.0.len() > size * crate::server::MAX_BLOCKS
+                    || !r.0.len().is_multiple_of(size)
                 {
                     return None;
                 }
-                let mut links = Vec::with_capacity(r.0.len() / 4);
+                let mut links = Vec::with_capacity(r.0.len() / size);
+                let mut fluids = Vec::new();
                 while !r.0.is_empty() {
                     links.push((r.u16()?, r.u16()?));
+                    if tag == HOSE_FLOW_TAG {
+                        fluids.push(r.u8().filter(|&code| code <= 5)?);
+                    }
                 }
                 if !valid_hose_indices(&links) {
                     return None;
                 }
                 Some(if tag == HOSE_FLOW_TAG {
-                    Self::HoseFlow { vessel_id, links }
+                    let links = links.into_iter().zip(fluids);
+                    Self::HoseFlow {
+                        vessel_id,
+                        links: links.map(|((a, b), fluid)| (a, b, fluid)).collect(),
+                    }
                 } else {
                     Self::HoseVisuals { vessel_id, links }
                 })
@@ -2589,10 +2603,12 @@ mod tests {
         assert_eq!(ServerMsg::decode(&bytes), Some(chain));
         let flow = ServerMsg::HoseFlow {
             vessel_id: 7,
-            links: vec![(3, 0), (0, 2047)],
+            links: vec![(3, 0, 2), (0, 2047, 4)],
         };
-        let mut pulse = bytes.clone();
+        // Each pulse carries its fluid code after the two indices.
+        let mut pulse = bytes[..9].to_vec();
         pulse[0] = 38;
+        pulse.extend([3, 0, 0, 0, 2, 0, 0, 255, 7, 4]);
         assert_eq!(flow.encode(), pulse);
         assert_eq!(ServerMsg::decode(&pulse), Some(flow));
         // Two hose links occupy exactly the sequence field of an empty Drives packet.
@@ -2608,6 +2624,8 @@ mod tests {
         );
         bytes.pop();
         assert!(ServerMsg::decode(&bytes).is_none());
+        *pulse.last_mut().unwrap() = 6;
+        assert!(ServerMsg::decode(&pulse).is_none());
         pulse.pop();
         assert!(ServerMsg::decode(&pulse).is_none());
         for invalid in [
@@ -2618,10 +2636,13 @@ mod tests {
             packet(7, vec![(0, 1), (0, 2)]),
             packet(7, vec![(0, 2), (1, 2)]),
         ] {
-            let mut bytes = invalid.encode();
-            assert!(ServerMsg::decode(&bytes).is_none());
-            bytes[0] = 38;
-            assert!(ServerMsg::decode(&bytes).is_none());
+            assert!(ServerMsg::decode(&invalid.encode()).is_none());
+            let ServerMsg::HoseVisuals { vessel_id, links } = invalid else {
+                unreachable!()
+            };
+            let links = links.into_iter().map(|(a, b)| (a, b, 0)).collect();
+            let invalid = ServerMsg::HoseFlow { vessel_id, links };
+            assert!(ServerMsg::decode(&invalid.encode()).is_none());
         }
     }
 

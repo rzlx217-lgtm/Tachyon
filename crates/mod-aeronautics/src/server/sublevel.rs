@@ -438,7 +438,7 @@ pub(super) fn sample_water(body: &mut RigidContraption, host: &dyn ServerHost, l
 /// any record discards the entire tick, including both sides of item transfers.
 #[derive(Default)]
 pub(super) struct Batch {
-    pub(super) hose_pulses: Vec<(u16, u16)>,
+    pub(super) hose_pulses: Vec<(u16, u16, u8)>,
     hoses: HashMap<Pos, (super::aviate::hose::Kind, CargoBlock)>,
     dimension: String,
     link_level: u8,
@@ -668,7 +668,7 @@ impl Batch {
         pointers: &[super::optics::PointerReading],
         cakes: &mut super::portable_engine::Cakes,
         exhaust: &mut Vec<(usize, super::aviate::Burst)>,
-        hose_pulses: &mut Vec<(u16, u16)>,
+        hose_pulses: &mut Vec<(u16, u16, u8)>,
     ) -> Result<Vec<(usize, CargoBlock)>, Text> {
         let mut level = mod_create::sublevel::Sublevel::default();
         let mut cooling_grid: Option<super::aviate::CoolingGrid> = None;
