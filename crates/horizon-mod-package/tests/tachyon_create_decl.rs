@@ -119,3 +119,35 @@ fn staged_create_decl_validates_cleanly() {
         );
     }
 }
+
+/// 26.3 reads an ingredient as an id or a `#tag`; it leaves out a recipe that writes one as an
+/// object, as 1.21.1 did, with an error in the log.
+#[test]
+fn crafting_ingredients_are_written_as_26_3_reads_them() {
+    fn walk(dir: &Path, found: &mut usize, old: &mut Vec<String>) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                walk(&path, found, old);
+                continue;
+            }
+            let recipe: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+            *found += 1;
+            let listed = recipe["ingredients"].as_array().into_iter().flatten();
+            let keyed = recipe["key"]
+                .as_object()
+                .into_iter()
+                .flat_map(|k| k.values());
+            if listed.chain(keyed).any(serde_json::Value::is_object) {
+                old.push(path.display().to_string());
+            }
+        }
+    }
+    let crafting = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tachyon/content/_create_decl/data/create/recipe/crafting");
+    let (mut found, mut old) = (0, Vec::new());
+    walk(&crafting, &mut found, &mut old);
+    assert!(found > 300, "only {found} recipes");
+    assert!(old.is_empty(), "{old:#?}");
+}
