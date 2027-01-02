@@ -420,3 +420,23 @@ Port Create telah berkembang dari prototipe awal `tachyon_engine` ke integrasi c
   - `Creative Motor` mendukung slider/ValueBox pengaturan kecepatan + tampilan kecepatan di blok; `Mechanical Bearing` mendukung mode rotasi (`ROTATE_PLACE`, `ROTATE_PLACE_RETURNED`, `ROTATE_NEVER_PLACE`) dan `Windmill Bearing` mendukung arah rotasi lewat `Slot::BearingMode` (`crates/mod-create/src/kinetics/src/rules/{value_box.rs,value_box_blocks.rs}`, `crates/mod-create/src/machines/{bearing.rs,value_box.rs,value_box_draw.rs}`).
 - **Catatan tes:** `create-kinetics` lulus penuh (`2272/2272`); di `mod-create`, satu tes lama `machines::trains::tests::a_tree_survives_the_tag` gagal secara pre-existing (di luar perubahan GUI/Aeronautics).
 - **Port addon Create Aeronautics:** status lengkap, audit terhadap JAR asli 1.3.2, peta file, dan roadmap Tahap 1–4 dicatat terpisah di [aeronautics-port.md](aeronautics-port.md).
+
+## Pembaruan (2 Januari 2027) — pipa terbuka, arah motor, dan skenario Create
+
+Skenario Create di `tachyon-windows.yml` lama dianggap lulus karena langkahnya `continue-on-error`. Hasil
+mesinnya ternyata nol. Setelah ditelusuri satu per satu di game:
+
+- **Ujung pipa terbuka hilang saat pindah ke `mod-create`.** Mesin lama (`tachyon_engine/fluids.rs`) punya,
+  `mod-create` tidak: pipa yang berhenti di udara atau air dianggap buntu. Kini ada lagi di
+  `rules/open_pipe.rs` dan `machines/open_pipe.rs`, dicocokkan dengan kelas Create 6.0.10
+  (`OpenEndedPipe`, `FluidPropagator.isOpenEnd`, `VanillaFluidTargets`, `FluidReactions`):
+  - sumber air di antara dua sumber lain tidak habis; sumber tunggal dan lava terambil sekali;
+  - tiap 1000 mB yang didorong keluar menaruh satu sumber, mengisi blok `waterlogged`, atau menguap di Nether;
+  - kuali penuh dan sarang lebah penuh bisa disedot; dua fluida yang bertemu menjadi batu sesuai aturannya;
+  - sisa ember tiap ujung tersimpan di block entity pompa (`OpenEnds`).
+  - Belum: efek ramuan, susu dan teh pada yang berdiri di ujung pipa (`OpenPipeEffectHandler`).
+- **Motor kreatif yang menghadap arah negatif berputar terbalik**, sehingga sepasang roda penghancur
+  yang digerakkan dari sisi berlawanan berputar searah dan tidak menghancurkan apa pun. Diperbaiki.
+- **Skenarionya sendiri memakai aturan mesin lama.** Di Create (dan di `mod-create`): hopper di bawah basin
+  menyedot bahannya, spout hanya terisi lewat pipa, depot dipakai dari sisi atas, dan barang keluar dari
+  item drain ke sisi seberangnya. Skenario kini mengikuti itu, dan menunggu pemain sampai sebelum mengklik.
