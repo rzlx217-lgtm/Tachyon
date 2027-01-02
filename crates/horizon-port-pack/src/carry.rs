@@ -1466,6 +1466,9 @@ pub fn carry(
         {
             resolve_createfood_cut(&name, &mut bytes, facts, &mut convention);
         }
+        if keep && bridged {
+            settle_bridge(&mut bytes);
+        }
         let off = keep && !bridged && recipe_off(&name, &bytes, facts, loaded, masonry.as_ref());
         // An enabled channeling recipe may wrap its only input in a NeoForge
         // compound. The native Create fan accepts a single ordinary item.
@@ -1520,6 +1523,9 @@ pub fn carry(
         if keep {
             if let Some(flags) = &accessories {
                 flags.resolve(&name, &mut bytes);
+            }
+            if !bridged {
+                drop_enabled_outside_recipes(&name, &mut bytes);
             }
             // The path in one of the mod's own namespaces; "" for tag additions.
             let (ns, rel) = match split(&name) {
@@ -2223,6 +2229,36 @@ pub(crate) fn drop_enabled_conditions(recipe: &mut Value) -> bool {
         object.remove("neoforge:conditions");
     }
     dropped
+}
+
+/// [`drop_enabled_conditions`] for the mod's other data files, such as the loot tables of blocks
+/// a config switch leaves out: the game skips a file with a condition it doesn't know, and the
+/// block then drops nothing.
+fn drop_enabled_outside_recipes(name: &str, bytes: &mut Vec<u8>) {
+    let data = split(name).is_some_and(|(root, _, rest)| {
+        root == "data" && rest.ends_with(".json") && !rest.starts_with("recipe/")
+    });
+    if data
+        && let Ok(mut value) = serde_json::from_slice::<Value>(bytes)
+        && drop_enabled_conditions(&mut value)
+        && let Ok(settled) = serde_json::to_vec_pretty(&value)
+    {
+        *bytes = settled;
+    }
+}
+
+/// A bridged recipe ([`createfood_cutting_bridge`]) still asking for `<mod>:enabled` is one no
+/// oracle settled. It stays off, in words the game knows: it refuses to start over a recipe with
+/// an unknown condition.
+fn settle_bridge(bytes: &mut Vec<u8>) {
+    if let Ok(mut recipe) = serde_json::from_slice::<Value>(bytes)
+        && drop_enabled_conditions(&mut recipe)
+    {
+        recipe["neoforge:conditions"] = json!([{"type": "neoforge:false"}]);
+        if let Ok(settled) = serde_json::to_vec(&recipe) {
+            *bytes = settled;
+        }
+    }
 }
 
 /// `mod-create`'s recipe types (`CREATE_RECIPE_TYPES` in `crates/mod-create/src/lib.rs`).
@@ -4918,6 +4954,36 @@ version = "9.6.1"
     }
 
     #[test]
+    fn a_loot_table_behind_a_config_switch_is_carried_without_it() {
+        let name = "data/m/loot_table/blocks/plate.json";
+        let mut bytes = serde_json::to_vec(&json!({
+            "neoforge:conditions":[{"type":"m:enabled","id":"plate"},
+                {"type":"neoforge:mod_loaded","modid":"other"}],
+            "pools":[]
+        }))
+        .unwrap();
+        drop_enabled_outside_recipes(name, &mut bytes);
+        let table: Value = serde_json::from_slice(&bytes).unwrap();
+        // The game's own conditions stay.
+        assert_eq!(
+            table["neoforge:conditions"],
+            json!([{"type":"neoforge:mod_loaded","modid":"other"}])
+        );
+        // Recipes go through `recipe_off` first, and untouched files keep their bytes.
+        for (name, text) in [
+            (
+                "data/m/recipe/plate.json",
+                r#"{"neoforge:conditions":[{"type":"m:enabled","id":"plate"}]}"#,
+            ),
+            (name, r#"{ "pools": [] }"#),
+        ] {
+            let mut bytes = text.as_bytes().to_vec();
+            drop_enabled_outside_recipes(name, &mut bytes);
+            assert_eq!(bytes, text.as_bytes());
+        }
+    }
+
+    #[test]
     fn createfood_cutting_overrides_are_bridged_and_keep_inactive_winners() {
         let dir = temp_dir("createfood-cutting-bridge");
         let jar = dir.join("createfood.jar");
@@ -4938,9 +5004,10 @@ version = "9.6.1"
         let root = out.join("carry");
         let carried = fs::read(root.join(bridge)).unwrap();
         let recipe: Value = serde_json::from_slice(&carried).unwrap();
+        // Off, and not by a condition the game would refuse to start over.
         assert_eq!(
             recipe["neoforge:conditions"],
-            json!([{"type":"createfood:enabled","id":"beef_cuts"}])
+            json!([{"type":"neoforge:false"}])
         );
         assert!(report.recipes_off.is_empty());
         assert!(!root.join(source).exists());
