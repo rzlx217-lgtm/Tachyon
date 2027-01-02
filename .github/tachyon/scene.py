@@ -161,6 +161,23 @@ def look_at(control, eye, target):
     control.send(f"look {yaw:.1f} {pitch:.1f}")
 
 
+def stand_at(control, x, y, z, seconds=8):
+    """The player sent to the middle of the block at x, y, z, and where their eyes are once they
+    are there. Running water or a fall can move them on: then from where they ended up."""
+    control.send(f"chat /tp @s {x + 0.5} {y} {z + 0.5}")
+    want = [x + 0.5, y, z + 0.5]
+    here = want
+    deadline = time.time() + seconds
+    while time.time() < deadline:
+        time.sleep(0.5)
+        here = (control.send("status").get("player") or {}).get("position") or want
+        if all(abs(a - b) < 0.1 for a, b in zip(here, want)):
+            break
+    else:
+        print("the player is not where they were sent:", here, "for", want)
+    return [here[0], here[1] + 1.62, here[2]]
+
+
 def kinetica(control, out):
     """Kinetica's blocks placed by commands, in pictures: two a second apart
     (the parts turn between them), and one looking at a cogwheel (its speed
@@ -205,9 +222,7 @@ def kinetica(control, out):
         """The player stood on the block at `stand`, looking at `target`'s
         middle (both offsets): within reach, to use it or read its speed."""
         x, y, z = [b + d for b, d in zip(base, stand)]
-        control.send(f"chat /tp @s {x + 0.5} {y} {z + 0.5}")
-        time.sleep(1.5)
-        look_at(control, [x + 0.5, y + 1.62, z + 0.5], [b + d for b, d in zip(base, target)])
+        look_at(control, stand_at(control, x, y, z), [b + d for b, d in zip(base, target)])
         time.sleep(1)
 
     # Two right clicks on the first motor, from behind it: 32 RPM, then 64,
@@ -360,12 +375,18 @@ def kinetica(control, out):
     visit((5, 0, 4), (4, 0, 2))
     time.sleep(1)
     control.send("screenshot " + os.path.join(out, "kinetica-belt.png"))
-    time.sleep(4)
-    control.send(f"chat /data get block {x - 7} {y} {z} Items")
-    time.sleep(1)
-    lines = " ".join(str(line) for line in control.send("chat-log 1").get("chat", []))
+    # Counted until all have come: a slow machine ticks slowly.
+    deadline = time.time() + 45
+    while True:
+        time.sleep(3)
+        control.send(f"chat /data get block {x - 7} {y} {z} Items")
+        time.sleep(1)
+        lines = " ".join(str(line) for line in control.send("chat-log 1").get("chat", []))
+        carried = sum(int(n) for n in re.findall(r"count: ?(\d+)", lines))
+        if carried >= 32 or time.time() > deadline:
+            break
     print("belt:", lines)
-    if sum(int(n) for n in re.findall(r"count: ?(\d+)", lines)) < 32:
+    if carried < 32:
         good = False
     # The creative inventory: Tachyon's tab of the mods' items (the
     # cogwheel, top row) beside vanilla's.
@@ -742,16 +763,7 @@ def create(control, out):
 
     def visit(stand, target):
         x, y, z = [b + d for b, d in zip(base, stand)]
-        control.send(f"chat /tp @s {x + 0.5} {y} {z + 0.5}")
-        deadline = time.time() + 15
-        while time.time() < deadline:
-            time.sleep(0.5)
-            at_ = (control.send("status").get("player") or {}).get("position") or [0, 0, 0]
-            if abs(at_[0] - x - 0.5) < 0.1 and abs(at_[2] - z - 0.5) < 0.1:
-                break
-        else:
-            print("the player is not where they were sent:", at_, "for", stand)
-        look_at(control, [x + 0.5, y + 1.62, z + 0.5], [b + d for b, d in zip(base, target)])
+        look_at(control, stand_at(control, x, y, z), [b + d for b, d in zip(base, target)])
         time.sleep(1)
 
     def holds(where, item, seconds=60):
@@ -760,10 +772,11 @@ def create(control, out):
         while time.time() < deadline:
             control.send(f"chat /data get block {at(where)}")
             time.sleep(1)
-            if item in str(control.send("chat-log 1").get("chat")):
+            data = str(control.send("chat-log 1").get("chat"))
+            if item in data:
                 return True
             time.sleep(1)
-        print("no", item, "at", where)
+        print("no", item, "at", where, "but", data)
         return False
 
     def count(item):
@@ -868,12 +881,12 @@ def create(control, out):
     # A deployer takes what it holds by its hand, the block's last quarter.
     visit((8, 0, -4), (8.8, 1.62, -4))
     control.send("mouse right click")
-    time.sleep(1)
+    holds((9, 2, -4), "create:andesite_alloy", 6)
     control.send("chat /item replace entity @s weapon.mainhand with minecraft:stripped_oak_log 2")
     # A depot is used by its top.
-    visit((9, 0, -2), (9, 0.32, -4))
+    visit((9, 0, -3), (9, 0.32, -4))
     control.send("mouse right click")
-    time.sleep(1)
+    holds((9, 0, -4), "create:andesite_casing", 20)
     visit((1, 0, -1), (1, 0, -4))
     control.send("screenshot " + os.path.join(out, "create-looks.png"))
     visit((-4, 2, 0), (-4, 1, -4))
@@ -1036,7 +1049,7 @@ def create(control, out):
           "belted", belted, "hose drained", hosed, "vaulted", vaulted,
           "levered", levered, "latched", latched, "linked", linked)
     drilled = until(taken((-7, -1, -4), "minecraft:cobblestone"), 1)
-    visit((9, 0, -2), (9, 0.32, -4))
+    visit((9, 0, -3), (9, 0.32, -4))
     cased = until(by_hand("create:andesite_casing"), 1)
     print("create made: flour", flour, "sheets", sheets, "alloy", alloy, "crushed", crushed,
           "drilled", drilled, "cased", cased)
