@@ -1,6 +1,3 @@
-{
-  "parent": "minecraft:block/cube_all",
-  "textures": {
-    "all": "create_quantum:block/landing_tile"
-  }
-}
+{"parent":"minecraft:block/block","textures":{"landing_tile":"create_quantum:block/landing_tile","particle":"create_quantum:block/graphite"},
+"elements":[
+  {"from":[0,0,0],"to":[16,16,16],"faces":{"west":{"uv":[0.0,0.0,16.0,16.0],"texture":"#landing_tile","cullface":"west"},"east":{"uv":[0.0,0.0,16.0,16.0],"texture":"#landing_tile","cullface":"east"},"down":{"uv":[0.0,0.0,16.0,16.0],"texture":"#landing_tile","cullface":"down"},"up":{"uv":[0.0,0.0,16.0,16.0],"texture":"#landing_tile","cullface":"up"},"north":{"uv":[0.0,0.0,16.0,16.0],"texture":"#landing_tile","cullface":"north"},"south":{"uv":[0.0,0.0,16.0,16.0],"texture":"#landing_tile","cullface":"south"}}}]}

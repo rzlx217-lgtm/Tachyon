@@ -7,6 +7,7 @@
     "explosion_resistance": 6,
     "requires_tool": true,
     "sounds": "minecraft:copper_block",
-    "push_reaction": "IMMOVEABLE"
+    "push_reaction": "IMMOVEABLE",
+    "occludes": false
   }
 }

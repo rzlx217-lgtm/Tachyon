@@ -1,6 +1,5 @@
-{
-  "parent": "minecraft:block/cube_all",
-  "textures": {
-    "all": "create_quantum:block/return_relay"
-  }
-}
+{"parent":"minecraft:block/block","textures":{"return_relay":"create_quantum:block/return_relay","particle":"create_quantum:block/hull"},
+"elements":[
+  {"from":[0,0,0],"to":[16,16,16],"faces":{"west":{"uv":[0.0,8.0,8.0,16.0],"texture":"#return_relay","cullface":"west"},"east":{"uv":[0.0,8.0,8.0,16.0],"texture":"#return_relay","cullface":"east"},"down":{"uv":[0.0,0.0,8.0,8.0],"texture":"#return_relay","cullface":"down"},"up":{"uv":[8.0,0.0,16.0,8.0],"texture":"#return_relay","cullface":"up"},"north":{"uv":[0.0,8.0,8.0,16.0],"texture":"#return_relay","cullface":"north"},"south":{"uv":[0.0,8.0,8.0,16.0],"texture":"#return_relay","cullface":"south"}}},
+  {"from":[3.5,4.5,-0.02],"to":[12.5,13.5,16.02],"light_emission":12,"faces":{"north":{"uv":[8.0,8.0,12.5,12.5],"texture":"#return_relay","cullface":"north"},"south":{"uv":[8.0,8.0,12.5,12.5],"texture":"#return_relay","cullface":"south"}}},
+  {"from":[-0.02,4.5,3.5],"to":[16.02,13.5,12.5],"light_emission":12,"faces":{"west":{"uv":[8.0,8.0,12.5,12.5],"texture":"#return_relay","cullface":"west"},"east":{"uv":[8.0,8.0,12.5,12.5],"texture":"#return_relay","cullface":"east"}}}]}

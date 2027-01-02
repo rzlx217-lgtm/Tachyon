@@ -19,7 +19,24 @@ TEST = r"""
         check(text('verdict')==='Rancangan layak'&&text('metrics').includes('23.773'),'empty Cakra');
         const testJet=[{s:'X',x:0,y:1,z:0},{s:'E',x:2,y:1,z:0}];
         check(shape(testJet).units===4&&shape(testJet).mass===560,'mixed heavy engine deck');
-        check(['crew_seat','engine_bell','heavy_thruster'].every(id=>code(id)&&data.models[id].length>4),'new 3D parts');
+        check(['crew_seat','engine_bell','heavy_thruster','fuel_manifold','reaction_control_unit','landing_leg',
+               'thermal_radiator','navigation_beacon'].every(id=>code(id)&&data.models[id].length>4),'new 3D parts');
+        const column=Array.from({length:11},()=>Array.from({length:15},()=>Array(15).fill('.')));
+        const set=(x,y,z,s)=>column[y-1][z+7][x+7]=s;
+        const truss=duct=>{
+            for(const x of [-1,1]){set(x,1,0,'E');set(x,2,0,'C');set(x,3,0,duct)}
+            set(0,3,0,'T');for(let y=4;y<11;y++)set(0,y,0,'P');set(0,11,0,'K');
+            readDesign({version:1,name:'Truss',parts:symbols,layers:column.map(l=>l.map(r=>r.join('')))});
+            return text('detail');
+        };
+        check(truss('P').includes('Saluran terputus'),'a panel must not carry fuel');
+        check(!truss('M').includes('Saluran'),'a manifold must carry fuel');
+        check(text('verdict')==='Rancangan layak','manifold truss '+text('detail'));
+        for(const [x,y,s] of [[-2,3,'V'],[2,3,'V'],[-2,4,'J'],[2,4,'J'],[-1,4,'F'],[1,4,'F']])set(x,y,0,s);
+        truss('M');
+        check(text('segments').includes('dorong orbit +20%')&&text('segments').includes('roll orbit +40%'),
+              'support hardware '+text('segments'));
+        click('tandem');
         click('stage');
         const part=byId('flightPart');
         check(!byId('stagePanel').hidden&&part.options.length===5,'assembled and separated views');

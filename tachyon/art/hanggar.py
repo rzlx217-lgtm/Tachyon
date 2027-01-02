@@ -17,12 +17,15 @@ def image(path):
     return 'data:image/png;base64,' + base64.b64encode(path.read_bytes()).decode('ascii')
 
 
-def model(part, sprites):
+def model(part, sprites, swatches):
     name = 'rocket_tank_full' if part == 'rocket_tank' else part
     obj = read(ART / f'models/block/{name}.json')
     for key, value in obj['textures'].items():
-        if key != 'particle':
-            sprites[key] = image(ART / ('textures/' + value.split(':')[1] + '.png'))
+        path = value.split(':')[1]
+        if key == 'particle':
+            # The plain material stands in for the whole part in a crowded far view.
+            key = swatches[part] = path.split('/')[-1]
+        sprites[key] = image(ART / ('textures/' + path + '.png'))
     for el in obj['elements']:
         x, y, z = el['from']
         u, v, w = el['to']
@@ -39,9 +42,11 @@ def bundle():
     sample = read(ROOT / 'docs/tachyon/Garuda-36.json')
     tandem = read(ROOT / 'docs/tachyon/Cakra-42.json')
     assert tandem['parts'] | sample['parts'] == tandem['parts']
-    ids = list(dict.fromkeys([v.split('[')[0] for v in tandem['parts'].values()] + ['launch_pad', 'crew_seat', 'heavy_thruster', 'engine_bell']))
-    sprites = {}
-    models = {n: model(n, sprites) for n in ids}
+    ids = list(dict.fromkeys([v.split('[')[0] for v in tandem['parts'].values()] + ['launch_pad', 'crew_seat', 'heavy_thruster', 'engine_bell',
+                                'fuel_manifold', 'reaction_control_unit', 'landing_leg', 'thermal_radiator',
+                                'navigation_beacon']))
+    sprites, swatches = {}, {}
+    models = {n: model(n, sprites, swatches) for n in ids}
     # A schematic sealed case drawn with our own industrial trim. Never bundle
     # a vanilla texture in the public offline guide.
     def case_panel(y, upper, sprite):
@@ -49,8 +54,8 @@ def bundle():
             d: {'texture': '#' + sprite, 'uv': [0, 0, 16, 16]}
             for d in ('north', 'south', 'west', 'east', 'up', 'down')
         }}
-    models['shulker_box'] = [case_panel(0, 7, 'payload_rack'), case_panel(7, 9, 'aluminium'),
-                             case_panel(9, 16, 'graphite')]
+    models['shulker_box'] = [case_panel(0, 7, 'hull'), case_panel(7, 9, 'copper'), case_panel(9, 16, 'graphite')]
+    swatches['shulker_box'] = 'graphite'
     recipes = {'shulker_box': [[' S ', ' X ', ' S '],
                                {'S': 'minecraft:shulker_shell', 'X': 'minecraft:chest'}, 1]}
     lang = read(ART / 'lang/id_id.json')
@@ -73,7 +78,8 @@ def bundle():
         for name in recipe['key'].values():
             labels.setdefault(name, name.split(':')[1].replace('_', ' ').title())
         recipes[key] = [recipe['pattern'], recipe['key'], recipe['result'].get('count', 1)]
-    return dict(sample=sample, tandem=tandem, models=models, sprites=sprites, titles=labels, recipes=recipes,
+    return dict(sample=sample, tandem=tandem, models=models, sprites=sprites, swatches=swatches, titles=labels,
+                recipes=recipes,
                 logo=image(PACK / 'icon.png'))
 
 
