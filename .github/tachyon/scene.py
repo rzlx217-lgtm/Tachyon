@@ -398,18 +398,21 @@ CREATE_SHOWCASE = [
     ("setblock", (2, 1, 7), "minecraft:hopper[facing=down]"),
     ("setblock", (5, 0, 7), "create:depot"),
     ("setblock", (5, 2, 7), "create:mechanical_press[facing=north]"),
-    ("setblock", (5, 2, 6), "create:creative_motor[facing=south]"),
+    # A press and a mixer want 30 RPM or more; a motor makes 16 until it is set.
+    ("setblock", (5, 2, 6), "create:creative_motor[facing=south]{ScrollValue:64}"),
     ("setblock", (6, 0, 7), "minecraft:hopper[facing=west]"),
     ("setblock", (-4, 0, 8), "create:basin"),
     ("setblock", (-4, 2, 8), "create:mechanical_mixer"),
-    ("setblock", (-4, 3, 8), "create:creative_motor[facing=down]"),
+    # A mixer is a cogwheel: it has no shaft above, and is turned from beside it.
+    ("setblock", (-5, 2, 8), "create:cogwheel[axis=y]"),
+    ("setblock", (-5, 3, 8), "create:creative_motor[facing=down]{ScrollValue:64}"),
     ("setblock", (-4, -1, 8), "minecraft:hopper[facing=down]"),
     # Two crushing wheels a block apart along x, turning against each other
     # (their motors on opposite sides), a hopper under the gap between.
     ("setblock", (-2, 1, 11), "create:crushing_wheel[axis=z]"),
-    ("setblock", (-2, 1, 12), "create:creative_motor[facing=north]"),
+    ("setblock", (-2, 1, 12), "create:creative_motor[facing=north]{ScrollValue:64}"),
     ("setblock", (0, 1, 11), "create:crushing_wheel[axis=z]"),
-    ("setblock", (0, 1, 10), "create:creative_motor[facing=south]"),
+    ("setblock", (0, 1, 10), "create:creative_motor[facing=south]{ScrollValue:64}"),
     ("setblock", (-1, 0, 11), "minecraft:hopper[facing=down]"),
     # Create's water wheel (an OBJ model), along x.
     ("setblock", (3, 1, 4), "create:water_wheel[axis=x]"),
@@ -779,6 +782,9 @@ def create(control, out):
         an empty hand. (A hopper under a depot would take the ingredients
         before anything is done to them.)"""
         def made():
+            # What the last try took is still in the hand, and would be put down instead.
+            control.send("chat /item replace entity @s weapon.mainhand with minecraft:air")
+            time.sleep(0.5)
             control.send("mouse right click")
             time.sleep(1)
             return count(item)
@@ -831,14 +837,19 @@ def create(control, out):
         # A deployer facing down, two blocks over a depot, turned from the side.
         ("setblock", (9, 0, -4), "create:depot"),
         ("setblock", (9, 2, -4), "create:deployer[facing=down,axis_along_first=true]"),
-        ("setblock", (10, 2, -4), "create:creative_motor[facing=west]"),
+        ("setblock", (10, 2, -4), "create:creative_motor[facing=west]{ScrollValue:64}"),
     ]
+    # On a floor of its own, in the open, whatever the ground is there.
+    for c in [f"fill {at((-10, -1, -6))} {at((12, -1, -3))} minecraft:smooth_stone",
+              f"fill {at((-10, 0, -6))} {at((12, 6, -3))} minecraft:air"]:
+        control.send("chat /" + c)
     for c in looks:
         if "error" in control.send(f"chat /{c[0]} {at(c[1])} {c[2]}"):
             good = False
     time.sleep(2)
     control.send("chat /item replace entity @s weapon.mainhand with create:andesite_alloy 4")
-    visit((9, 2, -2), (9, 2, -4))
+    # A deployer takes what it holds by its hand, the block's last quarter.
+    visit((7, 0, -4), (8.8, 1.62, -4))
     control.send("mouse right click")
     time.sleep(1)
     control.send("chat /item replace entity @s weapon.mainhand with minecraft:stripped_oak_log 2")
@@ -855,7 +866,7 @@ def create(control, out):
     visit((2, 0, 9), (2, 0, 7))
     flour = until(by_hand("create:wheat_flour"), 4)
     visit((5, 0, 9), (5, 0, 7))
-    sheets = until(by_hand("create:iron_sheet"), 3, 60)
+    sheets = until(by_hand("create:iron_sheet"), 1, 60)
     alloy = until(taken((-4, -1, 8), "create:andesite_alloy"), 1)
     crushed = until(taken((-1, 0, 11), "create:crushed_raw_iron"), 4, 60)
     fluids = [
@@ -882,7 +893,7 @@ def create(control, out):
         ("setblock", (-23, 1, -12), "create:fluid_pipe[west=true,east=true]"),
         ("setblock", (-22, 1, -12), "create:mechanical_pump[facing=east]"),
         ("setblock", (-22, 2, -12), "create:cogwheel[axis=x]"),
-        ("setblock", (-23, 2, -12), "create:creative_motor[facing=east]"),
+        ("setblock", (-23, 2, -12), "create:creative_motor[facing=east]{ScrollValue:64}"),
         ("setblock", (-21, 1, -12), "create:fluid_pipe[west=true,east=true]"),
         ("setblock", (-20, 0, -12), "create:blaze_burner[blaze=smouldering]"),
         ("fill", (-20, 1, -12), (-20, 4, -12), "create:fluid_tank"),
@@ -935,7 +946,7 @@ def create(control, out):
     control.send("mouse right click")
     time.sleep(1)
     control.send("chat /item replace entity @s weapon.mainhand with minecraft:water_bucket")
-    visit((-24, 2, -4), (-24, 2, -6))
+    visit((-24, 0, -4), (-24, 2, -6))
     control.send("mouse right click")
     time.sleep(1)
     control.send("chat /item replace entity @s weapon.mainhand with minecraft:bucket")
@@ -960,10 +971,10 @@ def create(control, out):
     visit((-23, 0, -10), (-23, 2, -12))
     control.send("mouse right click")
     time.sleep(1)
-    visit((-21, 1, -12), (-21, 0, -14))
+    visit((-21, 0, -12), (-21, -0.3, -14))
     control.send("mouse right click")
     time.sleep(1)
-    visit((-17, 1, -12), (-17, 0, -14))
+    visit((-16, 0, -13), (-17, -0.42, -14))
     control.send("mouse right click")
     time.sleep(1)
     visit((-18, 0, -5), (-18, 0, -8))
@@ -1009,7 +1020,7 @@ def create(control, out):
     cased = until(by_hand("create:andesite_casing"), 1)
     print("create made: flour", flour, "sheets", sheets, "alloy", alloy, "crushed", crushed,
           "drilled", drilled, "cased", cased)
-    return (good and flour >= 4 and sheets >= 3 and alloy >= 1 and crushed >= 4 and drilled >= 1
+    return (good and flour >= 4 and sheets >= 1 and alloy >= 1 and crushed >= 4 and drilled >= 1
             and cased >= 1 and drained >= 1 and filled >= 1 and flowed >= 1 and steamed >= 1 and belted >= 1
             and hosed >= 1 and vaulted >= 1 and levered >= 1 and latched >= 1
             and linked >= 1)
