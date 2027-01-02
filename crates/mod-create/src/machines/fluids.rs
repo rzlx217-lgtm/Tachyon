@@ -58,8 +58,8 @@ pub fn direction(dir: Dir) -> Direction {
     crate::util::direction(dir)
 }
 
-/// `FluidTransportBehaviour.canHaveFlowToward` of the block at `pos`, or a fluid handler, or
-/// nothing: what the pipes and the pump make of their neighbours.
+/// `FluidTransportBehaviour.canHaveFlowToward` of the block at `pos`, or a fluid handler, or a
+/// space a pipe may end in, or nothing: what the pipes and the pump make of their neighbours.
 #[allow(dead_code)] // the pump reads `classify_for`; other modules may ask without a fluid
 pub fn classify(host: &mut dyn Host, pos: Pos) -> Cell {
     classify_for(host, pos, None)
@@ -176,13 +176,12 @@ pub fn classify_for(host: &mut dyn Host, pos: Pos, fluid: Option<&str>) -> Cell 
             Some(facing) => Cell::Pump(facing),
             None => Cell::Nothing,
         },
-        "minecraft:air" => Cell::Nothing,
         _ => {
             // `hasFluidCapability`: any block entity holding tanks (ours, other mods').
-            if has_fluid_capability(host, pos, Direction::Up) {
+            if name != "minecraft:air" && has_fluid_capability(host, pos, Direction::Up) {
                 Cell::Handler
             } else {
-                Cell::Nothing
+                super::open_pipe::classify(&*host, pos)
             }
         }
     }

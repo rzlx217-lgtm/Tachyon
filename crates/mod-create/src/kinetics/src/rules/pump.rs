@@ -11,9 +11,9 @@
 //! - A pipe network holds no pressure or flow state between ticks: the glue solves the graph
 //!   now and then and moves fluid each tick from the sources behind the pump to the targets in
 //!   front, after a start-up delay worked out from the same flow speeds.
-//! - Open pipe ends (spilling into the world, picking up sources), other pumps joined into the
-//!   network (their throughputs adding) and fluid reactions are not part of the graph: they
-//!   count as dead ends.
+//! - Other pumps joined into the network (their throughputs adding) and fluids meeting inside a
+//!   pipe are not part of the graph: they count as dead ends. A pipe stopping at the side of
+//!   another one is a dead end too, where Create spills into that pipe's block.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -37,6 +37,9 @@ pub enum Cell {
     Pump(Dir),
     /// A block with fluid tanks on that side (`FluidPropagator.hasFluidCapability`).
     Handler,
+    /// A space a pipe may end in on these of its faces (`FluidPropagator.isOpenEnd`): what flows
+    /// there spills or is drawn up (`rules/open_pipe.rs`).
+    Open(Faces),
 }
 
 /// A set of faces, a bit per [`Dir::ALL`] entry.
@@ -44,6 +47,8 @@ pub enum Cell {
 pub struct Faces(pub u8);
 
 impl Faces {
+    pub const ALL: Faces = Faces(0b11_1111);
+
     pub fn of(open: &[Dir]) -> Self {
         Self(open.iter().fold(0, |bits, d| bits | 1 << *d as u8))
     }
@@ -83,11 +88,13 @@ pub fn pulls_on(facing: Dir, side: Dir) -> bool {
     side != facing
 }
 
-/// A tank at the end of a network.
+/// A tank or an open end of a network.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Endpoint {
-    /// The block holding the fluid.
+    /// The block holding the fluid, or the space an open pipe ends in.
     pub handler: Pos,
+    /// Whether it is such a space.
+    pub open: bool,
     /// Its face the network touches (`FlowSource.FluidHandler`: `location.getOppositeFace()`).
     pub face: Dir,
     /// The pressure on the pipe face there (`PipeConnection.pressure`).
@@ -141,8 +148,30 @@ fn reached_endpoint(cells: &mut impl FnMut(Pos) -> Cell, pos: Pos, face: Dir, pu
         // Another pipe is no end.
         Cell::Pipe(_) if can_flow(connected, face.opposite()) => false,
         Cell::Handler => true,
+        Cell::Open(faces) => faces.has(face.opposite()),
         _ => false,
     }
+}
+
+/// The tank or the open end past `face` of `pos`, as an endpoint with `pressure`.
+fn endpoint(
+    cells: &mut impl FnMut(Pos) -> Cell,
+    pos: Pos,
+    face: Dir,
+    pressure: f32,
+) -> Option<Endpoint> {
+    let handler = add(pos, face);
+    let open = match cells(handler) {
+        Cell::Handler => false,
+        Cell::Open(faces) if faces.has(face.opposite()) => true,
+        _ => return None,
+    };
+    Some(Endpoint {
+        handler,
+        open,
+        face: face.opposite(),
+        pressure,
+    })
 }
 
 type Graph = BTreeMap<Pos, (i32, BTreeMap<Dir, bool>)>;
@@ -224,12 +253,8 @@ pub fn solve_side(
     }
     // A tank right against the pump: the pump's own connection has all the pressure.
     if reached_endpoint(cells, pump, side, pull) {
-        if cells(add(pump, side)) == Cell::Handler {
-            result.endpoints.push(Endpoint {
-                handler: add(pump, side),
-                face: side.opposite(),
-                pressure,
-            });
+        if let Some(end) = endpoint(cells, pump, side, pressure) {
+            result.endpoints.push(end);
             result.pressures.push((0, pressure));
         }
         return result;
@@ -297,13 +322,7 @@ pub fn solve_side(
             if *pos == pump || !targets.contains(&(*pos, *face)) {
                 continue;
             }
-            if cells(add(*pos, *face)) == Cell::Handler {
-                result.endpoints.push(Endpoint {
-                    handler: add(*pos, *face),
-                    face: face.opposite(),
-                    pressure: share,
-                });
-            }
+            result.endpoints.extend(endpoint(cells, *pos, *face, share));
         }
     }
     result
@@ -448,6 +467,47 @@ mod tests {
         assert_eq!(handlers, vec![[2, -1, 0], [2, 1, 0]]);
         // `Math.max(1, set.size() - 1)` branches: the in face and two out faces make 3, so 2.
         assert!(front.endpoints.iter().all(|e| e.pressure == 30.0));
+    }
+
+    #[test]
+    fn a_pipe_that_stops_at_nothing_draws_and_spills_there() {
+        // Open ends where the tanks were: water behind, air ahead.
+        let (mut world, pump) = line(2, 2);
+        world.0.insert([0, 0, 0], Cell::Open(Faces::ALL));
+        world.0.insert([6, 0, 0], Cell::Open(Faces::ALL));
+        let mut cells = |p| world.cell(p);
+        let back = solve_side(&mut cells, pump, Dir::West, true, 64.0, RANGE);
+        let front = solve_side(&mut cells, pump, Dir::East, false, 64.0, RANGE);
+        for (side, at, face) in [(back, [0, 0, 0], Dir::East), (front, [6, 0, 0], Dir::West)] {
+            assert_eq!(
+                side.endpoints,
+                [Endpoint {
+                    handler: at,
+                    open: true,
+                    face,
+                    pressure: 64.0,
+                }]
+            );
+        }
+        // Right against the pump too.
+        let (mut world, pump) = line(0, 0);
+        world.0.insert([0, 0, 0], Cell::Open(Faces::ALL));
+        let mut cells = |p| world.cell(p);
+        let back = solve_side(&mut cells, pump, Dir::West, true, 16.0, RANGE);
+        assert!(back.endpoints[0].open);
+        assert_eq!(back.endpoints[0].pressure, 16.0);
+    }
+
+    #[test]
+    fn a_solid_face_shuts_the_pipe() {
+        let (mut world, pump) = line(1, 1);
+        // A stair with its back to the pipe ahead.
+        world
+            .0
+            .insert([4, 0, 0], Cell::Open(Faces::of(&[Dir::East, Dir::Up])));
+        let mut cells = |p| world.cell(p);
+        let front = solve_side(&mut cells, pump, Dir::East, false, 64.0, RANGE);
+        assert!(front.endpoints.is_empty());
     }
 
     #[test]

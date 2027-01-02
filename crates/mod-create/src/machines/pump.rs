@@ -12,6 +12,7 @@
 //! follows the player (`DirectionalKineticBlock.getStateForPlacement`) but not the pipe beside it
 //! (`PumpBlock.getStateForPlacement` reads neighbours a placement hook can't), the network is
 //! solved every second rather than on each neighbour's update, and the pump isn't waterlogged.
+//! A pipe that stops at nothing draws up the source there or spills (`open_pipe.rs`).
 //! A closed Fluid Valve and a Smart Fluid Pipe whose filter refuses the fluid are no pipe to the
 //! network (`fluids::classify_for`); with a filtered pipe in it, each source's fluid gets the
 //! network worked out for itself, every second like the rest.
@@ -30,6 +31,7 @@ use create_kinetics::rules::pump::{
 use create_kinetics::{Dir, Kind, Node, looking};
 
 use super::fluids::{self, MECHANICAL_PUMP, direction};
+use super::open_pipe::{self, Ends};
 use crate::{kinetic, util};
 
 type Pos = [i32; 3];
@@ -60,6 +62,8 @@ struct State {
     /// each source reaches is worked out for that fluid (`by_fluid`).
     filtered: bool,
     by_fluid: HashMap<String, (Side, Side)>,
+    /// The buckets of its open ends. These are saved, in the pump's block entity.
+    open: Ends,
 }
 
 static STATES: Mutex<Option<HashMap<(String, Pos), State>>> = Mutex::new(None);
@@ -123,7 +127,12 @@ fn transfer(host: &mut dyn Host, pos: Pos, state: &mut State) {
     let sources = state.pull.endpoints.clone();
     for source in &sources {
         let face = direction(source.face);
-        let Some((fluid, have)) = fluids::contents(host, source.handler, face) else {
+        let offer = if source.open {
+            open_pipe::contents(&*host, &state.open, source)
+        } else {
+            fluids::contents(host, source.handler, face)
+        };
+        let Some((fluid, have)) = offer else {
             continue;
         };
         let (pressure, ends) = if state.filtered {
@@ -151,7 +160,13 @@ fn transfer(host: &mut dyn Host, pos: Pos, state: &mut State) {
             .collect();
         let rooms: Vec<i32> = targets
             .iter()
-            .map(|t| fluids::room(host, t.handler, direction(t.face), &fluid))
+            .map(|t| {
+                if t.open {
+                    open_pipe::room(host, &state.open, t, &fluid)
+                } else {
+                    fluids::room(host, t.handler, direction(t.face), &fluid)
+                }
+            })
             .collect();
         let given = distribute(want, &rooms);
         let total: i32 = given.iter().sum();
@@ -167,16 +182,22 @@ fn transfer(host: &mut dyn Host, pos: Pos, state: &mut State) {
                     return 0;
                 }
                 let limit = available.min(total as u32) as i32;
-                deliver(host, &targets, &given, id, limit) as u32
+                deliver(host, &mut state.open, &targets, &given, id, limit) as u32
             });
             continue;
         }
-        let Some((taken, amount)) = host.fluid_extract(dimension, source.handler, face, total)
-        else {
+        let drawn = if source.open {
+            open_pipe::draw(host, &mut state.open, source, total)
+        } else {
+            host.fluid_extract(dimension, source.handler, face, total)
+        };
+        let Some((taken, amount)) = drawn else {
             continue;
         };
-        let remaining = amount - deliver(host, &targets, &given, &taken, amount);
-        if remaining > 0 {
+        let remaining = amount - deliver(host, &mut state.open, &targets, &given, &taken, amount);
+        if remaining > 0 && source.open {
+            open_pipe::put_back(&mut state.open, source, &taken, remaining);
+        } else if remaining > 0 {
             // What no target took goes back where it came from.
             host.fluid_insert(source.handler, face, &taken, remaining);
         }
@@ -185,6 +206,7 @@ fn transfer(host: &mut dyn Host, pos: Pos, state: &mut State) {
 
 fn deliver(
     host: &mut dyn Host,
+    open: &mut Ends,
     targets: &[&Endpoint],
     shares: &[i32],
     fluid: &str,
@@ -196,13 +218,17 @@ fn deliver(
         if share <= 0 {
             continue;
         }
-        let rest = host.fluid_insert(target.handler, direction(target.face), fluid, share);
+        let rest = if target.open {
+            open_pipe::pour(host, open, target, fluid, share)
+        } else {
+            host.fluid_insert(target.handler, direction(target.face), fluid, share)
+        };
         remaining -= share - rest.clamp(0, share);
     }
     amount - remaining
 }
 
-fn flow(host: &mut dyn Host, pos: Pos, facing: Dir, rpm: f32) {
+fn flow(host: &mut dyn Host, pos: Pos, facing: Dir, rpm: f32, nbt: &mut Compound) {
     let key = (host.dimension().to_owned(), pos);
     let now = util::game_time(host);
     let speed = rpm.abs();
@@ -228,6 +254,7 @@ fn flow(host: &mut dyn Host, pos: Pos, facing: Dir, rpm: f32) {
         } else {
             warmup_ticks(&[&pull, &push])
         };
+        let open = state.map_or_else(|| open_pipe::read(nbt), |s| s.open);
         state = Some(State {
             facing,
             speed,
@@ -238,6 +265,7 @@ fn flow(host: &mut dyn Host, pos: Pos, facing: Dir, rpm: f32) {
             warmup,
             filtered,
             by_fluid: HashMap::new(),
+            open,
         });
     }
     let Some(mut state) = state else { return };
@@ -245,7 +273,11 @@ fn flow(host: &mut dyn Host, pos: Pos, facing: Dir, rpm: f32) {
     if state.warmup > 0 {
         state.warmup -= 1;
     } else {
+        let before = state.open.clone();
         transfer(host, pos, &mut state);
+        if state.open != before {
+            open_pipe::write(nbt, &state.open);
+        }
     }
     with_states(|states| {
         states.insert(key, state);
@@ -300,7 +332,7 @@ impl Hooks for Pump {
         if changed {
             host.block_entity_sync(pos);
         }
-        flow(host, pos, facing, rpm);
+        flow(host, pos, facing, rpm, &mut event.entity.nbt);
     }
 
     fn block_entity_update_tag(
@@ -454,6 +486,7 @@ mod tests {
     fn network_state() -> State {
         let endpoint = |handler, face| Endpoint {
             handler,
+            open: false,
             face,
             pressure: 64.0,
         };
@@ -476,6 +509,7 @@ mod tests {
             warmup: 0,
             filtered: false,
             by_fluid: HashMap::new(),
+            open: Ends::new(),
         }
     }
 
@@ -514,5 +548,196 @@ mod tests {
                 "{source}"
             );
         }
+    }
+
+    /// A world of named blocks with a tank at one end.
+    struct Shore {
+        blocks: HashMap<Pos, (&'static str, HashMap<String, String>)>,
+        tank: i32,
+        placed: Vec<Pos>,
+    }
+
+    const TANK: Pos = [2, 0, 0];
+
+    impl Shore {
+        fn new(blocks: &[(Pos, &'static str, &[(&str, &str)])]) -> Self {
+            let blocks = blocks.iter().map(|(at, name, props)| {
+                let props = props.iter().map(|(k, v)| ((*k).into(), (*v).into()));
+                (*at, (*name, props.collect()))
+            });
+            Self {
+                blocks: blocks.collect(),
+                tank: 0,
+                placed: Vec::new(),
+            }
+        }
+        fn level(&self, pos: Pos) -> Option<&str> {
+            self.blocks.get(&pos)?.1.get("level").map(String::as_str)
+        }
+    }
+
+    impl Host for Shore {
+        fn dimension(&self) -> &'static str {
+            "minecraft:overworld"
+        }
+        fn chunk_is_loaded(&self, _: &str, _: [i32; 2]) -> bool {
+            true
+        }
+        fn block(&self, pos: Pos) -> String {
+            self.blocks
+                .get(&pos)
+                .map_or("minecraft:air", |b| b.0)
+                .into()
+        }
+        fn block_property(&self, pos: Pos, key: &str) -> Option<String> {
+            self.blocks.get(&pos)?.1.get(key).cloned()
+        }
+        fn block_collision(&self, pos: Pos) -> Vec<[f64; 6]> {
+            if self.block(pos) == "minecraft:stone" {
+                vec![[0., 0., 0., 1., 1., 1.]]
+            } else {
+                Vec::new()
+            }
+        }
+        fn set_block_property(&mut self, pos: Pos, key: &str, value: &str) -> bool {
+            let props = &mut self.blocks.get_mut(&pos).unwrap().1;
+            props.insert(key.into(), value.into());
+            true
+        }
+        fn default_state(&self, block: &str) -> Option<crate::compat::BlockStateId> {
+            (block == "minecraft:water").then_some(crate::compat::BlockStateId(0))
+        }
+        fn set_block(
+            &mut self,
+            _: &str,
+            pos: Pos,
+            _: crate::compat::BlockStateId,
+            flags: i32,
+        ) -> bool {
+            assert_eq!(flags, 3, "neighbours hear of a placed source");
+            let level = HashMap::from([("level".to_owned(), "0".to_owned())]);
+            self.blocks.insert(pos, ("minecraft:water", level));
+            self.placed.push(pos);
+            true
+        }
+        fn block_entity_tag(&mut self, _: &str, _: Pos) -> Option<crate::compat::Tag> {
+            None
+        }
+        fn fluid_tanks(&self, _: &str, pos: Pos, _: Direction) -> Option<Vec<NativeFluidTank>> {
+            (pos == TANK).then(Vec::new)
+        }
+        fn fluid_tanks_mut(
+            &mut self,
+            _: &str,
+            pos: Pos,
+            _: Direction,
+        ) -> Option<Vec<NativeFluidTank>> {
+            self.fluid_tanks_for("", pos, Direction::Up, "minecraft:water")
+        }
+        fn fluid_tanks_for(
+            &mut self,
+            _: &str,
+            pos: Pos,
+            _: Direction,
+            _: &str,
+        ) -> Option<Vec<NativeFluidTank>> {
+            (pos == TANK).then(|| {
+                vec![NativeFluidTank {
+                    tank: 0,
+                    fluid: (self.tank > 0).then(|| "minecraft:water".into()),
+                    amount: self.tank,
+                    capacity: 8000,
+                    can_fill: true,
+                    can_drain: true,
+                }]
+            })
+        }
+        fn fluid_extract(
+            &mut self,
+            _: &str,
+            _: Pos,
+            _: Direction,
+            amount: i32,
+        ) -> Option<(String, i32)> {
+            let taken = amount.min(self.tank);
+            self.tank -= taken;
+            Some(("minecraft:water".into(), taken))
+        }
+        fn fluid_insert(&mut self, pos: Pos, _: Direction, _: &str, amount: i32) -> i32 {
+            assert_eq!(pos, TANK);
+            self.tank += amount;
+            0
+        }
+    }
+
+    const STILL: &[(&str, &str)] = &[("level", "0")];
+
+    /// The pump at `pos`'s own look at the world, as [`flow`] starts from.
+    fn running(world: &mut Shore, pos: Pos, facing: Dir) -> State {
+        let (pull, push, filtered) = solve(world, pos, facing, 64.0, None);
+        State {
+            pull,
+            push,
+            filtered,
+            facing,
+            ..network_state()
+        }
+    }
+
+    #[test]
+    fn a_pump_beside_a_lone_source_takes_one_bucket_of_it() {
+        let water = [0, 0, 0];
+        let mut world = Shore::new(&[
+            (water, "minecraft:water", STILL),
+            ([0, -1, 0], "minecraft:stone", &[]),
+        ]);
+        let mut state = running(&mut world, [1, 0, 0], Dir::East);
+        transfer(&mut world, [1, 0, 0], &mut state);
+        assert_eq!((world.tank, world.level(water)), (32, Some("14")));
+        // The rest of the bucket comes through a save, and nothing after it.
+        let mut nbt = Compound::new();
+        open_pipe::write(&mut nbt, &state.open);
+        state.open = open_pipe::read(&nbt);
+        for _ in 0..60 {
+            transfer(&mut world, [1, 0, 0], &mut state);
+        }
+        assert_eq!(world.tank, 1000);
+        open_pipe::write(&mut nbt, &state.open);
+        assert!(nbt.is_empty(), "an empty end is not saved");
+    }
+
+    #[test]
+    fn water_between_two_sources_never_runs_out() {
+        let mut world = Shore::new(&[
+            ([0, 0, 0], "minecraft:water", STILL),
+            ([0, 0, 1], "minecraft:water", STILL),
+            ([0, 0, -1], "minecraft:water", STILL),
+            ([0, -1, 0], "minecraft:stone", &[]),
+        ]);
+        let mut state = running(&mut world, [1, 0, 0], Dir::East);
+        for _ in 0..200 {
+            transfer(&mut world, [1, 0, 0], &mut state);
+        }
+        // 31 pulls of 32 and one of the last 8 to a bucket.
+        assert!(world.tank > 6000, "{}", world.tank);
+        assert_eq!(world.level([0, 0, 0]), Some("0"));
+    }
+
+    #[test]
+    fn a_pump_pours_its_tank_out_as_sources_and_stops_at_a_full_one() {
+        let out = [4, 0, 0];
+        let mut world = Shore::new(&[]);
+        world.tank = 2500;
+        let mut state = running(&mut world, [3, 0, 0], Dir::East);
+        for _ in 0..100 {
+            transfer(&mut world, [3, 0, 0], &mut state);
+        }
+        // One source placed; with it standing there the pipe takes no more.
+        assert_eq!((world.placed.as_slice(), world.tank), (&[out][..], 1500));
+        world
+            .blocks
+            .insert(out, ("minecraft:stone", HashMap::new()));
+        let (_, push, _) = solve(&mut world, [3, 0, 0], Dir::East, 64.0, None);
+        assert!(push.endpoints.is_empty(), "a wall shuts the pipe");
     }
 }

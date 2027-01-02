@@ -105,6 +105,7 @@ pub mod minecart_run;
 pub mod minecart_view;
 pub mod mixer;
 pub mod nixie_tube;
+pub mod open_pipe;
 pub mod package;
 pub mod packager;
 pub mod packager_inv;

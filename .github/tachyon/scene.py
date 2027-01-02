@@ -381,8 +381,7 @@ def kinetica(control, out):
 # blocks turned by Kinetica's engine (a Create motor's facing is its shaft's
 # way). A gear train; a millstone on a motor, a hopper over it; a press two
 # blocks over a depot (Create's way), a hopper beside the depot and one
-# under it; a mixer two blocks over a basin, a motor over it, a hopper
-# under the basin.
+# under it; a mixer two blocks over a basin, turned by a cogwheel beside it.
 CREATE_SHOWCASE = [
     ("fill", (-8, -1, -2), (8, -1, 12), "minecraft:smooth_stone"),
     ("fill", (-8, 0, -2), (8, 12, 12), "minecraft:air"),
@@ -406,7 +405,6 @@ CREATE_SHOWCASE = [
     # A mixer is a cogwheel: it has no shaft above, and is turned from beside it.
     ("setblock", (-5, 2, 8), "create:cogwheel[axis=y]"),
     ("setblock", (-5, 3, 8), "create:creative_motor[facing=down]{ScrollValue:64}"),
-    ("setblock", (-4, -1, 8), "minecraft:hopper[facing=down]"),
     # Two crushing wheels a block apart along x, turning against each other
     # (their motors on opposite sides), a hopper under the gap between.
     ("setblock", (-2, 1, 11), "create:crushing_wheel[axis=z]"),
@@ -745,9 +743,28 @@ def create(control, out):
     def visit(stand, target):
         x, y, z = [b + d for b, d in zip(base, stand)]
         control.send(f"chat /tp @s {x + 0.5} {y} {z + 0.5}")
-        time.sleep(1.5)
+        deadline = time.time() + 15
+        while time.time() < deadline:
+            time.sleep(0.5)
+            at_ = (control.send("status").get("player") or {}).get("position") or [0, 0, 0]
+            if abs(at_[0] - x - 0.5) < 0.1 and abs(at_[2] - z - 0.5) < 0.1:
+                break
+        else:
+            print("the player is not where they were sent:", at_, "for", stand)
         look_at(control, [x + 0.5, y + 1.62, z + 0.5], [b + d for b, d in zip(base, target)])
         time.sleep(1)
+
+    def holds(where, item, seconds=60):
+        """Waits until the block at `where` has `item` in its data."""
+        deadline = time.time() + seconds
+        while time.time() < deadline:
+            control.send(f"chat /data get block {at(where)}")
+            time.sleep(1)
+            if item in str(control.send("chat-log 1").get("chat")):
+                return True
+            time.sleep(1)
+        print("no", item, "at", where)
+        return False
 
     def count(item):
         control.send(f"chat /clear @s {item} 0")
@@ -849,11 +866,12 @@ def create(control, out):
     time.sleep(2)
     control.send("chat /item replace entity @s weapon.mainhand with create:andesite_alloy 4")
     # A deployer takes what it holds by its hand, the block's last quarter.
-    visit((7, 0, -4), (8.8, 1.62, -4))
+    visit((8, 0, -4), (8.8, 1.62, -4))
     control.send("mouse right click")
     time.sleep(1)
     control.send("chat /item replace entity @s weapon.mainhand with minecraft:stripped_oak_log 2")
-    visit((9, 0, -2), (9, 0, -4))
+    # A depot is used by its top.
+    visit((9, 0, -2), (9, 0.32, -4))
     control.send("mouse right click")
     time.sleep(1)
     visit((1, 0, -1), (1, 0, -4))
@@ -865,9 +883,13 @@ def create(control, out):
     control.send("chat /item replace entity @s weapon.mainhand with minecraft:air")
     visit((2, 0, 9), (2, 0, 7))
     flour = until(by_hand("create:wheat_flour"), 4)
-    visit((5, 0, 9), (5, 0, 7))
+    holds((5, 0, 7), "create:iron_sheet")
+    visit((5, 0, 9), (5, 0.32, 7))
     sheets = until(by_hand("create:iron_sheet"), 1, 60)
-    alloy = until(taken((-4, -1, 8), "create:andesite_alloy"), 1)
+    # An empty hand takes everything out of a basin, so not before the alloy is made.
+    holds((-4, 0, 8), "create:andesite_alloy")
+    visit((-4, 0, 10), (-4, 0.2, 8))
+    alloy = until(by_hand("create:andesite_alloy"), 1)
     crushed = until(taken((-1, 0, 11), "create:crushed_raw_iron"), 4, 60)
     fluids = [
         ("fill", (-26, -1, -13), (-14, -1, -3), "minecraft:smooth_stone"),
@@ -878,18 +900,20 @@ def create(control, out):
         ("setblock", (-18, 1, -8), "create:cogwheel[axis=x]"),
         ("setblock", (-19, 1, -8), "create:creative_motor[facing=east]"),
         ("setblock", (-17, 0, -8), "create:fluid_pipe[west=true,east=true]"),
-        ("setblock", (-22, -1, -11), "minecraft:hopper[facing=down]"),
+        # What falls into a drain leaves it to the north, and drops into a hopper there.
+        ("setblock", (-22, -1, -12), "minecraft:hopper[facing=down]"),
         ("setblock", (-22, 0, -11), "create:item_drain"),
         ("setblock", (-22, 1, -11), "minecraft:hopper[facing=down]"),
         ("setblock", (-24, 0, -6), "create:depot"),
-        ("setblock", (-24, 2, -6), "create:spout"),
-        # A boiler: water drawn from a walled source by a pump at 32 RPM into four tanks over a
+        # Only pipes fill a spout, so this one comes with its water.
+        ("setblock", (-24, 2, -6), 'create:spout{fluids:[{Amount:1000,Fluid:"minecraft:water"}]}'),
+        # A boiler: water drawn from a walled pool by a pump at 32 RPM into four tanks over a
         # blaze burner; its engine turns a shaft into a drill over cobblestone and a hopper.
-        ("setblock", (-24, 0, -12), "minecraft:stone"),
-        ("setblock", (-25, 1, -12), "minecraft:stone"),
-        ("setblock", (-24, 1, -11), "minecraft:stone"),
-        ("setblock", (-24, 1, -13), "minecraft:stone"),
-        ("setblock", (-24, 1, -12), "minecraft:water"),
+        # The source the pipe ends at has another on two sides, so it renews.
+        ("fill", (-26, 0, -13), (-23, 1, -11), "minecraft:stone"),
+        ("fill", (-25, 0, -10), (-24, 1, -10), "minecraft:stone"),
+        ("fill", (-25, 1, -12), (-24, 1, -12), "minecraft:water"),
+        ("setblock", (-24, 1, -11), "minecraft:water"),
         ("setblock", (-23, 1, -12), "create:fluid_pipe[west=true,east=true]"),
         ("setblock", (-22, 1, -12), "create:mechanical_pump[facing=east]"),
         ("setblock", (-22, 2, -12), "create:cogwheel[axis=x]"),
@@ -945,12 +969,8 @@ def create(control, out):
     visit((-20, 0, -6), (-20, 0, -8))
     control.send("mouse right click")
     time.sleep(1)
-    control.send("chat /item replace entity @s weapon.mainhand with minecraft:water_bucket")
-    visit((-24, 0, -4), (-24, 2, -6))
-    control.send("mouse right click")
-    time.sleep(1)
     control.send("chat /item replace entity @s weapon.mainhand with minecraft:bucket")
-    visit((-24, 0, -4), (-24, 0, -6))
+    visit((-24, 0, -4), (-24, 0.32, -6))
     control.send("mouse right click")
     time.sleep(1)
     control.send("chat /item replace entity @s weapon.mainhand with create:belt_connector 2")
@@ -968,10 +988,10 @@ def create(control, out):
     control.send("mouse right click")
     time.sleep(1)
     control.send("chat /item replace entity @s weapon.mainhand with minecraft:air")
-    visit((-23, 0, -10), (-23, 2, -12))
+    visit((-23, 0, -9), (-23, 2, -12))
     control.send("mouse right click")
     time.sleep(1)
-    visit((-21, 0, -12), (-21, -0.3, -14))
+    visit((-21, 0, -13), (-21, -0.3, -14))
     control.send("mouse right click")
     time.sleep(1)
     visit((-16, 0, -13), (-17, -0.42, -14))
@@ -992,9 +1012,9 @@ def create(control, out):
 
     poured = block_is((-16, 0, -8), "minecraft:water")
 
-    drained = until(taken((-22, -1, -11), "minecraft:bucket"), 1)
+    drained = until(taken((-22, -1, -12), "minecraft:bucket"), 1)
     control.send("chat /clear @s minecraft:water_bucket")
-    visit((-24, 0, -4), (-24, 0, -6))
+    visit((-24, 0, -4), (-24, 0.32, -6))
     filled = until(by_hand("minecraft:water_bucket"), 1)
     flowed = until(poured, 1)
     steamed = until(taken((-17, 0, -12), "minecraft:cobblestone"), 1, 60)
@@ -1016,7 +1036,7 @@ def create(control, out):
           "belted", belted, "hose drained", hosed, "vaulted", vaulted,
           "levered", levered, "latched", latched, "linked", linked)
     drilled = until(taken((-7, -1, -4), "minecraft:cobblestone"), 1)
-    visit((9, 0, -2), (9, 0, -4))
+    visit((9, 0, -2), (9, 0.32, -4))
     cased = until(by_hand("create:andesite_casing"), 1)
     print("create made: flour", flour, "sheets", sheets, "alloy", alloy, "crushed", crushed,
           "drilled", drilled, "cased", cased)
