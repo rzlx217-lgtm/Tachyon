@@ -584,10 +584,12 @@ mod tests {
             true
         }
         fn block(&self, pos: Pos) -> String {
-            self.blocks
-                .get(&pos)
-                .map_or("minecraft:air", |b| b.0)
-                .into()
+            let other = if pos == TANK {
+                "create:fluid_tank"
+            } else {
+                "minecraft:air"
+            };
+            self.blocks.get(&pos).map_or(other, |b| b.0).into()
         }
         fn block_property(&self, pos: Pos, key: &str) -> Option<String> {
             self.blocks.get(&pos)?.1.get(key).cloned()
